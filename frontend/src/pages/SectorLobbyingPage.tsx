@@ -173,6 +173,7 @@ export default function SectorLobbyingPage() {
   const totalIncome = allFilings.reduce((sum, f) => sum + (f.income || 0), 0);
   const totalFilings = allFilings.length;
   const uniqueCompanies = new Set(allFilings.map((f) => f.entity_id)).size;
+  const hasFilings = allFilings.length > 0;
   const maxIncome = issueBreakdown.length > 0 ? issueBreakdown[0].totalIncome : 0;
 
   const csvExport = (
@@ -221,6 +222,38 @@ export default function SectorLobbyingPage() {
               <div key={i} style={{ ...statCard, height: '96px' }} />
             ))}
           </div>
+        ) : !hasFilings ? (
+          <motion.div
+            variants={itemVariants}
+            aria-live="polite"
+            style={{
+              ...statCard,
+              padding: '22px 24px',
+              borderColor: `${config.accent}55`,
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '14px',
+            }}
+          >
+            <Scale size={22} color={config.accent} style={{ flexShrink: 0, marginTop: '2px' }} />
+            <div>
+              <span style={{ ...statLabel, color: config.accent }}>
+                Official lobbying data unavailable
+              </span>
+              <p
+                style={{
+                  fontFamily: 'var(--font-body)',
+                  fontSize: '15px',
+                  lineHeight: 1.6,
+                  color: 'var(--color-text-2)',
+                  margin: '8px 0 0',
+                }}
+              >
+                No LDA.gov filings have been imported for this sector yet. Totals are shown as
+                unavailable instead of $0 because zero would imply confirmed absence of lobbying.
+              </p>
+            </div>
+          </motion.div>
         ) : (
           <motion.div
             variants={containerVariants}
@@ -272,7 +305,17 @@ export default function SectorLobbyingPage() {
                 margin: 0,
               }}
             >
-              No lobbying issue data available
+              Official lobbying filings have not been imported for this sector yet.
+            </p>
+            <p
+              style={{
+                fontFamily: 'var(--font-mono)',
+                fontSize: '12px',
+                color: 'var(--color-text-3)',
+                margin: '8px 0 0',
+              }}
+            >
+              Source: LDA.gov · Totals unavailable
             </p>
           </div>
         ) : (
