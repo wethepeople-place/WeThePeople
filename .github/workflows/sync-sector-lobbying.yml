@@ -71,13 +71,19 @@ jobs:
           db = SessionLocal()
           try:
               entities = db.query(Entity).filter_by(is_active=1).all()
-              json.dump([
+              payload = [
                   {\"entity_id\": getattr(item, id_field), \"display_name\": item.display_name}
                   for item in entities
-              ], sys.stdout)
+              ]
+              print(\"WTP_ENTITIES=\" + json.dumps(payload, separators=(\",\", \":\")))
           finally:
               db.close()
-          ' '${{ inputs.sector }}'" > tracked-entities.json
+          ' '${{ inputs.sector }}'" > tracked-entities.raw
+
+          grep '^WTP_ENTITIES=' tracked-entities.raw \
+            | tail -n 1 \
+            | sed 's/^WTP_ENTITIES=//' > tracked-entities.json
+          rm -f tracked-entities.raw
 
           python - <<'PY'
           import json
