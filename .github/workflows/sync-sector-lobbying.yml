@@ -1,0 +1,114 @@
+name: Sync sector lobbying data
+
+on:
+  workflow_dispatch:
+    inputs:
+      sector:
+        description: Sector to backfill from LDA.gov
+        required: true
+        type: choice
+        options:
+          - health
+          - finance
+      start_year:
+        description: Earliest filing year to import
+        required: true
+        default: "2024"
+        type: choice
+        options:
+          - "2026"
+          - "2025"
+          - "2024"
+          - "2023"
+          - "2022"
+          - "2021"
+          - "2020"
+
+concurrency:
+  group: sync-sector-lobbying-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Import official LDA filings
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          sector="${{ inputs.sector }}"
+          start_year="${{ inputs.start_year }}"
+
+          docker inspect "$api_container" >/dev/null
+          docker exec "$api_container" sh -c 'test -n "${LDA_API_KEY:-}"'
+
+          case "$sector" in
+            health)
+              module="jobs.sync_health_political_data"
+              table="health_lobbying_records"
+              ;;
+            finance)
+              module="jobs.sync_finance_political_data"
+              table="finance_lobbying_records"
+              ;;
+            *)
+              echo "Unsupported sector: $sector" >&2
+              exit 2
+              ;;
+          esac
+
+          docker exec \
+            -e LDA_SYNC_START_YEAR="$start_year" \
+            "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m "$1" --skip-contracts
+            ' sh "$module"
+
+          docker exec "$api_container" python - "$table" <<'PY'
+          import sys
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          table = sys.argv[1]
+          db = SessionLocal()
+          try:
+              count = db.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+          finally:
+              db.close()
+          print(f"{table}={count}")
+          if not count:
+              raise SystemExit(f"No records imported into {table}")
+          PY
+
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
+
+      - name: Verify public lobbying API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.wethepeople.place/aggregate/${{ inputs.sector }}/lobbying?limit=1" >/dev/null
