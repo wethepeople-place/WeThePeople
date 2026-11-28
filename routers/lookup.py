@@ -242,6 +242,47 @@ def _filter_members_by_district(
     return matched
 
 
+def _has_house_member(members: list) -> bool:
+    """Return whether a resolved tracked-member list includes a House member."""
+    return any(
+        getattr(member, "chamber", "")
+        and str(member.chamber).lower() == "house"
+        for member in members
+    )
+
+
+def _merge_official_house_member(
+    all_state_members: list,
+    members: list,
+    live_members: list[dict[str, Any]],
+) -> list:
+    """Add the official district's tracked House member by Bioguide identity.
+
+    The legacy ZIP provider can return only senators or a retired House member.
+    Congress.gov gives us the current House member's canonical Bioguide ID; this
+    helper maps that identity back to the locally enriched TrackedMember record.
+    """
+    live_house_bioguides = {
+        str(member.get("bioguide_id") or "").upper()
+        for member in live_members
+        if str(member.get("chamber") or "").lower() == "house"
+        and member.get("bioguide_id")
+    }
+    if not live_house_bioguides:
+        return members
+
+    merged = list(members)
+    existing_ids = {getattr(member, "person_id", None) for member in merged}
+    for member in all_state_members:
+        bioguide_id = str(getattr(member, "bioguide_id", "") or "").upper()
+        if bioguide_id not in live_house_bioguides:
+            continue
+        if getattr(member, "person_id", None) not in existing_ids:
+            merged.append(member)
+            existing_ids.add(getattr(member, "person_id", None))
+    return merged
+
+
 # ── Zip → State (reuse the digest fallback map) ──
 
 def _zip_to_state(zip_code: str) -> Optional[str]:
@@ -287,6 +328,8 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     )
 
     # ── 1b. District-specific filtering ──
+    resolved_districts: set[int] = set()
+    live_members: list[dict[str, Any]] = []
     if override:
         # Override path: senators always; House rep matched by canonical
         # person_id from the override map. This bypasses
@@ -309,7 +352,10 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "ZIP override %s -> %s/%s but no active House TrackedMember matches; falling back to state delegation",
                 cleaned, state, house_pid,
             )
-            members = all_state_members
+            members = [
+                member for member in all_state_members
+                if member.chamber and member.chamber.lower() == "senate"
+            ]
     else:
         district_results = _cached_district_lookup(cleaned)
         if district_results:
@@ -325,13 +371,41 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                     "(upstream likely stale); falling back to state delegation",
                     cleaned,
                 )
-                members = all_state_members
+                members = [
+                    member for member in all_state_members
+                    if member.chamber and member.chamber.lower() == "senate"
+                ]
         else:
-            members = all_state_members
+            # Do not present every House member in the state as the user's
+            # representative when the legacy provider fails. Keep the two
+            # unambiguous senators and resolve the House member officially.
+            members = [
+                member for member in all_state_members
+                if member.chamber and member.chamber.lower() == "senate"
+            ]
+
+    # A senators-only response is incomplete. Resolve the House district with
+    # the official House service, then use Congress.gov's current Bioguide ID
+    # to select the locally enriched House record. This also repairs stale
+    # legacy-provider results without returning a whole state delegation.
+    if not _has_house_member(members):
+        official_districts = _official_house_districts(cleaned)
+        resolved_districts = {
+            district for district_state, district in official_districts
+            if district_state == state
+        }
+        live_members = _live_congress_members(state, resolved_districts)
+        members = _merge_official_house_member(
+            all_state_members,
+            members,
+            live_members,
+        )
 
     if not members:
-        official_districts = _official_house_districts(cleaned)
-        resolved_districts = {district for district_state, district in official_districts if district_state == state}
+        if not live_members:
+            official_districts = _official_house_districts(cleaned)
+            resolved_districts = {district for district_state, district in official_districts if district_state == state}
+            live_members = _live_congress_members(state, resolved_districts)
         # A five-digit ZIP can span multiple House districts. In that case
         # the official House service requires a street address, but the two
         # statewide senators are still unambiguous and useful.
@@ -665,6 +739,9 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     return {
         "zip_code": cleaned,
         "state": state,
+        "districts": sorted(resolved_districts),
+        "district_ambiguous": len(resolved_districts) > 1,
+        "district_resolution_required": not _has_house_member(members),
         "representative_count": len(representatives),
         "representatives": representatives,
         "generated_at": datetime.now(timezone.utc).isoformat(),
