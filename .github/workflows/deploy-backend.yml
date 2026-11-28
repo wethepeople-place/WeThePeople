@@ -39,6 +39,19 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Upload protected LDA credential
+        shell: bash
+        env:
+          LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$LDA_API_KEY"
+          key_file="$(mktemp)"
+          trap 'rm -f "$key_file"' EXIT
+          chmod 600 "$key_file"
+          printf '%s' "$LDA_API_KEY" > "$key_file"
+          scp -q "$key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
+
       - name: Fast-forward production and restart services
         shell: bash
         run: |
@@ -48,6 +61,10 @@ jobs:
 
             api_container="wtp-api"
             checkout="/opt/wethepeople/app"
+            lda_key_file="/tmp/wtp-lda-api-key"
+            test -s "$lda_key_file"
+            chmod 600 "$lda_key_file"
+            trap 'rm -f "$lda_key_file"' EXIT
             docker inspect "$api_container" > /dev/null
             git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
             if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
@@ -72,13 +89,18 @@ jobs:
             inspect_file="/run/wtp-api-inspect-$short_target.json"
             env_file="/run/wtp-api-env-$short_target"
             docker inspect "$api_container" > "$inspect_file"
-            port_spec="$(python3 - "$inspect_file" "$env_file" <<'PY'
+            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" <<'PY'
           import json
           import pathlib
           import sys
 
           config = json.loads(pathlib.Path(sys.argv[1]).read_text())[0]
           values = config["Config"].get("Env") or []
+          lda_key = pathlib.Path(sys.argv[3]).read_text()
+          if not lda_key or any(char in lda_key for char in "\r\n"):
+              raise SystemExit("LDA API key is empty or contains unsupported newlines")
+          values = [value for value in values if not value.startswith("LDA_API_KEY=")]
+          values.append(f"LDA_API_KEY={lda_key}")
           if any("\n" in value or "\r" in value for value in values):
               raise SystemExit("container environment contains unsupported newlines")
           pathlib.Path(sys.argv[2]).write_text("\n".join(values) + "\n")

@@ -13,7 +13,7 @@ Usage:
 
 import os
 from connectors.sec_edgar import SEC_BROWSE_BASE, EFTS_BASE
-from connectors.senate_lda import LDA_BASE, POLITE_DELAY
+from connectors.senate_lda import LDA_BASE, POLITE_DELAY, lda_request_headers
 from connectors.usaspending import USASPENDING_BASE, filter_contracts_by_recipient
 import sys
 import time
@@ -304,7 +304,7 @@ def fetch_lobbying(session, company: TrackedEnergyCompany):
     for year in years:
         page_url = LDA_BASE
         page_num = 0
-        headers = {"Accept": "application/json"}
+        headers = lda_request_headers()
 
         while page_url:
             params = {

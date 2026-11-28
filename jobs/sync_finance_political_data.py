@@ -15,7 +15,7 @@ Usage:
 """
 
 import os
-from connectors.senate_lda import LDA_BASE, POLITE_DELAY
+from connectors.senate_lda import LDA_BASE, POLITE_DELAY, lda_request_headers
 from connectors.usaspending import USASPENDING_BASE, filter_contracts_by_recipient
 import sys
 import hashlib
@@ -113,10 +113,10 @@ def fetch_lobbying(session, inst: TrackedInstitution):
                 time.sleep(POLITE_DELAY)  # LDA.gov anonymous limit: 15 requests/minute
                 if page_num == 0:
                     resp = requests.get(page_url, params=params,
-                                        headers={"Accept": "application/json"}, timeout=30)
+                                        headers=lda_request_headers(), timeout=30)
                 else:
                     resp = requests.get(page_url,
-                                        headers={"Accept": "application/json"}, timeout=30)
+                                        headers=lda_request_headers(), timeout=30)
                 resp.raise_for_status()
                 data = resp.json()
             except Exception as e:
