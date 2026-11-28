@@ -234,30 +234,48 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
         cached = _congress_member_cache.get(cache_key)
     if cached is not None:
         return cached
-    try:
+
+    def fetch_members(path: str) -> list[dict[str, Any]]:
         response = requests.get(
-            f"{_CONGRESS_API_URL}/member/congress/{congress}/{state}",
+            f"{_CONGRESS_API_URL}{path}",
             params={"format": "json", "limit": 250, "currentMember": "true"},
             headers={"X-Api-Key": api_key},
             timeout=10,
         )
         response.raise_for_status()
-        items = response.json().get("members", [])
+        return response.json().get("members", [])
+
+    # Congress.gov's list schema does not reliably include House district.
+    # Fetch senators through the state list and each House member through the
+    # API's district-specific current-member endpoint instead.
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, len(districts) + 1)) as executor:
+            senators_future = executor.submit(fetch_members, f"/member/{state}")
+            house_futures = {
+                district: executor.submit(
+                    fetch_members,
+                    f"/member/congress/{congress}/{state}/{district}",
+                )
+                for district in districts
+            }
+            state_items = senators_future.result()
+            house_items = [
+                (district, item)
+                for district, future in house_futures.items()
+                for item in future.result()
+            ]
     except Exception as exc:
         log.warning("Congress.gov current-member lookup failed for %s: %s", state, exc)
         return []
 
     output = []
-    for item in items:
-        current_terms = [term for term in item.get("terms", {}).get("item", []) if not term.get("endYear")]
-        chamber = current_terms[-1].get("chamber", "") if current_terms else ""
-        district = item.get("district")
-        is_senator = chamber == "Senate"
-        if not is_senator and (district is None or int(district) not in districts):
-            continue
+    seen_bioguides = set()
+
+    def append_member(item: dict[str, Any], *, chamber: str, district: int | None) -> None:
         bioguide = str(item.get("bioguideId", ""))
-        if not bioguide:
-            continue
+        if not bioguide or bioguide in seen_bioguides:
+            return
+        seen_bioguides.add(bioguide)
         last, separator, first = str(item.get("name", "")).partition(",")
         display_name = f"{first.strip()} {last.strip()}" if separator else last.strip()
         party_name = str(item.get("partyName", ""))
@@ -265,9 +283,9 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
             "person_id": bioguide.lower(),
             "name": display_name,
             "party": {"Democratic": "D", "Republican": "R", "Independent": "I"}.get(party_name, party_name),
-            "chamber": "senate" if is_senator else "house",
+            "chamber": chamber,
             "state": state,
-            "district": None if is_senator else int(district),
+            "district": district,
             "photo_url": item.get("depiction", {}).get("imageUrl"),
             "bioguide_id": bioguide,
             "profile_available": False,
@@ -277,10 +295,19 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
             "trades": [], "donors": [], "committees": [], "anomalies": [], "votes": [],
             "bills": [], "election_forecasts": [],
         })
+
+    for item in state_items:
+        terms = item.get("terms", {}).get("item", [])
+        chamber = terms[-1].get("chamber", "") if terms else ""
+        if chamber == "Senate":
+            append_member(item, chamber="senate", district=None)
+
+    for district, item in house_items:
+        append_member(item, chamber="house", district=district)
+
     with _official_lookup_lock:
         _congress_member_cache[cache_key] = output
     return output
-
 
 def _name_similarity(a: str, b: str) -> float:
     """Case-insensitive similarity ratio between two names."""
