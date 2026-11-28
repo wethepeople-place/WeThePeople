@@ -24,6 +24,7 @@ import re
 import threading
 import time
 import requests
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta, datetime, timezone
 from difflib import SequenceMatcher
@@ -63,6 +64,7 @@ _congress_member_cache: TTLCache = TTLCache(maxsize=100, ttl=3600)
 _official_lookup_lock = threading.Lock()
 
 _HOUSE_ZIP_URL = "https://ziplook.house.gov/htbin/findrep_house"
+_HOUSE_CLERK_MEMBERS_URL = "https://clerk.house.gov/xml/lists/MemberData.xml"
 _CONGRESS_API_URL = "https://api.congress.gov/v3"
 _CENSUS_RELATIONSHIP_BASE = "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld"
 
@@ -222,12 +224,62 @@ def _current_congress_number(today: date | None = None) -> int:
     return 119 + max(0, (year - 2025) // 2)
 
 
+def _house_clerk_members(state: str, districts: set[int]) -> list[dict[str, Any]]:
+    """Resolve current House identities from the official Clerk roster."""
+    if not districts:
+        return []
+    try:
+        response = requests.get(_HOUSE_CLERK_MEMBERS_URL, timeout=10)
+        response.raise_for_status()
+        root = ET.fromstring(response.content)
+    except Exception as exc:
+        log.warning("House Clerk member roster lookup failed for %s: %s", state, exc)
+        return []
+
+    output = []
+    targets = {f"{state.upper()}{district:02d}" for district in districts}
+    for member in root.findall(".//member"):
+        state_district = (member.findtext("statedistrict") or "").strip().upper()
+        if state_district not in targets:
+            continue
+        info = member.find("member-info")
+        if info is None:
+            continue
+        bioguide = (info.findtext("bioguideID") or "").strip()
+        if not bioguide:
+            continue
+        district = int(state_district[-2:])
+        display_name = (
+            (info.findtext("official-name") or "").strip()
+            or (info.findtext("namelist") or "").strip()
+        )
+        party = (info.findtext("party") or "").strip()
+        output.append({
+            "person_id": bioguide.lower(),
+            "name": display_name,
+            "party": party,
+            "chamber": "house",
+            "state": state.upper(),
+            "district": district,
+            "photo_url": f"https://bioguide.congress.gov/bioguide/photo/{bioguide[0]}/{bioguide}.jpg",
+            "bioguide_id": bioguide,
+            "profile_available": False,
+            "official_url": f"https://www.congress.gov/member/{bioguide}",
+            "source": {"publisher": "Office of the Clerk, U.S. House", "url": _HOUSE_CLERK_MEMBERS_URL},
+            "red_flags": {"anomaly_count": 0, "late_disclosures": 0, "committee_stock_overlaps": 0, "top_anomaly": None},
+            "trades": [], "donors": [], "committees": [], "anomalies": [], "votes": [],
+            "bills": [], "election_forecasts": [],
+        })
+    return output
+
+
 def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, Any]]:
     """Fetch current senators and resolved House members from Congress.gov."""
+    clerk_house_members = _house_clerk_members(state, districts)
     api_key = os.getenv("API_KEY_CONGRESS") or os.getenv("CONGRESS_API_KEY", "")
     if not api_key:
-        log.warning("Congress.gov member fallback is unavailable: API key is missing")
-        return []
+        log.warning("Congress.gov member enrichment is unavailable: API key is missing")
+        return clerk_house_members
     congress = _current_congress_number()
     cache_key = (congress, state, tuple(sorted(districts)))
     with _official_lookup_lock:
@@ -270,10 +322,10 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
             ]
     except Exception as exc:
         log.warning("Congress.gov current-member lookup failed for %s: %s", state, exc)
-        return []
+        return clerk_house_members
 
-    output = []
-    seen_bioguides = set()
+    output = list(clerk_house_members)
+    seen_bioguides = {member["bioguide_id"] for member in output}
 
     def append_member(item: dict[str, Any], *, chamber: str, district: int | None) -> None:
         bioguide = str(item.get("bioguideId", ""))
