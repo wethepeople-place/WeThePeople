@@ -65,6 +65,8 @@ def test_live_congress_members_returns_senators_and_resolved_house_member(monkey
         }
 
     def get(url, **kwargs):
+        assert kwargs["params"]["api_key"] == "test-key"
+        assert "headers" not in kwargs
         if url.endswith("/member/MD"):
             return Response([
                 member("V000128", "Van Hollen, Chris", "Senate"),
