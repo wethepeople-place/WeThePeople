@@ -7,9 +7,9 @@ import { getApiBaseUrl } from '../api/client';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import BillPipeline from '../components/BillPipeline';
 
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 // Types
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 
 interface BillEntry {
   bill_id: string;
@@ -38,13 +38,15 @@ interface BillsResponse {
   limit: number;
   offset: number;
   bills: BillEntry[];
+  pipeline_total: number;
+  status_counts: Record<string, number>;
   source: string;
   dataset_updated_at: string | null;
 }
 
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 // Constants
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 
 const STATUS_OPTIONS = [
   { key: 'all', label: 'All Statuses' },
@@ -53,6 +55,7 @@ const STATUS_OPTIONS = [
   { key: 'in_committee', label: 'In Committee' },
   { key: 'passed_one', label: 'Passed One Chamber' },
   { key: 'passed_both', label: 'Passed Both' },
+  { key: 'president', label: 'At President' },
   { key: 'became_law', label: 'Became Law' },
   { key: 'vetoed', label: 'Vetoed' },
 ];
@@ -63,33 +66,35 @@ const CHAMBER_OPTIONS = [
   { key: 'senate', label: 'Senate' },
 ];
 
-// 5-stage pipeline matching v2 design handoff Section 12
-const STAGES = ['Introduced', 'In Committee', 'Passed Committee', 'Passed One Chamber', 'Signed into Law'] as const;
+// Card progress uses the same lifecycle represented by the aggregate pipeline.
+const CARD_STAGES = ['Introduced', 'Committee', 'Passed One Chamber', 'Passed Both Chambers', 'President', 'Law'] as const;
 
 // Hex fallbacks kept for `${hex}12` / `${hex}18` opacity suffixes (CSS vars don't
 // support alpha append).
-const STAGE_COLORS: Array<{ token: string; hex: string }> = [
+const CARD_STAGE_COLORS: Array<{ token: string; hex: string }> = [
   { token: 'var(--color-text-3)', hex: '#6E7A85' }, // 0: Introduced
   { token: 'var(--color-dem)',    hex: '#4A7FDE' }, // 1: In Committee
-  { token: 'var(--color-accent)', hex: '#C5A028' }, // 2: Passed Committee
-  { token: 'var(--color-green)',  hex: '#3DB87A' }, // 3: Passed One Chamber
-  { token: '#10B981',             hex: '#10B981' }, // 4: Signed into Law
+  { token: 'var(--color-accent)', hex: '#C5A028' }, // 2: Passed One Chamber
+  { token: '#8B5CF6',             hex: '#8B5CF6' }, // 3: Passed Both Chambers
+  { token: '#EC4899',             hex: '#EC4899' }, // 4: President
+  { token: '#10B981',             hex: '#10B981' }, // 5: Law
 ];
 
-// Map status_bucket → stage index (1-based progress, matches HTML prototype)
+// Map status_bucket  stage index (1-based progress, matches HTML prototype)
 const STATUS_TO_PROGRESS: Record<string, number> = {
   introduced: 1,
-  in_committee: 2,
-  passed_one: 4,
-  passed_house: 4,
-  passed_senate: 4,
-  passed_committee: 3,
-  passed_both: 4,
-  enacted: 5,
-  became_law: 5,
-  signed: 5,
-  vetoed: 2,  // stalled at committee / presidential veto stage
   failed: 1,
+  in_committee: 2,
+  passed_committee: 2,
+  passed_one: 3,
+  passed_house: 3,
+  passed_senate: 3,
+  passed_both: 4,
+  president: 5,
+  vetoed: 5,
+  enacted: 6,
+  became_law: 6,
+  signed: 6,
 };
 
 const STATUS_LABELS: Record<string, string> = {
@@ -101,6 +106,7 @@ const STATUS_LABELS: Record<string, string> = {
   passed_senate: 'Passed Senate',
   passed_committee: 'Passed Committee',
   passed_both: 'Passed Both Chambers',
+  president: 'At President',
   enacted: 'Signed into Law',
   became_law: 'Signed into Law',
   signed: 'Signed into Law',
@@ -116,9 +122,9 @@ const PARTY_HEX: Record<string, string> = {
 
 const PAGE_SIZE = 20;
 
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 // Helpers
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 
 function normalizeStatus(status: string | null | undefined): string {
   return (status || 'unclassified').toLowerCase().replace(/\s+/g, '_');
@@ -140,13 +146,15 @@ function partyHex(party: string | null): string {
   return PARTY_HEX[(party || '').charAt(0).toUpperCase()] || '#6E7A85';
 }
 
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 // Page
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
 
 export default function LegislationTrackerPage() {
   const [bills, setBills] = useState<BillEntry[]>([]);
   const [total, setTotal] = useState(0);
+  const [pipelineTotal, setPipelineTotal] = useState(0);
+  const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [datasetUpdatedAt, setDatasetUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +181,7 @@ export default function LegislationTrackerPage() {
     setBills([]);
   }, [debouncedSearch, statusFilter, chamberFilter]);
 
-  // Fetch bills with cancellation so rapid filter changes don't race —
+  // Fetch bills with cancellation so rapid filter changes don't race -
   // the most recent fetch always wins, earlier ones are aborted.
   const fetchBills = useCallback(
     async (currentOffset: number, signal: AbortSignal) => {
@@ -198,6 +206,8 @@ export default function LegislationTrackerPage() {
           setBills((prev) => [...prev, ...(data.bills || [])]);
         }
         setTotal(data.total || 0);
+        setPipelineTotal(data.pipeline_total || 0);
+        setStatusCounts(data.status_counts || {});
         setDatasetUpdatedAt(data.dataset_updated_at || null);
       } catch (err: unknown) {
         if ((err as { name?: string })?.name === 'AbortError') return;
@@ -229,27 +239,10 @@ export default function LegislationTrackerPage() {
     return Array.from(map.values()).sort();
   }, [bills]);
 
-  // Pipeline stage key → status_bucket mapping for client-side filtering
-  const pipelineStageToBuckets: Record<string, string[]> = {
-    unclassified: ['unclassified'],
-    introduced: ['introduced'],
-    in_committee: ['in_committee'],
-    passed_one: ['passed_one', 'passed_house', 'passed_senate'],
-    passed_both: ['passed_both'],
-    president: ['vetoed'],
-    became_law: ['enacted', 'became_law', 'signed'],
-  };
-
-  // Filtered bills (client-side pipeline + sponsor filters on top of server-side filters)
+  // Pipeline stages filter on the server. Sponsor filtering remains local to
+  // the loaded page until the API exposes a sponsor query parameter.
   const filteredBills = useMemo(() => {
     let result = bills;
-    if (pipelineStage) {
-      const allowed = pipelineStageToBuckets[pipelineStage] || [];
-      result = result.filter((b) => {
-        const bucket = normalizeStatus(b.status_bucket);
-        return allowed.includes(bucket);
-      });
-    }
     if (sponsorFilter) {
       result = result.filter((b) => {
         const primary = b.sponsors?.find((s) => s.role === 'sponsor') || b.sponsors?.[0];
@@ -257,7 +250,7 @@ export default function LegislationTrackerPage() {
       });
     }
     return result;
-  }, [bills, pipelineStage, sponsorFilter]);
+  }, [bills, sponsorFilter]);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text-1)' }}>
@@ -316,11 +309,11 @@ export default function LegislationTrackerPage() {
               margin: 0,
             }}
           >
-            Bills and resolutions moving through Congress — filter by status, chamber, sponsor, or search by
+            Bills and resolutions moving through Congress - filter by status, chamber, sponsor, or search by
             keyword.
           </p>
           <p style={{ fontFamily: "'Inter', sans-serif", fontSize: 12, color: 'var(--color-text-3)', margin: '8px 0 0' }}>
-            Source: Congress.gov API{datasetUpdatedAt ? ` · Retrieved ${formatDate(datasetUpdatedAt)}` : ' · Full synchronization pending'}
+            Source: Congress.gov API{datasetUpdatedAt ? ` � Retrieved ${formatDate(datasetUpdatedAt)}` : ' � Full synchronization pending'}
           </p>
         </motion.div>
 
@@ -427,7 +420,12 @@ export default function LegislationTrackerPage() {
                     return (
                       <button
                         key={opt.key}
-                        onClick={() => { setStatusFilter(opt.key); setPipelineStage(''); }}
+                        onClick={() => {
+                          setStatusFilter(opt.key);
+                          setPipelineStage(
+                            opt.key === 'all' ? '' : opt.key === 'vetoed' ? 'president' : opt.key,
+                          );
+                        }}
                         style={{
                           padding: '6px 12px',
                           borderRadius: 999,
@@ -496,7 +494,7 @@ export default function LegislationTrackerPage() {
         </motion.div>
 
         {/* Bill Pipeline (existing click-to-filter visualization, preserved) */}
-        {bills.length > 0 && (
+        {pipelineTotal > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -504,8 +502,12 @@ export default function LegislationTrackerPage() {
             style={{ marginBottom: 20 }}
           >
             <BillPipeline
-              bills={bills}
-              onStageClick={(stage) => { setPipelineStage(stage); setStatusFilter('all'); }}
+              statusCounts={statusCounts}
+              total={pipelineTotal}
+              onStageClick={(stage) => {
+                setPipelineStage(stage);
+                setStatusFilter(stage || 'all');
+              }}
               activeStage={pipelineStage}
             />
           </motion.div>
@@ -789,7 +791,7 @@ export default function LegislationTrackerPage() {
                 e.currentTarget.style.color = 'var(--color-text-2)';
               }}
             >
-              {loading ? 'Loading…' : `Show More (${bills.length} of ${total.toLocaleString()})`}
+              {loading ? 'Loading.' : `Show More (${bills.length} of ${total.toLocaleString()})`}
             </button>
           </div>
         )}
@@ -817,7 +819,7 @@ export default function LegislationTrackerPage() {
             onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-text-1)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
           >
-            ← Politics Dashboard
+             Politics Dashboard
           </Link>
           <span
             style={{
@@ -836,16 +838,16 @@ export default function LegislationTrackerPage() {
   );
 }
 
-// ─────────────────────────────────────────────────────────────────────
-// Legislation Card (with 5-dot vertical pipeline indicator)
-// ─────────────────────────────────────────────────────────────────────
+// ���������������������������������������������������������������������
+// Legislation Card (aligned with the aggregate lifecycle pipeline)
+// ���������������������������������������������������������������������
 
 function LegislationCard({ bill }: { bill: BillEntry }) {
-  const progress = progressFromStatus(bill.status_bucket); // 1-5
-  const stageIdx = Math.max(0, Math.min(4, progress - 1));
-  const stage = STAGE_COLORS[stageIdx];
+  const progress = progressFromStatus(bill.status_bucket); // 0-6
+  const stageIdx = Math.max(0, Math.min(CARD_STAGES.length - 1, progress - 1));
+  const stage = CARD_STAGE_COLORS[stageIdx];
   const primarySponsor = bill.sponsors?.find((s) => s.role === 'sponsor') || bill.sponsors?.[0];
-  const statusLabel = STATUS_LABELS[normalizeStatus(bill.status_bucket)] || STAGES[stageIdx];
+  const statusLabel = STATUS_LABELS[normalizeStatus(bill.status_bucket)] || CARD_STAGES[stageIdx];
 
   return (
     <Link
@@ -869,7 +871,7 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16 }}>
-          {/* 5-dot vertical pipeline indicator */}
+          {/* Lifecycle progress indicator */}
           <div
             style={{
               display: 'flex',
@@ -879,9 +881,9 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
               flexShrink: 0,
               paddingTop: 4,
             }}
-            aria-label={`Pipeline stage ${progress} of 5: ${statusLabel}`}
+            aria-label={`Pipeline stage ${progress} of ${CARD_STAGES.length}: ${statusLabel}`}
           >
-            {STAGES.map((_, i) => (
+            {CARD_STAGES.map((_, i) => (
               <div
                 key={i}
                 style={{
@@ -890,7 +892,7 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
                   borderRadius: '50%',
                   background:
                     i < progress
-                      ? STAGE_COLORS[Math.min(i, STAGE_COLORS.length - 1)].token
+                      ? CARD_STAGE_COLORS[Math.min(i, CARD_STAGE_COLORS.length - 1)].token
                       : 'var(--color-surface-2)',
                 }}
               />
@@ -1053,7 +1055,7 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
                 marginBottom: 4,
               }}
             >
-              Stage {progress}/5
+              Stage {progress}/{CARD_STAGES.length}
             </div>
             <div
               style={{
@@ -1081,3 +1083,4 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
     </Link>
   );
 }
+
