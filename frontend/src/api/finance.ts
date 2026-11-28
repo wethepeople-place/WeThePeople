@@ -27,6 +27,11 @@ export interface InstitutionListItem {
   logo_url: string | null;
   filing_count: number;
   complaint_count: number;
+  lobbying_count: number;
+  contract_count: number;
+  enforcement_count: number;
+  donation_count: number;
+  insider_trade_count: number;
 }
 
 interface InstitutionListResponse {
