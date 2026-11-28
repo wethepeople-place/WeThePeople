@@ -24,6 +24,15 @@ LDA_BASE = "https://lda.gov/api/v1/filings/"
 POLITE_DELAY = 4.1
 
 
+def lda_request_headers() -> Dict[str, str]:
+    """Return LDA request headers, adding token auth when configured."""
+    headers = {"Accept": "application/json"}
+    api_key = os.getenv("LDA_API_KEY", "").strip()
+    if api_key:
+        headers["Authorization"] = f"Token {api_key}"
+    return headers
+
+
 def _compute_hash(*parts: str) -> str:
     """MD5 hash for deduplication."""
     raw = "|".join(str(p) for p in parts)
@@ -83,14 +92,14 @@ def fetch_lobbying_filings(
                     resp = requests.get(
                         page_url,
                         params=params,
-                        headers={"Accept": "application/json"},
+                        headers=lda_request_headers(),
                         timeout=30,
                     )
                 else:
                     # Subsequent pages use the full next URL
                     resp = requests.get(
                         page_url,
-                        headers={"Accept": "application/json"},
+                        headers=lda_request_headers(),
                         timeout=30,
                     )
                 resp.raise_for_status()
