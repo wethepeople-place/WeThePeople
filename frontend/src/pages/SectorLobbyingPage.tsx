@@ -32,6 +32,12 @@ interface LobbyingFiling {
   ai_summary?: string;
 }
 
+interface LobbyingSummary {
+  total_filings: number;
+  total_spend: number;
+  entity_count: number;
+}
+
 interface IssueBreakdown {
   issue: string;
   totalIncome: number;
@@ -87,6 +93,7 @@ export default function SectorLobbyingPage() {
   const EntityWord = config.entityKey === 'institutions' ? 'Institutions' : config.entityKey === 'organizations' ? 'Organizations' : 'Companies';
 
   const [allFilings, setAllFilings] = useState<LobbyingFiling[]>([]);
+  const [summary, setSummary] = useState<LobbyingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -103,9 +110,22 @@ export default function SectorLobbyingPage() {
       }
 
       try {
-        const data = await fetchJSON<{ filings: LobbyingFiling[] }>(endpoint);
+        const data = await fetchJSON<{
+          filings: LobbyingFiling[];
+          total?: number;
+          summary?: LobbyingSummary;
+        }>(endpoint);
         if (cancelled) return;
-        setAllFilings(data.filings || []);
+        const filings = data.filings || [];
+        setAllFilings(filings);
+        setSummary(data.summary || {
+          total_filings: data.total ?? filings.length,
+          total_spend: filings.reduce(
+            (sum, filing) => sum + ((filing.expenses || 0) > 0 ? (filing.expenses || 0) : (filing.income || 0)),
+            0,
+          ),
+          entity_count: new Set(filings.map((filing) => filing.entity_id)).size,
+        });
       } catch (e: unknown) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load lobbying data');
       } finally {
@@ -116,6 +136,7 @@ export default function SectorLobbyingPage() {
     setLoading(true);
     setError(null);
     setAllFilings([]);
+    setSummary(null);
     setExpandedId(null);
     loadData();
     return () => { cancelled = true; };
@@ -127,7 +148,7 @@ export default function SectorLobbyingPage() {
 
     for (const filing of allFilings) {
       if (!filing.lobbying_issues) continue;
-      const income = filing.income || 0;
+      const income = (filing.expenses || 0) > 0 ? (filing.expenses || 0) : (filing.income || 0);
 
       const issues = filing.lobbying_issues
         .split(/[;,]/)
@@ -170,10 +191,14 @@ export default function SectorLobbyingPage() {
   }, [allFilings]);
 
   // Top-level stats
-  const totalIncome = allFilings.reduce((sum, f) => sum + (f.income || 0), 0);
-  const totalFilings = allFilings.length;
-  const uniqueCompanies = new Set(allFilings.map((f) => f.entity_id)).size;
-  const hasFilings = allFilings.length > 0;
+  const loadedSpend = allFilings.reduce(
+    (sum, filing) => sum + ((filing.expenses || 0) > 0 ? (filing.expenses || 0) : (filing.income || 0)),
+    0,
+  );
+  const totalSpend = summary?.total_spend ?? loadedSpend;
+  const totalFilings = summary?.total_filings ?? allFilings.length;
+  const uniqueCompanies = summary?.entity_count ?? new Set(allFilings.map((f) => f.entity_id)).size;
+  const hasFilings = totalFilings > 0;
   const maxIncome = issueBreakdown.length > 0 ? issueBreakdown[0].totalIncome : 0;
 
   const csvExport = (
@@ -265,10 +290,10 @@ export default function SectorLobbyingPage() {
           >
             <motion.div variants={itemVariants} style={statCard}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <span style={statLabel}>Total Lobbying Income</span>
+                <span style={statLabel}>Total Lobbying Spending</span>
                 <TrendingUp size={16} color="var(--color-text-3)" />
               </div>
-              <span style={{ ...statNumber, color: config.accent }}>{fmtDollar(totalIncome)}</span>
+              <span style={{ ...statNumber, color: config.accent }}>{fmtDollar(totalSpend)}</span>
             </motion.div>
             <motion.div variants={itemVariants} style={statCard}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -325,7 +350,7 @@ export default function SectorLobbyingPage() {
                 Spending by <span style={{ color: config.accent, fontStyle: 'italic' }}>issue area</span>
               </h2>
               <p style={sectionSubtitle}>
-                Top 25 lobbying issue categories ranked by total reported income.
+                Top 25 lobbying issue categories among the {fmtNum(allFilings.length)} most recent filings.
               </p>
             </motion.div>
 
