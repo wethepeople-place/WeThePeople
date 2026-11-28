@@ -17,4 +17,14 @@ describe('SectorHeader mobile containment', () => {
     expect(tabRow?.className).toContain('overflow-x-auto');
     expect(tabRow?.className).not.toContain('shrink-0');
   });
+
+  it('links the Sectors tab to the sector directory', () => {
+    const { getAllByRole } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
+    const sectorLinks = getAllByRole('link', { name: 'Sectors' });
+
+    expect(sectorLinks.length).toBeGreaterThan(0);
+    sectorLinks.forEach((link) => {
+      expect(link.getAttribute('href')).toBe('/sectors');
+    });
+  });
 });

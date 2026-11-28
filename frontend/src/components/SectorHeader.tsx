@@ -310,7 +310,7 @@ function SectorHeader({
 // ── Pre-configured sector headers (NavLink arrays preserved verbatim) ──
 
 const POLITICS_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/politics' },
   { label: 'People', to: '/politics/people' },
   { label: 'Legislation', to: '/politics/legislation' },
@@ -323,7 +323,7 @@ const POLITICS_LINKS: NavLink[] = [
 ];
 
 const FINANCE_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/finance' },
   { label: 'Institutions', to: '/finance/institutions' },
   { label: 'Lobbying', to: '/finance/lobbying' },
@@ -334,7 +334,7 @@ const FINANCE_LINKS: NavLink[] = [
 ];
 
 const HEALTH_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/health' },
   { label: 'Companies', to: '/health/companies' },
   { label: 'Lobbying', to: '/health/lobbying' },
@@ -345,7 +345,7 @@ const HEALTH_LINKS: NavLink[] = [
 ];
 
 const TECH_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/technology' },
   { label: 'Companies', to: '/technology/companies' },
   // Patents moved to WTP Research
@@ -372,7 +372,7 @@ export function TechSectorHeader() {
 }
 
 const ENERGY_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/energy' },
   { label: 'Companies', to: '/energy/companies' },
   { label: 'Lobbying', to: '/energy/lobbying' },
@@ -386,7 +386,7 @@ export function EnergySectorHeader() {
 }
 
 const TRANSPORTATION_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/transportation' },
   { label: 'Companies', to: '/transportation/companies' },
   { label: 'Lobbying', to: '/transportation/lobbying' },
@@ -400,7 +400,7 @@ export function TransportationSectorHeader() {
 }
 
 const DEFENSE_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/defense' },
   { label: 'Companies', to: '/defense/companies' },
   { label: 'Lobbying', to: '/defense/lobbying' },
@@ -414,7 +414,7 @@ export function DefenseSectorHeader() {
 }
 
 const CHEMICALS_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/chemicals' },
   { label: 'Companies', to: '/chemicals/companies' },
   { label: 'Lobbying', to: '/chemicals/lobbying' },
@@ -428,7 +428,7 @@ export function ChemicalsSectorHeader() {
 }
 
 const AGRICULTURE_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/agriculture' },
   { label: 'Companies', to: '/agriculture/companies' },
   { label: 'Lobbying', to: '/agriculture/lobbying' },
@@ -442,7 +442,7 @@ export function AgricultureSectorHeader() {
 }
 
 const TELECOM_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/telecom' },
   { label: 'Companies', to: '/telecom/companies' },
   { label: 'Lobbying', to: '/telecom/lobbying' },
@@ -456,7 +456,7 @@ export function TelecomSectorHeader() {
 }
 
 const EDUCATION_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/education' },
   { label: 'Companies', to: '/education/companies' },
   { label: 'Lobbying', to: '/education/lobbying' },
@@ -470,7 +470,7 @@ export function EducationSectorHeader() {
 }
 
 const CIVIC_LINKS: NavLink[] = [
-  { label: 'Sectors', to: '/' },
+  { label: 'Sectors', to: '/sectors' },
   { label: 'Agenda', to: '/agenda' },
   { label: 'Promises', to: '/civic/promises' },
   { label: 'Proposals', to: '/civic/proposals' },

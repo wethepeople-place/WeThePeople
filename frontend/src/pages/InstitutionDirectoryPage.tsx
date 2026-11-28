@@ -20,6 +20,10 @@ const SECTOR_COLORS: Record<string, string> = {
   insurance: '#FBBF24',
   fintech: '#34D399',
   central_bank: '#F87171',
+  exchange: '#22D3EE',
+  payments: '#A3E635',
+  gse: '#FB7185',
+  mortgage: '#F97316',
 };
 
 const SECTOR_LABELS: Record<string, string> = {
@@ -28,6 +32,10 @@ const SECTOR_LABELS: Record<string, string> = {
   insurance: 'INSURANCE',
   fintech: 'FINTECH',
   central_bank: 'CENTRAL BANK',
+  exchange: 'EXCHANGE',
+  payments: 'PAYMENTS',
+  gse: 'GOVERNMENT-SPONSORED',
+  mortgage: 'MORTGAGE',
 };
 
 function sectorColor(type: string): string {
@@ -150,15 +158,15 @@ function InstitutionCard({
             {/* Stats footer */}
             <div className="grid grid-cols-2 gap-4 border-t border-white/10 pt-4">
               <div>
-                <p className="font-mono text-xs text-white/40 mb-1">FILINGS</p>
+                <p className="font-mono text-xs text-white/40 mb-1">CONTRACTS</p>
                 <p className="font-mono text-lg text-white">
-                  {inst.filing_count.toLocaleString()}
+                  {inst.contract_count.toLocaleString()}
                 </p>
               </div>
               <div>
-                <p className="font-mono text-xs text-white/40 mb-1">COMPLAINTS</p>
+                <p className="font-mono text-xs text-white/40 mb-1">ENFORCEMENT</p>
                 <p className="font-mono text-lg text-[#FF3366]">
-                  {inst.complaint_count.toLocaleString()}
+                  {inst.enforcement_count.toLocaleString()}
                 </p>
               </div>
             </div>
@@ -215,7 +223,23 @@ export default function InstitutionDirectoryPage() {
     return list;
   }, [allInstitutions, sectorFilter, search]);
 
-  const sectors = ['bank', 'investment', 'insurance', 'fintech', 'central_bank'];
+  const sectorOrder = [
+    'bank',
+    'investment',
+    'insurance',
+    'fintech',
+    'central_bank',
+    'exchange',
+    'payments',
+    'gse',
+    'mortgage',
+  ];
+  const sectors = [
+    ...sectorOrder.filter((sector) => sectorCounts[sector]),
+    ...Object.keys(sectorCounts)
+      .filter((sector) => !sectorOrder.includes(sector))
+      .sort(),
+  ];
 
   return (
     <div className="min-h-screen">

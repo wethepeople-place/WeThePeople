@@ -29,6 +29,7 @@ import CivicJourneyNav from "./components/CivicJourneyNav";
 
 // ── Lazy-loaded pages ──
 
+const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
 const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
@@ -226,6 +227,7 @@ const App: React.FC = () => (
           {/* The video feed is the primary public entry point. Keep /videos
               canonical so video scroll/navigation always produces one URL. */}
           <Route path="/" element={<Navigate to="/videos" replace />} />
+          <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/issues/:slug" element={<IssueDetailPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
