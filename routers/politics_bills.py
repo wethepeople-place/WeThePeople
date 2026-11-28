@@ -1,5 +1,5 @@
 """
-Politics sub-router — Bill-related endpoints (bill list, bill detail, bill
+Politics sub-router - Bill-related endpoints (bill list, bill detail, bill
 timeline, enrichment stats).
 """
 
@@ -7,7 +7,7 @@ import json
 import re
 import threading
 from fastapi import APIRouter, Query, HTTPException
-from sqlalchemy import func, desc
+from sqlalchemy import func, desc, or_
 from typing import Optional, Dict, Any
 
 from utils.sanitize import escape_like
@@ -72,7 +72,7 @@ def _spawn_background_bill_summary(bill_id: str) -> None:
     ).start()
 
 
-# ── Helpers ──
+# �� Helpers ��
 
 def _ordinal(n: int) -> str:
     """Return ordinal suffix for an integer (1st, 2nd, 3rd, 4th, ...)."""
@@ -96,7 +96,49 @@ def _bill_type_label(bill_type: str) -> str:
     return labels.get(bill_type, bill_type)
 
 
-# ── Bills ──
+# �� Bills ��
+
+_STATUS_FILTERS = {
+    "introduced": ["introduced", "failed"],
+    "in_committee": ["in_committee", "passed_committee"],
+    "passed_one": ["passed_one", "passed_house", "passed_senate"],
+    "passed_both": ["passed_both"],
+    "president": ["president", "vetoed"],
+    "became_law": ["enacted", "became_law", "signed"],
+    "vetoed": ["vetoed"],
+}
+_KNOWN_STATUS_BUCKETS = sorted({
+    bucket for buckets in _STATUS_FILTERS.values() for bucket in buckets
+})
+
+
+def _apply_bill_filters(query, *, status=None, chamber=None, q=None):
+    """Apply bill-list filters to an arbitrary SQLAlchemy query."""
+    if status:
+        normalized_status = status.lower()
+        if normalized_status == "unclassified":
+            query = query.filter(or_(
+                Bill.status_bucket.is_(None),
+                func.lower(Bill.status_bucket).notin_(_KNOWN_STATUS_BUCKETS),
+            ))
+        else:
+            allowed = _STATUS_FILTERS.get(normalized_status)
+            if allowed:
+                query = query.filter(func.lower(Bill.status_bucket).in_(allowed))
+            else:
+                query = query.filter(func.lower(Bill.status_bucket) == normalized_status)
+
+    if chamber:
+        normalized_chamber = chamber.lower()
+        if normalized_chamber == "house":
+            query = query.filter(Bill.bill_type.in_(["hr", "hres", "hjres", "hconres"]))
+        elif normalized_chamber == "senate":
+            query = query.filter(Bill.bill_type.in_(["s", "sres", "sjres", "sconres"]))
+
+    if q:
+        query = query.filter(Bill.title.ilike(f"%{escape_like(q)}%", escape="\\"))
+    return query
+
 
 @router.get("/bills", response_model=BillsListResponse)
 def list_bills(
@@ -109,38 +151,25 @@ def list_bills(
     """List bills with optional filters for status, chamber, and keyword search."""
     db = SessionLocal()
     try:
-        base = db.query(Bill)
+        # Aggregate the complete chamber/search result set. The selected
+        # status filters the list below, but not these pipeline totals.
+        pipeline_query = _apply_bill_filters(
+            db.query(Bill.status_bucket, func.count(Bill.bill_id)),
+            chamber=chamber,
+            q=q,
+        )
+        status_counts: Dict[str, int] = {}
+        for raw_status, count in pipeline_query.group_by(Bill.status_bucket).all():
+            key = (raw_status or "unclassified").strip().lower().replace(" ", "_")
+            status_counts[key] = status_counts.get(key, 0) + int(count or 0)
+        pipeline_total = sum(status_counts.values())
 
-        # Status filter — match status_bucket
-        if status:
-            if status.lower() == "unclassified":
-                base = base.filter(Bill.status_bucket.is_(None))
-            # Map friendly names to possible status_bucket values
-            STATUS_MAP = {} if status.lower() == "unclassified" else {
-                "introduced": ["introduced"],
-                "in_committee": ["in_committee"],
-                "passed_one": ["passed_one", "passed_house", "passed_senate"],
-                "passed_both": ["passed_both"],
-                "became_law": ["enacted", "became_law", "signed"],
-                "vetoed": ["vetoed"],
-            }
-            allowed = STATUS_MAP.get(status.lower())
-            if allowed:
-                base = base.filter(Bill.status_bucket.in_(allowed))
-            elif status.lower() != "unclassified":
-                base = base.filter(func.lower(Bill.status_bucket) == status.lower())
-
-        # Chamber filter — bill_type prefix
-        if chamber:
-            ch = chamber.lower()
-            if ch == "house":
-                base = base.filter(Bill.bill_type.in_(["hr", "hres", "hjres", "hconres"]))
-            elif ch == "senate":
-                base = base.filter(Bill.bill_type.in_(["s", "sres", "sjres", "sconres"]))
-
-        # Keyword search on title
-        if q:
-            base = base.filter(Bill.title.ilike(f"%{escape_like(q)}%", escape="\\"))
+        base = _apply_bill_filters(
+            db.query(Bill),
+            status=status,
+            chamber=chamber,
+            q=q,
+        )
 
         total = base.with_entities(func.count(Bill.bill_id)).scalar() or 0
 
@@ -199,6 +228,8 @@ def list_bills(
             "limit": limit,
             "offset": offset,
             "bills": bills_out,
+            "pipeline_total": pipeline_total,
+            "status_counts": status_counts,
             "source": "Congress.gov API",
             "dataset_updated_at": max(retrieved_values) if retrieved_values else None,
         }
@@ -293,7 +324,7 @@ def _bill_summary_with_fallback(bill: Bill, db_session=None) -> Optional[str]:
         logger.debug("bill_ai_summary cache read failed: %s", e)
 
     # 3. Fire-and-forget background generation so the next request
-    #    sees a cache hit. Uses a fresh DB session — the request's
+    #    sees a cache hit. Uses a fresh DB session - the request's
     #    session may be closed by the time the thread runs. Single
     #    in-flight per bill_id (no thundering-herd) is enforced by
     #    the module-level set below.
@@ -485,3 +516,4 @@ def get_bill_timeline(bill_id: str):
         }
     finally:
         db.close()
+
