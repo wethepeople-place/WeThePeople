@@ -223,7 +223,7 @@ class StoryItem(BaseModel):
     verification_tier: Optional[str] = None
     verification_data: Optional[dict] = None
     status: Optional[str] = None
-    ai_generated: Optional[str] = None  # e.g. "opus", "algorithmic", "claude" — NOT a bool
+    ai_generated: Optional[str] = None  # e.g. "opus", "algorithmic", "claude" - NOT a bool
     data_date_range: Optional[str] = None
     data_freshness_at: Optional[str] = None
     correction_history: Optional[list] = None
@@ -265,6 +265,8 @@ class BillsListResponse(BaseModel):
     limit: int
     offset: int
     bills: List[BillListItem]
+    pipeline_total: int = 0
+    status_counts: Dict[str, int] = Field(default_factory=dict)
     source: str = "Congress.gov API"
     dataset_updated_at: Optional[str] = None
 
@@ -598,3 +600,4 @@ class VideoSharePreview(BaseModel):
     description: str
     image_url: Optional[str] = None
     source: IssueSource
+
