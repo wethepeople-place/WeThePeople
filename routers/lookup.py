@@ -1,20 +1,20 @@
 """
-Zip Code Lookup — Rich representative profiles by zip code.
+Zip Code Lookup - Rich representative profiles by zip code.
 
 GET /lookup/{zip_code}
-  Maps zip → district via:
-    1. data/zip_district_overrides.json — local override file for ZIPs
+  Maps zip  district via:
+    1. data/zip_district_overrides.json - local override file for ZIPs
        where whoismyrepresentative.com returns stale data (pre-2022
        redistricting, retired reps). Hand-curated; authoritative.
-    2. whoismyrepresentative.com — public lookup, but its dataset is
+    2. whoismyrepresentative.com - public lookup, but its dataset is
        often years stale. We validate the returned name against
        TrackedMember; if no current member matches, we fall back.
-    3. All active state members — graceful fallback so the user always
+    3. All active state members - graceful fallback so the user always
        sees their senators even when the House district can't be
        resolved precisely.
 
   Returns trades, donors, committees, anomalies, and votes for each
-  matched member — all in batch queries.
+  matched member - all in batch queries.
 """
 
 import json
@@ -24,6 +24,7 @@ import re
 import threading
 import time
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta, datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -54,7 +55,7 @@ router = APIRouter(tags=["lookup"])
 log = logging.getLogger("lookup")
 
 
-# ── District lookup cache (zip -> results, TTL 1 hour) ──
+# �� District lookup cache (zip -> results, TTL 1 hour) ��
 _district_cache: TTLCache = TTLCache(maxsize=500, ttl=3600)
 _district_lock = threading.Lock()
 _official_district_cache: TTLCache = TTLCache(maxsize=500, ttl=3600)
@@ -63,9 +64,28 @@ _official_lookup_lock = threading.Lock()
 
 _HOUSE_ZIP_URL = "https://ziplook.house.gov/htbin/findrep_house"
 _CONGRESS_API_URL = "https://api.congress.gov/v3"
+_CENSUS_RELATIONSHIP_BASE = "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld"
+
+# USPS abbreviations to Census state FIPS codes. The Census relationship files
+# are state-scoped, which keeps the fallback response small enough for a live
+# request while still preserving ZIPs that cross congressional districts.
+_STATE_FIPS = {
+    "AL": "01", "AK": "02", "AZ": "04", "AR": "05", "CA": "06",
+    "CO": "08", "CT": "09", "DE": "10", "DC": "11", "FL": "12",
+    "GA": "13", "HI": "15", "ID": "16", "IL": "17", "IN": "18",
+    "IA": "19", "KS": "20", "KY": "21", "LA": "22", "ME": "23",
+    "MD": "24", "MA": "25", "MI": "26", "MN": "27", "MS": "28",
+    "MO": "29", "MT": "30", "NE": "31", "NV": "32", "NH": "33",
+    "NJ": "34", "NM": "35", "NY": "36", "NC": "37", "ND": "38",
+    "OH": "39", "OK": "40", "OR": "41", "PA": "42", "RI": "44",
+    "SC": "45", "SD": "46", "TN": "47", "TX": "48", "UT": "49",
+    "VT": "50", "VA": "51", "WA": "53", "WV": "54", "WI": "55",
+    "WY": "56", "AS": "60", "GU": "66", "MP": "69", "PR": "72",
+    "VI": "78",
+}
 
 
-# ── ZIP override map ──
+# �� ZIP override map ��
 # Loaded once at module import. Keys are zero-padded 5-digit ZIPs;
 # values are {"state": "MI", "district": "04"}. Used to bypass the
 # stale whoismyrepresentative.com lookup for ZIPs we know it gets
@@ -77,7 +97,7 @@ try:
     with open(_OVERRIDE_PATH, "r", encoding="utf-8") as _f:
         _zip_overrides = json.load(_f).get("overrides", {}) or {}
     _overrides_log.info(
-        "Loaded %d ZIP→district overrides from %s",
+        "Loaded %d ZIPdistrict overrides from %s",
         len(_zip_overrides), _OVERRIDE_PATH,
     )
 except FileNotFoundError:
@@ -135,6 +155,66 @@ def _official_house_districts(zip_code: str) -> list[tuple[str, int]]:
     except Exception as exc:
         log.warning("Official House ZIP lookup failed for %s: %s", zip_code, exc)
         return []
+
+
+def _census_house_districts(zip_code: str, state: str) -> list[tuple[str, int]]:
+    """Resolve a ZIP/ZCTA with the Census Bureau's 119th-CD relationship file.
+
+    Postal ZIP codes and Census ZCTAs are not identical, so this is a fallback
+    after the House's postal lookup. It is still preferable to guessing: when a
+    ZCTA crosses districts, every matching district is returned and the API
+    marks the result ambiguous.
+    """
+    fips = _STATE_FIPS.get(state.upper())
+    if not fips:
+        return []
+    url = f"{_CENSUS_RELATIONSHIP_BASE}/tab20_cd11920_zcta520_st{fips}.txt"
+    try:
+        response = requests.get(url, timeout=8)
+        response.raise_for_status()
+        districts = set()
+        for line in response.text.splitlines()[1:]:
+            fields = line.split("|")
+            if len(fields) < 9 or fields[8] != zip_code:
+                continue
+            geoid = fields[1]
+            if len(geoid) != 4 or geoid[:2] != fips:
+                continue
+            districts.add((state.upper(), int(geoid[-2:])))
+        return sorted(districts)
+    except Exception as exc:
+        log.warning("Census ZIP/ZCTA district lookup failed for %s: %s", zip_code, exc)
+        return []
+
+
+def _resolve_house_districts(zip_code: str, state: str) -> tuple[list[tuple[str, int]], dict[str, str]]:
+    """Resolve House districts through two authoritative, independent sources."""
+    # Run both lookups together. Some production networks cannot reach the
+    # House ZIP service, and a sequential fallback made users wait through
+    # both upstream timeouts before Congress.gov could resolve the member.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        house_future = executor.submit(_official_house_districts, zip_code)
+        census_future = executor.submit(_census_house_districts, zip_code, state)
+        house_districts = house_future.result()
+        census_districts = census_future.result()
+
+    if house_districts:
+        return house_districts, {
+            "publisher": "U.S. House of Representatives",
+            "url": _HOUSE_ZIP_URL,
+        }
+
+    if census_districts:
+        fips = _STATE_FIPS[state.upper()]
+        return census_districts, {
+            "publisher": "U.S. Census Bureau (119th Congress ZIP/ZCTA relationship)",
+            "url": f"{_CENSUS_RELATIONSHIP_BASE}/tab20_cd11920_zcta520_st{fips}.txt",
+        }
+
+    return [], {
+        "publisher": "U.S. House of Representatives and U.S. Census Bureau",
+        "url": _HOUSE_ZIP_URL,
+    }
 
 
 def _current_congress_number(today: date | None = None) -> int:
@@ -283,7 +363,7 @@ def _merge_official_house_member(
     return merged
 
 
-# ── Zip → State (reuse the digest fallback map) ──
+# �� Zip  State (reuse the digest fallback map) ��
 
 def _zip_to_state(zip_code: str) -> Optional[str]:
     """Resolve 5-digit zip to state code via 3-digit prefix lookup."""
@@ -296,7 +376,7 @@ def _zip_to_state(zip_code: str) -> Optional[str]:
     return None
 
 
-# ── Endpoint ──
+# �� Endpoint ��
 
 @router.get("/lookup/{zip_code}")
 def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
@@ -308,9 +388,9 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     """
     cleaned = "".join(c for c in zip_code if c.isdigit())[:5]
     if len(cleaned) < 5:
-        raise HTTPException(status_code=400, detail="Invalid zip code — must be 5 digits")
+        raise HTTPException(status_code=400, detail="Invalid zip code - must be 5 digits")
 
-    # Override file takes precedence — these ZIPs are known to return
+    # Override file takes precedence - these ZIPs are known to return
     # stale results from whoismyrepresentative.com. The override gives
     # us the post-redistricting (state, district), and we match
     # TrackedMember by (state, district) directly.
@@ -319,7 +399,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     if not state:
         raise HTTPException(status_code=404, detail=f"No state mapping found for zip code {cleaned}")
 
-    # ── 1. Find all active members for this state ──
+    # �� 1. Find all active members for this state ��
     all_state_members = (
         db.query(TrackedMember)
         .filter(TrackedMember.state == state, TrackedMember.is_active == 1)
@@ -327,9 +407,13 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         .all()
     )
 
-    # ── 1b. District-specific filtering ──
+    # �� 1b. District-specific filtering ��
     resolved_districts: set[int] = set()
     live_members: list[dict[str, Any]] = []
+    district_source = {
+        "publisher": "U.S. House of Representatives",
+        "url": _HOUSE_ZIP_URL,
+    }
     if override:
         # Override path: senators always; House rep matched by canonical
         # person_id from the override map. This bypasses
@@ -346,7 +430,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 members.append(m)
         if not any(m.chamber and m.chamber.lower() == "house" for m in members):
             # Override pointed at a person_id that isn't an active
-            # TrackedMember — likely a typo in the override file or the
+            # TrackedMember - likely a typo in the override file or the
             # rep retired. Fall back so the user still sees senators.
             log.warning(
                 "ZIP override %s -> %s/%s but no active House TrackedMember matches; falling back to state delegation",
@@ -389,7 +473,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     # to select the locally enriched House record. This also repairs stale
     # legacy-provider results without returning a whole state delegation.
     if not _has_house_member(members):
-        official_districts = _official_house_districts(cleaned)
+        official_districts, district_source = _resolve_house_districts(cleaned, state)
         resolved_districts = {
             district for district_state, district in official_districts
             if district_state == state
@@ -403,7 +487,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
 
     if not members:
         if not live_members:
-            official_districts = _official_house_districts(cleaned)
+            official_districts, district_source = _resolve_house_districts(cleaned, state)
             resolved_districts = {district for district_state, district in official_districts if district_state == state}
             live_members = _live_congress_members(state, resolved_districts)
         # A five-digit ZIP can span multiple House districts. In that case
@@ -420,7 +504,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "representative_count": len(live_members),
                 "representatives": live_members,
                 "source": {
-                    "districts": {"publisher": "U.S. House of Representatives", "url": _HOUSE_ZIP_URL},
+                    "districts": district_source,
                     "members": {"publisher": "Congress.gov", "url": f"{_CONGRESS_API_URL}/member/congress/{_current_congress_number()}/{state}"},
                 },
                 "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -436,7 +520,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     bioguide_ids = [m.bioguide_id for m in members]
     ninety_days_ago = date.today() - timedelta(days=90)
 
-    # ── 2. Batch: recent trades (last 90 days, up to 10 per member) ──
+    # �� 2. Batch: recent trades (last 90 days, up to 10 per member) ��
     all_trades = (
         db.query(CongressionalTrade)
         .filter(
@@ -452,7 +536,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         if bucket is not None and len(bucket) < 10:
             bucket.append(t)
 
-    # ── 3. Batch: top donors (top 5 by total amount per member) ──
+    # �� 3. Batch: top donors (top 5 by total amount per member) ��
     # Subquery: sum donations grouped by (person_id, entity_id, entity_type)
     donor_rows = []
     try:
@@ -490,7 +574,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "donation_count": row.donation_count,
             })
 
-    # ── 4. Batch: committee memberships ──
+    # �� 4. Batch: committee memberships ��
     memberships = []
     try:
         memberships = (
@@ -513,7 +597,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "thomas_id": membership.committee_thomas_id,
             })
 
-    # ── 5. Batch: anomalies ──
+    # �� 5. Batch: anomalies ��
     anomaly_rows = []
     try:
         anomaly_rows = (
@@ -534,8 +618,8 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         if bucket is not None:
             bucket.append(a)
 
-    # ── 6. Batch: latest recorded votes (up to 5 per member) ──
-    # Use bioguide_id for filtering — it's the canonical Congress.gov identifier
+    # �� 6. Batch: latest recorded votes (up to 5 per member) ��
+    # Use bioguide_id for filtering - it's the canonical Congress.gov identifier
     # and more reliably populated than person_id on MemberVote rows.
     bioguide_to_pid = {m.bioguide_id: m.person_id for m in members if m.bioguide_id}
     vote_rows = []
@@ -580,7 +664,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "source_name": "Congress.gov",
             })
 
-    # ── 7. Batch: latest sponsored/cosponsored bills ──
+    # �� 7. Batch: latest sponsored/cosponsored bills ��
     bill_rows = []
     try:
         bill_rows = (
@@ -616,7 +700,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
             "source_name": "Congress.gov",
         })
 
-    # ── 8. Connect open election forecasts to candidate names ──
+    # �� 8. Connect open election forecasts to candidate names ��
     forecast_rows = []
     try:
         forecast_rows = (
@@ -654,7 +738,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                     "forecast_url": "/forecasts",
                 })
 
-    # ── 9. Assemble response ──
+    # �� 9. Assemble response ��
     representatives = []
     for m in members:
         pid = m.person_id
@@ -748,10 +832,10 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     }
 
 
-# ── Helpers ──
+# �� Helpers ��
 
 def _parse_gap_days(gap_str: str) -> int:
-    """Parse '38 Days' → 38. Returns 0 on failure."""
+    """Parse '38 Days'  38. Returns 0 on failure."""
     try:
         return int(gap_str.split()[0])
     except (ValueError, IndexError, AttributeError):
@@ -779,3 +863,4 @@ def _extract_sector_keywords(committee_names: List[str]) -> List[str]:
             if any(w in cname for w in [sector_key] + sector_words):
                 keywords.extend(sector_words)
     return list(set(keywords))
+
