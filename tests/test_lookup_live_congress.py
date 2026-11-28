@@ -112,4 +112,3 @@ def test_zip_crossing_house_districts_still_returns_senators(monkeypatch):
     assert response["district_resolution_required"] is True
     assert response["representative_count"] == 2
     assert response["representatives"] == senators
-
