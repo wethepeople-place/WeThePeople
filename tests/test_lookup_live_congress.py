@@ -46,29 +46,38 @@ def test_resolver_falls_back_to_census_and_reports_source(monkeypatch):
 
 def test_live_congress_members_returns_senators_and_resolved_house_member(monkeypatch):
     class Response:
+        def __init__(self, items):
+            self.items = items
+
         def raise_for_status(self):
             return None
 
         def json(self):
-            def member(bioguide, name, chamber, district=None):
-                return {
-                    "bioguideId": bioguide,
-                    "name": name,
-                    "partyName": "Democratic",
-                    "district": district,
-                    "terms": {"item": [{"chamber": chamber, "startYear": 2025}]},
-                    "url": f"https://api.congress.gov/v3/member/{bioguide}",
-                }
+            return {"members": self.items}
 
-            return {"members": [
-                member("O000176", "Olszewski, Johnny", "House of Representatives", 2),
-                member("H001052", "Harris, Andy", "House of Representatives", 1),
+    def member(bioguide, name, chamber):
+        return {
+            "bioguideId": bioguide,
+            "name": name,
+            "partyName": "Democratic",
+            "terms": {"item": [{"chamber": chamber, "startYear": 2025}]},
+            "url": f"https://api.congress.gov/v3/member/{bioguide}",
+        }
+
+    def get(url, **kwargs):
+        if url.endswith("/member/MD"):
+            return Response([
                 member("V000128", "Van Hollen, Chris", "Senate"),
                 member("A000382", "Alsobrooks, Angela D.", "Senate"),
-            ]}
+            ])
+        if url.endswith("/member/congress/119/MD/2"):
+            return Response([
+                member("O000176", "Olszewski, Johnny", "House of Representatives"),
+            ])
+        raise AssertionError(f"Unexpected Congress.gov URL: {url}")
 
     monkeypatch.setenv("CONGRESS_API_KEY", "test-key")
-    monkeypatch.setattr(lookup.requests, "get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr(lookup.requests, "get", get)
     members = lookup._live_congress_members("MD", {2})
 
     assert {(member["bioguide_id"], member["chamber"]) for member in members} == {
