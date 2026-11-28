@@ -1,5 +1,3 @@
-import os
-
 from connectors.senate_lda import lda_request_headers
 
 
