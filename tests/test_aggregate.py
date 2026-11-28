@@ -29,6 +29,9 @@ def test_aggregate_lobbying_200(client, sector):
     assert "total" in data
     assert "filings" in data
     assert isinstance(data["filings"], list)
+    assert data["summary"]["total_filings"] == data["total"]
+    assert data["summary"]["total_spend"] >= 0
+    assert data["summary"]["entity_count"] >= 0
 
 
 @pytest.mark.parametrize("sector", SECTORS)
