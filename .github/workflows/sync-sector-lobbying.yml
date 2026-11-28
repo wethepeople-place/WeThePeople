@@ -34,6 +34,11 @@ jobs:
     timeout-minutes: 180
     environment: production
     steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Set up SSH agent
         uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -46,60 +51,232 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Import official LDA filings
+      - name: Export tracked entities from production
         shell: bash
         run: |
           set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -c '
+          import json, sys
+          from models.database import SessionLocal
+          sector = sys.argv[1]
+          if sector == \"health\":
+              from models.health_models import TrackedCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"finance\":
+              from models.finance_models import TrackedInstitution as Entity
+              id_field = \"institution_id\"
+          else:
+              raise SystemExit(f\"Unsupported sector: {sector}\")
+          db = SessionLocal()
+          try:
+              entities = db.query(Entity).filter_by(is_active=1).all()
+              json.dump([
+                  {\"entity_id\": getattr(item, id_field), \"display_name\": item.display_name}
+                  for item in entities
+              ], sys.stdout)
+          finally:
+              db.close()
+          ' '${{ inputs.sector }}'" > tracked-entities.json
+
+          python - <<'PY'
+          import json
+          with open("tracked-entities.json", encoding="utf-8") as handle:
+              entities = json.load(handle)
+          if not entities:
+              raise SystemExit("Production has no active tracked entities for this sector")
+          print(f"Tracked entities: {len(entities)}")
+          PY
+
+      - name: Fetch official LDA filings from GitHub runner
+        shell: bash
+        env:
+          LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
+          SECTOR: ${{ inputs.sector }}
+          START_YEAR: ${{ inputs.start_year }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
+          from datetime import datetime, timezone
+
+          api_key = os.environ.get("LDA_API_KEY", "").strip()
+          if not api_key or "\n" in api_key or "\r" in api_key:
+              raise SystemExit("LDA_API_KEY is missing or invalid")
+
+          with open("tracked-entities.json", encoding="utf-8") as handle:
+              entities = json.load(handle)
+
+          start_year = int(os.environ["START_YEAR"])
+          current_year = datetime.now(timezone.utc).year
+          years = range(current_year, start_year - 1, -1)
+          headers = {
+              "Accept": "application/json",
+              "Authorization": f"Token {api_key}",
+              "User-Agent": "WeThePeople-LDA-Sync/1.0",
+          }
+
+          fetched = 0
+          requests_made = 0
+          with open("lobbying-records.jsonl", "w", encoding="utf-8") as output:
+              for index, entity in enumerate(entities, start=1):
+                  for year in years:
+                      page_url = "https://lda.gov/api/v1/filings/?" + urllib.parse.urlencode({
+                          "client_name": entity["display_name"],
+                          "filing_year": year,
+                          "page_size": 25,
+                      })
+                      while page_url:
+                          time.sleep(0.55)
+                          request = urllib.request.Request(page_url, headers=headers)
+                          try:
+                              with urllib.request.urlopen(request, timeout=45) as response:
+                                  payload = json.load(response)
+                          except urllib.error.HTTPError as exc:
+                              raise SystemExit(
+                                  f"LDA request failed with HTTP {exc.code} for entity {index}, year {year}"
+                              ) from None
+
+                          requests_made += 1
+                          for filing in payload.get("results") or []:
+                              issues = []
+                              government_entities = set()
+                              descriptions = []
+                              for activity in filing.get("lobbying_activities") or []:
+                                  issue = activity.get("general_issue_code_display")
+                                  if issue:
+                                      issues.append(issue)
+                                  description = (activity.get("description") or "").strip()
+                                  if description:
+                                      descriptions.append(description)
+                                  for government_entity in activity.get("government_entities") or []:
+                                      name = (
+                                          government_entity.get("name")
+                                          if isinstance(government_entity, dict)
+                                          else str(government_entity)
+                                      )
+                                      if name:
+                                          government_entities.add(name)
+
+                              record = {
+                                  "entity_id": entity["entity_id"],
+                                  "filing_uuid": filing.get("filing_uuid", ""),
+                                  "filing_year": filing.get("filing_year", year),
+                                  "filing_period": filing.get("filing_period_display"),
+                                  "income": filing.get("income"),
+                                  "expenses": filing.get("expenses"),
+                                  "registrant_name": (filing.get("registrant") or {}).get("name"),
+                                  "client_name": (filing.get("client") or {}).get("name"),
+                                  "lobbying_issues": ", ".join(sorted(set(issues))) if issues else None,
+                                  "government_entities": ", ".join(sorted(government_entities)) if government_entities else None,
+                                  "specific_issues": " || ".join(descriptions) if descriptions else None,
+                              }
+                              output.write(json.dumps(record, separators=(",", ":")) + "\n")
+                              fetched += 1
+
+                          page_url = payload.get("next")
+
+                  print(f"Fetched entity {index}/{len(entities)}")
+
+          print(f"LDA requests: {requests_made}; filings fetched: {fetched}")
+          if fetched == 0:
+              raise SystemExit("LDA returned no filings for the selected sector and year range")
+          PY
+
+      - name: Import filings into Hetzner
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_file="/tmp/wtp-lobbying-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.jsonl"
+          container_file="/tmp/$(basename "$remote_file")"
+
+          scp lobbying-records.jsonl \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:$remote_file"
+
           ssh \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=120 \
             -o TCPKeepAlive=yes \
-            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'bash -s' -- "${{ inputs.sector }}" "$remote_file" "$container_file" <<'REMOTE'
           set -Eeuo pipefail
+          sector="$1"
+          remote_file="$2"
+          container_file="$3"
           api_container="wtp-api"
-          sector="${{ inputs.sector }}"
-          start_year="${{ inputs.start_year }}"
 
-          docker inspect "$api_container" >/dev/null
-          docker exec "$api_container" sh -c 'test -n "${LDA_API_KEY:-}"'
+          cleanup() {
+            rm -f "$remote_file"
+            docker exec "$api_container" rm -f "$container_file" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
 
-          case "$sector" in
-            health)
-              module="jobs.sync_health_political_data"
-              table="health_lobbying_records"
-              ;;
-            finance)
-              module="jobs.sync_finance_political_data"
-              table="finance_lobbying_records"
-              ;;
-            *)
-              echo "Unsupported sector: $sector" >&2
-              exit 2
-              ;;
-          esac
-
-          docker exec \
-            -e LDA_SYNC_START_YEAR="$start_year" \
-            "$api_container" sh -c '
-              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
-              export DATABASE_URL
-              exec python -m "$1" --skip-contracts
-            ' sh "$module"
-
-          docker exec -i "$api_container" python - "$table" <<'PY'
+          docker cp "$remote_file" "$api_container:$container_file"
+          docker exec -i "$api_container" python - "$sector" "$container_file" <<'PY'
+          import hashlib
+          import json
           import sys
-          from sqlalchemy import text
+
+          from sqlalchemy.exc import IntegrityError
           from models.database import SessionLocal
 
-          table = sys.argv[1]
+          sector, path = sys.argv[1:3]
+          if sector == "health":
+              from models.health_models import HealthLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "finance":
+              from models.finance_models import FinanceLobbyingRecord as Record
+              entity_field = "institution_id"
+          else:
+              raise SystemExit(f"Unsupported sector: {sector}")
+
+          def safe_float(value):
+              if value is None:
+                  return None
+              try:
+                  return float(value)
+              except (TypeError, ValueError):
+                  return None
+
           db = SessionLocal()
+          inserted = 0
           try:
-              count = db.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+              with open(path, encoding="utf-8") as handle:
+                  for line in handle:
+                      source = json.loads(line)
+                      entity_id = source.pop("entity_id")
+                      filing_uuid = source.get("filing_uuid", "")
+                      dedupe_hash = hashlib.md5(
+                          f"{entity_id}:lda:{filing_uuid}".encode()
+                      ).hexdigest()
+                      if db.query(Record).filter_by(dedupe_hash=dedupe_hash).first():
+                          continue
+
+                      source["income"] = safe_float(source.get("income"))
+                      source["expenses"] = safe_float(source.get("expenses"))
+                      source["dedupe_hash"] = dedupe_hash
+                      source[entity_field] = entity_id
+                      nested = db.begin_nested()
+                      try:
+                          db.add(Record(**source))
+                          nested.commit()
+                          inserted += 1
+                      except IntegrityError:
+                          nested.rollback()
+
+              db.commit()
+              total = db.query(Record).count()
           finally:
               db.close()
-          print(f"{table}={count}")
-          if not count:
-              raise SystemExit(f"No records imported into {table}")
+
+          print(f"Inserted: {inserted}; table total: {total}")
+          if total == 0:
+              raise SystemExit("No lobbying records exist after import")
           PY
 
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
@@ -112,3 +289,4 @@ jobs:
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
             "https://api.wethepeople.place/aggregate/${{ inputs.sector }}/lobbying?limit=1" >/dev/null
+
