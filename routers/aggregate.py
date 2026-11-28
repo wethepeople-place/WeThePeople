@@ -54,6 +54,7 @@ def _cached_or_compute(kind: str, sector: str, limit: int, compute):
     return payload
 
 from models.database import get_db
+from utils.db_compat import lobby_spend
 from models.finance_models import (
     TrackedInstitution, FinanceEnforcement, FinanceLobbyingRecord, FinanceGovernmentContract,
 )
@@ -239,8 +240,21 @@ def _query_lobbying(sector: str, limit: int, db: Session):
             .join(entity, _get_join_condition(model, entity, id_col))
             .scalar()
         )
+        total_spend, entity_count = (
+            db.query(
+                func.coalesce(func.sum(lobby_spend(model)), 0),
+                func.count(func.distinct(getattr(model, id_col))),
+            )
+            .join(entity, _get_join_condition(model, entity, id_col))
+            .one()
+        )
         return {
             "total": total,
+            "summary": {
+                "total_filings": int(total or 0),
+                "total_spend": float(total_spend or 0),
+                "entity_count": int(entity_count or 0),
+            },
             "filings": [{
                 "id": a.id, "filing_uuid": a.filing_uuid,
                 "filing_year": a.filing_year, "filing_period": a.filing_period,
