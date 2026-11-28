@@ -238,8 +238,12 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
     def fetch_members(path: str) -> list[dict[str, Any]]:
         response = requests.get(
             f"{_CONGRESS_API_URL}{path}",
-            params={"format": "json", "limit": 250, "currentMember": "true"},
-            headers={"X-Api-Key": api_key},
+            params={
+                "api_key": api_key,
+                "format": "json",
+                "limit": 250,
+                "currentMember": "true",
+            },
             timeout=10,
         )
         response.raise_for_status()
