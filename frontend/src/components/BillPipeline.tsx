@@ -2,73 +2,64 @@ import React, { useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { ChevronRight } from 'lucide-react';
 
-// ── Types ──
-
-interface BillEntry {
-  bill_id: string;
-  status_bucket: string | null;
-  title?: string;
-  congress?: number;
-  bill_type?: string;
-  bill_number?: number | string;
-  policy_area?: string | null;
-  latest_action_text?: string | null;
-  latest_action_date?: string | null;
-}
+// �� Types ��
 
 interface BillPipelineProps {
-  bills: BillEntry[];
+  statusCounts: Record<string, number>;
+  total: number;
   onStageClick: (stage: string) => void;
   activeStage?: string;
 }
 
-// ── Stage config ──
+// �� Stage config ��
 
-const STAGES = [
+export const BILL_PIPELINE_STAGES = [
   { key: 'unclassified', label: 'Not classified', color: '#94A3B8', bgAlpha: 'rgba(148,163,184,0.15)' },
   { key: 'introduced', label: 'Introduced', color: '#6B7280', bgAlpha: 'rgba(107,114,128,0.15)' },
   { key: 'in_committee', label: 'Committee', color: '#F59E0B', bgAlpha: 'rgba(245,158,11,0.15)' },
-  { key: 'passed_one', label: 'Floor Vote', color: '#3B82F6', bgAlpha: 'rgba(59,130,246,0.15)' },
-  { key: 'passed_both', label: 'Other Chamber', color: '#8B5CF6', bgAlpha: 'rgba(139,92,246,0.15)' },
+  { key: 'passed_one', label: 'Passed one chamber', color: '#3B82F6', bgAlpha: 'rgba(59,130,246,0.15)' },
+  { key: 'passed_both', label: 'Passed both', color: '#8B5CF6', bgAlpha: 'rgba(139,92,246,0.15)' },
   { key: 'president', label: 'President', color: '#EC4899', bgAlpha: 'rgba(236,72,153,0.15)' },
   { key: 'became_law', label: 'Law', color: '#10B981', bgAlpha: 'rgba(16,185,129,0.15)' },
 ] as const;
 
 /** Map a status_bucket string to one of our pipeline stage keys. */
-function bucketToStageKey(status: string | null): string {
+export function pipelineStageForStatus(status: string | null): string {
   if (!status) return 'unclassified';
   const normalized = status.toLowerCase().replace(/\s+/g, '_');
   const map: Record<string, string> = {
     introduced: 'introduced',
+    failed: 'introduced',
     in_committee: 'in_committee',
+    passed_committee: 'in_committee',
     passed_one: 'passed_one',
     passed_house: 'passed_one',
     passed_senate: 'passed_one',
     passed_both: 'passed_both',
+    president: 'president',
+    vetoed: 'president',
     enacted: 'became_law',
     became_law: 'became_law',
     signed: 'became_law',
-    vetoed: 'president',
-    failed: 'introduced',
   };
   return map[normalized] || 'unclassified';
 }
 
-// ── Component ──
+// �� Component ��
 
-export default function BillPipeline({ bills, onStageClick, activeStage }: BillPipelineProps) {
-  // Count bills per stage
+export default function BillPipeline({ statusCounts, total, onStageClick, activeStage }: BillPipelineProps) {
+  // Fold authoritative full-dataset status counts into the display stages.
   const stageCounts = useMemo(() => {
     const counts: Record<string, number> = {};
-    for (const stage of STAGES) counts[stage.key] = 0;
-    for (const bill of bills) {
-      const key = bucketToStageKey(bill.status_bucket);
-      counts[key] = (counts[key] || 0) + 1;
+    for (const stage of BILL_PIPELINE_STAGES) counts[stage.key] = 0;
+    for (const [status, count] of Object.entries(statusCounts)) {
+      const key = pipelineStageForStatus(status);
+      counts[key] = (counts[key] || 0) + count;
     }
     return counts;
-  }, [bills]);
+  }, [statusCounts]);
 
-  const totalBills = bills.length;
+  const totalBills = total;
   if (totalBills === 0) return null;
 
   return (
@@ -84,7 +75,7 @@ export default function BillPipeline({ bills, onStageClick, activeStage }: BillP
 
       {/* Pipeline stages */}
       <div className="flex items-stretch gap-1">
-        {STAGES.map((stage, idx) => {
+        {BILL_PIPELINE_STAGES.map((stage, idx) => {
           const count = stageCounts[stage.key] || 0;
           const pct = totalBills > 0 ? Math.round((count / totalBills) * 100) : 0;
           const isActive = activeStage === stage.key;
@@ -133,7 +124,7 @@ export default function BillPipeline({ bills, onStageClick, activeStage }: BillP
               </motion.button>
 
               {/* Arrow connector (not after last) */}
-              {idx < STAGES.length - 1 && (
+              {idx < BILL_PIPELINE_STAGES.length - 1 && (
                 <div className="flex items-center shrink-0 px-0.5">
                   <ChevronRight size={14} className="text-white/10" />
                 </div>
@@ -146,7 +137,7 @@ export default function BillPipeline({ bills, onStageClick, activeStage }: BillP
   );
 }
 
-// ── Animated count ──
+// �� Animated count ��
 
 function CountUp({ target }: { target: number }) {
   const [value, setValue] = React.useState(0);
@@ -170,3 +161,4 @@ function CountUp({ target }: { target: number }) {
 
   return <>{value}</>;
 }
+
