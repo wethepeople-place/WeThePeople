@@ -1,6 +1,13 @@
 from routers import lookup
 
 
+class Member:
+    def __init__(self, person_id, bioguide_id, chamber):
+        self.person_id = person_id
+        self.bioguide_id = bioguide_id
+        self.chamber = chamber
+
+
 def test_official_house_zip_parser_handles_current_district(monkeypatch):
     class Response:
         text = '<script>var districts=["MD02"];</script>'
@@ -53,6 +60,28 @@ def test_live_congress_members_returns_senators_and_resolved_house_member(monkey
     assert all(member["chamber"] == "senate" for member in senators)
 
 
+def test_official_house_identity_repairs_senators_only_legacy_result():
+    alsobrooks = Member("angela_d_alsobrooks", "A000382", "senate")
+    van_hollen = Member("chris_van_hollen", "V000128", "senate")
+    mfume = Member("kweisi_mfume", "M000687", "house")
+    members = lookup._merge_official_house_member(
+        [alsobrooks, van_hollen, mfume],
+        [alsobrooks, van_hollen],
+        [
+            {"bioguide_id": "A000382", "chamber": "senate"},
+            {"bioguide_id": "V000128", "chamber": "senate"},
+            {"bioguide_id": "M000687", "chamber": "house"},
+        ],
+    )
+
+    assert [member.person_id for member in members] == [
+        "angela_d_alsobrooks",
+        "chris_van_hollen",
+        "kweisi_mfume",
+    ]
+    assert lookup._has_house_member(members) is True
+
+
 def test_zip_crossing_house_districts_still_returns_senators(monkeypatch):
     class EmptyQuery:
         def filter(self, *args):
@@ -83,3 +112,4 @@ def test_zip_crossing_house_districts_still_returns_senators(monkeypatch):
     assert response["district_resolution_required"] is True
     assert response["representative_count"] == 2
     assert response["representatives"] == senators
+
