@@ -24,6 +24,7 @@ import re
 import threading
 import time
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta, datetime, timezone
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -63,6 +64,25 @@ _official_lookup_lock = threading.Lock()
 
 _HOUSE_ZIP_URL = "https://ziplook.house.gov/htbin/findrep_house"
 _CONGRESS_API_URL = "https://api.congress.gov/v3"
+_CENSUS_RELATIONSHIP_BASE = "https://www2.census.gov/geo/docs/maps-data/data/rel2020/cd-sld"
+
+# USPS abbreviations to Census state FIPS codes. The Census relationship files
+# are state-scoped, which keeps the fallback response small enough for a live
+# request while still preserving ZIPs that cross congressional districts.
+_STATE_FIPS = {
+    "AL": "01", "AK": "02", "AZ": "04", "AR": "05", "CA": "06",
+    "CO": "08", "CT": "09", "DE": "10", "DC": "11", "FL": "12",
+    "GA": "13", "HI": "15", "ID": "16", "IL": "17", "IN": "18",
+    "IA": "19", "KS": "20", "KY": "21", "LA": "22", "ME": "23",
+    "MD": "24", "MA": "25", "MI": "26", "MN": "27", "MS": "28",
+    "MO": "29", "MT": "30", "NE": "31", "NV": "32", "NH": "33",
+    "NJ": "34", "NM": "35", "NY": "36", "NC": "37", "ND": "38",
+    "OH": "39", "OK": "40", "OR": "41", "PA": "42", "RI": "44",
+    "SC": "45", "SD": "46", "TN": "47", "TX": "48", "UT": "49",
+    "VT": "50", "VA": "51", "WA": "53", "WV": "54", "WI": "55",
+    "WY": "56", "AS": "60", "GU": "66", "MP": "69", "PR": "72",
+    "VI": "78",
+}
 
 
 # ── ZIP override map ──
@@ -135,6 +155,66 @@ def _official_house_districts(zip_code: str) -> list[tuple[str, int]]:
     except Exception as exc:
         log.warning("Official House ZIP lookup failed for %s: %s", zip_code, exc)
         return []
+
+
+def _census_house_districts(zip_code: str, state: str) -> list[tuple[str, int]]:
+    """Resolve a ZIP/ZCTA with the Census Bureau's 119th-CD relationship file.
+
+    Postal ZIP codes and Census ZCTAs are not identical, so this is a fallback
+    after the House's postal lookup. It is still preferable to guessing: when a
+    ZCTA crosses districts, every matching district is returned and the API
+    marks the result ambiguous.
+    """
+    fips = _STATE_FIPS.get(state.upper())
+    if not fips:
+        return []
+    url = f"{_CENSUS_RELATIONSHIP_BASE}/tab20_cd11920_zcta520_st{fips}.txt"
+    try:
+        response = requests.get(url, timeout=8)
+        response.raise_for_status()
+        districts = set()
+        for line in response.text.splitlines()[1:]:
+            fields = line.split("|")
+            if len(fields) < 9 or fields[8] != zip_code:
+                continue
+            geoid = fields[1]
+            if len(geoid) != 4 or geoid[:2] != fips:
+                continue
+            districts.add((state.upper(), int(geoid[-2:])))
+        return sorted(districts)
+    except Exception as exc:
+        log.warning("Census ZIP/ZCTA district lookup failed for %s: %s", zip_code, exc)
+        return []
+
+
+def _resolve_house_districts(zip_code: str, state: str) -> tuple[list[tuple[str, int]], dict[str, str]]:
+    """Resolve House districts through two authoritative, independent sources."""
+    # Run both lookups together. Some production networks cannot reach the
+    # House ZIP service, and a sequential fallback made users wait through
+    # both upstream timeouts before Congress.gov could resolve the member.
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        house_future = executor.submit(_official_house_districts, zip_code)
+        census_future = executor.submit(_census_house_districts, zip_code, state)
+        house_districts = house_future.result()
+        census_districts = census_future.result()
+
+    if house_districts:
+        return house_districts, {
+            "publisher": "U.S. House of Representatives",
+            "url": _HOUSE_ZIP_URL,
+        }
+
+    if census_districts:
+        fips = _STATE_FIPS[state.upper()]
+        return census_districts, {
+            "publisher": "U.S. Census Bureau (119th Congress ZIP/ZCTA relationship)",
+            "url": f"{_CENSUS_RELATIONSHIP_BASE}/tab20_cd11920_zcta520_st{fips}.txt",
+        }
+
+    return [], {
+        "publisher": "U.S. House of Representatives and U.S. Census Bureau",
+        "url": _HOUSE_ZIP_URL,
+    }
 
 
 def _current_congress_number(today: date | None = None) -> int:
@@ -330,6 +410,10 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     # ── 1b. District-specific filtering ──
     resolved_districts: set[int] = set()
     live_members: list[dict[str, Any]] = []
+    district_source = {
+        "publisher": "U.S. House of Representatives",
+        "url": _HOUSE_ZIP_URL,
+    }
     if override:
         # Override path: senators always; House rep matched by canonical
         # person_id from the override map. This bypasses
@@ -389,7 +473,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     # to select the locally enriched House record. This also repairs stale
     # legacy-provider results without returning a whole state delegation.
     if not _has_house_member(members):
-        official_districts = _official_house_districts(cleaned)
+        official_districts, district_source = _resolve_house_districts(cleaned, state)
         resolved_districts = {
             district for district_state, district in official_districts
             if district_state == state
@@ -403,7 +487,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
 
     if not members:
         if not live_members:
-            official_districts = _official_house_districts(cleaned)
+            official_districts, district_source = _resolve_house_districts(cleaned, state)
             resolved_districts = {district for district_state, district in official_districts if district_state == state}
             live_members = _live_congress_members(state, resolved_districts)
         # A five-digit ZIP can span multiple House districts. In that case
@@ -420,7 +504,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "representative_count": len(live_members),
                 "representatives": live_members,
                 "source": {
-                    "districts": {"publisher": "U.S. House of Representatives", "url": _HOUSE_ZIP_URL},
+                    "districts": district_source,
                     "members": {"publisher": "Congress.gov", "url": f"{_CONGRESS_API_URL}/member/congress/{_current_congress_number()}/{state}"},
                 },
                 "generated_at": datetime.now(timezone.utc).isoformat(),
