@@ -44,6 +44,25 @@ def test_resolver_falls_back_to_census_and_reports_source(monkeypatch):
     assert source["publisher"].startswith("U.S. Census Bureau")
 
 
+def test_house_clerk_roster_resolves_bioguide(monkeypatch):
+    class Response:
+        content = b"""<?xml version="1.0"?>
+        <MemberData><members><member><statedistrict>MD07</statedistrict>
+        <member-info><namelist>Mfume, Kweisi</namelist><bioguideID>M000687</bioguideID>
+        <official-name>Kweisi Mfume</official-name><party>D</party></member-info>
+        </member></members></MemberData>"""
+
+        def raise_for_status(self):
+            return None
+
+    monkeypatch.setattr(lookup.requests, "get", lambda *args, **kwargs: Response())
+    members = lookup._house_clerk_members("MD", {7})
+
+    assert [(member["bioguide_id"], member["district"]) for member in members] == [("M000687", 7)]
+    assert members[0]["name"] == "Kweisi Mfume"
+    assert members[0]["source"]["publisher"] == "Office of the Clerk, U.S. House"
+
+
 def test_live_congress_members_returns_senators_and_resolved_house_member(monkeypatch):
     class Response:
         def __init__(self, items):
@@ -79,6 +98,7 @@ def test_live_congress_members_returns_senators_and_resolved_house_member(monkey
         raise AssertionError(f"Unexpected Congress.gov URL: {url}")
 
     monkeypatch.setenv("CONGRESS_API_KEY", "test-key")
+    monkeypatch.setattr(lookup, "_house_clerk_members", lambda state, districts: [])
     monkeypatch.setattr(lookup.requests, "get", get)
     members = lookup._live_congress_members("MD", {2})
 
