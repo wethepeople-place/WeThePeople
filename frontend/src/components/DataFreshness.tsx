@@ -67,7 +67,7 @@ export default function DataFreshness() {
   return (
     <div className="font-mono text-[11px] text-white/30 mt-4">
       <span>
-        Data as of {formatDate(mostRecent)}
+        Platform-wide data as of {formatDate(mostRecent)}
         {segments.map((s, i) => (
           <span key={s.label}>
             {' '}&middot; {fmtCount(s.count)} {s.label}
