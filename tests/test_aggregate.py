@@ -43,6 +43,11 @@ def test_aggregate_contracts_200(client, sector):
     assert "total" in data
     assert "contracts" in data
     assert isinstance(data["contracts"], list)
+    assert data["summary"]["total_contracts"] == data["total"]
+    assert data["summary"]["total_value"] >= 0
+    assert data["summary"]["entity_count"] >= 0
+    assert isinstance(data["year_buckets"], list)
+    assert isinstance(data["top_entities"], list)
 
 
 def test_aggregate_enforcement_empty_results(client):

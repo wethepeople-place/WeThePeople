@@ -54,6 +54,25 @@ interface CompanyContractStats {
   contractCount: number;
 }
 
+interface ContractSummary {
+  total_contracts: number;
+  total_value: number;
+  entity_count: number;
+}
+
+interface ContractApiResponse {
+  total: number;
+  summary?: ContractSummary;
+  year_buckets?: Array<{ year: string; total_amount: number; count: number }>;
+  top_entities?: Array<{
+    entity_id: string;
+    entity_name: string;
+    total_amount: number;
+    contract_count: number;
+  }>;
+  contracts: ContractItem[];
+}
+
 type SortOption = 'amount_desc' | 'date_desc' | 'agency_asc';
 
 const SORT_OPTIONS: { value: SortOption; label: string }[] = [
@@ -136,15 +155,22 @@ function sortContracts(contracts: ContractItem[], sortBy: SortOption): ContractI
 interface CompanyContractsPanelProps {
   contracts: ContractItem[];
   accent: string;
+  totalAmount: number;
+  contractCount: number;
 }
 
-function CompanyContractsPanel({ contracts, accent }: CompanyContractsPanelProps) {
+function CompanyContractsPanel({
+  contracts,
+  accent,
+  totalAmount,
+  contractCount,
+}: CompanyContractsPanelProps) {
   const [sortBy, setSortBy] = useState<SortOption>('amount_desc');
   const [filterText, setFilterText] = useState('');
   const [visibleCount, setVisibleCount] = useState(CONTRACTS_PER_PAGE);
 
-  // Summary stats
-  const totalValue = contracts.reduce((s, c) => s + (c.award_amount || 0), 0);
+  // Summary stats for the displayed award sample. Full totals come from
+  // the API's dataset-wide aggregate metadata.
   const agencyCounts = new Map<string, number>();
   let minDate: string | null = null;
   let maxDate: string | null = null;
@@ -228,7 +254,7 @@ function CompanyContractsPanel({ contracts, accent }: CompanyContractsPanelProps
               color: 'var(--color-green)',
             }}
           >
-            {fmtDollar(totalValue)}
+            {fmtDollar(totalAmount)}
           </div>
         </div>
         <div style={miniStat}>
@@ -253,7 +279,7 @@ function CompanyContractsPanel({ contracts, accent }: CompanyContractsPanelProps
               color: 'var(--color-text-1)',
             }}
           >
-            {fmtNum(contracts.length)}
+            {fmtNum(contractCount)}
           </div>
         </div>
         <div style={miniStat}>
@@ -309,6 +335,19 @@ function CompanyContractsPanel({ contracts, accent }: CompanyContractsPanelProps
           </div>
         </div>
       </div>
+
+      {contractCount > contracts.length && (
+        <p
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: '11px',
+            color: 'var(--color-text-3)',
+            margin: 0,
+          }}
+        >
+          Showing {contracts.length} highest-value awards for this {contractCount.toLocaleString()}-contract recipient.
+        </p>
+      )}
 
       {/* Controls: search + sort */}
       <div
@@ -637,6 +676,9 @@ export default function SectorContractsPage() {
   const EntityWord = config.entityKey === 'institutions' ? 'Institutions' : config.entityKey === 'organizations' ? 'Organizations' : 'Companies';
 
   const [allContracts, setAllContracts] = useState<ContractItem[]>([]);
+  const [contractSummary, setContractSummary] = useState<ContractSummary | null>(null);
+  const [fullYearBuckets, setFullYearBuckets] = useState<YearBucket[]>([]);
+  const [fullTopContractors, setFullTopContractors] = useState<CompanyContractStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -653,11 +695,23 @@ export default function SectorContractsPage() {
       }
 
       try {
-        const data = await fetchJSON<{ contracts: ContractItem[] }>(endpoint);
+        const data = await fetchJSON<ContractApiResponse>(endpoint);
         if (cancelled) return;
         const contracts = [...(data.contracts || [])];
         contracts.sort((a, b) => (b.award_amount || 0) - (a.award_amount || 0));
         setAllContracts(contracts);
+        setContractSummary(data.summary || null);
+        setFullYearBuckets((data.year_buckets || []).map((bucket) => ({
+          year: bucket.year,
+          totalAmount: bucket.total_amount,
+          count: bucket.count,
+        })));
+        setFullTopContractors((data.top_entities || []).map((entity) => ({
+          entity_id: entity.entity_id,
+          entity_name: entity.entity_name,
+          totalAmount: entity.total_amount,
+          contractCount: entity.contract_count,
+        })));
       } catch (e: unknown) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Failed to load contracts');
       } finally {
@@ -668,13 +722,16 @@ export default function SectorContractsPage() {
     setLoading(true);
     setError(null);
     setAllContracts([]);
+    setContractSummary(null);
+    setFullYearBuckets([]);
+    setFullTopContractors([]);
     setExpandedId(null);
     loadData();
     return () => { cancelled = true; };
   }, [sectorKey, config.endpoints.contracts]);
 
   // Year buckets
-  const yearBuckets = useMemo<YearBucket[]>(() => {
+  const sampledYearBuckets = useMemo<YearBucket[]>(() => {
     const buckets = new Map<string, YearBucket>();
     for (const c of allContracts) {
       const year = c.start_date ? new Date(c.start_date).getFullYear().toString() : 'Unknown';
@@ -691,7 +748,7 @@ export default function SectorContractsPage() {
   }, [allContracts]);
 
   // Top contractors
-  const topContractors = useMemo<CompanyContractStats[]>(() => {
+  const sampledTopContractors = useMemo<CompanyContractStats[]>(() => {
     const statsMap = new Map<string, CompanyContractStats>();
     for (const c of allContracts) {
       const existing = statsMap.get(c.entity_id);
@@ -712,10 +769,15 @@ export default function SectorContractsPage() {
       .slice(0, 15);
   }, [allContracts]);
 
+  const yearBuckets = fullYearBuckets.length > 0 ? fullYearBuckets : sampledYearBuckets;
+  const topContractors = fullTopContractors.length > 0 ? fullTopContractors : sampledTopContractors;
+
   // Stats
-  const totalValue = allContracts.reduce((sum, c) => sum + (c.award_amount || 0), 0);
-  const totalContracts = allContracts.length;
-  const uniqueCompanies = new Set(allContracts.map((c) => c.entity_id)).size;
+  const totalValue = contractSummary?.total_value
+    ?? allContracts.reduce((sum, c) => sum + (c.award_amount || 0), 0);
+  const totalContracts = contractSummary?.total_contracts ?? allContracts.length;
+  const uniqueCompanies = contractSummary?.entity_count
+    ?? new Set(allContracts.map((c) => c.entity_id)).size;
   const maxContractorAmount = topContractors.length > 0 ? topContractors[0].totalAmount : 0;
 
   const csvExport = (
@@ -794,6 +856,20 @@ export default function SectorContractsPage() {
               <span style={statNumber}>{uniqueCompanies}</span>
             </motion.div>
           </motion.div>
+        )}
+
+        {!loading && totalContracts > allContracts.length && (
+          <p
+            style={{
+              fontFamily: 'var(--font-mono)',
+              fontSize: '11px',
+              color: 'var(--color-text-3)',
+              margin: '-24px 0 0',
+            }}
+          >
+            Totals, timeline, and recipient rankings cover all {totalContracts.toLocaleString()} contracts.
+            The detailed list and CSV show the {allContracts.length} highest-value awards.
+          </p>
         )}
 
         {/* Timeline chart */}
@@ -1002,6 +1078,8 @@ export default function SectorContractsPage() {
                             <CompanyContractsPanel
                               contracts={companyContracts}
                               accent={config.accent}
+                              totalAmount={comp.totalAmount}
+                              contractCount={comp.contractCount}
                             />
                           </div>
                         </motion.div>
