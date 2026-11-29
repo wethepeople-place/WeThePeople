@@ -69,15 +69,24 @@ def sync_fda_adverse_events(company: TrackedCompany, db) -> int:
 
     events = fetch_adverse_events(company.fda_manufacturer_name)
     inserted = 0
+    seen_report_ids: set[str] = set()
     for ev in events:
-        # Dedupe check
-        exists = db.query(FDAAdverseEvent).filter_by(report_id=ev["report_id"]).first()
+        report_id = ev["report_id"]
+        # A single openFDA response can contain the same report more than once.
+        # SessionLocal disables autoflush, so pending inserts are not visible to
+        # the query below until commit; track response-local IDs explicitly.
+        if report_id in seen_report_ids:
+            continue
+        seen_report_ids.add(report_id)
+
+        # Dedupe against rows already committed by earlier companies or runs.
+        exists = db.query(FDAAdverseEvent).filter_by(report_id=report_id).first()
         if exists:
             continue
 
         record = FDAAdverseEvent(
             company_id=company.company_id,
-            report_id=ev["report_id"],
+            report_id=report_id,
             receive_date=_parse_date(ev.get("receive_date")),
             serious=ev.get("serious"),
             drug_name=ev.get("drug_name"),
@@ -103,9 +112,15 @@ def sync_fda_recalls(company: TrackedCompany, db) -> int:
 
     recalls = fetch_recalls(company.fda_manufacturer_name)
     inserted = 0
+    seen_hashes: set[str] = set()
     for rc in recalls:
+        dedupe_hash = rc["dedupe_hash"]
+        if dedupe_hash in seen_hashes:
+            continue
+        seen_hashes.add(dedupe_hash)
+
         # Dedupe check
-        exists = db.query(FDARecall).filter_by(dedupe_hash=rc["dedupe_hash"]).first()
+        exists = db.query(FDARecall).filter_by(dedupe_hash=dedupe_hash).first()
         if exists:
             continue
 
@@ -118,7 +133,7 @@ def sync_fda_recalls(company: TrackedCompany, db) -> int:
             reason_for_recall=rc.get("reason_for_recall"),
             status=rc.get("status"),
             raw_json=rc.get("raw_json"),
-            dedupe_hash=rc["dedupe_hash"],
+            dedupe_hash=dedupe_hash,
         )
         db.add(record)
         inserted += 1
@@ -137,15 +152,21 @@ def sync_clinical_trials(company: TrackedCompany, db) -> int:
 
     trials = fetch_trials(company.ct_sponsor_name)
     inserted = 0
+    seen_nct_ids: set[str] = set()
     for tr in trials:
+        nct_id = tr["nct_id"]
+        if nct_id in seen_nct_ids:
+            continue
+        seen_nct_ids.add(nct_id)
+
         # Dedupe on nct_id
-        exists = db.query(ClinicalTrial).filter_by(nct_id=tr["nct_id"]).first()
+        exists = db.query(ClinicalTrial).filter_by(nct_id=nct_id).first()
         if exists:
             continue
 
         record = ClinicalTrial(
             company_id=company.company_id,
-            nct_id=tr["nct_id"],
+            nct_id=nct_id,
             title=tr.get("title"),
             overall_status=tr.get("overall_status"),
             phase=tr.get("phase"),
@@ -172,15 +193,21 @@ def sync_cms_payments(company: TrackedCompany, db) -> int:
 
     payments = fetch_payments(company.cms_company_name)
     inserted = 0
+    seen_record_ids: set[str] = set()
     for pay in payments:
+        record_id = pay["record_id"]
+        if record_id in seen_record_ids:
+            continue
+        seen_record_ids.add(record_id)
+
         # Dedupe on record_id
-        exists = db.query(CMSPayment).filter_by(record_id=pay["record_id"]).first()
+        exists = db.query(CMSPayment).filter_by(record_id=record_id).first()
         if exists:
             continue
 
         record = CMSPayment(
             company_id=company.company_id,
-            record_id=pay["record_id"],
+            record_id=record_id,
             payment_date=_parse_date(pay.get("payment_date")),
             amount=pay.get("amount"),
             payment_nature=pay.get("payment_nature"),
@@ -214,15 +241,21 @@ def sync_sec_filings(company: TrackedCompany, db) -> int:
     )
 
     inserted = 0
+    seen_accessions: set[str] = set()
     for f in filings:
         dedupe = f["dedupe_hash"]
-        exists = db.query(SECHealthFiling).filter_by(accession_number=f["accession_number"]).first()
+        accession_number = f["accession_number"]
+        if accession_number in seen_accessions:
+            continue
+        seen_accessions.add(accession_number)
+
+        exists = db.query(SECHealthFiling).filter_by(accession_number=accession_number).first()
         if exists:
             continue
 
         record = SECHealthFiling(
             company_id=company.company_id,
-            accession_number=f["accession_number"],
+            accession_number=accession_number,
             form_type=f["form_type"],
             filing_date=_parse_date(f.get("filing_date")),
             primary_doc_url=f.get("filing_url"),
