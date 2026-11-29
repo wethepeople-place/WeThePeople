@@ -31,7 +31,7 @@ from models.health_models import (
 from models.market_models import StockFundamentals
 from connectors.openfda import fetch_adverse_events, fetch_recalls
 from connectors.clinicaltrials import fetch_trials
-from connectors.cms_payments import fetch_payments
+from connectors.cms_payments import CMS_COMPANY_PROFILE_IDS, fetch_payments
 from connectors.sec_edgar import fetch_company_submissions, extract_filings
 from connectors.alpha_vantage import fetch_company_overview
 from utils.logging import get_logger, setup_logging
@@ -192,26 +192,16 @@ def sync_clinical_trials(company: TrackedCompany, db) -> int:
 
 def sync_cms_payments(company: TrackedCompany, db) -> int:
     """Sync CMS Open Payments records for a company."""
-    lookup_names = list(dict.fromkeys(
-        name
-        for name in (
-            company.cms_company_name,
-            company.display_name,
-            company.fda_manufacturer_name,
+    profile_ids = CMS_COMPANY_PROFILE_IDS.get(company.company_id, ())
+    if not profile_ids:
+        logger.info(
+            "Skipping CMS payments for %s (no verified CMS profile mapping)",
+            company.company_id,
         )
-        if name
-    ))
-    if not lookup_names:
-        logger.info("Skipping CMS payments for %s (no usable company name)", company.company_id)
         return 0
 
-    payments = []
-    lookup_name = lookup_names[0]
-    for candidate_name in lookup_names:
-        lookup_name = candidate_name
-        payments = fetch_payments(candidate_name)
-        if payments:
-            break
+    payments = fetch_payments(company.company_id)
+    lookup_name = f"{len(profile_ids)} verified CMS profile(s)"
 
     payments_by_id = {
         str(pay["record_id"]): pay

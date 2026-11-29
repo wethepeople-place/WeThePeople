@@ -4,8 +4,7 @@ from connectors import cms_payments as cms
 
 
 class DummyResponse:
-    def __init__(self, *, text="", payload=None):
-        self.text = text
+    def __init__(self, *, payload=None):
         self._payload = payload or {}
 
     def raise_for_status(self):
@@ -15,40 +14,22 @@ class DummyResponse:
         return self._payload
 
 
-def test_discover_company_profiles_prioritises_exact_us_match(monkeypatch):
-    html = """
-    <table><tbody>
-      <tr><td><a href="/company/1002">PFIZER CANADA INC</a></td><td>Canada</td></tr>
-      <tr><td><a href="/company/1001">PFIZER INC.</a></td><td>New York<br>United States</td></tr>
-      <tr><td><a href="/company/1003">PFIZER INTERNATIONAL LLC</a></td><td>New York<br>United States</td></tr>
-    </tbody></table>
-    """
-    monkeypatch.setattr(cms.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(
-        cms.requests,
-        "get",
-        lambda *args, **kwargs: DummyResponse(text=html),
-    )
-
-    profiles = cms.discover_company_profiles("PFIZER", max_profiles=3)
-
-    assert [profile["profile_id"] for profile in profiles] == [
-        "1001",
-        "1003",
-        "1002",
-    ]
+def test_profile_map_contains_verified_affiliates_and_excludes_false_matches():
+    assert cms.CMS_COMPANY_PROFILE_IDS["pfizer"][0] == "100000000286"
+    assert "100000000329" in cms.CMS_COMPANY_PROFILE_IDS["johnson-johnson"]
+    assert "100000000089" in cms.CMS_COMPANY_PROFILE_IDS["roche"]
+    assert cms.CMS_COMPANY_PROFILE_IDS["biogen"] == ("100000000193",)
+    assert cms.CMS_COMPANY_PROFILE_IDS["endo-pharma"] == ("100001411985",)
+    assert "zoetis" not in cms.CMS_COMPANY_PROFILE_IDS
 
 
 def test_fetch_payments_uses_indexed_profile_id_and_current_distribution(monkeypatch):
     monkeypatch.setattr(cms.time, "sleep", lambda _seconds: None)
-    monkeypatch.setattr(
-        cms,
-        "discover_company_profiles",
-        lambda *_args, **_kwargs: [
-            {"profile_id": "100000000286", "name": "PFIZER INC.", "location": "United States"}
-        ],
+    monkeypatch.setitem(
+        cms.CMS_COMPANY_PROFILE_IDS,
+        "test-company",
+        ("100000000286",),
     )
-
     calls = []
 
     def fake_post(url, json, headers, timeout):
@@ -69,8 +50,7 @@ def test_fetch_payments_uses_indexed_profile_id_and_current_distribution(monkeyp
         )
 
     monkeypatch.setattr(cms.requests, "post", fake_post)
-
-    payments = cms.fetch_payments("PFIZER", limit=3, max_profiles=1)
+    payments = cms.fetch_payments("test-company", limit=3)
 
     assert len(calls) == 1
     url, payload, _headers, timeout = calls[0]
@@ -96,6 +76,43 @@ def test_fetch_payments_uses_indexed_profile_id_and_current_distribution(monkeyp
             "dedupe_hash": cms._compute_hash("1230173971"),
         }
     ]
+
+
+def test_fetch_payments_balances_profiles_and_returns_newest(monkeypatch):
+    monkeypatch.setitem(
+        cms.CMS_COMPANY_PROFILE_IDS,
+        "multi-company",
+        ("1001", "1002"),
+    )
+    requested = []
+
+    def fake_fetch(profile_id, limit):
+        requested.append((profile_id, limit))
+        dates = {"1001": "2025-01-01", "1002": "2025-12-31"}
+        return [
+            {
+                "record_id": profile_id,
+                "payment_date": dates[profile_id],
+                "dedupe_hash": cms._compute_hash(profile_id),
+            }
+        ]
+
+    monkeypatch.setattr(cms, "_fetch_profile_payments", fake_fetch)
+    payments = cms.fetch_payments("multi-company", limit=3)
+
+    assert requested == [("1001", 2), ("1002", 2)]
+    assert [payment["record_id"] for payment in payments] == ["1002", "1001"]
+
+
+def test_fetch_payments_skips_unmapped_company(monkeypatch):
+    monkeypatch.setattr(
+        cms,
+        "_fetch_profile_payments",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("unmapped company must not call CMS")
+        ),
+    )
+    assert cms.fetch_payments("no-such-company") == []
 
 
 def test_normalise_payment_date_accepts_cms_format():

@@ -1,14 +1,13 @@
 """
 CMS Open Payments Connector
 
-Search public payments from pharmaceutical and device companies to covered
+Fetch public payments from pharmaceutical and device companies to covered
 healthcare recipients.
 
-The Open Payments site publishes one dataset and datastore distribution per
-program year. The current Program Year 2025 General Payments distribution was
-published in June 2026. Company searches return stable CMS profile IDs; payment
-queries use the indexed manufacturer-ID field instead of scanning 16+ million
-rows by company name.
+The current Program Year 2025 General Payments distribution was published in
+June 2026. Payment queries use CMS's indexed manufacturer-ID field. Tracked
+companies are mapped to stable profile IDs verified against the official CMS
+company search, avoiding the site's client-rendered search interface at runtime.
 
 API docs: https://openpaymentsdata.cms.gov/about/api
 Dataset: https://openpaymentsdata.cms.gov/dataset/fb0b1734-1410-429d-92f6-3f4b35218e5e
@@ -18,19 +17,15 @@ Auth: None required (public federal data)
 from __future__ import annotations
 
 import hashlib
-import re
 import time
 from datetime import datetime
 from typing import Any, Dict, List
 
 import requests
-from bs4 import BeautifulSoup
-
 from utils.logging import get_logger
 
 logger = get_logger(__name__)
 
-CMS_SEARCH_URL = "https://openpaymentsdata.cms.gov/search"
 CMS_QUERY_BASE = "https://openpaymentsdata.cms.gov/api/1/datastore/query"
 
 # Program Year 2025 General Payments, published June 2026.
@@ -40,10 +35,76 @@ PROGRAM_YEAR = 2025
 
 POLITE_DELAY = 1.0
 PAGE_SIZE = 500
-MAX_COMPANY_PROFILES = 3
 REQUEST_HEADERS = {
-    "Accept": "application/json, text/html;q=0.9",
+    "Accept": "application/json",
     "User-Agent": "WeThePeople/1.0 (public civic data project; wethepeopleforus@gmail.com)",
+}
+
+# Stable reporting-entity profile IDs verified against the official CMS search.
+# Only unambiguous parent/affiliate matches are included. Companies with no
+# verified reporting entity intentionally remain unmapped.
+CMS_COMPANY_PROFILE_IDS: Dict[str, tuple[str, ...]] = {
+    "pfizer": ("100000000286", "100000000323", "100000000167"),
+    "johnson-johnson": ("100000000329", "100000000325", "100000005595", "100000005397", "100000005609", "100000196772"),
+    "abbvie": ("100000000204", "100000136439"),
+    "merck": ("100000000053", "100000511815", "100000511813"),
+    "eli-lilly": ("100000000088", "100000000331"),
+    "bristol-myers-squibb": ("100000005517",),
+    "roche": ("100000000089", "100000000226", "100000005419", "100000136405", "100000005427"),
+    "novartis": ("100000486816", "100000000228", "100000000058"),
+    "astrazeneca": ("100000000146", "100000000160", "100000010370"),
+    "sanofi": ("100000000299", "100000000067", "100000000076"),
+    "gsk": ("100000005449",),
+    "novo-nordisk": ("100000000144", "100000196804", "100000000163"),
+    "amgen": ("100000000203",),
+    "gilead": ("100000000108",),
+    "regeneron": ("100000000069", "100000136416"),
+    "vertex": ("100000000184",),
+    "bayer": ("100000005409", "100001236925", "100000005467"),
+    "takeda": ("100000000337", "100000000336", "100000010889"),
+    "boehringer-ingelheim": ("100000000234",),
+    "teva": ("100000000141",),
+    "viatris": ("100001448160",),
+    "organon": ("100000866821",),
+    "jazz-pharma": ("100000005637",),
+    "biogen": ("100000000193",),
+    "bausch-health": ("100000010935", "100001116887", "100000226816"),
+    "catalent": ("100000506824",),
+    "endo-pharma": ("100001411985",),
+    "horizon-therapeutics": ("100000131389",),
+    "ipsen": ("100000005526", "100000000123", "100000010586"),
+    "moderna": ("100000961851",),
+    "illumina": ("100000061289",),
+    "seagen": ("100000000279",),
+    "alexion": ("100000005462",),
+    "biontech": ("100000971889",),
+    "alnylam": ("100000481817",),
+    "argenx": ("100001156891",),
+    "biomarin": ("100000010405",),
+    "incyte": ("100000000263",),
+    "neurocrine": ("100000186746",),
+    "sarepta": ("100000181760",),
+    "exelixis": ("100000010545",),
+    "united-therapeutics": ("100000010739",),
+    "ionis": ("100001453731",),
+    "exact-sciences": ("100001341934",),
+    "medtronic": ("100000000106", "100000010383", "100000010391"),
+    "abbott": ("100000010680",),
+    "thermo-fisher": ("100000010775",),
+    "becton-dickinson": ("100000005485",),
+    "stryker": ("100000010503",),
+    "boston-scientific": ("100000005674",),
+    "edwards-lifesciences": ("100000010633",),
+    "intuitive-surgical": ("100000005384", "100000010533"),
+    "zimmer-biomet": ("100000000103",),
+    "hologic": ("100000010400", "100000231817"),
+    "resmed": ("100000005736",),
+    "baxter": ("100000011010",),
+    "agilent": ("100000151579",),
+    "teleflex": ("100000066364", "100000346809", "100000011040"),
+    "ge-healthcare": ("100000005511",),
+    "siemens-healthineers": ("100000010755",),
+    "philips": ("100000000198",),
 }
 
 
@@ -61,31 +122,6 @@ def _safe_float(val) -> float | None:
         return float(val)
     except (ValueError, TypeError):
         return None
-
-
-def _normalise_name(value: str) -> str:
-    """Normalise a company name for deterministic candidate ranking."""
-    value = re.sub(r"\([^)]*\)", " ", value or "")
-    value = value.replace("&", " and ")
-    value = re.sub(r"[^a-z0-9]+", " ", value.lower())
-    legal_suffixes = {
-        "ag",
-        "co",
-        "company",
-        "corp",
-        "corporation",
-        "inc",
-        "incorporated",
-        "limited",
-        "llc",
-        "lp",
-        "ltd",
-        "nv",
-        "plc",
-        "sa",
-    }
-    tokens = [token for token in value.split() if token not in legal_suffixes]
-    return " ".join(tokens)
 
 
 def _normalise_payment_date(value: Any) -> str | None:
@@ -125,93 +161,6 @@ def _parse_payment_record(record: Dict[str, Any]) -> Dict[str, Any]:
         "state": record.get("recipient_state"),
         "dedupe_hash": _compute_hash(record_id),
     }
-
-
-def discover_company_profiles(
-    company_name: str,
-    max_profiles: int = MAX_COMPANY_PROFILES,
-) -> List[Dict[str, str]]:
-    """
-    Resolve a tracked company name to stable CMS Open Payments profile IDs.
-
-    CMS company-search results are server-rendered, so this does not depend on
-    an undocumented JSON endpoint. Exact/near-exact matches are ranked first,
-    followed by US reporting entities and then other affiliates.
-    """
-    search_name = re.sub(r"\([^)]*\)", " ", company_name or "").strip()
-    if not search_name:
-        return []
-
-    try:
-        time.sleep(POLITE_DELAY)
-        response = requests.get(
-            CMS_SEARCH_URL,
-            params={"searchType": "Company", "Name": search_name},
-            headers={**REQUEST_HEADERS, "Accept": "text/html"},
-            timeout=30,
-        )
-        response.raise_for_status()
-    except Exception as exc:
-        logger.error("CMS company search failed for '%s': %s", company_name, exc)
-        return []
-
-    soup = BeautifulSoup(response.text, "html.parser")
-    candidates: List[Dict[str, str]] = []
-    seen_ids: set[str] = set()
-
-    for link in soup.select('a[href^="/company/"]'):
-        match = re.fullmatch(r"/company/(\d+)", link.get("href", ""))
-        if not match:
-            continue
-        profile_id = match.group(1)
-        if profile_id in seen_ids:
-            continue
-
-        row = link.find_parent("tr")
-        cells = row.find_all("td") if row else []
-        location = cells[1].get_text(" ", strip=True) if len(cells) > 1 else ""
-        candidates.append(
-            {
-                "profile_id": profile_id,
-                "name": link.get_text(" ", strip=True),
-                "location": location,
-            }
-        )
-        seen_ids.add(profile_id)
-
-    query_key = _normalise_name(search_name)
-
-    def rank(candidate: Dict[str, str]) -> tuple[int, int, int, str]:
-        candidate_key = _normalise_name(candidate["name"])
-        if candidate_key == query_key:
-            name_rank = 0
-        elif query_key and (
-            candidate_key.startswith(query_key)
-            or query_key.startswith(candidate_key)
-        ):
-            name_rank = 1
-        elif query_key and query_key in candidate_key:
-            name_rank = 2
-        else:
-            name_rank = 3
-
-        country_rank = 0 if "united states" in candidate["location"].lower() else 1
-        return (
-            name_rank,
-            country_rank,
-            abs(len(candidate_key) - len(query_key)),
-            candidate["name"],
-        )
-
-    candidates.sort(key=rank)
-    selected = candidates[: max(0, max_profiles)]
-    logger.info(
-        "CMS company search '%s': %d profile(s), selected %s",
-        company_name,
-        len(candidates),
-        [item["profile_id"] for item in selected],
-    )
-    return selected
 
 
 def _fetch_profile_payments(
@@ -270,44 +219,50 @@ def _fetch_profile_payments(
 
 
 def fetch_payments(
-    company_name: str,
+    company_id: str,
     limit: int = 5000,
-    max_profiles: int = MAX_COMPANY_PROFILES,
 ) -> List[Dict[str, Any]]:
     """
-    Fetch recent CMS General Payments made by a tracked company.
+    Fetch recent CMS General Payments for a tracked company.
 
-    Company profile discovery is followed by indexed manufacturer-ID queries.
-    Records from related profiles are deduplicated by CMS Record_ID.
+    Verified profile IDs are queried independently so large affiliates cannot
+    crowd one another out. The combined records are deduplicated and the newest
+    limit payments are returned.
     """
     if limit <= 0:
         return []
 
-    profiles = discover_company_profiles(company_name, max_profiles=max_profiles)
-    if not profiles:
-        logger.info("CMS Open Payments '%s': no matching company profile", company_name)
+    profile_ids = CMS_COMPANY_PROFILE_IDS.get(company_id, ())
+    if not profile_ids:
+        logger.info(
+            "CMS Open Payments '%s': no verified company profile mapping",
+            company_id,
+        )
         return []
 
+    per_profile_limit = max(
+        1,
+        (limit + len(profile_ids) - 1) // len(profile_ids),
+    )
     results: List[Dict[str, Any]] = []
     seen_record_ids: set[str] = set()
 
-    for profile in profiles:
-        remaining = limit - len(results)
-        if remaining <= 0:
-            break
-        for payment in _fetch_profile_payments(profile["profile_id"], remaining):
+    for profile_id in profile_ids:
+        for payment in _fetch_profile_payments(profile_id, per_profile_limit):
             record_id = payment["record_id"]
             if not record_id or record_id in seen_record_ids:
                 continue
             seen_record_ids.add(record_id)
             results.append(payment)
-            if len(results) >= limit:
-                break
 
+    results.sort(key=lambda item: item.get("payment_date") or "", reverse=True)
+    selected = results[:limit]
     logger.info(
-        "CMS Open Payments '%s' (Program Year %d): %d records",
-        company_name,
+        "CMS Open Payments '%s' via %d verified profile(s) "
+        "(Program Year %d): %d records",
+        company_id,
+        len(profile_ids),
         PROGRAM_YEAR,
-        len(results),
+        len(selected),
     )
-    return results
+    return selected
