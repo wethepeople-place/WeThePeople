@@ -2,6 +2,10 @@ name: Backfill Health CMS Open Payments
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/sync-health-cms.yml
 
 concurrency:
   group: sync-sector-source-production
