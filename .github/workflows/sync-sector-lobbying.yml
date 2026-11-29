@@ -10,6 +10,14 @@ on:
         options:
           - health
           - finance
+          - technology
+          - energy
+          - transportation
+          - defense
+          - chemicals
+          - agriculture
+          - telecom
+          - education
       start_year:
         description: Earliest filing year to import
         required: true
@@ -66,6 +74,30 @@ jobs:
           elif sector == \"finance\":
               from models.finance_models import TrackedInstitution as Entity
               id_field = \"institution_id\"
+          elif sector == \"technology\":
+              from models.tech_models import TrackedTechCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"energy\":
+              from models.energy_models import TrackedEnergyCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"transportation\":
+              from models.transportation_models import TrackedTransportationCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"defense\":
+              from models.defense_models import TrackedDefenseCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"chemicals\":
+              from models.chemicals_models import TrackedChemicalCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"agriculture\":
+              from models.agriculture_models import TrackedAgricultureCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"telecom\":
+              from models.telecom_models import TrackedTelecomCompany as Entity
+              id_field = \"company_id\"
+          elif sector == \"education\":
+              from models.education_models import TrackedEducationCompany as Entity
+              id_field = \"company_id\"
           else:
               raise SystemExit(f\"Unsupported sector: {sector}\")
           db = SessionLocal()
@@ -238,6 +270,30 @@ jobs:
           elif sector == "finance":
               from models.finance_models import FinanceLobbyingRecord as Record
               entity_field = "institution_id"
+          elif sector == "technology":
+              from models.tech_models import LobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "energy":
+              from models.energy_models import EnergyLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "transportation":
+              from models.transportation_models import TransportationLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "defense":
+              from models.defense_models import DefenseLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "chemicals":
+              from models.chemicals_models import ChemicalLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "agriculture":
+              from models.agriculture_models import AgricultureLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "telecom":
+              from models.telecom_models import TelecomLobbyingRecord as Record
+              entity_field = "company_id"
+          elif sector == "education":
+              from models.education_models import EducationLobbyingRecord as Record
+              entity_field = "company_id"
           else:
               raise SystemExit(f"Unsupported sector: {sector}")
 
@@ -290,9 +346,32 @@ jobs:
 
       - name: Verify public lobbying API
         shell: bash
+        env:
+          SECTOR: ${{ inputs.sector }}
         run: |
           set -euo pipefail
+          api_sector="$SECTOR"
+          if [[ "$api_sector" == "technology" ]]; then
+            api_sector="tech"
+          fi
+
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
-            "https://api.wethepeople.place/aggregate/${{ inputs.sector }}/lobbying?limit=1" >/dev/null
+            "https://api.wethepeople.place/aggregate/$api_sector/lobbying?limit=1" \
+            --output lobbying-api.json
+
+          python - <<'PY'
+          import json
+          import os
+
+          with open("lobbying-api.json", encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          total = int(payload.get("total") or 0)
+          if total <= 0:
+              raise SystemExit(
+                  f"Public lobbying API still reports zero records for {os.environ['SECTOR']}"
+              )
+          print(f"Verified public lobbying records for {os.environ['SECTOR']}: {total}")
+          PY
 
