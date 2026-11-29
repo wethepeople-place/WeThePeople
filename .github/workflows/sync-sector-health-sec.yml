@@ -1,0 +1,175 @@
+name: Sync sector health and SEC data
+
+on:
+  workflow_dispatch:
+    inputs:
+      sector:
+        description: Sector to backfill (all runs Health sources plus SEC for every sector)
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - health
+          - finance
+          - technology
+          - energy
+          - transportation
+          - defense
+          - chemicals
+          - agriculture
+          - telecom
+          - education
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync ${{ matrix.sector }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        sector: ${{ fromJSON(inputs.sector == 'all' && '["health","finance","technology","energy","transportation","defense","chemicals","agriculture","telecom","education"]' || format('["{0}"]', inputs.sector)) }}
+    timeout-minutes: 180
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Backfill selected production sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh             -o ServerAliveInterval=30             -o ServerAliveCountMax=120             -o TCPKeepAlive=yes             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}"             'bash -s' -- "${{ matrix.sector }}" <<'REMOTE'
+          set -Eeuo pipefail
+          sector="$1"
+          api_container="wtp-api"
+
+          docker inspect "$api_container" >/dev/null
+
+          run_job() {
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              SEC_USER_AGENT="WeThePeople/1.0 (wethepeopleforus@gmail.com)"
+              export DATABASE_URL SEC_USER_AGENT
+              exec python -m "$@"
+            ' sh "$@"
+          }
+
+          case "$sector" in
+            health)
+              run_job jobs.sync_health_data --skip-stocks
+              ;;
+            finance)
+              run_job jobs.sync_finance_data                 --skip-fdic --skip-cfpb --skip-fred --skip-press --skip-stocks
+              ;;
+            technology)
+              run_job jobs.sync_tech_data                 --skip-patents --skip-contracts --skip-stocks --skip-lobbying --skip-ftc
+              ;;
+            energy)
+              run_job jobs.sync_energy_data                 --skip-contracts --skip-lobbying --skip-emissions
+              ;;
+            transportation)
+              run_job jobs.sync_transportation_data --skip-contracts --skip-lobbying
+              ;;
+            defense)
+              run_job jobs.sync_defense_data --skip-contracts --skip-lobbying
+              ;;
+            chemicals)
+              run_job jobs.sync_chemicals_data --skip-contracts --skip-lobbying
+              ;;
+            agriculture)
+              run_job jobs.sync_agriculture_data --skip-contracts --skip-lobbying
+              ;;
+            telecom)
+              run_job jobs.sync_telecom_data --skip-contracts --skip-lobbying
+              ;;
+            education)
+              run_job jobs.sync_education_data --skip-contracts --skip-lobbying
+              ;;
+            *)
+              echo "Unsupported sector: $sector" >&2
+              exit 2
+              ;;
+          esac
+
+          docker exec -i "$api_container" python - "$sector" <<'PY'
+          import json
+          import sys
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          sector = sys.argv[1]
+          sec_tables = {
+              "health": ("tracked_companies", "company_id", "sec_health_filings"),
+              "finance": ("tracked_institutions", "institution_id", "sec_filings"),
+              "technology": ("tracked_tech_companies", "company_id", "sec_tech_filings"),
+              "energy": ("tracked_energy_companies", "company_id", "sec_energy_filings"),
+              "transportation": ("tracked_transportation_companies", "company_id", "sec_transportation_filings"),
+              "defense": ("tracked_defense_companies", "company_id", "sec_defense_filings"),
+              "chemicals": ("tracked_chemical_companies", "company_id", "sec_chemical_filings"),
+              "agriculture": ("tracked_agriculture_companies", "company_id", "sec_agriculture_filings"),
+              "telecom": ("tracked_telecom_companies", "company_id", "sec_telecom_filings"),
+              "education": ("tracked_education_companies", "company_id", "sec_education_filings"),
+          }
+          tracked_table, entity_field, filing_table = sec_tables[sector]
+
+          db = SessionLocal()
+          try:
+              sec_total = int(db.execute(text(f"SELECT COUNT(*) FROM {filing_table}")).scalar() or 0)
+              cik_entities = int(db.execute(text(
+                  f"SELECT COUNT(*) FROM {tracked_table} "
+                  "WHERE is_active = 1 AND TRIM(COALESCE(sec_cik, '')) <> ''"
+              )).scalar() or 0)
+              covered_entities = int(db.execute(text(
+                  f"SELECT COUNT(DISTINCT {entity_field}) FROM {filing_table}"
+              )).scalar() or 0)
+
+              coverage = {
+                  "sector": sector,
+                  "sec_filings": sec_total,
+                  "active_entities_with_cik": cik_entities,
+                  "entities_with_sec_filings": covered_entities,
+              }
+
+              if sector == "health":
+                  health_tables = {
+                      "fda_adverse_events": "fda_adverse_events",
+                      "fda_recalls": "fda_recalls",
+                      "clinical_trials": "clinical_trials",
+                      "cms_payments": "cms_payments",
+                  }
+                  for label, table_name in health_tables.items():
+                      coverage[label] = int(
+                          db.execute(text(f"SELECT COUNT(*) FROM {table_name}")).scalar() or 0
+                      )
+
+              print(json.dumps(coverage, indent=2, sort_keys=True))
+
+              if sec_total <= 0:
+                  raise SystemExit(f"{sector} SEC filings remain empty after backfill")
+              if cik_entities > 0 and covered_entities <= 0:
+                  raise SystemExit(f"{sector} has CIK metadata but no entity has SEC coverage")
+              if sector == "health":
+                  for label in ("fda_adverse_events", "fda_recalls", "clinical_trials", "cms_payments"):
+                      if coverage[label] <= 0:
+                          raise SystemExit(f"Health source remains empty after backfill: {label}")
+          finally:
+              db.close()
+          PY
+
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
