@@ -1,0 +1,321 @@
+name: Backfill sector enforcement data
+
+on:
+  workflow_dispatch:
+    inputs:
+      sector:
+        description: Sector to backfill from the Federal Register
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - health
+          - energy
+          - transportation
+          - defense
+          - chemicals
+          - agriculture
+          - telecom
+          - education
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Find enforcement targets
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      targets: ${{ steps.targets.outputs.targets }}
+      target_count: ${{ steps.targets.outputs.target_count }}
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
+
+      - name: Export active tracked entities
+        id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'bash -s' -- "${{ inputs.sector }}" <<'REMOTE' > enforcement-targets.raw
+          set -Eeuo pipefail
+          requested_sector="$1"
+          docker exec -i wtp-api python - "$requested_sector" <<'PY'
+          import json
+          import sys
+
+          from models.database import SessionLocal
+          from models.health_models import TrackedCompany
+          from models.energy_models import TrackedEnergyCompany
+          from models.transportation_models import TrackedTransportationCompany
+          from models.defense_models import TrackedDefenseCompany
+          from models.chemicals_models import TrackedChemicalCompany
+          from models.agriculture_models import TrackedAgricultureCompany
+          from models.telecom_models import TrackedTelecomCompany
+          from models.education_models import TrackedEducationCompany
+
+          requested_sector = sys.argv[1]
+          entity_models = {
+              "health": (TrackedCompany, "company_id"),
+              "energy": (TrackedEnergyCompany, "company_id"),
+              "transportation": (TrackedTransportationCompany, "company_id"),
+              "defense": (TrackedDefenseCompany, "company_id"),
+              "chemicals": (TrackedChemicalCompany, "company_id"),
+              "agriculture": (TrackedAgricultureCompany, "company_id"),
+              "telecom": (TrackedTelecomCompany, "company_id"),
+              "education": (TrackedEducationCompany, "company_id"),
+          }
+          sectors = list(entity_models) if requested_sector == "all" else [requested_sector]
+          if any(sector not in entity_models for sector in sectors):
+              raise SystemExit(f"Unsupported sector: {requested_sector}")
+
+          db = SessionLocal()
+          try:
+              targets = []
+              for sector in sectors:
+                  model, id_field = entity_models[sector]
+                  rows = (
+                      db.query(model)
+                      .filter(model.is_active == 1)
+                      .order_by(model.id)
+                      .all()
+                  )
+                  targets.extend(
+                      {
+                          "sector": sector,
+                          "entity_id": getattr(row, id_field),
+                      }
+                      for row in rows
+                  )
+              print("WTP_TARGETS=" + json.dumps(targets, separators=(",", ":")))
+          finally:
+              db.close()
+          PY
+          REMOTE
+
+          targets="$(grep '^WTP_TARGETS=' enforcement-targets.raw | tail -n 1 | sed 's/^WTP_TARGETS=//')"
+          test -n "$targets"
+          target_count="$(python -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$targets")"
+          if [[ "$target_count" -le 0 ]]; then
+            echo "No active enforcement targets found."
+            exit 1
+          fi
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+          echo "target_count=$target_count" >> "$GITHUB_OUTPUT"
+          echo "Enforcement targets queued: $target_count"
+
+  sync:
+    name: Sync ${{ matrix.sector }} / ${{ matrix.entity_id }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.prepare.outputs.targets) }}
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
+
+      - name: Import Federal Register enforcement records
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'bash -s' -- "${{ matrix.sector }}" "${{ matrix.entity_id }}" <<'REMOTE'
+          set -Eeuo pipefail
+          sector="$1"
+          entity_id="$2"
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+
+          case "$sector" in
+            health|energy|transportation|defense|chemicals|agriculture|telecom|education)
+              module="jobs.sync_${sector}_enforcement"
+              ;;
+            *)
+              echo "Unsupported sector: $sector" >&2
+              exit 2
+              ;;
+          esac
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m "$1" --company "$2"
+          ' sh "$module" "$entity_id"
+          REMOTE
+
+  verify:
+    name: Verify enforcement production coverage
+    needs: [prepare, sync]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
+
+      - name: Report database coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'bash -s' -- "${{ inputs.sector }}" <<'REMOTE'
+          set -Eeuo pipefail
+          requested_sector="$1"
+          docker exec -i wtp-api python - "$requested_sector" <<'PY'
+          import json
+          import sys
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          requested_sector = sys.argv[1]
+          tables = {
+              "health": "health_enforcement_actions",
+              "energy": "energy_enforcement_actions",
+              "transportation": "transportation_enforcement_actions",
+              "defense": "defense_enforcement_actions",
+              "chemicals": "chemical_enforcement_actions",
+              "agriculture": "agriculture_enforcement_actions",
+              "telecom": "telecom_enforcement_actions",
+              "education": "education_enforcement_actions",
+          }
+          sectors = list(tables) if requested_sector == "all" else [requested_sector]
+
+          db = SessionLocal()
+          try:
+              coverage = {}
+              for sector in sectors:
+                  table = tables[sector]
+                  total = int(db.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() or 0)
+                  covered = int(db.execute(text(
+                      f"SELECT COUNT(DISTINCT company_id) FROM {table}"
+                  )).scalar() or 0)
+                  coverage[sector] = {
+                      "enforcement_actions": total,
+                      "covered_entities": covered,
+                  }
+                  if total <= 0 or covered <= 0:
+                      raise SystemExit(
+                          f"{sector} enforcement remains empty after backfill"
+                      )
+              print(json.dumps(coverage, indent=2, sort_keys=True))
+          finally:
+              db.close()
+          PY
+
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
+
+      - name: Verify public enforcement APIs
+        shell: bash
+        env:
+          REQUESTED_SECTOR: ${{ inputs.sector }}
+        run: |
+          set -euo pipefail
+          if [[ "$REQUESTED_SECTOR" == "all" ]]; then
+            sectors=(health energy transportation defense chemicals agriculture telecom education)
+          else
+            sectors=("$REQUESTED_SECTOR")
+          fi
+
+          for sector in "${sectors[@]}"; do
+            curl --fail --silent --show-error \
+              --retry 12 --retry-delay 5 --retry-all-errors \
+              "https://api.wethepeople.place/aggregate/$sector/enforcement?limit=17" \
+              --output "enforcement-$sector.json"
+            python - "$sector" "enforcement-$sector.json" <<'PY'
+          import json
+          import sys
+
+          sector, path = sys.argv[1:3]
+          with open(path, encoding="utf-8") as handle:
+              payload = json.load(handle)
+          total = int(payload.get("total") or 0)
+          if total <= 0:
+              raise SystemExit(
+                  f"Public enforcement API still reports zero records for {sector}"
+              )
+          print(f"Verified public enforcement records for {sector}: {total}")
+          PY
+          done
+
+      - name: Fail if an import job failed
+        if: ${{ needs.prepare.result != 'success' || needs.sync.result != 'success' }}
+        run: |
+          echo "One or more enforcement import jobs failed." >&2
+          exit 1
+
