@@ -1,0 +1,210 @@
+name: Resume batched Health source backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      refresh_cutoff:
+        description: Reprocess companies not fully refreshed after this ISO timestamp
+        required: true
+        default: "2026-11-29T02:57:00+00:00"
+        type: string
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Find incomplete Health companies
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      company_ids: ${{ steps.companies.outputs.company_ids }}
+      company_count: ${{ steps.companies.outputs.company_count }}
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Export companies needing a resumed sync
+        id: companies
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}"             'bash -s' -- "${{ inputs.refresh_cutoff }}" <<'REMOTE' > health-companies.raw
+          set -Eeuo pipefail
+          cutoff="$1"
+          docker exec -i wtp-api python - "$cutoff" <<'PY'
+          import json
+          import sys
+          from datetime import datetime
+          from sqlalchemy import or_
+          from models.database import SessionLocal
+          from models.health_models import TrackedCompany
+
+          cutoff = datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00"))
+          db = SessionLocal()
+          try:
+              rows = (
+                  db.query(TrackedCompany)
+                  .filter(TrackedCompany.is_active == 1)
+                  .filter(
+                      or_(
+                          TrackedCompany.last_full_refresh_at.is_(None),
+                          TrackedCompany.last_full_refresh_at < cutoff,
+                      )
+                  )
+                  .order_by(TrackedCompany.id)
+                  .all()
+              )
+              print("WTP_COMPANY_IDS=" + json.dumps([row.company_id for row in rows], separators=(",", ":")))
+          finally:
+              db.close()
+          PY
+          REMOTE
+
+          company_ids="$(grep '^WTP_COMPANY_IDS=' health-companies.raw | tail -n 1 | sed 's/^WTP_COMPANY_IDS=//')"
+          test -n "$company_ids"
+          company_count="$(python -c 'import json,sys; print(len(json.loads(sys.argv[1])))' "$company_ids")"
+          if [[ "$company_count" -le 0 ]]; then
+            echo "No incomplete Health companies remain."
+            exit 1
+          fi
+          echo "company_ids=$company_ids" >> "$GITHUB_OUTPUT"
+          echo "company_count=$company_count" >> "$GITHUB_OUTPUT"
+          echo "Companies queued for resumed sync: $company_count"
+
+  sync:
+    name: Sync Health / ${{ matrix.company_id }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    environment: production
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        company_id: ${{ fromJSON(needs.prepare.outputs.company_ids) }}
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Resume FDA, trials, and SEC sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh             -o ServerAliveInterval=30             -o ServerAliveCountMax=120             -o TCPKeepAlive=yes             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}"             'bash -s' -- "${{ matrix.company_id }}" <<'REMOTE'
+          set -Eeuo pipefail
+          company_id="$1"
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            SEC_USER_AGENT="WeThePeople/1.0 (wethepeopleforus@gmail.com)"
+            export DATABASE_URL SEC_USER_AGENT
+            exec python -m jobs.sync_health_data               --company-id "$1" --skip-cms --skip-stocks
+          ' sh "$company_id"
+
+          docker exec -i "$api_container" python - "$company_id" <<'PY'
+          import json
+          import sys
+          from sqlalchemy import func
+          from models.database import SessionLocal
+          from models.health_models import (
+              TrackedCompany,
+              FDAAdverseEvent,
+              FDARecall,
+              ClinicalTrial,
+              SECHealthFiling,
+          )
+
+          company_id = sys.argv[1]
+          db = SessionLocal()
+          try:
+              company = db.query(TrackedCompany).filter_by(company_id=company_id).one()
+              coverage = {
+                  "company_id": company_id,
+                  "last_full_refresh_at": (
+                      company.last_full_refresh_at.isoformat()
+                      if company.last_full_refresh_at
+                      else None
+                  ),
+                  "fda_adverse_events": db.query(func.count(FDAAdverseEvent.id)).filter_by(company_id=company_id).scalar() or 0,
+                  "fda_recalls": db.query(func.count(FDARecall.id)).filter_by(company_id=company_id).scalar() or 0,
+                  "clinical_trials": db.query(func.count(ClinicalTrial.id)).filter_by(company_id=company_id).scalar() or 0,
+                  "sec_filings": db.query(func.count(SECHealthFiling.id)).filter_by(company_id=company_id).scalar() or 0,
+              }
+              print(json.dumps(coverage, indent=2, sort_keys=True))
+              if not coverage["last_full_refresh_at"]:
+                  raise SystemExit("Company refresh timestamp was not updated")
+          finally:
+              db.close()
+          PY
+          REMOTE
+
+  verify:
+    name: Verify Health production totals
+    needs: [prepare, sync]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Report production coverage
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
+          set -Eeuo pipefail
+          docker exec -i wtp-api python - <<'PY'
+          import json
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          db = SessionLocal()
+          try:
+              coverage = {
+                  table: int(db.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() or 0)
+                  for table in (
+                      "fda_adverse_events",
+                      "fda_recalls",
+                      "clinical_trials",
+                      "sec_health_filings",
+                  )
+              }
+              print(json.dumps(coverage, indent=2, sort_keys=True))
+              if any(value <= 0 for value in coverage.values()):
+                  raise SystemExit("One or more Health source tables remain empty")
+          finally:
+              db.close()
+          PY
+          REMOTE

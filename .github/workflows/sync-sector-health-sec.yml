@@ -69,6 +69,8 @@ jobs:
             ' sh "$@"
           }
 
+          run_job jobs.backfill_sec_ciks --sector "$sector"
+
           case "$sector" in
             health)
               run_job jobs.sync_health_data --skip-stocks
