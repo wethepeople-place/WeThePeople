@@ -8,6 +8,7 @@ on:
         required: true
         type: choice
         options:
+          - all
           - health
           - finance
           - technology
@@ -38,7 +39,13 @@ concurrency:
 
 jobs:
   sync:
+    name: Sync ${{ matrix.sector }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        sector: ${{ fromJSON(inputs.sector == 'all' && '["technology","energy","transportation","defense","chemicals","agriculture","telecom","education"]' || format('["{0}"]', inputs.sector)) }}
     timeout-minutes: 180
     environment: production
     steps:
@@ -110,7 +117,7 @@ jobs:
               print(\"WTP_ENTITIES=\" + json.dumps(payload, separators=(\",\", \":\")))
           finally:
               db.close()
-          ' '${{ inputs.sector }}'" > tracked-entities.raw
+          ' '${{ matrix.sector }}'" > tracked-entities.raw
 
           grep '^WTP_ENTITIES=' tracked-entities.raw \
             | tail -n 1 \
@@ -130,7 +137,7 @@ jobs:
         shell: bash
         env:
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
-          SECTOR: ${{ inputs.sector }}
+          SECTOR: ${{ matrix.sector }}
           START_YEAR: ${{ inputs.start_year }}
         run: |
           set -euo pipefail
@@ -241,7 +248,7 @@ jobs:
             -o ServerAliveCountMax=120 \
             -o TCPKeepAlive=yes \
             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            'bash -s' -- "${{ inputs.sector }}" "$remote_file" "$container_file" <<'REMOTE'
+            'bash -s' -- "${{ matrix.sector }}" "$remote_file" "$container_file" <<'REMOTE'
           set -Eeuo pipefail
           sector="$1"
           remote_file="$2"
@@ -347,7 +354,7 @@ jobs:
       - name: Verify public lobbying API
         shell: bash
         env:
-          SECTOR: ${{ inputs.sector }}
+          SECTOR: ${{ matrix.sector }}
         run: |
           set -euo pipefail
           api_sector="$SECTOR"
