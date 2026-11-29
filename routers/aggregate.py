@@ -289,8 +289,61 @@ def _query_contracts(sector: str, limit: int, db: Session):
             .join(entity, _get_join_condition(model, entity, id_col))
             .scalar()
         )
+        entity_id = getattr(model, id_col)
+        award_sum = func.coalesce(func.sum(model.award_amount), 0)
+        total_value, entity_count = (
+            db.query(
+                award_sum,
+                func.count(func.distinct(entity_id)),
+            )
+            .join(entity, _get_join_condition(model, entity, id_col))
+            .one()
+        )
+
+        year_expr = func.extract("year", model.start_date)
+        year_rows = (
+            db.query(
+                year_expr.label("year"),
+                award_sum.label("total_amount"),
+                func.count(model.id).label("contract_count"),
+            )
+            .join(entity, _get_join_condition(model, entity, id_col))
+            .filter(model.start_date.isnot(None))
+            .group_by(year_expr)
+            .order_by(year_expr)
+            .all()
+        )
+        top_entity_rows = (
+            db.query(
+                entity_id.label("entity_id"),
+                entity.display_name.label("entity_name"),
+                award_sum.label("total_amount"),
+                func.count(model.id).label("contract_count"),
+            )
+            .join(entity, _get_join_condition(model, entity, id_col))
+            .group_by(entity_id, entity.display_name)
+            .order_by(desc(award_sum))
+            .limit(15)
+            .all()
+        )
         return {
             "total": total,
+            "summary": {
+                "total_contracts": int(total or 0),
+                "total_value": float(total_value or 0),
+                "entity_count": int(entity_count or 0),
+            },
+            "year_buckets": [{
+                "year": str(int(row.year)),
+                "total_amount": float(row.total_amount or 0),
+                "count": int(row.contract_count or 0),
+            } for row in year_rows if row.year is not None],
+            "top_entities": [{
+                "entity_id": row.entity_id,
+                "entity_name": row.entity_name,
+                "total_amount": float(row.total_amount or 0),
+                "contract_count": int(row.contract_count or 0),
+            } for row in top_entity_rows],
             "contracts": [{
                 "id": a.id, "award_id": a.award_id,
                 "award_amount": a.award_amount,
