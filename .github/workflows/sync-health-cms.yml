@@ -26,7 +26,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
-          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
 
       - name: Export CMS-eligible companies
         id: companies
@@ -77,7 +86,7 @@ jobs:
     environment: production
     strategy:
       fail-fast: false
-      # CMS fetches are network-bound; keep concurrency modest so SQLite writes serialize safely.\n      max-parallel: 3
+      # CMS fetches are network-bound; keep concurrency modest so SQLite writes serialize safely.\n      max-parallel: 2
       matrix:
         company_id: ${{ fromJSON(needs.prepare.outputs.company_ids) }}
     steps:
@@ -91,13 +100,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
-          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
 
       - name: Import current CMS General Payments
         shell: bash
         run: |
           set -euo pipefail
-          ssh             -o ServerAliveInterval=30             -o ServerAliveCountMax=120             -o TCPKeepAlive=yes             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}"             'bash -s' -- "${{ matrix.company_id }}" <<'REMOTE'
+          ssh             -o ConnectionAttempts=5             -o ConnectTimeout=20             -o ServerAliveInterval=30             -o ServerAliveCountMax=120             -o TCPKeepAlive=yes             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}"             'bash -s' -- "${{ matrix.company_id }}" <<'REMOTE'
           set -Eeuo pipefail
           company_id="$1"
           api_container="wtp-api"
@@ -148,7 +166,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
-          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
 
       - name: Report CMS production coverage
         shell: bash
