@@ -90,7 +90,8 @@ jobs:
     environment: production
     strategy:
       fail-fast: false
-      # CMS fetches are network-bound; keep concurrency modest so SQLite writes serialize safely.\n      max-parallel: 2
+      # CMS fetches are network-bound; keep concurrency modest so SQLite writes serialize safely.
+      max-parallel: 2
       matrix:
         company_id: ${{ fromJSON(needs.prepare.outputs.company_ids) }}
     steps:
