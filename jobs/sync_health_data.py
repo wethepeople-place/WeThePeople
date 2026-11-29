@@ -192,16 +192,27 @@ def sync_clinical_trials(company: TrackedCompany, db) -> int:
 
 def sync_cms_payments(company: TrackedCompany, db) -> int:
     """Sync CMS Open Payments records for a company."""
-    lookup_name = (
-        company.cms_company_name
-        or company.fda_manufacturer_name
-        or company.display_name
-    )
-    if not lookup_name:
+    lookup_names = list(dict.fromkeys(
+        name
+        for name in (
+            company.cms_company_name,
+            company.display_name,
+            company.fda_manufacturer_name,
+        )
+        if name
+    ))
+    if not lookup_names:
         logger.info("Skipping CMS payments for %s (no usable company name)", company.company_id)
         return 0
 
-    payments = fetch_payments(lookup_name)
+    payments = []
+    lookup_name = lookup_names[0]
+    for candidate_name in lookup_names:
+        lookup_name = candidate_name
+        payments = fetch_payments(candidate_name)
+        if payments:
+            break
+
     payments_by_id = {
         str(pay["record_id"]): pay
         for pay in payments
