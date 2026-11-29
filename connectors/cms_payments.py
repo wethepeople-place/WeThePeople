@@ -147,7 +147,7 @@ def discover_company_profiles(
         response = requests.get(
             CMS_SEARCH_URL,
             params={"searchType": "Company", "Name": search_name},
-            headers=REQUEST_HEADERS,
+            headers={**REQUEST_HEADERS, "Accept": "text/html"},
             timeout=30,
         )
         response.raise_for_status()
