@@ -58,6 +58,11 @@ def _parse_date(val) -> date | None:
             return datetime.strptime(s[:8], "%Y%m%d").date()
     except (ValueError, TypeError):
         pass
+    # CMS Open Payments publishes dates as MM/DD/YYYY.
+    try:
+        return datetime.strptime(s[:10], "%m/%d/%Y").date()
+    except (ValueError, TypeError):
+        pass
     return None
 
 
@@ -187,22 +192,49 @@ def sync_clinical_trials(company: TrackedCompany, db) -> int:
 
 def sync_cms_payments(company: TrackedCompany, db) -> int:
     """Sync CMS Open Payments records for a company."""
-    if not company.cms_company_name:
-        logger.info("Skipping CMS payments for %s (no company name)", company.company_id)
+    lookup_names = list(dict.fromkeys(
+        name
+        for name in (
+            company.cms_company_name,
+            company.display_name,
+            company.fda_manufacturer_name,
+        )
+        if name
+    ))
+    if not lookup_names:
+        logger.info("Skipping CMS payments for %s (no usable company name)", company.company_id)
         return 0
 
-    payments = fetch_payments(company.cms_company_name)
-    inserted = 0
-    seen_record_ids: set[str] = set()
-    for pay in payments:
-        record_id = pay["record_id"]
-        if record_id in seen_record_ids:
-            continue
-        seen_record_ids.add(record_id)
+    payments = []
+    lookup_name = lookup_names[0]
+    for candidate_name in lookup_names:
+        lookup_name = candidate_name
+        payments = fetch_payments(candidate_name)
+        if payments:
+            break
 
-        # Dedupe on record_id
-        exists = db.query(CMSPayment).filter_by(record_id=record_id).first()
-        if exists:
+    payments_by_id = {
+        str(pay["record_id"]): pay
+        for pay in payments
+        if str(pay.get("record_id") or "").strip()
+    }
+
+    # Avoid one SELECT per payment. CMS caps this sync at 5,000 records, so
+    # bounded chunks keep the query portable across SQLite and PostgreSQL.
+    existing_record_ids: set[str] = set()
+    record_ids = list(payments_by_id)
+    for start in range(0, len(record_ids), 500):
+        chunk = record_ids[start : start + 500]
+        rows = (
+            db.query(CMSPayment.record_id)
+            .filter(CMSPayment.record_id.in_(chunk))
+            .all()
+        )
+        existing_record_ids.update(row[0] for row in rows)
+
+    inserted = 0
+    for record_id, pay in payments_by_id.items():
+        if record_id in existing_record_ids:
             continue
 
         record = CMSPayment(
@@ -221,7 +253,13 @@ def sync_cms_payments(company: TrackedCompany, db) -> int:
 
     if inserted:
         db.commit()
-    logger.info("CMS payments for %s: %d new of %d total", company.company_id, inserted, len(payments))
+    logger.info(
+        "CMS payments for %s via '%s': %d new of %d total",
+        company.company_id,
+        lookup_name,
+        inserted,
+        len(payments_by_id),
+    )
     return inserted
 
 
