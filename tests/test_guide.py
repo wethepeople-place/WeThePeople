@@ -176,3 +176,80 @@ def test_action_is_optional_and_user_controlled():
 
     assert result["action"] is None
     assert result["suggestions"] == ["Why are there two chambers?"]
+
+
+
+def test_parse_final_response_unwraps_double_encoded_json():
+    payload = json.dumps({
+        "answer": "A direct answer, not escaped JSON.",
+        "follow_up_questions": ["What happened next?"],
+        "action": None,
+        "sources": [],
+    })
+
+    result = guide._parse_final_response(json.dumps(payload), {})
+
+    assert result["answer"] == "A direct answer, not escaped JSON."
+    assert result["suggestions"] == ["What happened next?"]
+
+
+def test_zip_representative_question_uses_one_model_round_trip(monkeypatch):
+    calls = []
+    source_url = "https://clerk.house.gov/Votes/2026327"
+    model_payload = json.dumps({
+        "answer": "Andy Harris voted Yea on the latest recorded roll call.",
+        "follow_up_questions": ["Show me the next four votes."],
+        "action": None,
+        "sources": [{"label": "Official House roll call", "url": source_url}],
+    })
+
+    def fake_post(url, **kwargs):
+        calls.append({"url": url, **kwargs})
+        return _FakeResponse({
+            "model": "openai/gpt-5-mini",
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    # Reproduce the double-encoded provider response observed
+                    # in production.
+                    "content": json.dumps(model_payload),
+                }
+            }],
+            "usage": {"prompt_tokens": 80, "completion_tokens": 40, "cost": 0},
+        })
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
+    monkeypatch.setattr(guide.requests, "post", fake_post)
+    monkeypatch.setattr("services.budget.check_budget", lambda estimated_cost: (True, 5.0))
+    monkeypatch.setattr(
+        guide,
+        "execute_guide_tool",
+        lambda name, arguments: {
+            "zip_code": arguments["zip_code"],
+            "representatives": [{
+                "person_id": "h001052",
+                "name": "Andy Harris",
+                "latest_votes": [{
+                    "position": "Yea",
+                    "source_url": source_url,
+                }],
+            }],
+            "sources": [{"label": "Official House roll call", "url": source_url}],
+        },
+    )
+
+    result = guide._call_guide(
+        "Show me what my representative is voting for in 21136.",
+        "/politics/find-rep",
+        [],
+    )
+
+    assert len(calls) == 1
+    assert "tools" not in calls[0]["json"]
+    assert "Verified read-only WeThePeople tool result" in calls[0]["json"]["messages"][-1]["content"]
+    assert result["answer"].startswith("Andy Harris voted Yea")
+    assert result["suggestions"] == ["Show me the next four votes."]
+    assert result["sources"] == [{
+        "label": "Official House roll call",
+        "url": source_url,
+    }]
