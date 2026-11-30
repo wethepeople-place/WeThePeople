@@ -181,7 +181,7 @@ jobs:
               raise SystemExit("FEC backfill produced no matched donation coverage")
           '
 
-          docker exec "$api_container" python - <<'PY'
+          docker exec -i "$api_container" python - <<'PY'
           from services.closed_loop_detection import _CACHE_FILE
 
           for path in (
