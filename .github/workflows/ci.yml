@@ -60,6 +60,7 @@ jobs:
           tests/test_committee_initialization.py
           tests/test_congress_legislators_import.py
           tests/test_vote_bill_backfill.py
+          tests/test_sync_donations_cycle.py
 
   frontend:
     name: Frontend build & test
