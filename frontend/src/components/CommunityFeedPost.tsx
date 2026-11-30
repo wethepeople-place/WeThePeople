@@ -46,8 +46,8 @@ export default function CommunityFeedPost({ item, onChange, onComments }: Props)
   </div>;
 
   const context = <>
-    <div className="flex items-center gap-3"><div aria-hidden="true" className="grid h-11 w-11 place-content-center rounded-full bg-amber-300 font-black text-slate-950">{item.author.display_name.slice(0, 1).toUpperCase()}</div><div><p className="font-bold">{item.author.display_name}</p><p className="text-xs text-slate-400">Community post � {postedDate(item.created_at)}</p></div></div>
-    {issue && <Link to={`/issues/${issue.reference_id}`} className="mt-6 inline-flex text-xs font-black uppercase tracking-[0.2em] text-amber-300 hover:text-amber-200">Issue � {issue.label || issue.reference_id}</Link>}
+    <div className="flex items-center gap-3"><div aria-hidden="true" className="grid h-11 w-11 place-content-center rounded-full bg-amber-300 font-black text-slate-950">{item.author.display_name.slice(0, 1).toUpperCase()}</div><div><p className="font-bold">{item.author.display_name}</p><p className="text-xs text-slate-400">Community post - {postedDate(item.created_at)}</p></div></div>
+    {issue && <Link to={`/issues/${issue.reference_id}`} className="mt-6 inline-flex text-xs font-black uppercase tracking-[0.2em] text-amber-300 hover:text-amber-200">Issue - {issue.label || issue.reference_id}</Link>}
     <p className="mt-4 whitespace-pre-wrap text-2xl font-semibold leading-relaxed sm:text-3xl">{item.body}</p>
     {issue && <div className="mt-7 flex flex-wrap gap-3"><Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-12 items-center rounded-xl border border-white/20 bg-white/10 px-5 font-bold">View Agenda</Link><Link to={`/issues/${issue.reference_id}#legislation`} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-5 font-black text-slate-950"><Zap className="h-5 w-5 fill-current" />ACT: Bills</Link></div>}
     {actions}
