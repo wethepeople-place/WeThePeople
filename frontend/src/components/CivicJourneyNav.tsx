@@ -22,7 +22,6 @@ const primary: JourneyItem[] = [
 const desktop: Array<{ label: string; to: string; external?: boolean }> = [
   { label: 'Videos', to: '/videos' },
   { label: 'Agenda', to: '/agenda' },
-  { label: 'Issues', to: '/issues/housing-rent' },
   { label: 'ACT', to: '/act' },
   { label: 'Representatives', to: '/politics/find-rep' },
   { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', external: true },
