@@ -93,6 +93,23 @@ def _dedupe_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _donation_exists_or_reserve(session, dedupe_hash: str, staged_hashes: set[str]) -> bool:
+    """Return whether a donation is already stored or staged in this page.
+
+    ``SessionLocal`` disables autoflush, so a query cannot see rows added earlier in
+    the same page. OpenFEC can return duplicate schedule rows; reserving each hash
+    before ``session.add`` prevents those rows from colliding at commit time.
+    """
+    if dedupe_hash in staged_hashes:
+        return True
+
+    if session.query(CompanyDonation).filter_by(dedupe_hash=dedupe_hash).first():
+        return True
+
+    staged_hashes.add(dedupe_hash)
+    return False
+
+
 def parse_date_str(val: Optional[str]) -> Optional[date]:
     if not val:
         return None
@@ -510,6 +527,7 @@ def main():
                 ):
                     saw_disbursements = True
                     page_inserted = 0
+                    staged_hashes: set[str] = set()
 
                     for disb in disbursement_page:
                         recipient_name = disb.get("recipient_name", "")
@@ -534,9 +552,11 @@ def main():
                         )
 
                         if not args.dry_run:
-                            if session.query(CompanyDonation).filter_by(
-                                dedupe_hash=dedupe
-                            ).first():
+                            if _donation_exists_or_reserve(
+                                session,
+                                dedupe,
+                                staged_hashes,
+                            ):
                                 total_dupes += 1
                                 continue
 
