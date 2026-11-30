@@ -1,5 +1,5 @@
 """
-WeThePeople API — main application entry point.
+WeThePeople API - main application entry point.
 
 All route logic lives in routers/. This file handles:
   - App creation & middleware (CORS, rate limiting, request tracing)
@@ -44,6 +44,14 @@ async def lifespan(app: FastAPI):
     hammering api.federalregister.gov in parallel and producing duplicate
     inserts that the connector then had to dedupe.
     """
+    # This additive table bootstrap keeps the first image-post release safe on
+    # the existing bare-metal deployment, whose restart script does not run
+    # Alembic. The canonical migration remains the source of truth for managed
+    # environments; checkfirst makes this a no-op once it has run.
+    from models.database import engine
+    from models.social_models import DiscussionImage
+    DiscussionImage.__table__.create(bind=engine, checkfirst=True)
+
     if os.getenv("DISABLE_STARTUP_FETCH") != "1":
         def _bg_fetch():
             from pathlib import Path
@@ -92,7 +100,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # --- Response Compression ---
 # Pre-fix the API served raw JSON regardless of the client's
-# Accept-Encoding header — the /anomalies?limit=100 response wired
+# Accept-Encoding header - the /anomalies?limit=100 response wired
 # 82 KB over the network even though gzip would have brought it
 # under 10 KB. JSON compresses 5-10x, and the worst-offender endpoints
 # (/anomalies, /people, /aggregate/*/contracts at 100-500 KB raw)
@@ -100,7 +108,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 #
 # `minimum_size=1024` skips compression on small payloads where
 # the framing overhead would actually slow things down. `compresslevel=6`
-# is the standard balance — level 9 gains <2% size at ~10x CPU cost.
+# is the standard balance - level 9 gains <2% size at ~10x CPU cost.
 # nginx in front of uvicorn could also do this, but doing it here
 # guarantees the behavior regardless of how prod is fronted.
 app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=6)
@@ -160,7 +168,6 @@ from routers.state import router as state_router
 from routers.aggregate import router as aggregate_router
 from routers.claims import router as claims_router
 from routers.chat import router as chat_router
-from routers.guide import router as guide_router
 from routers.anomalies import router as anomalies_router
 from routers.digest import router as digest_router
 from routers.og import router as og_router
@@ -198,7 +205,7 @@ app.include_router(tech_router)
 app.include_router(influence_router)
 app.include_router(search_router)
 
-# Future sectors — placeholder routes
+# Future sectors - placeholder routes
 app.include_router(education_router)
 app.include_router(energy_router)
 app.include_router(transportation_router)
@@ -210,7 +217,6 @@ app.include_router(infrastructure_router)
 app.include_router(state_router)
 app.include_router(aggregate_router)
 app.include_router(chat_router, prefix="/chat", tags=["chat"])
-app.include_router(guide_router, prefix="/guide", tags=["guide"])
 app.include_router(anomalies_router)
 app.include_router(digest_router)
 app.include_router(og_router)
@@ -237,7 +243,7 @@ app.include_router(bulk_router)         # /bulk/snapshot, /bulk/manifest
 _logger.info("WeThePeople API started, env=%s", os.getenv("WTP_ENV", "production"))
 
 
-# --- Versioned API (v1) — all the same routers under /v1/ prefix ---
+# --- Versioned API (v1) - all the same routers under /v1/ prefix ---
 from fastapi import APIRouter as _APIRouter
 
 v1 = _APIRouter(prefix="/v1")
@@ -261,7 +267,6 @@ v1.include_router(state_router)
 v1.include_router(aggregate_router)
 v1.include_router(claims_router, prefix="/claims", tags=["claims"])
 v1.include_router(chat_router, prefix="/chat", tags=["chat"])
-v1.include_router(guide_router, prefix="/guide", tags=["guide"])
 v1.include_router(anomalies_router)
 v1.include_router(digest_router)
 v1.include_router(og_router)
@@ -284,3 +289,4 @@ v1.include_router(bulk_export_router)
 v1.include_router(bulk_router)
 
 app.include_router(v1)
+
