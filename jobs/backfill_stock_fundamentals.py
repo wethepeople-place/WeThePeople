@@ -3,7 +3,7 @@ ticker but lacks a recent snapshot.
 
 Why a separate script:
   Existing per-sector sync jobs (sync_health_data, sync_finance_political_data,
-  .) call Alpha Vantage. The free Alpha Vantage tier is 25 req/day -
+  …) call Alpha Vantage. The free Alpha Vantage tier is 25 req/day —
   with ~545 tracked companies that's a 22-day backfill, and we'd
   burn the whole quota every time we onboarded a new sector. Yahoo's
   public chart endpoint is unauthenticated, no daily quota, and
@@ -269,4 +269,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
