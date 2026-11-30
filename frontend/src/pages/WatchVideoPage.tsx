@@ -120,7 +120,6 @@ function ActionRail({ item, onChange, onComments }: { item: Video; onChange: (ne
 function WatchStatus({ item }: { item: Video; position: number; total: number }) {
   return <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest">
     <span className="rounded-full border border-white/15 px-3 py-1.5 text-slate-400">{item.content_origin === 'community' ? 'Community shared' : 'Reviewed source'}</span>
-    <span className="rounded-full border border-amber-300/40 px-3 py-1.5 text-amber-300">Video topic: {item.issue.title}</span>
     <span className="basis-full text-xs font-medium normal-case tracking-normal text-slate-400">Posted {postedDate(item.published_at)}</span>
   </div>;
 }
