@@ -159,4 +159,36 @@ def test_schedule_b_rejects_repeated_cursor(monkeypatch):
     assert "PaginationCursorError" in str(error.value)
     assert "api_key=" not in str(error.value)
 
+def test_page_dedupe_reserves_hashes_when_session_autoflush_is_disabled():
+    from jobs import sync_donations
+
+    class FakeQuery:
+        def filter_by(self, **kwargs):
+            return self
+
+        def first(self):
+            return None
+
+    class FakeSession:
+        def __init__(self):
+            self.query_calls = 0
+
+        def query(self, model):
+            self.query_calls += 1
+            return FakeQuery()
+
+    session = FakeSession()
+    staged_hashes = set()
+
+    assert not sync_donations._donation_exists_or_reserve(
+        session,
+        "same-fec-row",
+        staged_hashes,
+    )
+    assert sync_donations._donation_exists_or_reserve(
+        session,
+        "same-fec-row",
+        staged_hashes,
+    )
+    assert session.query_calls == 1
 
