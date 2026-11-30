@@ -1,121 +1,11 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { askGuide, getGuideRemaining, type GuideAction } from "../api/guide";
+import { askGuide, getGuideRemaining, type GuideAction, type GuideSource } from "../api/guide";
 // globalSearch / SearchResults import was unused — removing.
 
-// ── FAQ map (Tier 1 — free, no API call) ──
-
-const FAQ: Record<string, string> = {
-  "what data sources": "We pull from 35+ government APIs including Congress.gov, Senate LDA (lobbying), USASpending.gov (contracts), FEC (donations), SEC EDGAR (filings), SAM.gov (contractor data), Regulations.gov (regulatory comments), IT Dashboard (federal IT investments), OpenFDA, ClinicalTrials.gov, NHTSA, EPA GHGRP, PatentsView, and more. Visit our methodology page for the full list.",
-  "how often updated": "Most data syncs daily via our automated scheduler. Congressional trades update within 24-48 hours of disclosure. Lobbying data updates quarterly when new Senate LDA filings are published.",
-  "what sectors": "We track 11 sectors: Politics, Finance, Health, Technology, Energy, Transportation, Defense, Chemicals, Agriculture, Telecommunications, and Education. Each sector has lobbying, contracts, and enforcement data linked to political activity.",
-  "how does verification work": "Our claim verification pipeline extracts claims from text, matches them against 9 data sources (votes, trades, lobbying, contracts, enforcement, donations, committees, SEC filings), and scores them as Strong, Moderate, Weak, or Unverified.",
-  "how many politicians": "We track 547 members of Congress including all current senators and representatives, with their voting records, stock trades, committee memberships, and campaign donations.",
-  "how many companies": "We track over 1,000 entities across 11 sectors including Finance, Health, Technology, Energy, Transportation, Defense, Chemicals, Agriculture, Telecommunications, and Education.",
-  "what is this": "WeThePeople is a civic transparency platform that tracks how corporations lobby Congress, win government contracts, face enforcement actions, and donate to politicians. Our goal is to help you follow the money from industry to politics.",
-  "who built this": "WeThePeople was built by Obelus Labs LLC as an open-source civic transparency tool. The source code is available on GitHub.",
-  "is this free": "Yes, WeThePeople is completely free to use. The platform is open-source and funded through GitHub Sponsors.",
-  "what are congressional trades": "Congressional trades are stock transactions made by members of Congress. Under the STOCK Act, lawmakers must disclose trades within 45 days. We track over 4,600 trades and flag potential conflicts of interest.",
-  "what is lobbying": "Lobbying is when companies and organizations spend money to influence legislation. We track lobbying disclosures from the Senate LDA database, showing how much each company spends and which bills they target.",
-  "what are enforcement actions": "Enforcement actions are regulatory penalties and investigations against companies by agencies like the FTC, SEC, FDA, and EPA. We track these to show how companies face consequences for violations.",
-  "what is the influence network": "The influence network is an interactive graph showing connections between politicians and companies through donations, lobbying, stock trades, legislation, and government contracts.",
-  "what is the spending map": "The spending map is a choropleth visualization showing political donations, lobbying spend, and congressional representation by state.",
-  "what is money flow": "The money flow page shows Sankey diagrams tracing how money moves from companies through lobbying and PAC donations to specific politicians.",
-  "how do i verify a claim": "Go to the Verify section, paste text containing political claims, select the entity being discussed, and our AI pipeline will check each claim against the legislative record.",
-};
-
-// ── Navigation intent matching (Tier 1) ──
-
-interface IntentResult {
-  answer?: string;
-  action?: GuideAction;
-}
-
-const NAV_PATTERNS: Array<{ pattern: RegExp; path: string; label: string }> = [
-  { pattern: /\b(trades?|stock trades?|congressional trades?)\b/i, path: "/politics/trades", label: "Congressional Trades" },
-  { pattern: /\b(spending map|map|choropleth)\b/i, path: "/influence/map", label: "Spending Map" },
-  { pattern: /\b(influence network|network graph)\b/i, path: "/influence/network", label: "Influence Network" },
-  { pattern: /\b(money flow|sankey)\b/i, path: "/influence/money-flow", label: "Money Flow" },
-  { pattern: /\b(data story|story)\b/i, path: "/influence/story", label: "Data Story" },
-  { pattern: /\b(data explorer|explorer)\b/i, path: "/influence/explorer", label: "Data Explorer" },
-  { pattern: /\b(influence timeline)\b/i, path: "/influence/timeline", label: "Influence Timeline" },
-  { pattern: /\b(closed loop|closed-loop)\b/i, path: "/influence/closed-loops", label: "Closed Loop Detection" },
-  // verify.* lives on its own subdomain now; same for the research tools.
-  { pattern: /\b(verify|verification|claim)\b/i, path: "https://verify.wethepeople.place", label: "Verify Claims" },
-  { pattern: /\b(methodology|data sources?|how.*collect)\b/i, path: "/methodology", label: "Methodology" },
-  { pattern: /\b(find.*(rep|representative)|my.*(rep|representative)|who represents)\b/i, path: "/politics/find-rep", label: "Find Your Representative" },
-  { pattern: /\b(plan.*vote|voting plan|ballot|polling place|where.*vote)\b/i, path: "/act#act-option-vote", label: "Plan Your Vote" },
-  { pattern: /\b(take action|civic action|contact.*representative)\b/i, path: "/act", label: "Take Action" },
-  { pattern: /\b(committees?)\b/i, path: "/politics/committees", label: "Committees" },
-  { pattern: /\b(legislation|bills?|bill tracker)\b/i, path: "/politics/legislation", label: "Legislation Tracker" },
-  { pattern: /\b(balance of power)\b/i, path: "/politics", label: "Politics Dashboard" },
-  { pattern: /\b(state explorer|states)\b/i, path: "/politics/states", label: "State Explorer" },
-  // The /finance, /health, /technology research tools migrated to the
-  // research subdomain. Linking to the in-app paths now redirects via
-  // MovedToResearchPage; point chat directly at the canonical URL.
-  { pattern: /\b(insider trad(es?|ing))\b/i, path: "https://research.wethepeople.place/insider-trades", label: "Insider Trades" },
-  { pattern: /\b(complaints?|cfpb)\b/i, path: "https://research.wethepeople.place/complaints", label: "CFPB Complaints" },
-  { pattern: /\b(drug lookup|drugs?)\b/i, path: "/health", label: "Health Dashboard" },
-  { pattern: /\b(clinical trial|pipeline)\b/i, path: "https://research.wethepeople.place/pipeline", label: "Clinical Trial Pipeline" },
-  { pattern: /\b(fda approval)\b/i, path: "https://research.wethepeople.place/fda-approvals", label: "FDA Approvals" },
-  { pattern: /\b(patent)\b/i, path: "https://research.wethepeople.place/patents", label: "Patent Search" },
-  { pattern: /\b(about)\b/i, path: "/about", label: "About" },
-  // Sector dashboards
-  { pattern: /\bpolitics\s*(dashboard|home|page)?\b/i, path: "/politics", label: "Politics Dashboard" },
-  { pattern: /\bfinance\s*(dashboard|home|page)?\b/i, path: "/finance", label: "Finance Dashboard" },
-  { pattern: /\bhealth\s*(dashboard|home|page)?\b/i, path: "/health", label: "Health Dashboard" },
-  { pattern: /\b(tech|technology)\s*(dashboard|home|page)?\b/i, path: "/technology", label: "Technology Dashboard" },
-  { pattern: /\benergy\s*(dashboard|home|page)?\b/i, path: "/energy", label: "Energy Dashboard" },
-  { pattern: /\btransportation\s*(dashboard|home|page)?\b/i, path: "/transportation", label: "Transportation Dashboard" },
-];
-
-// Compare intent: "compare X and Y"
-const COMPARE_PATTERN = /\bcompare\s+(.+?)\s+(?:and|vs\.?|versus)\s+(.+)/i;
-
-function matchIntent(input: string): IntentResult | null {
-  const lower = input.toLowerCase().trim();
-
-  // FAQ matching
-  for (const [key, answer] of Object.entries(FAQ)) {
-    if (lower.includes(key)) return { answer };
-  }
-
-  // Navigation intent (requires action words or question starters)
-  const hasNavIntent = /\b(show|go to|open|take me|navigate|where is|find)\b/i.test(lower);
-  if (hasNavIntent) {
-    for (const { pattern, path, label } of NAV_PATTERNS) {
-      if (pattern.test(lower)) {
-        return {
-          answer: `Opening ${label}.`,
-          action: { type: "navigate", path },
-        };
-      }
-    }
-  }
-
-  // Compare intent. We deliberately do NOT attach a `search` action here:
-  // the previous behavior auto-navigated to /politics/people regardless
-  // of subject, so "compare Apple and Boeing" landed on the
-  // Congresspeople list with zero results. Compare flows are sector-
-  // specific (Finance vs. Health vs. Tech all have their own compare
-  // page), so we tell the user where to go and let them pick.
-  const compareMatch = lower.match(COMPARE_PATTERN);
-  if (compareMatch) {
-    const a = compareMatch[1].trim();
-    const b = compareMatch[2].trim();
-    return {
-      answer:
-        `To compare ${a} and ${b}, open the dashboard for whichever sector ` +
-        `they're in (Finance, Health, Technology, Energy, etc.) and use the ` +
-        `Compare button on the sector page. Each sector has its own compare ` +
-        `surface so the metrics line up.`,
-    };
-  }
-
-  return null;
-}
-
+// Free-form questions are intentionally sent to the backend. Civic Guide can
+// then use source-backed data tools instead of guessing from client keywords.
 
 // ── Message types ──
 
@@ -124,6 +14,8 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   action?: GuideAction | null;
+  suggestions?: string[];
+  sources?: GuideSource[];
   loading?: boolean;
 }
 
@@ -223,63 +115,47 @@ export default function CivicGuide() {
   }, []);
 
   const handleAction = useCallback((action: GuideAction) => {
-    if (action.type === "navigate" && action.path) {
-      // External destinations (research/verify subdomains) need a real
-      // top-level navigation — react-router-dom's navigate() treats them
-      // as relative paths and breaks the URL.
-      if (/^https?:\/\//i.test(action.path)) {
-        window.open(action.path, "_blank", "noopener,noreferrer");
-      } else {
-        navigate(action.path);
-      }
-      setOpen(false);
-    } else if (action.type === "search" && action.query) {
-      // PeoplePage reads `?q=` and filters its list, so this route is
-      // honest for politician searches. Compare-of-companies intents
-      // no longer emit a `search` action (see matchIntent's compare
-      // branch) so this no longer mis-routes "compare Apple and Boeing"
-      // here.
-      navigate(`/politics/people?q=${encodeURIComponent(action.query)}`);
-      setOpen(false);
+    if (action.type !== "navigate" || !action.path) return;
+
+    // Navigation always requires a user click on the visible action button.
+    if (/^https?:\/\//i.test(action.path)) {
+      window.open(action.path, "_blank", "noopener,noreferrer");
+    } else {
+      navigate(action.path);
     }
+    setOpen(false);
   }, [navigate]);
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || sending) return;
     const question = text.trim();
+    const conversationHistory = messages
+      .filter((message) => !message.loading && message.text.trim())
+      .slice(-8)
+      .map((message) => ({ role: message.role, content: message.text }));
+
     setInput("");
     setSending(true);
 
-    // Add user message
+    // Add the visible user message; the current question is sent separately
+    // from the prior conversation history.
     addMessage({ role: "user", text: question });
 
-    // Tier 1: Client-side intent matching
-    const intent = matchIntent(question);
-    if (intent) {
-      addMessage({
-        role: "assistant",
-        text: intent.answer || "Here you go.",
-        action: intent.action,
-      });
-      if (intent.action) {
-        const t = setTimeout(() => handleAction(intent.action!), 800);
-        timersRef.current.push(t);
-      }
-      setSending(false);
-      return;
-    }
-
-    // Tier 2+3: Backend (cache + Haiku)
+    // Backend: OpenRouter reasoning + allow-listed WeThePeople data tools
     const loadingId = addMessage({ role: "assistant", text: "", loading: true });
 
     try {
-      const response = await askGuide(question, {
-        page: location.pathname,
-      });
+      const response = await askGuide(
+        question,
+        { page: location.pathname + location.search },
+        conversationHistory,
+      );
 
       updateMessage(loadingId, {
         text: response.answer,
         action: response.action,
+        suggestions: response.suggestions,
+        sources: response.sources,
         loading: false,
       });
 
@@ -287,10 +163,6 @@ export default function CivicGuide() {
         setRemaining((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
       }
 
-      if (response.action) {
-        const t = setTimeout(() => handleAction(response.action!), 1200);
-        timersRef.current.push(t);
-      }
     } catch (err: unknown) {
       updateMessage(loadingId, {
         text: err instanceof Error ? err.message : "Sorry, I couldn't process that question. Please try again.",
@@ -299,7 +171,7 @@ export default function CivicGuide() {
     } finally {
       setSending(false);
     }
-  }, [sending, addMessage, updateMessage, handleAction, location.pathname, remaining]);
+  }, [sending, messages, addMessage, updateMessage, location.pathname, location.search, remaining]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -418,8 +290,40 @@ export default function CivicGuide() {
                               <path d="M5 12h14" />
                               <path d="m12 5 7 7-7 7" />
                             </svg>
-                            Go to page
+                            {msg.action.label || "Open page"}
                           </button>
+                        )}
+                        {msg.sources && msg.sources.length > 0 && (
+                          <div className="mt-3 border-t border-white/[0.07] pt-2">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Sources</span>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {msg.sources.map((source) => (
+                                <a
+                                  key={source.url}
+                                  href={source.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-full border border-white/[0.09] bg-white/[0.04] px-2 py-1 text-[11px] text-slate-400 transition hover:border-white/20 hover:text-slate-200"
+                                >
+                                  {source.label}
+                                </a>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {msg.suggestions && msg.suggestions.length > 0 && (
+                          <div className="mt-3 grid gap-1.5">
+                            {msg.suggestions.map((suggestion) => (
+                              <button
+                                key={suggestion}
+                                onClick={() => sendMessage(suggestion)}
+                                disabled={sending}
+                                className="rounded-xl border border-white/[0.08] bg-white/[0.035] px-3 py-2 text-left text-xs text-slate-400 transition hover:border-white/15 hover:bg-white/[0.06] hover:text-slate-200 disabled:opacity-50"
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
                         )}
                       </>
                     )}

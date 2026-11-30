@@ -1,0 +1,397 @@
+"""Read-only, source-backed tools for Civic Guide.
+
+The model never receives database access. It can request only the small,
+validated functions declared in GUIDE_TOOL_SCHEMAS, and each function returns a
+bounded projection of existing WeThePeople data with primary-source links.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import HTTPException
+from sqlalchemy import and_, desc, func, or_
+
+from models.database import Bill, MemberVote, SessionLocal, TrackedMember, Vote
+
+
+def _bill_source_url(bill: Bill) -> str:
+    type_paths = {
+        "hr": "house-bill",
+        "s": "senate-bill",
+        "hjres": "house-joint-resolution",
+        "sjres": "senate-joint-resolution",
+        "hconres": "house-concurrent-resolution",
+        "sconres": "senate-concurrent-resolution",
+        "hres": "house-resolution",
+        "sres": "senate-resolution",
+    }
+    bill_type = (bill.bill_type or "hr").lower()
+    return (
+        f"https://www.congress.gov/bill/{bill.congress}th-congress/"
+        f"{type_paths.get(bill_type, 'house-bill')}/{bill.bill_number}"
+    )
+
+
+def _clean_zip(value: Any) -> str:
+    cleaned = "".join(character for character in str(value or "") if character.isdigit())[:5]
+    if len(cleaned) != 5:
+        raise ValueError("ZIP code must contain exactly five digits")
+    return cleaned
+
+
+def find_representatives(zip_code: str) -> dict[str, Any]:
+    """Resolve a ZIP through the production representative lookup."""
+    from routers.lookup import zip_lookup
+
+    cleaned = _clean_zip(zip_code)
+    db = SessionLocal()
+    try:
+        result = zip_lookup(cleaned, db)
+    except HTTPException as exc:
+        return {"error": str(exc.detail), "zip_code": cleaned}
+    finally:
+        db.close()
+
+    representatives = []
+    source_map: dict[str, str] = {}
+    for representative in (result.get("representatives") or [])[:6]:
+        votes = []
+        for vote in (representative.get("votes") or [])[:5]:
+            source_url = vote.get("source_url")
+            if source_url:
+                source_map[source_url] = vote.get("source_name") or "Official roll-call vote"
+            votes.append({
+                "date": vote.get("vote_date"),
+                "position": vote.get("position"),
+                "question": vote.get("question"),
+                "result": vote.get("result"),
+                "bill": vote.get("related_bill"),
+                "bill_title": vote.get("bill_title"),
+                "source_url": source_url,
+            })
+
+        member_sources = []
+        for source in (representative.get("sources") or [])[:4]:
+            url = source.get("url")
+            if not url:
+                continue
+            label = source.get("name") or "Official source"
+            source_map[url] = label
+            member_sources.append({"label": label, "url": url})
+
+        representatives.append({
+            "person_id": representative.get("person_id"),
+            "name": representative.get("name"),
+            "party": representative.get("party"),
+            "chamber": representative.get("chamber"),
+            "state": representative.get("state"),
+            "district": representative.get("district"),
+            "bioguide_id": representative.get("bioguide_id"),
+            "profile_path": (
+                f"/politics/people/{representative.get('person_id')}"
+                if representative.get("person_id") and representative.get("profile_available", True)
+                else None
+            ),
+            "latest_votes": votes,
+            "sources": member_sources,
+        })
+
+    return {
+        "zip_code": result.get("zip_code") or cleaned,
+        "state": result.get("state"),
+        "districts": result.get("districts") or [],
+        "district_ambiguous": bool(result.get("district_ambiguous")),
+        "district_resolution_required": bool(result.get("district_resolution_required")),
+        "representatives": representatives,
+        "sources": [
+            {"label": label, "url": url}
+            for url, label in list(source_map.items())[:12]
+        ],
+        "generated_at": result.get("generated_at") or datetime.now(timezone.utc).isoformat(),
+    }
+
+
+def search_people(query: str, limit: int = 6) -> dict[str, Any]:
+    """Find active federal officials by name, ID, state, or Bioguide ID."""
+    term = str(query or "").strip()[:100]
+    if not term:
+        return {"error": "Provide a name, state, or member identifier."}
+    limit = max(1, min(int(limit or 6), 8))
+    needle = f"%{term.lower()}%"
+
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(TrackedMember)
+            .filter(
+                TrackedMember.is_active == 1,
+                or_(
+                    func.lower(TrackedMember.display_name).like(needle),
+                    func.lower(TrackedMember.person_id).like(needle),
+                    func.lower(TrackedMember.bioguide_id).like(needle),
+                    func.lower(TrackedMember.state).like(needle),
+                ),
+            )
+            .order_by(TrackedMember.display_name.asc())
+            .limit(limit)
+            .all()
+        )
+        people = [{
+            "person_id": row.person_id,
+            "name": row.display_name,
+            "party": row.party,
+            "chamber": row.chamber,
+            "state": row.state,
+            "bioguide_id": row.bioguide_id,
+            "profile_path": f"/politics/people/{row.person_id}",
+            "source_url": f"https://www.congress.gov/member/{row.bioguide_id}",
+        } for row in rows]
+        return {
+            "query": term,
+            "people": people,
+            "sources": [
+                {
+                    "label": f"Congress.gov — {person['name']}",
+                    "url": person["source_url"],
+                }
+                for person in people
+            ],
+        }
+    finally:
+        db.close()
+
+
+def get_member_voting_record(person_id: str, limit: int = 8) -> dict[str, Any]:
+    """Return recent official roll-call positions for one tracked member."""
+    identifier = str(person_id or "").strip()[:100]
+    limit = max(1, min(int(limit or 8), 12))
+    db = SessionLocal()
+    try:
+        member = (
+            db.query(TrackedMember)
+            .filter(
+                TrackedMember.is_active == 1,
+                or_(
+                    func.lower(TrackedMember.person_id) == identifier.lower(),
+                    func.lower(TrackedMember.bioguide_id) == identifier.lower(),
+                    func.lower(TrackedMember.display_name) == identifier.lower(),
+                ),
+            )
+            .first()
+        )
+        if not member:
+            return {
+                "error": "No active tracked member matched that identifier.",
+                "identifier": identifier,
+            }
+
+        rows = (
+            db.query(MemberVote, Vote, Bill)
+            .join(Vote, Vote.id == MemberVote.vote_id)
+            .outerjoin(
+                Bill,
+                and_(
+                    Bill.congress == Vote.related_bill_congress,
+                    func.lower(Bill.bill_type) == func.lower(Vote.related_bill_type),
+                    Bill.bill_number == Vote.related_bill_number,
+                ),
+            )
+            .filter(MemberVote.bioguide_id == member.bioguide_id)
+            .order_by(desc(Vote.vote_date), desc(Vote.id))
+            .limit(limit)
+            .all()
+        )
+
+        votes = []
+        sources = []
+        for member_vote, vote, bill in rows:
+            source_url = vote.source_url
+            if source_url:
+                sources.append({
+                    "label": (
+                        f"Official {vote.chamber.title()} roll call "
+                        f"{vote.roll_number}"
+                    ),
+                    "url": source_url,
+                })
+            votes.append({
+                "date": vote.vote_date.isoformat() if vote.vote_date else None,
+                "position": member_vote.position,
+                "question": vote.question,
+                "result": vote.result,
+                "chamber": vote.chamber,
+                "roll_number": vote.roll_number,
+                "bill_id": bill.bill_id if bill else None,
+                "bill_title": bill.title if bill else None,
+                "bill_summary": (bill.summary_text[:700] if bill and bill.summary_text else None),
+                "source_url": source_url,
+            })
+
+        return {
+            "person_id": member.person_id,
+            "name": member.display_name,
+            "party": member.party,
+            "chamber": member.chamber,
+            "state": member.state,
+            "profile_path": f"/politics/people/{member.person_id}",
+            "votes": votes,
+            "sources": sources,
+        }
+    finally:
+        db.close()
+
+
+def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
+    """Search enriched congressional legislation by title, ID, or policy area."""
+    term = str(query or "").strip()[:160]
+    limit = max(1, min(int(limit or 6), 8))
+    db = SessionLocal()
+    try:
+        q = db.query(Bill).filter(Bill.title.isnot(None))
+        if term:
+            needle = f"%{term.lower()}%"
+            q = q.filter(
+                or_(
+                    func.lower(Bill.title).like(needle),
+                    func.lower(Bill.bill_id).like(needle),
+                    func.lower(Bill.policy_area).like(needle),
+                )
+            )
+        rows = (
+            q.order_by(desc(Bill.latest_action_date), desc(Bill.congress), desc(Bill.bill_number))
+            .limit(limit)
+            .all()
+        )
+        bills = []
+        sources = []
+        for bill in rows:
+            source_url = _bill_source_url(bill)
+            sources.append({"label": f"Congress.gov — {bill.bill_id}", "url": source_url})
+            bills.append({
+                "bill_id": bill.bill_id,
+                "title": bill.title,
+                "policy_area": bill.policy_area,
+                "status": bill.status_bucket,
+                "latest_action": bill.latest_action_text,
+                "latest_action_date": (
+                    bill.latest_action_date.isoformat() if bill.latest_action_date else None
+                ),
+                "summary": bill.summary_text[:900] if bill.summary_text else None,
+                "source_url": source_url,
+            })
+        return {
+            "query": term,
+            "bills": bills,
+            "legislation_path": "/politics/legislation",
+            "sources": sources,
+        }
+    finally:
+        db.close()
+
+
+GUIDE_TOOL_SCHEMAS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "find_representatives",
+            "description": (
+                "Find the user's current U.S. House member and senators from a five-digit ZIP. "
+                "Also returns each representative's latest recorded roll-call votes."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "zip_code": {
+                        "type": "string",
+                        "description": "Exactly five U.S. ZIP-code digits.",
+                        "pattern": "^[0-9]{5}$",
+                    }
+                },
+                "required": ["zip_code"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_people",
+            "description": "Find active federal officials by name, state, person ID, or Bioguide ID.",
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": ["query", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_member_voting_record",
+            "description": (
+                "Get recent official roll-call positions for a member found by person ID, "
+                "Bioguide ID, or exact display name."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "person_id": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 12},
+                },
+                "required": ["person_id", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_legislation",
+            "description": (
+                "Search WeThePeople's Congress.gov-backed bill data by title, bill ID, "
+                "keyword, or policy area."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "maxLength": 160},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": ["query", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+]
+
+
+_TOOL_HANDLERS = {
+    "find_representatives": find_representatives,
+    "search_people": search_people,
+    "get_member_voting_record": get_member_voting_record,
+    "search_legislation": search_legislation,
+}
+
+
+def execute_guide_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Execute one allow-listed read-only guide tool."""
+    handler = _TOOL_HANDLERS.get(name)
+    if handler is None:
+        return {"error": f"Unknown Civic Guide tool: {name}"}
+    try:
+        return handler(**arguments)
+    except (TypeError, ValueError) as exc:
+        return {"error": str(exc)}
+    except Exception:
+        # Keep provider-facing errors generic; operational detail belongs in logs.
+        return {"error": "That WeThePeople data source is temporarily unavailable."}
