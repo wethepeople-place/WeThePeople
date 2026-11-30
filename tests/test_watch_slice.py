@@ -2,6 +2,7 @@ from copy import deepcopy
 from datetime import datetime
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -17,7 +18,7 @@ from models.auth_models import User
 from models.issue_models import Video, VideoBill, VideoIssue, VideoLike, VideoSave
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink
 from middleware.security import SecurityHeadersMiddleware
-from routers.videos import router
+from routers.videos import _mix_issue_categories, router
 from services.jwt_auth import get_current_user, get_optional_user
 from tests.test_housing_rent_loader import _fixture as housing_fixture
 
@@ -58,6 +59,30 @@ def _client(tmp_path):
 
     app.dependency_overrides[get_db] = override_db
     return TestClient(app), Session
+
+
+def test_watch_feed_randomizes_and_round_robins_issue_categories():
+    def community(marker: str, issue_slug: str):
+        return ("community", (SimpleNamespace(marker=marker), None, None, SimpleNamespace(slug=issue_slug)))
+
+    batched = [
+        community("health-1", "health-care-costs"),
+        community("health-2", "health-care-costs"),
+        community("health-3", "health-care-costs"),
+        community("housing-1", "housing-rent"),
+        community("housing-2", "housing-rent"),
+        community("immigration-1", "immigration"),
+    ]
+    first = _mix_issue_categories(batched, "0123456789abcdef")
+    repeated = _mix_issue_categories(batched, "0123456789abcdef")
+    slugs = [value[3].slug for _, value in first]
+
+    assert first == repeated
+    assert set(slugs[:3]) == {"health-care-costs", "housing-rent", "immigration"}
+    assert [value[0].marker for _, value in first if value[3].slug == "health-care-costs"] == [
+        "health-1", "health-2", "health-3",
+    ]
+    assert sorted(value[0].marker for _, value in first) == sorted(value[0].marker for _, value in batched)
 
 
 def test_watch_empty_missing_and_openapi(tmp_path):
