@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, FileText,
   Landmark, MessageCircle, Play, Search, TrendingUp, Users, Vote,
@@ -16,6 +16,7 @@ import {
 import { getApiBaseUrl } from '../api/client';
 import IssueVideoDialog from '../components/IssueVideoDialog';
 import { ISSUE_TRENDS } from '../data/issueTrends';
+import { buildRepresentativeLookupPath, formatBillNumber, normalizeZip } from '../lib/billActionContext';
 
 type State = {
   summary: IssueSummary;
@@ -114,6 +115,41 @@ function ActionCard({ icon: Icon, title, text, to, accent = false }: { icon: typ
   </Link>;
 }
 
+function BillRepresentativeAction({ bill, issueSlug }: { bill: IssueBill; issueSlug: string }) {
+  const navigate = useNavigate();
+  const [zip, setZip] = useState('');
+  const [zipError, setZipError] = useState('');
+  const billNumber = formatBillNumber(bill.bill_type, bill.bill_number);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const validZip = normalizeZip(zip);
+    if (zip.trim() && !validZip) {
+      setZipError('Enter a valid 5-digit ZIP code, or leave it blank to continue.');
+      return;
+    }
+    navigate(buildRepresentativeLookupPath({
+      issueSlug,
+      billId: bill.bill_id,
+      billNumber,
+      billTitle: bill.title || '',
+    }, validZip));
+  };
+
+  return <section aria-label={`Contact representatives about ${billNumber}`} className="mt-4 rounded-xl border border-[#b9d0e2] bg-[#eef6fb] p-4">
+    <div className="flex items-start gap-3">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#245b87] text-white"><Users className="h-4 w-4" aria-hidden="true" /></span>
+      <div><p className="font-black text-slate-950">Contact your reps about this bill</p><p className="mt-1 text-xs leading-5 text-slate-600">Enter your ZIP to load your House representative and two senators immediately, or continue without it.</p></div>
+    </div>
+    <form onSubmit={submit} className="mt-3 flex flex-col gap-2 sm:flex-row">
+      <label className="sr-only" htmlFor={`bill-zip-${bill.bill_id}`}>ZIP code for {billNumber}</label>
+      <input id={`bill-zip-${bill.bill_id}`} aria-describedby={zipError ? `bill-zip-error-${bill.bill_id}` : undefined} inputMode="numeric" autoComplete="postal-code" maxLength={5} value={zip} onChange={(event) => { setZip(event.target.value.replace(/\D/g, '').slice(0, 5)); setZipError(''); }} placeholder="ZIP code (optional)" className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 font-mono text-base tracking-wider text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-sky-200" />
+      <button type="submit" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#245b87] px-4 text-sm font-black text-white outline-none hover:bg-[#164d78] focus-visible:ring-4 focus-visible:ring-sky-200">Contact your reps about this bill <ArrowRight className="h-4 w-4" aria-hidden="true" /></button>
+    </form>
+    {zipError && <p id={`bill-zip-error-${bill.bill_id}`} role="alert" className="mt-2 text-xs font-bold text-red-700">{zipError}</p>}
+  </section>;
+}
+
 export default function IssueDetailPage() {
   const { slug = 'housing-rent' } = useParams();
   const location = useLocation();
@@ -203,6 +239,7 @@ export default function IssueDetailPage() {
           <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} · {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
           <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4"><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">What this bill would do</p>{bill.summary_text ? <p className="mt-2 line-clamp-4 text-sm leading-6 text-slate-800">{bill.summary_text.replace(/^AI-generated summary \(no CRS summary published yet\):\s*/i, '')}</p> : <p className="mt-2 text-sm leading-6 text-slate-600">A trustworthy plain-language summary is not available yet. Open the bill to review its official text and details.</p>}<p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs' ? 'Official Congressional Research Service summary' : 'No summary added—WeThePeople will not guess'}</p></div>
           <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><summary className="cursor-pointer text-sm font-black text-[#164d78]">Status and official details</summary>{bill.relevance_note && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Why it appears here</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.relevance_note}</p></div>}{bill.latest_action_text && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Latest official action{bill.latest_action_date ? ` · ${date(bill.latest_action_date)}` : ''}</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.latest_action_text}</p></div>}</details>
+          <BillRepresentativeAction bill={bill} issueSlug={slug} />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><SourceLink source={bill.source} /><Link className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#245b87] px-4 text-sm font-black text-white outline-none hover:bg-[#164d78] focus-visible:ring-4 focus-visible:ring-sky-200" to={`/politics/bill/${bill.bill_id}`}>View bill <FileText className="h-4 w-4" /></Link></div>
         </article>)}</div>
         {data.bills.length > 3 && <button type="button" aria-expanded={showAllBills} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 font-bold text-[#164d78] outline-none hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => setShowAllBills((current) => !current)}>{showAllBills ? <><ChevronUp className="h-5 w-5" />Show fewer bills</> : <><ChevronDown className="h-5 w-5" />Show {data.bills.length - 3} more bills</>}</button>}
@@ -217,3 +254,4 @@ export default function IssueDetailPage() {
     {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}?video=${encodeURIComponent(selectedVideo.video_id)}`} onClose={closeVideo} onChange={updateVideo} />}
   </main>;
 }
+

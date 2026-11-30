@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { MapPin, Search, Users, AlertCircle, ArrowLeft, ArrowRight, Heart, ExternalLink, FileText, Vote as VoteIcon, ChartNoAxesCombined, Landmark } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -7,6 +7,13 @@ import { fetchPromises, type PromiseItem } from '../api/civic';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import RepresentativeActPanel from '../components/RepresentativeActPanel';
 import useEmbeddedFrameHeight from '../hooks/useEmbeddedFrameHeight';
+import {
+  billContextLabel,
+  normalizeZip,
+  parseBillActionContext,
+  prioritizeRepresentativesForBill,
+  type BillActionContext,
+} from '../lib/billActionContext';
 
 // ── Types ──
 
@@ -143,8 +150,10 @@ function RepresentativePortrait({ rep, size = 56, radius = '50%' }: { rep: Repre
 export default function RepresentativeLookupPage() {
   const [searchParams] = useSearchParams();
   const isEmbedded = searchParams.get('embed') === '1';
-  const issueSlug = searchParams.get('issue')?.trim() || '';
-  const [zip, setZip] = useState('');
+  const billContext = useMemo(() => parseBillActionContext(searchParams), [searchParams]);
+  const issueSlug = billContext?.issueSlug || searchParams.get('issue')?.trim() || '';
+  const journeyZip = normalizeZip(searchParams.get('zip'));
+  const [zip, setZip] = useState(journeyZip);
   const [submittedZip, setSubmittedZip] = useState('');
   const [reps, setReps] = useState<Representative[]>([]);
   const [loading, setLoading] = useState(false);
@@ -154,6 +163,7 @@ export default function RepresentativeLookupPage() {
   const [districtResolutionRequired, setDistrictResolutionRequired] = useState(false);
   const [generatedAt, setGeneratedAt] = useState('');
   const [searched, setSearched] = useState(false);
+  const [showZipEditor, setShowZipEditor] = useState(!journeyZip);
   const pageRef = useRef<HTMLDivElement | null>(null);
 
   useEmbeddedFrameHeight(isEmbedded, 'representatives', pageRef);
@@ -170,6 +180,7 @@ export default function RepresentativeLookupPage() {
     setDistrictResolutionRequired(false);
     setSearched(true);
     setSubmittedZip(cleaned);
+    setShowZipEditor(false);
 
     try {
       // GET /lookup/{zip} returns the district-specific House rep + the
@@ -245,9 +256,8 @@ export default function RepresentativeLookupPage() {
 
   // Auto-search if zip is passed in URL (from landing page)
   useEffect(() => {
-    const urlZip = searchParams.get('zip');
-    if (urlZip && urlZip.replace(/\D/g, '').length === 5) {
-      doSearch(urlZip);
+    if (journeyZip) {
+      void doSearch(journeyZip);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -273,6 +283,7 @@ export default function RepresentativeLookupPage() {
   };
 
   const isValidZip = zip.trim().replace(/\D/g, '').length >= 5;
+  const orderedReps = useMemo(() => prioritizeRepresentativesForBill(reps, billContext), [billContext, reps]);
 
   return (
     <div
@@ -351,6 +362,12 @@ export default function RepresentativeLookupPage() {
               </Link>
             </p>
           )}
+          {billContext && <section aria-label="Selected bill" style={{ marginTop: 18, maxWidth: 760, borderRadius: 14, border: '1px solid var(--color-border)', background: 'var(--color-surface)', padding: '16px 18px' }}>
+            <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--color-accent-text)' }}>Selected legislation</p>
+            <h2 style={{ marginTop: 6, fontFamily: "'Inter', sans-serif", fontSize: 18, lineHeight: 1.45, fontWeight: 750, color: 'var(--color-text-1)' }}>Contact your representatives about {billContextLabel(billContext)}.</h2>
+            <p style={{ marginTop: 6, fontFamily: "'Inter', sans-serif", fontSize: 12, lineHeight: 1.55, color: 'var(--color-text-3)' }}>Bill ID: {billContext.billId}. The bill and {issueSlug.replaceAll('-', ' ')} issue context will stay attached while you choose an office.</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, marginTop: 10 }}><Link to={`/politics/bill/${encodeURIComponent(billContext.billId)}`} style={{ color: 'var(--color-accent-text)', fontSize: 12, fontWeight: 700 }}>View selected bill</Link><Link to={`/issues/${encodeURIComponent(issueSlug)}#legislation`} style={{ color: 'var(--color-accent-text)', fontSize: 12, fontWeight: 700 }}>Return to issue guide</Link></div>
+          </section>}
         </motion.div>
 
         {/* Search form */}
@@ -360,7 +377,7 @@ export default function RepresentativeLookupPage() {
           transition={{ duration: 0.5, delay: 0.2 }}
           style={{ marginBottom: isEmbedded ? 28 : 36 }}
         >
-          <form
+          {showZipEditor ? <form
             onSubmit={handleSubmit}
             style={{ display: 'flex', gap: 12, maxWidth: 520, flexWrap: 'wrap' }}
           >
@@ -423,7 +440,7 @@ export default function RepresentativeLookupPage() {
               <Search size={15} />
               Look up
             </button>
-          </form>
+          </form> : <div role="status" style={{ display: 'flex', maxWidth: 520, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, borderRadius: 12, border: '1px solid var(--color-border)', background: 'var(--color-surface)', padding: '12px 14px' }}><span style={{ fontFamily: "'Inter', sans-serif", fontSize: 13, color: 'var(--color-text-2)' }}>Using ZIP <strong style={{ color: 'var(--color-text-1)' }}>{submittedZip || journeyZip}</strong>{journeyZip ? ' from your bill action.' : '.'}</span><button type="button" onClick={() => setShowZipEditor(true)} style={{ minHeight: 38, borderRadius: 9, border: '1px solid var(--color-border)', background: '#292d33', padding: '8px 13px', color: '#f4f6f8', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>Change ZIP</button></div>}
         </motion.div>
 
         {/* Loading */}
@@ -670,7 +687,7 @@ export default function RepresentativeLookupPage() {
             )}
 
             {/* State legislature link */}
-            {reps.length > 0 && reps[0].state && (
+            {orderedReps.length > 0 && orderedReps[0].state && (
               <div
                 style={{
                   marginBottom: 16,
@@ -694,7 +711,7 @@ export default function RepresentativeLookupPage() {
                       color: 'var(--color-text-1)',
                     }}
                   >
-                    Explore {reps[0].state} state legislature
+                    Explore {orderedReps[0].state} state legislature
                   </p>
                   <p
                     style={{
@@ -708,7 +725,7 @@ export default function RepresentativeLookupPage() {
                   </p>
                 </div>
                 <Link
-                  to={`/politics/states/${reps[0].state.toLowerCase()}`}
+                  to={`/politics/states/${orderedReps[0].state.toLowerCase()}`}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -757,14 +774,14 @@ export default function RepresentativeLookupPage() {
                 gap: 14,
               }}
             >
-              {reps.map((rep, idx) => (
+              {orderedReps.map((rep, idx) => (
                 <motion.div
                   key={rep.person_id}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: idx * 0.06 }}
                 >
-                  <RepCard rep={rep} issueSlug={issueSlug} openLinksInNewTab={isEmbedded} />
+                  <RepCard rep={rep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />
                 </motion.div>
               ))}
             </div>
@@ -784,7 +801,7 @@ export default function RepresentativeLookupPage() {
                 </p>
               </div>
               <div style={{ display: 'grid', gap: 14 }}>
-                {reps.map((rep) => <ConnectedRepresentativeRecord key={`record-${rep.person_id}`} rep={rep} issueSlug={issueSlug} openLinksInNewTab={isEmbedded} />)}
+                {orderedReps.map((rep) => <ConnectedRepresentativeRecord key={`record-${rep.person_id}`} rep={rep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />)}
               </div>
               {generatedAt && <p style={{ marginTop: 10, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--color-text-3)' }}>
                 Record assembled {new Date(generatedAt).toLocaleString()}
@@ -867,7 +884,7 @@ function shortDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function ConnectedRepresentativeRecord({ rep, issueSlug = '', openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; openLinksInNewTab?: boolean }) {
+function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null, openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean }) {
   const recordText = { body: '#e1e7ef', muted: '#b5bfcc', label: '#c8d1dd', link: '#c6d9f2' };
   const panels = {
     shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 18 } as React.CSSProperties,
@@ -887,7 +904,7 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', openLinksInNewTab 
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} openLinksInNewTab={openLinksInNewTab} buttonVariant="compact" />
+        <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} buttonVariant="compact" />
         <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 40, borderRadius: 10, border: '1px solid #394250', background: '#161b22', padding: '0 14px', color: recordText.link, textDecoration: 'none', fontSize: 13, fontWeight: 700 }}>
           Full public record <ExternalLink size={12} />
         </Link>
@@ -985,7 +1002,7 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', openLinksInNewTab 
 
 // ── Rep Card ──
 
-function RepCard({ rep, issueSlug, openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; openLinksInNewTab?: boolean }) {
+function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean }) {
   const hex = partyHex(rep.party);
   const token = partyToken(rep.party);
   const isSenate = chamberLabel(rep.chamber) === 'Senate';
@@ -1101,7 +1118,7 @@ function RepCard({ rep, issueSlug, openLinksInNewTab = false }: { rep: Represent
           )}
         </div>
 
-        <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} openLinksInNewTab={openLinksInNewTab} />
+        <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} />
 
         {/* Contribute to campaign */}
         <a
@@ -1140,3 +1157,4 @@ function RepCard({ rep, issueSlug, openLinksInNewTab = false }: { rep: Represent
     </div>
   );
 }
+
