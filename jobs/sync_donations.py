@@ -27,7 +27,7 @@ import argparse
 import logging
 import time
 from datetime import datetime, date
-from typing import Optional
+from typing import Iterator, Optional
 
 import requests
 from dotenv import load_dotenv
@@ -59,6 +59,28 @@ FEC_REQUEST_DELAY_SECONDS = max(
     0.0,
     float(os.getenv("FEC_REQUEST_DELAY_SECONDS", "3.75")),
 )
+FEC_PAGE_SIZE = 100
+FEC_MAX_DISBURSEMENTS_PER_COMMITTEE = max(
+    FEC_PAGE_SIZE,
+    int(os.getenv("FEC_MAX_DISBURSEMENTS_PER_COMMITTEE", "5000")),
+)
+
+
+class FECRequestError(RuntimeError):
+    """A sanitized OpenFEC failure that is safe to write to job logs."""
+
+    def __init__(
+        self,
+        endpoint: str,
+        *,
+        status: Optional[int] = None,
+        error_type: str = "RequestException",
+    ) -> None:
+        self.endpoint = endpoint
+        self.status = status
+        self.error_type = error_type
+        status_suffix = f" (HTTP {status})" if status is not None else ""
+        super().__init__(f"{error_type}{status_suffix} while requesting {endpoint}")
 
 
 def current_fec_cycle(today: Optional[date] = None) -> str:
@@ -83,7 +105,7 @@ def parse_date_str(val: Optional[str]) -> Optional[date]:
     return None
 
 
-def fec_get(endpoint: str, params: dict, retries: int = 3) -> Optional[dict]:
+def fec_get(endpoint: str, params: dict, retries: int = 3) -> dict:
     """Make a GET request to the FEC API with retries and rate limiting."""
     params["api_key"] = FEC_API_KEY
     url = f"{FEC_BASE_URL}/{endpoint}"
@@ -95,13 +117,25 @@ def fec_get(endpoint: str, params: dict, retries: int = 3) -> Optional[dict]:
             if resp.status_code == 429:
                 wait = 2 ** (attempt + 1)
                 log.warning(f"FEC API rate limited, waiting {wait}s (attempt {attempt + 1}/{retries})")
+                if attempt == retries - 1:
+                    raise FECRequestError(
+                        endpoint,
+                        status=429,
+                        error_type="RateLimitError",
+                    )
                 time.sleep(wait)
                 continue
             if resp.status_code == 403:
-                log.error("FEC API: Forbidden — check FEC_API_KEY or request a key at https://api.open.fec.gov/developers/")
-                return None
+                log.error("FEC API: Forbidden - check FEC_API_KEY or request a key at https://api.open.fec.gov/developers/")
+                raise FECRequestError(
+                    endpoint,
+                    status=403,
+                    error_type="ForbiddenError",
+                )
             resp.raise_for_status()
             return resp.json()
+        except FECRequestError:
+            raise
         except requests.exceptions.RequestException as e:
             # requests includes the fully prepared URL in exception text. That
             # URL contains the FEC API key, so never interpolate the exception
@@ -117,9 +151,13 @@ def fec_get(endpoint: str, params: dict, retries: int = 3) -> Optional[dict]:
             if attempt < retries - 1:
                 time.sleep(2)
                 continue
-            return None
+            raise FECRequestError(
+                endpoint,
+                status=status,
+                error_type=error_type,
+            ) from None
 
-    return None
+    raise FECRequestError(endpoint, error_type="RetryExhaustedError")
 
 
 def load_tracked_entities(session, sector_filter: Optional[str] = None, entity_id_filter: Optional[str] = None) -> list[dict]:
@@ -154,7 +192,7 @@ def load_tracked_entities(session, sector_filter: Optional[str] = None, entity_i
             eid = getattr(row, id_field)
             name = row.display_name
 
-            # Build PAC search names — companies often have PACs named like:
+            # Build PAC search names - companies often have PACs named like:
             # "JPMORGAN CHASE & CO PAC", "PFIZER INC PAC", etc.
             # We search by the core company name
             pac_search = _build_pac_search_name(name)
@@ -193,7 +231,7 @@ def _build_pac_search_name(display_name: str) -> str:
 def _pac_search_variants(display_name: str) -> list[str]:
     """Yield a small ranked set of search-name variants for the FEC `committees`
     endpoint. Some sectors (transportation, agriculture, telecom) have PACs
-    whose names don't include the legal suffix-stripped corporate name —
+    whose names don't include the legal suffix-stripped corporate name -
     e.g., John Deere's PAC is "DEERE & COMPANY POLITICAL ACTION COMMITTEE",
     UPS's is "UNITED PARCEL SERVICE INC. POLITICAL ACTION COMMITTEE", and
     Tyson Foods is "TYSON FOODS, INC. POLITICAL ACTION COMMITTEE."
@@ -248,41 +286,81 @@ def search_committees(company_name: str) -> list[dict]:
     return results
 
 
-def fetch_committee_disbursements(committee_id: str, cycle: str = "2024") -> list[dict]:
+def iter_committee_disbursement_pages(
+    committee_id: str,
+    cycle: str = "2024",
+    *,
+    per_page: int = FEC_PAGE_SIZE,
+    max_results: int = FEC_MAX_DISBURSEMENTS_PER_COMMITTEE,
+) -> Iterator[list[dict]]:
     """
-    Fetch disbursements from a committee to candidate committees.
-    Uses schedule_b (disbursements) endpoint.
-    """
-    all_results = []
-    page = 1
-    last_index = None
+    Yield bounded Schedule B pages while replaying the complete FEC cursor.
 
-    while True:
+    Schedule B uses compound keyset pagination. The API requires every value
+    from ``pagination.last_indexes`` on the following request; sending only
+    ``last_index`` produces HTTP 422 responses for amount-sorted results.
+    Yielding one page at a time keeps the import's memory bounded.
+    """
+    cursor: dict = {}
+    seen_cursors: set[tuple[tuple[str, str], ...]] = set()
+    fetched = 0
+
+    while fetched < max_results:
         params = {
             "committee_id": committee_id,
             "two_year_transaction_period": cycle,
-            "per_page": 100,
+            "per_page": per_page,
             "sort": "-disbursement_amount",
         }
-        if last_index:
-            params["last_index"] = last_index
+        params.update(cursor)
 
         data = fec_get("schedules/schedule_b/", params)
-        if not data:
-            break
+        results = list(data.get("results") or [])
+        if not results:
+            return
 
-        results = data.get("results", [])
-        all_results.extend(results)
+        remaining = max_results - fetched
+        bounded_results = results[:remaining]
+        if bounded_results:
+            yield bounded_results
+            fetched += len(bounded_results)
+
+        if fetched >= max_results:
+            return
 
         pagination = data.get("pagination", {})
-        last_index = pagination.get("last_indexes", {}).get("last_index")
-        if not last_index or len(results) < 100 or len(all_results) >= 5000:
-            break
+        next_cursor = {
+            key: value
+            for key, value in (pagination.get("last_indexes") or {}).items()
+            if value is not None
+        }
+        if len(results) < per_page or not next_cursor:
+            return
 
-        page += 1
+        cursor_fingerprint = tuple(
+            sorted((key, repr(value)) for key, value in next_cursor.items())
+        )
+        if cursor_fingerprint in seen_cursors:
+            raise FECRequestError(
+                "schedules/schedule_b/",
+                error_type="PaginationCursorError",
+            )
+        seen_cursors.add(cursor_fingerprint)
+        cursor = next_cursor
+
         time.sleep(0.5)  # Rate limit
 
-    return all_results
+
+def fetch_committee_disbursements(
+    committee_id: str,
+    cycle: str = "2024",
+) -> list[dict]:
+    """Compatibility wrapper for callers that still need an eager list."""
+    return [
+        disbursement
+        for page in iter_committee_disbursement_pages(committee_id, cycle)
+        for disbursement in page
+    ]
 
 
 def match_candidate_to_member(candidate_name: str, candidate_id: str,
@@ -318,7 +396,7 @@ def match_candidate_to_member(candidate_name: str, candidate_id: str,
             if last in name_only:
                 if not state:
                     log.warning(f"  Name-only fallback match for '{candidate_name}' "
-                                f"(no state available) — may be inaccurate for common surnames")
+                                f"(no state available) - may be inaccurate for common surnames")
                 return name_only[last]
 
     return None
@@ -339,7 +417,7 @@ def build_member_lookup(session) -> dict:
         state = (m.state or "").upper().strip()
         if state:
             lookup[(last, state)] = m.person_id
-        # Keep a name-only fallback (last writer wins, but that's OK — it's
+        # Keep a name-only fallback (last writer wins, but that's OK - it's
         # only used when state is unavailable from the FEC record)
         name_only[last] = m.person_id
         # By FEC candidate ID if we have it
@@ -368,7 +446,7 @@ def main():
     args = parser.parse_args()
 
     if FEC_API_KEY == "DEMO_KEY":
-        log.warning("Using DEMO_KEY — rate limits are very strict (1,000 requests/hour). "
+        log.warning("Using DEMO_KEY - rate limits are very strict (1,000 requests/hour). "
                      "Get a free key at https://api.open.fec.gov/developers/")
 
     Base.metadata.create_all(engine)
@@ -385,6 +463,7 @@ def main():
     total_inserted = 0
     total_dupes = 0
     total_committees = 0
+    failed_entities: list[str] = []
 
     for i, entity in enumerate(entities):
         log.info(f"[{i + 1}/{len(entities)}] {entity['display_name']} ({entity['entity_type']})")
@@ -395,7 +474,7 @@ def main():
             # back to the full display name (which may include the
             # legal suffix the PAC kept in its registered name) and
             # then to the first-word stem. This catches sector-PAC
-            # naming patterns the original 1-shot search missed —
+            # naming patterns the original 1-shot search missed -
             # see `_pac_search_variants` for the list.
             committees: list[dict] = []
             tried_variants: list[str] = []
@@ -422,75 +501,109 @@ def main():
 
                 log.info(f"  Committee: {cmte_name} ({cmte_id})")
 
-                # Fetch disbursements to candidates
-                disbursements = fetch_committee_disbursements(cmte_id, cycle=args.cycle)
-                time.sleep(0.5)  # Rate limit
+                committee_inserted = 0
+                saw_disbursements = False
 
-                if not disbursements:
-                    log.info(f"    No disbursements found for cycle {args.cycle}")
-                    continue
+                for disbursement_page in iter_committee_disbursement_pages(
+                    cmte_id,
+                    cycle=args.cycle,
+                ):
+                    saw_disbursements = True
+                    page_inserted = 0
 
-                entity_inserted = 0
+                    for disb in disbursement_page:
+                        recipient_name = disb.get("recipient_name", "")
+                        amount = disb.get("disbursement_amount")
+                        disb_date = disb.get("disbursement_date")
+                        candidate_name = disb.get("candidate_name", "")
+                        candidate_id = disb.get("candidate_id", "")
+                        candidate_state = disb.get("candidate_office_state", "")
 
-                for disb in disbursements:
-                    recipient_name = disb.get("recipient_name", "")
-                    recipient_cmte_id = disb.get("recipient_committee_id", "")
-                    amount = disb.get("disbursement_amount")
-                    disb_date = disb.get("disbursement_date")
-                    candidate_name = disb.get("candidate_name", "")
-                    candidate_id = disb.get("candidate_id", "")
-                    candidate_state = disb.get("candidate_office_state", "")
-
-                    if not amount or amount <= 0:
-                        continue
-
-                    # Try to match to tracked member
-                    person_id = match_candidate_to_member(
-                        candidate_name, candidate_id, member_lookup,
-                        candidate_state=candidate_state,
-                    )
-
-                    # Build dedupe hash: entity + committee + candidate + amount + date
-                    dedupe = _dedupe_hash(f"{entity['entity_id']}:{cmte_id}:{candidate_id or recipient_name}:{amount}:{disb_date}")
-
-                    if not args.dry_run:
-                        if session.query(CompanyDonation).filter_by(dedupe_hash=dedupe).first():
-                            total_dupes += 1
+                        if not amount or amount <= 0:
                             continue
 
-                        donation_date = parse_date_str(disb_date)
+                        person_id = match_candidate_to_member(
+                            candidate_name,
+                            candidate_id,
+                            member_lookup,
+                            candidate_state=candidate_state,
+                        )
+                        dedupe = _dedupe_hash(
+                            f"{entity['entity_id']}:{cmte_id}:"
+                            f"{candidate_id or recipient_name}:{amount}:{disb_date}"
+                        )
 
-                        session.add(CompanyDonation(
-                            entity_type=entity["entity_type"],
-                            entity_id=entity["entity_id"],
-                            person_id=person_id,
-                            committee_name=cmte_name,
-                            committee_id=cmte_id,
-                            candidate_name=candidate_name or recipient_name,
-                            candidate_id=candidate_id if candidate_id else None,
-                            amount=float(amount),
-                            cycle=args.cycle,
-                            donation_date=donation_date,
-                            source_url=f"https://www.fec.gov/data/disbursements/?committee_id={cmte_id}&two_year_transaction_period={args.cycle}",
-                            dedupe_hash=dedupe,
-                        ))
-                        entity_inserted += 1
-                    else:
-                        log.info(f"    [DRY RUN] ${amount:,.0f} -> {candidate_name or recipient_name}")
-                        entity_inserted += 1
+                        if not args.dry_run:
+                            if session.query(CompanyDonation).filter_by(
+                                dedupe_hash=dedupe
+                            ).first():
+                                total_dupes += 1
+                                continue
 
-                if entity_inserted > 0 and not args.dry_run:
-                    session.commit()
-                    total_inserted += entity_inserted
-                    log.info(f"    Inserted {entity_inserted} disbursements")
+                            session.add(CompanyDonation(
+                                entity_type=entity["entity_type"],
+                                entity_id=entity["entity_id"],
+                                person_id=person_id,
+                                committee_name=cmte_name,
+                                committee_id=cmte_id,
+                                candidate_name=candidate_name or recipient_name,
+                                candidate_id=candidate_id if candidate_id else None,
+                                amount=float(amount),
+                                cycle=args.cycle,
+                                donation_date=parse_date_str(disb_date),
+                                source_url=(
+                                    "https://www.fec.gov/data/disbursements/"
+                                    f"?committee_id={cmte_id}"
+                                    f"&two_year_transaction_period={args.cycle}"
+                                ),
+                                dedupe_hash=dedupe,
+                            ))
+                            page_inserted += 1
+                        else:
+                            log.info(
+                                f"    [DRY RUN] ${amount:,.0f} -> "
+                                f"{candidate_name or recipient_name}"
+                            )
+                            page_inserted += 1
+
+                    if page_inserted > 0:
+                        if not args.dry_run:
+                            session.commit()
+                            session.expunge_all()
+                        committee_inserted += page_inserted
+                        total_inserted += page_inserted
+                        log.info(
+                            "    Committed %s disbursements from one FEC page",
+                            page_inserted,
+                        )
+
+                if not saw_disbursements:
+                    log.info(f"    No disbursements found for cycle {args.cycle}")
+                elif committee_inserted > 0:
+                    log.info(f"    Inserted {committee_inserted} disbursements")
         except Exception as e:
-            log.error(f"FAILED {entity['entity_id']}: {e}")
+            log.error(
+                "FAILED %s: %s",
+                entity["entity_id"],
+                type(e).__name__,
+            )
             session.rollback()
+            session.expunge_all()
+            failed_entities.append(entity["entity_id"])
 
     log.info(f"\nDone! {total_inserted} new donations inserted, {total_dupes} dupes skipped, "
              f"{total_committees} total committees searched")
     session.close()
 
+    if failed_entities:
+        log.error(
+            "Backfill incomplete: %s tracked entities failed",
+            len(failed_entities),
+        )
+        raise SystemExit(1)
+
 
 if __name__ == "__main__":
     main()
+
+
