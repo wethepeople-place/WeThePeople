@@ -5,7 +5,9 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import re
+import secrets
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
@@ -88,27 +90,48 @@ def _fixture_accessibility(video_id: str) -> dict | None:
         return None
 
 
-def _cursor(offset: int) -> str:
-    payload = json.dumps({"v": 2, "o": offset}, separators=(",", ":"), sort_keys=True).encode()
+def _cursor(offset: int, seed: str) -> str:
+    payload = json.dumps({"v": 3, "o": offset, "s": seed}, separators=(",", ":"), sort_keys=True).encode()
     signature = hmac.new(CURSOR_SECRET, payload, hashlib.sha256).digest()
     return base64.urlsafe_b64encode(payload + signature).decode().rstrip("=")
 
 
-def _decode_cursor(value: str) -> int:
+def _decode_cursor(value: str) -> tuple[int, str]:
     try:
         raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
         payload, signature = raw[:-32], raw[-32:]
         if not hmac.compare_digest(signature, hmac.new(CURSOR_SECRET, payload, hashlib.sha256).digest()):
             raise ValueError
         data = json.loads(payload)
-        if data.get("v") != 2:
+        if data.get("v") != 3:
             raise ValueError
         offset = int(data["o"])
-        if offset < 0:
+        seed = data["s"]
+        if offset < 0 or not isinstance(seed, str) or not re.fullmatch(r"[0-9a-f]{16}", seed):
             raise ValueError
-        return offset
+        return offset, seed
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         raise HTTPException(status_code=400, detail="Invalid video cursor") from None
+
+
+def _mix_issue_categories(items: list[tuple[str, object]], seed: str) -> list[tuple[str, object]]:
+    """Shuffle issue categories, then round-robin them without breaking pagination."""
+    groups: dict[str, list[tuple[str, object]]] = {}
+    for origin, value in items:
+        issue_slug = value[3].slug if origin == "community" else value.issue_links[0].issue.slug
+        groups.setdefault(issue_slug, []).append((origin, value))
+    categories = sorted(groups)
+    random.Random(seed).shuffle(categories)
+    mixed: list[tuple[str, object]] = []
+    while categories:
+        next_categories = []
+        for issue_slug in categories:
+            group = groups[issue_slug]
+            mixed.append(group.pop(0))
+            if group:
+                next_categories.append(issue_slug)
+        categories = next_categories
+    return mixed
 
 
 def _share_preview(row: Video) -> dict:
@@ -255,7 +278,7 @@ def list_videos(
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    offset = _decode_cursor(cursor) if cursor else 0
+    offset, feed_seed = _decode_cursor(cursor) if cursor else (0, secrets.token_hex(8))
     community_query = _community_query(db)
     reviewed_query = _query(db)
     if issue_slug:
@@ -274,7 +297,7 @@ def list_videos(
         ("reviewed", row)
         for row in reviewed_query.order_by(Video.sort_order.asc(), Video.published_at.desc(), Video.video_id.asc()).all()
     ]
-    ordered = [*community, *reviewed]
+    ordered = _mix_issue_categories([*community, *reviewed], feed_seed)
     page = ordered[offset:offset + limit]
     videos = [
         _serialize_community(db, value, user) if origin == "community" else _serialize(value, _interaction_state(db, value, user))
@@ -282,7 +305,7 @@ def list_videos(
     ]
     next_offset = offset + len(page)
     has_more = next_offset < len(ordered)
-    return {"total": len(ordered), "videos": videos, "next_cursor": _cursor(next_offset) if has_more else None, "has_more": has_more}
+    return {"total": len(ordered), "videos": videos, "next_cursor": _cursor(next_offset, feed_seed) if has_more else None, "has_more": has_more}
 
 
 @router.get("/saved", response_model=VideosResponse)
