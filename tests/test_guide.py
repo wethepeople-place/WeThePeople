@@ -253,3 +253,21 @@ def test_zip_representative_question_uses_one_model_round_trip(monkeypatch):
         "label": "Official House roll call",
         "url": source_url,
     }]
+
+
+
+def test_parse_truncated_structured_response_never_leaks_json():
+    source_url = "https://clerk.house.gov/Votes/2026327"
+    truncated = '"{\\\"answer\\\":\\\"Line one.\\\\nLine two'
+
+    result = guide._parse_final_response(
+        truncated,
+        {source_url: "Official House roll call"},
+    )
+
+    assert result["answer"] == "Line one.\nLine two"
+    assert "\\\"answer\\\"" not in result["answer"]
+    assert result["sources"] == [{
+        "label": "Official House roll call",
+        "url": source_url,
+    }]
