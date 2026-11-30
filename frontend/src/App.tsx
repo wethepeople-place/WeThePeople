@@ -26,6 +26,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
+import RouteScrollManager from "./components/RouteScrollManager";
 
 // ── Lazy-loaded pages ──
 
@@ -218,6 +219,7 @@ const App: React.FC = () => (
           top:0 with z-[60]; the per-page SiteHeader / SectorHeader stick
           right below it (top-[52px], z-50). */}
       <AppChrome />
+      <RouteScrollManager />
       <Suspense fallback={
         <div className="flex h-screen items-center justify-center bg-slate-950">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
