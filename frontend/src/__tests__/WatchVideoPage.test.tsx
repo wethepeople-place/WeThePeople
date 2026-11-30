@@ -61,7 +61,7 @@ describe('WatchVideoPage', () => {
     expect(screen.queryByText('Loading Watch…')).toBeNull()
     expect(container.querySelectorAll('iframe')).toHaveLength(0)
     expect(container.querySelectorAll('video')).toHaveLength(0)
-    expect(screen.getByRole('link', { name: 'Explore this issue' }).getAttribute('href')).toBe('/issues/housing-rent')
+    expect(screen.getByRole('link', { name: 'View Agenda' }).getAttribute('href')).toBe('/issues/housing-rent')
     expect(screen.getByRole('link', { name: /Share a civic video, link, or thought/ }).getAttribute('href')).toBe('/discuss?compose=1#composer')
     expect(screen.getByRole('link', { name: 'Post link' }).getAttribute('href')).toBe('/discuss?compose=1#composer')
     expect(screen.getByRole('button', { name: /Image — coming soon/ }).hasAttribute('disabled')).toBe(true)
@@ -102,9 +102,9 @@ describe('WatchVideoPage', () => {
     )
 
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1))
-    expect(screen.getByRole('link', { name: 'Explore Housing & Rent' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'View Housing & Rent Agenda' }).getAttribute('href')).toBe('/issues/housing-rent')
     expect(screen.getByRole('button', { name: 'View comments for this video' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act?target_type=video&target_id=housing-rent-road-act-explained')
+    expect(screen.getByRole('link', { name: 'ACT on Housing & Rent: view related bills' }).getAttribute('href')).toBe('/issues/housing-rent#legislation')
     expect(screen.queryByRole('link', { name: 'Apply for a job' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Place your forecast' })).toBeNull()
     expect(screen.queryByText('Scroll for next video')).toBeNull()
@@ -123,11 +123,11 @@ describe('WatchVideoPage', () => {
         total: 1, next_cursor: null, has_more: false,
         videos: [{
           video_id: 'community-42', content_origin: 'community', creator_label: 'Community member',
-          caption: 'YouTube video about Housing & Rent', transcript: null,
+          caption: 'YouTube video about Health Care Costs', transcript: null,
           media_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', published_at: '2026-08-29T00:00:00Z',
           delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'ssTeslcxXbY', canonical_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', source_label: 'YouTube', poster_url: '/videos/community/42/poster', development_only: false },
           accessibility: null, source: { url: 'https://www.youtube.com/shorts/ssTeslcxXbY', publisher: 'YouTube' },
-          issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [], discussion_post_id: 42,
+          issue: { slug: 'health-care-costs', title: 'Health Care Costs' }, bills: [], discussion_post_id: 42,
           like_count: 0, discussion_count: 1, liked: false, saved: false,
         }],
       }),
@@ -150,6 +150,8 @@ describe('WatchVideoPage', () => {
     expect(screen.getByRole('button', { name: /Like video/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Save video privately' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /^YouTube/ })).toBeNull()
+    expect(screen.getByRole('link', { name: 'View Health Care Costs Agenda' }).getAttribute('href')).toBe('/issues/health-care-costs')
+    expect(screen.getByRole('link', { name: 'ACT on Health Care Costs: view related bills' }).getAttribute('href')).toBe('/issues/health-care-costs#legislation')
     expect(container.querySelectorAll('iframe')).toHaveLength(1)
     expect(container.querySelector('iframe')?.getAttribute('src')).toContain('mute=1')
   })
