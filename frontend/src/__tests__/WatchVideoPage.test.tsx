@@ -140,6 +140,12 @@ describe('WatchVideoPage', () => {
     )
 
     await waitFor(() => expect(screen.getByText('Community shared')).toBeTruthy())
+    const originBadge = screen.getByText('Community shared')
+    const topicBadge = screen.getByText('Video topic: Health Care Costs')
+    expect(originBadge.className).toContain('text-slate-400')
+    expect(topicBadge.className).toContain('text-amber-300')
+    expect(screen.queryByText(/Scroll down for more videos/i)).toBeNull()
+    expect(screen.getByText('Posted Aug 29, 2026')).toBeTruthy()
     expect(screen.queryByText('Watch ·')).toBeNull()
     expect(screen.queryByText('YouTube', { selector: 'span' })).toBeNull()
     expect(screen.getByRole('link', { name: /Share a civic video, link, or thought/ }).getAttribute('href')).toBe('/discuss?compose=1#composer')
