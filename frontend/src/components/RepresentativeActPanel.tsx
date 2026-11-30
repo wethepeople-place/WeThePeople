@@ -4,20 +4,22 @@ import { Link } from 'react-router-dom';
 
 import { fetchRepresentativeActOptions, saveActReceipt, type RepresentativeActOptions } from '../api/civic';
 import { useAuth } from '../contexts/AuthContext';
+import { billContextLabel, type BillActionContext } from '../lib/billActionContext';
 
 type Props = {
   personId: string;
   displayName: string;
   issueSlug?: string;
+  billContext?: BillActionContext | null;
   openLinksInNewTab?: boolean;
   buttonVariant?: 'card' | 'compact';
 };
 
-function receiptKey(personId: string, kind: 'call' | 'message') {
-  return `rep-${personId}-${kind}`;
+function receiptKey(personId: string, kind: 'call' | 'message', billId = '') {
+  return `rep-${personId}-${kind}${billId ? `-${billId}` : ''}`;
 }
 
-export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', openLinksInNewTab = false, buttonVariant = 'card' }: Props) {
+export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', billContext = null, openLinksInNewTab = false, buttonVariant = 'card' }: Props) {
   const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<RepresentativeActOptions | null>(null);
@@ -26,7 +28,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
   const [notice, setNotice] = useState('');
   const [message, setMessage] = useState('');
 
-  const contextLabel = useMemo(() => issueSlug ? issueSlug.replaceAll('-', ' ') : 'this civic issue', [issueSlug]);
+  const contextLabel = useMemo(() => billContext ? billContextLabel(billContext) : issueSlug ? issueSlug.replaceAll('-', ' ') : 'this civic issue', [billContext, issueSlug]);
 
   useEffect(() => {
     if (!open || options) return;
@@ -34,17 +36,19 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
     void fetchRepresentativeActOptions(personId)
       .then((result) => {
         setOptions(result);
-        setMessage(`Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. I am asking your office to review the evidence and explain what action you will take.\n\nThank you.`);
+        setMessage(billContext
+          ? `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. This bill appeared in the ${billContext.issueSlug.replaceAll('-', ' ')} issue guide. I am asking your office to review this legislation and explain what action you will take.\n\nThank you.`
+          : `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. I am asking your office to review the evidence and explain what action you will take.\n\nThank you.`);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Official contact options could not load.'))
       .finally(() => setLoading(false));
-  }, [contextLabel, open, options, personId]);
+  }, [billContext, contextLabel, open, options, personId]);
 
   const record = async (kind: 'call' | 'message', status: 'opened' | 'user_confirmed_submitted') => {
     setNotice('');
     try {
       await saveActReceipt({
-        idempotency_key: receiptKey(personId, kind), action_kind: kind,
+        idempotency_key: receiptKey(personId, kind, billContext?.billId), action_kind: kind,
         target_type: 'representative', target_id: personId, representative_id: personId,
         status, allow_aggregate: false,
       });
@@ -73,6 +77,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
     {open && <div className="fixed inset-0 z-[80] grid place-items-end bg-black/70 md:place-items-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
       <section role="dialog" aria-modal="true" aria-label={`Contact ${displayName}`} className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111318] p-5 text-white shadow-2xl md:max-w-2xl md:rounded-3xl md:p-7">
         <header className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-slate-500">ACT · constituent contact</p><h2 className="mt-1 text-2xl font-semibold tracking-tight">Contact {displayName}</h2><p className="mt-2 text-sm leading-6 text-slate-400">You choose what to say and complete every action yourself. WeThePeople never sends messages or places calls for you.</p></div><button autoFocus type="button" onClick={() => setOpen(false)} className="grid min-h-11 min-w-11 place-content-center rounded-full bg-white/10" aria-label="Close ACT panel"><X className="h-5 w-5" /></button></header>
+        {billContext && <section aria-label="Bill contact context" className="mt-5 rounded-2xl border border-sky-300/20 bg-sky-300/10 p-4"><p className="text-xs font-bold uppercase tracking-widest text-sky-200">Contacting this office about</p><p className="mt-1 font-semibold leading-6 text-white">{billContextLabel(billContext)}</p><p className="mt-1 text-xs leading-5 text-slate-300">From the {billContext.issueSlug.replaceAll('-', ' ')} issue guide · Bill ID {billContext.billId}</p><div className="mt-2 flex flex-wrap gap-4 text-xs font-bold"><Link className="text-sky-200 underline" to={`/politics/bill/${encodeURIComponent(billContext.billId)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View bill</Link><Link className="text-sky-200 underline" to={`/issues/${encodeURIComponent(billContext.issueSlug)}#legislation`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View issue guide</Link></div></section>}
         {loading && <p className="mt-6 text-slate-300">Loading verified public office information…</p>}
         {error && <p role="alert" className="mt-5 rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-rose-200">{error}</p>}
         {options && <div className="mt-6 space-y-6">
@@ -88,3 +93,4 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
     </div>}
   </>;
 }
+

@@ -30,4 +30,27 @@ describe('RepresentativeActPanel', () => {
     expect(screen.getByText(/never sends messages or places calls/i)).toBeTruthy()
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
   })
+
+  it('preserves bill and issue context in every contact-office action', async () => {
+    render(<MemoryRouter><RepresentativeActPanel
+      personId="rep-example"
+      displayName="Representative Example"
+      issueSlug="immigration"
+      billContext={{
+        issueSlug: 'immigration',
+        billId: 'hr1158-119',
+        billNumber: 'H.R. 1158',
+        billTitle: 'Unaccompanied Children Protection and Accountability Act',
+      }}
+    /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'ACT: contact office' }))
+
+    expect(await screen.findByLabelText('Bill contact context')).toBeTruthy()
+    expect(screen.getByText('H.R. 1158 — Unaccompanied Children Protection and Accountability Act')).toBeTruthy()
+    expect(screen.getByText(/From the immigration issue guide/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr1158-119')
+    expect(screen.getByRole('link', { name: 'View issue guide' }).getAttribute('href')).toBe('/issues/immigration#legislation')
+    expect(screen.getByDisplayValue(/I am a constituent writing about H.R. 1158/)).toBeTruthy()
+  })
 })
+

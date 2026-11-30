@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import IssueDetailPage from '../pages/IssueDetailPage';
 
@@ -8,8 +8,13 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: f
 
 const source = { url: 'https://example.gov/source', publisher: 'Official source', retrieved_at: '2026-11-01T00:00:00Z' };
 
+function LocationProbe() {
+  const location = useLocation();
+  return <p data-testid="location">{location.pathname}{location.search}</p>;
+}
+
 function renderIssue(path = '/issues/immigration') {
-  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /></Routes></MemoryRouter>);
+  return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /><Route path="*" element={<LocationProbe />} /></Routes></MemoryRouter>);
 }
 
 function mockIssueFetch({ evidence = [], bills = [], videos = [], billTotal = bills.length, videoTotal = videos.length }: {
@@ -98,9 +103,9 @@ describe('IssueDetailPage guided issue journey', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Watch and discuss: Immigration explained' }));
     const dialog = await screen.findByRole('dialog', { name: 'Immigration explained' });
-    expect(within(dialog).getByText('Watch without leaving this issue')).toBeTruthy();
+    expect(within(dialog).getByText(/Watch without leaving this issue/)).toBeTruthy();
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
-    expect(within(dialog).getByRole('link', { name: 'Open full video page' }).getAttribute('href')).toBe('/videos/immigration-video');
+    expect(within(dialog).getByRole('link', { name: 'Open all Immigration videos' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration&play=1');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close video' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Immigration explained' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy();
@@ -119,9 +124,25 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getAllByText('What this bill would do')).toHaveLength(3);
     expect(screen.getAllByText(/A trustworthy plain-language summary/)).toHaveLength(3);
     expect(screen.getAllByText('Status and official details')).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: 'Contact your reps about this bill' })).toHaveLength(3);
     expect(screen.getByText('Showing 5 recent bills from 689 connected through the official Congress.gov policy area. Relevance is not an endorsement.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Show 2 more bills' }));
     expect(screen.getAllByRole('link', { name: /View bill/ })).toHaveLength(5);
+  });
+
+  it('carries the selected bill and ZIP from any issue guide into Find Your Rep', async () => {
+    mockIssueFetch({ bills: [{
+      bill_id: 'hr1158-119', congress: 119, bill_type: 'hr', bill_number: 1158,
+      title: 'Unaccompanied Children Protection and Accountability Act', phase: 'current',
+      relevance_note: 'Connected through an official policy area.', source,
+    }] });
+    renderIssue('/issues/housing-rent');
+
+    const zip = await screen.findByRole('textbox', { name: 'ZIP code for H.R. 1158' });
+    fireEvent.change(zip, { target: { value: '21136' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Contact your reps about this bill' }));
+
+    expect((await screen.findByTestId('location')).textContent).toBe('/politics/find-rep?issue=housing-rent&bill_id=hr1158-119&bill_number=H.R.+1158&bill_title=Unaccompanied+Children+Protection+and+Accountability+Act&zip=21136');
   });
 
   it('keeps the journey useful when supporting data is unavailable', async () => {
@@ -152,3 +173,4 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /View official listing/ }).getAttribute('href')).toBe('https://www.usajobs.gov/job/123');
   });
 });
+
