@@ -1,7 +1,10 @@
 from copy import deepcopy
+import base64
+from io import BytesIO
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -362,6 +365,58 @@ def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
         assert post.video_link is None
 
 
+def test_image_post_is_sanitized_published_and_returned_in_the_feed():
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    source = BytesIO()
+    Image.new("RGB", (120, 80), color=(220, 169, 31)).save(source, format="PNG")
+    payload = {
+        "body": "A test image for the housing agenda.",
+        "issue_slug": "housing-rent",
+        "alt_text": "Gold test rectangle",
+        "content_type": "image/png",
+        "image_base64": base64.b64encode(source.getvalue()).decode(),
+    }
+
+    assert client.post("/discussions/images", json=payload).status_code == 401
+    _as_user(app, Session, alice_id)
+    created = client.post("/discussions/images", json=payload)
+
+    assert created.status_code == 201
+    post_id = created.json()["id"]
+    detail = client.get(f"/discussions/{post_id}").json()
+    assert detail["body"] == payload["body"]
+    assert detail["image"]["alt_text"] == payload["alt_text"]
+    assert detail["image"]["width"] == 120
+    assert detail["image"]["height"] == 80
+    assert detail["image"]["url"].startswith("/discussions/images/")
+    feed = client.get("/discussions", params={"content": "discussions"}).json()
+    assert any(item["id"] == post_id and item["image"] for item in feed["items"])
+    served = client.get(detail["image"]["url"])
+    assert served.status_code == 200
+    assert served.headers["content-type"] == "image/webp"
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert served.content[:4] == b"RIFF"
+
+
+def test_image_post_rejects_unreviewed_issue_and_non_image_bytes():
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    bad_payload = {
+        "content_type": "image/png",
+        "image_base64": base64.b64encode(b"not-an-image").decode(),
+    }
+    assert client.post(
+        "/discussions/images",
+        json={**bad_payload, "issue_slug": "not-reviewed"},
+    ).status_code == 422
+    assert client.post(
+        "/discussions/images",
+        json={**bad_payload, "issue_slug": "housing-rent"},
+    ).status_code == 422
+
+
 def test_youtube_short_is_normalized_and_classified_without_user_help(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
@@ -567,3 +622,4 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
+
