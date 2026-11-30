@@ -271,3 +271,55 @@ def test_parse_truncated_structured_response_never_leaks_json():
         "label": "Official House roll call",
         "url": source_url,
     }]
+
+
+
+def test_message_content_dict_is_normalized_to_structured_json():
+    content = {
+        "answer": "The provider returned a native object.",
+        "follow_up_questions": [],
+        "action": None,
+        "sources": [],
+    }
+
+    result = guide._parse_final_response(guide._message_text(content), {})
+
+    assert result["answer"] == "The provider returned a native object."
+
+
+def test_object_object_gateway_response_retries_once(monkeypatch):
+    calls = []
+    final_content = json.dumps({
+        "answer": "Andy Harris's five recent votes are ready.",
+        "follow_up_questions": ["Explain the first vote."],
+        "action": None,
+        "sources": [],
+    })
+
+    def fake_request(messages, question, allow_tools):
+        calls.append({
+            "messages": messages,
+            "question": question,
+            "allow_tools": allow_tools,
+        })
+        return {
+            "choices": [{
+                "message": {
+                    "content": final_content,
+                }
+            }]
+        }
+
+    monkeypatch.setattr(guide, "_openrouter_request", fake_request)
+
+    result = guide._parse_message_with_retry(
+        [{"role": "user", "content": "Show me Andy Harris's votes."}],
+        {"content": "[object Object]"},
+        "Show me Andy Harris's votes.",
+        {},
+    )
+
+    assert len(calls) == 1
+    assert calls[0]["allow_tools"] is False
+    assert result["answer"].startswith("Andy Harris")
+    assert result["suggestions"] == ["Explain the first vote."]

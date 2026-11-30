@@ -209,6 +209,27 @@ def _normalise_action(value) -> Optional[dict]:
     return {"type": "navigate", "path": path[:200], "label": label}
 
 
+def _message_text(value) -> str:
+    """Normalize OpenAI-compatible message content into JSON/text."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return json.dumps(value, default=str)
+    if isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                item_text = item.get("text") or item.get("content")
+                if isinstance(item_text, str):
+                    parts.append(item_text)
+        if parts:
+            return "".join(parts)
+        return json.dumps(value, default=str)
+    return "" if value is None else str(value)
+
+
 def _parse_final_response(
     content: str,
     source_registry: dict[str, str],
@@ -369,6 +390,37 @@ def _openrouter_request(messages: list[dict], question: str, allow_tools: bool) 
     return data
 
 
+def _parse_message_with_retry(
+    messages: list[dict],
+    message: dict,
+    question: str,
+    source_registry: dict[str, str],
+) -> dict:
+    """Parse a final message, retrying one invalid gateway serialization."""
+    content = _message_text(message.get("content"))
+    parsed = _parse_final_response(content, source_registry)
+    if parsed["answer"].strip().casefold() != "[object object]":
+        return parsed
+
+    retry_messages = [
+        *messages,
+        {
+            "role": "system",
+            "content": (
+                "The prior provider response was invalid. Return the final answer now "
+                "as the required JSON object. Do not call a tool."
+            ),
+        },
+    ]
+    data = _openrouter_request(retry_messages, question, allow_tools=False)
+    choices = data.get("choices") or []
+    retry_message = choices[0].get("message", {}) if choices else {}
+    return _parse_final_response(
+        _message_text(retry_message.get("content")),
+        source_registry,
+    )
+
+
 def _call_guide(
     question: str,
     page: str,
@@ -425,8 +477,10 @@ def _call_guide(
         data = _openrouter_request(messages, question, allow_tools=False)
         choices = data.get("choices") or []
         message = choices[0].get("message", {}) if choices else {}
-        return _parse_final_response(
-            str(message.get("content") or ""),
+        return _parse_message_with_retry(
+            messages,
+            message,
+            question,
             source_registry,
         )
 
@@ -438,7 +492,7 @@ def _call_guide(
         message = choices[0].get("message", {}) if choices else {}
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
-            return _parse_final_response(str(message.get("content") or ""), source_registry)
+            return _parse_message_with_retry(messages, message, question, source_registry)
 
         assistant_message = {
             "role": "assistant",
@@ -475,7 +529,7 @@ def _call_guide(
     data = _openrouter_request(messages, question, allow_tools=False)
     choices = data.get("choices") or []
     message = choices[0].get("message", {}) if choices else {}
-    return _parse_final_response(str(message.get("content") or ""), source_registry)
+    return _parse_message_with_retry(messages, message, question, source_registry)
 
 
 def _fallback_guide(question: str, page: str) -> dict:
