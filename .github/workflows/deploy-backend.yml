@@ -90,7 +90,9 @@ jobs:
             previous_checkout="$(git -C "$checkout" rev-parse HEAD)"
             git -C "$checkout" fetch --prune origin main
             target="$(git -C "$checkout" rev-parse origin/main)"
-            git -C "$checkout" merge-base --is-ancestor "$previous_checkout" "$target"
+            if ! git -C "$checkout" merge-base --is-ancestor "$previous_checkout" "$target"; then
+              echo "::warning::Production checkout history diverged; deploying the clean commit fetched from origin/main"
+            fi
             short_target="$(printf '%s' "$target" | cut -c1-7)"
             release="/opt/wethepeople/releases/$short_target"
             image_tag="wethepeople-api:$short_target"
