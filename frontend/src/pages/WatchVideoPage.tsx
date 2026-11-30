@@ -76,10 +76,10 @@ function WatchQuickComposer() {
 
 function CivicActions({ item, onComments }: { item: Video; onComments: () => void }) {
   return <div className="mt-5 min-w-0">
-    <div aria-label="Explore this video" className="grid grid-cols-3 gap-2 sm:gap-3">
-      <Link aria-label={`Explore ${item.issue.title}`} className="inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 text-xs font-bold text-white outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base" to={`/issues/${item.issue.slug}`} state={{ returnToVideoId: item.video_id }}><ExternalLink className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" /><span>Explore</span></Link>
+    <div aria-label={`Actions for ${item.issue.title}`} className="grid grid-cols-3 gap-2 sm:gap-3">
+      <Link aria-label={`View ${item.issue.title} Agenda`} className="inline-flex h-12 min-w-0 items-center justify-center rounded-xl border border-white/20 bg-white/10 px-2 text-xs font-bold text-white outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:h-14 sm:rounded-2xl sm:px-3 sm:text-base" to={`/issues/${item.issue.slug}`} state={{ returnToVideoId: item.video_id }}><span>View Agenda</span></Link>
       <button type="button" onClick={onComments} aria-label="View comments for this video" className="relative inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 text-xs font-bold text-white outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base"><MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" /><span>Comments</span><span className="absolute right-1.5 top-1 text-[10px] text-slate-300 sm:static sm:text-base">{item.discussion_count}</span></button>
-      <Link aria-label={`Act on ${item.issue.title}`} className="inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl bg-amber-300 px-2 text-xs font-black text-slate-950 outline-none hover:bg-amber-200 focus-visible:ring-4 focus-visible:ring-white/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base" to={`/act?target_type=video&target_id=${encodeURIComponent(item.video_id)}`}><Zap className="h-4 w-4 shrink-0 fill-current sm:h-5 sm:w-5" /><span>ACT</span></Link>
+      <Link aria-label={`ACT on ${item.issue.title}: view related bills`} className="inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl bg-amber-300 px-2 text-xs font-black text-slate-950 outline-none hover:bg-amber-200 focus-visible:ring-4 focus-visible:ring-white/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base" to={`/issues/${item.issue.slug}#legislation`} state={{ returnToVideoId: item.video_id }}><Zap className="h-4 w-4 shrink-0 fill-current sm:h-5 sm:w-5" /><span>ACT: Bills</span></Link>
     </div>
     {(item.content_origin !== 'community' || item.bills.length > 0) && <div aria-label="Video sources" className="mt-3 flex flex-wrap gap-3 [&_a]:rounded-full [&_a]:bg-white/90 [&_a]:px-4 [&_a]:py-3 [&_a]:font-bold [&_a]:text-slate-950 [&_a]:outline-none [&_a]:focus-visible:ring-4 [&_a]:focus-visible:ring-amber-300/70">
       {item.content_origin !== 'community' && <a href={item.source.url} target="_blank" rel="noreferrer">{item.source.publisher} <ExternalLink className="inline h-4 w-4" /></a>}
@@ -292,7 +292,7 @@ function CivicFallbackCard({ item }: { item: CivicFallback }) {
       {item.summary && <p className="mt-5 text-lg leading-8 text-slate-200">{item.summary}</p>}
       {item.evidenceNote && <p className="mt-5 rounded-2xl bg-white/10 p-5 leading-7 text-slate-100"><span className="font-bold text-amber-300">Reviewed evidence:</span> {item.evidenceNote}</p>}
       <p className="mt-4 text-sm text-slate-400">{item.billCount} linked {item.billCount === 1 ? 'bill' : 'bills'} in WTP.</p>
-      <Link className="mt-7 inline-flex min-h-12 w-fit items-center rounded-full bg-amber-300 px-6 font-bold text-slate-950" to={`/issues/${item.slug}`}>Explore this issue</Link>
+      <Link className="mt-7 inline-flex min-h-12 w-fit items-center rounded-full bg-amber-300 px-6 font-bold text-slate-950" to={`/issues/${item.slug}`}>View Agenda</Link>
     </div>
   </article>;
   return <article data-feed-id={item.key} className="min-h-screen snap-start bg-[#111827] text-white">
