@@ -221,7 +221,7 @@ def _parse_final_response(
         # Some OpenAI-compatible providers return strict JSON as a JSON string
         # rather than as the object itself. Unwrap that provider variation so
         # users never see escaped JSON in the conversation.
-        for _ in range(2):
+        for _ in range(4):
             if not isinstance(payload, str):
                 break
             nested = payload.strip()
@@ -232,15 +232,49 @@ def _parse_final_response(
         payload = None
 
     if not isinstance(payload, dict):
+        # A provider can stop at its output limit in the middle of a
+        # double-encoded JSON string. Recover only the answer field so the UI
+        # still shows readable prose and never leaks escaped JSON syntax.
+        recovered = None
+        match = re.search(
+            r'\\?"answer\\?"\s*:\s*\\?"(.*)',
+            raw,
+            flags=re.DOTALL,
+        )
+        if match:
+            recovered = re.split(
+                r'\\?",\s*\\?"(?:follow_up_questions|action|sources)\\?"\s*:',
+                match.group(1),
+                maxsplit=1,
+            )[0]
+            recovered = (
+                recovered
+                .replace("\\\\n", "\n")
+                .replace("\\n", "\n")
+                .replace('\\\\"', '"')
+                .replace('\\\"', '"')
+                .replace("\\\\\\\\", "\\\\")
+                .strip()
+                .rstrip('"')
+                .strip()
+            )
+
+        sources = [
+            {"label": label[:100], "url": url}
+            for url, label in list(source_registry.items())[:3]
+        ]
         return {
             "answer": (
-                str(payload).strip()
-                if isinstance(payload, str) and payload.strip()
-                else raw or "I couldn't prepare a helpful answer just now."
+                recovered
+                or (
+                    str(payload).strip()
+                    if isinstance(payload, str) and payload.strip()
+                    else "I couldn't prepare a helpful answer just now."
+                )
             ),
             "action": None,
             "suggestions": [],
-            "sources": [],
+            "sources": sources,
         }
 
     answer = str(payload.get("answer") or "").strip()
@@ -308,7 +342,7 @@ def _openrouter_request(messages: list[dict], question: str, allow_tools: bool) 
     payload = {
         "model": _OPENROUTER_MODEL,
         "messages": messages,
-        "max_completion_tokens": 900,
+        "max_completion_tokens": 1600,
         "reasoning": {"effort": "minimal"},
         "response_format": _RESPONSE_FORMAT,
         "usage": {"include": True},
@@ -381,8 +415,9 @@ def _call_guide(
                 "Answer directly from this evidence and cite only its source URLs. "
                 "For a voting question, name every returned representative and include "
                 "at least three recent dated vote positions for each when available; "
-                "if a member has no returned votes, say so plainly. Never promise details "
-                "will appear 'below' unless those details are actually in the answer. "
+                "if a member has no returned votes, say so plainly. Keep the full answer "
+                "under 500 words, omit inline URLs because source chips carry them, and "
+                "never promise details will appear 'below' unless they are actually present. "
                 "Write follow_up_questions as concise messages the user would click to send:\n"
                 + json.dumps(result, default=str)[:24000]
             ),
