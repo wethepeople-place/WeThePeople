@@ -12,14 +12,14 @@ What we're guarding against:
   - A shape regression in `fetch_overview()` returning rows the
     `stock_fundamentals` schema can't accept.
 
-We only test the pure parsing/matching/normalization logic — not the
+We only test the pure parsing/matching/normalization logic - not the
 DB writes or scheduler integration. Those are exercised by the live
 runs and would need a sqlite fixture which is out of scope here.
 """
 
 from __future__ import annotations
 
-# Path setup MUST come before any project imports — pytest's auto-rootdir
+# Path setup MUST come before any project imports - pytest's auto-rootdir
 # adds `tests/` to sys.path but not the project root, so `import jobs.X`
 # would fail without this.
 import sys
@@ -34,11 +34,31 @@ from unittest.mock import patch, MagicMock
 import pytest
 
 
-# ─── connectors/yahoo_finance.py ────────────────────────────────────────────
+# ��� connectors/yahoo_finance.py ��������������������������������������������
 
 
 class TestYahooFinanceConnector:
     """Stooq-CSV parsing + Finnhub mapping + composed fetch_overview shape."""
+
+    def test_yfinance_info_maps_displayed_fundamentals(self):
+        """The production dependency must provide the three fields rendered
+        by every sector comparison page."""
+        from connectors.yahoo_finance import fetch_overview
+
+        info = {
+            "symbol": "AVAV",
+            "regularMarketPrice": 250.0,
+            "marketCap": 9_500_000_000,
+            "trailingPE": 45.2,
+            "profitMargins": 0.083,
+        }
+        with patch("connectors.yahoo_finance._fetch_yfinance", return_value=info):
+            result = fetch_overview("AVAV")
+
+        assert result is not None
+        assert result["market_cap"] == 9_500_000_000
+        assert result["pe_ratio"] == 45.2
+        assert result["profit_margin"] == 0.083
 
     def test_stooq_quote_parses_ohlcv_csv(self):
         """The Stooq endpoint returns a single CSV row. We require
@@ -74,7 +94,7 @@ class TestYahooFinanceConnector:
 
     def test_finnhub_skipped_without_api_key(self, monkeypatch):
         """Without `FINNHUB_API_KEY` we must not even attempt the
-        request — keeps the network quiet for the 95% of tickers
+        request - keeps the network quiet for the 95% of tickers
         yfinance handles."""
         monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
         from connectors.yahoo_finance import fetch_finnhub
@@ -111,7 +131,7 @@ class TestYahooFinanceConnector:
         assert result["sector"] == "Energy"
 
 
-# ─── jobs/backfill_sanctions_status.py ──────────────────────────────────────
+# ��� jobs/backfill_sanctions_status.py ��������������������������������������
 
 
 class TestSanctionsBackfill:
@@ -128,23 +148,23 @@ class TestSanctionsBackfill:
         assert _normalize("Stanley Black & Decker, Inc.") == _normalize("Stanley Black Decker Corporation")
 
     def test_foreign_program_filter_drops_russia_only(self):
-        """Triumph Group regression — a Russian-targeted SDN row
+        """Triumph Group regression - a Russian-targeted SDN row
         must NOT match a US-listed company by name. The filter
         accepts only programs that legitimately target US persons."""
         from jobs.backfill_sanctions_status import _is_foreign_targeted
 
-        # Foreign-only program list — should be filtered out
+        # Foreign-only program list - should be filtered out
         assert _is_foreign_targeted("UKRAINE-EO13662] [RUSSIA-EO14024") is True
         assert _is_foreign_targeted("RUSSIA-EO14024") is True
         assert _is_foreign_targeted("IRAN") is True
         assert _is_foreign_targeted("CUBA") is True
 
-        # US-targeting programs — must NOT be filtered
+        # US-targeting programs - must NOT be filtered
         assert _is_foreign_targeted("SDGT") is False  # counter-terrorism
         assert _is_foreign_targeted("MAGNIT") is False  # Global Magnitsky
         assert _is_foreign_targeted("SDNTK") is False  # narcotics
 
-        # Mixed (foreign + US-targeting) — keep, because the US program
+        # Mixed (foreign + US-targeting) - keep, because the US program
         # might legitimately apply
         assert _is_foreign_targeted("RUSSIA-EO14024] [SDGT") is False
 
@@ -156,7 +176,7 @@ class TestSanctionsBackfill:
 
         csv_bytes = (
             b'1,"ACME CORP",entity,"SDGT","extra1","extra2"\n'
-            b'2,"BAD ROW"\n'  # too short — should skip, not crash
+            b'2,"BAD ROW"\n'  # too short - should skip, not crash
             b'3,"FOREIGN CO LTD",entity,"RUSSIA-EO14024"\n'  # filtered out
         )
         index = _parse_sdn_index(csv_bytes)
@@ -165,7 +185,7 @@ class TestSanctionsBackfill:
         assert "foreign" not in index
 
 
-# ─── jobs/backfill_logos_wikidata.py ────────────────────────────────────────
+# ��� jobs/backfill_logos_wikidata.py ����������������������������������������
 
 
 class TestWikidataLogos:
@@ -179,7 +199,7 @@ class TestWikidataLogos:
         assert "Apple_Inc_Logo.svg" in url
         assert url.endswith("?width=300")
         # Unicode characters get percent-encoded
-        url2 = _commons_url("Citroën_logo.svg")
+        url2 = _commons_url("Citro�n_logo.svg")
         assert "Citro" in url2 and "%" in url2  # %C3%ABn
 
     def test_search_entities_returns_qids(self):
@@ -200,7 +220,7 @@ class TestWikidataLogos:
         assert qids == ["Q312", "Q9678"]
 
 
-# ─── jobs/backfill_logos_wikipedia.py ───────────────────────────────────────
+# ��� jobs/backfill_logos_wikipedia.py ���������������������������������������
 
 
 class TestWikipediaLogos:
@@ -209,17 +229,17 @@ class TestWikipediaLogos:
     def test_filename_filter_accepts_only_logo_files(self):
         from jobs.backfill_logos_wikipedia import _is_logo_candidate
 
-        # Real logo files — accept
+        # Real logo files - accept
         assert _is_logo_candidate("Apple_Logo.svg") is True
         assert _is_logo_candidate("Bunge_Limited_Logo.svg") is True
         assert _is_logo_candidate("CPKC_Wordmark.svg") is True
 
-        # HQ photos / storefronts — reject
+        # HQ photos / storefronts - reject
         assert _is_logo_candidate("Apple_Park_Cupertino.jpg") is False
         assert _is_logo_candidate("Tractor_Supply_Storefront.jpg") is False
         assert _is_logo_candidate("Comcast_Building_Philly.jpg") is False
 
-        # Wrong file type — reject
+        # Wrong file type - reject
         assert _is_logo_candidate("Apple_Logo.pdf") is False
         assert _is_logo_candidate("Apple_Logo.gif") is False
 
@@ -236,7 +256,7 @@ class TestWikipediaLogos:
         assert "(" not in normalized
 
 
-# ─── jobs/backfill_sanctions_global.py ──────────────────────────────────────
+# ��� jobs/backfill_sanctions_global.py ��������������������������������������
 
 
 class TestGlobalSanctions:
@@ -249,18 +269,18 @@ class TestGlobalSanctions:
         political sanctions."""
         from jobs.backfill_sanctions_global import _is_real_sanctions_list
 
-        # Real political sanctions — keep
+        # Real political sanctions - keep
         assert _is_real_sanctions_list("US OFAC Specially Designated Nationals") is True
         assert _is_real_sanctions_list("EU CFSP Consolidated List") is True
         assert _is_real_sanctions_list("UK OFSI Consolidated List") is True
         assert _is_real_sanctions_list("UN Security Council Sanctions") is True
 
-        # Regulatory only — drop
+        # Regulatory only - drop
         assert _is_real_sanctions_list("EU ESMA Suspensions and Removals") is False
         assert _is_real_sanctions_list("FCA Enforcement Decisions") is False
         assert _is_real_sanctions_list("World Bank Debarments") is False
 
-        # Mixed (regulatory + real) — keep
+        # Mixed (regulatory + real) - keep
         assert _is_real_sanctions_list("EU ESMA Suspensions; UK OFSI") is True
 
     def test_list_kind_classifier(self):
@@ -271,3 +291,4 @@ class TestGlobalSanctions:
         assert _list_kind("EU CFSP", "") == "eu"
         assert _list_kind("UN Security Council", "") == "un"
         assert _list_kind("Some unrelated dataset", "") == "other"
+
