@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, ExternalLink, Heart, Image as ImageIcon, Link2, MessageCircle, Pause, Play, Search, SquarePen, Video as VideoIcon, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ExternalLink, Heart, MessageCircle, Pause, Play, Search, SquarePen, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
+import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
 import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
+import CommunityFeedPost from '../components/CommunityFeedPost';
+import PostCommentsPanel from '../components/PostCommentsPanel';
+import PostComposerModal from '../components/PostComposerModal';
 import ShareButton from '../components/ShareButton';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
@@ -58,19 +62,12 @@ function SponsorBanner() {
   </aside>;
 }
 
-function WatchQuickComposer() {
-  const composeUrl = '/discuss?compose=1#composer';
-  const lockedClass = 'inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-bold text-slate-500 opacity-80';
-  return <aside className="mx-auto w-[calc(100%-2rem)] max-w-3xl rounded-2xl border border-white/15 bg-slate-900/95 p-3 text-white shadow-2xl shadow-black/40 backdrop-blur sm:flex sm:items-center sm:gap-3" aria-label="Create a civic post">
-    <Link className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-white/10 px-4 text-left text-sm font-semibold text-slate-200 outline-none transition hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:text-base" to={composeUrl}>
+function WatchQuickComposer({ onOpen }: { onOpen: () => void }) {
+  return <aside className="mx-auto w-[calc(100%-2rem)] max-w-3xl rounded-2xl border border-white/15 bg-slate-900/95 p-3 text-white shadow-2xl shadow-black/40 backdrop-blur" aria-label="Create a civic post">
+    <button type="button" className="flex min-h-12 w-full min-w-0 items-center gap-3 rounded-full bg-white/10 px-4 text-left text-sm font-semibold text-slate-200 outline-none transition hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:text-base" onClick={onOpen}>
       <span className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-amber-300 text-slate-950"><SquarePen className="h-5 w-5" aria-hidden="true" /></span>
-      <span className="truncate">Share a civic video, link, or thought…</span>
-    </Link>
-    <div className="mt-2 flex items-center justify-center gap-1 sm:mt-0" aria-label="Post options">
-      <Link className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-bold text-amber-300 outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70" to={composeUrl}><Link2 className="h-5 w-5" aria-hidden="true" />Post link</Link>
-      <button className={lockedClass} type="button" disabled aria-label="Image — coming soon" title="Image uploads are coming after safety controls are ready"><ImageIcon className="h-5 w-5" aria-hidden="true" />Image</button>
-      <button className={lockedClass} type="button" disabled aria-label="Upload video — coming soon" title="Video uploads are coming after safety controls are ready"><VideoIcon className="h-5 w-5" aria-hidden="true" />Upload</button>
-    </div>
+      <span className="truncate">Share a civic video, image, or thought.</span>
+    </button>
   </aside>;
 }
 
@@ -321,6 +318,7 @@ export default function WatchVideoPage() {
   const navigate = useNavigate();
   const { authedFetch } = useAuth();
   const [videos, setVideos] = useState<Video[]>([]);
+  const [posts, setPosts] = useState<PublicDiscussionPost[]>([]);
   const [activeId, setActiveId] = useState(videoId || '');
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -333,10 +331,19 @@ export default function WatchVideoPage() {
   const [billCatalogExhausted, setBillCatalogExhausted] = useState(false);
   const [loadingContinuation, setLoadingContinuation] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [feedRevision, setFeedRevision] = useState(0);
   const [commentsVideoId, setCommentsVideoId] = useState(() => new URLSearchParams(location.search).get('comments') === '1' ? (videoId || '') : '');
+  const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
+  const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
+  const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
+  const openComposer = () => setComposerOpen(true);
+  const closeComposer = () => {
+    setComposerOpen(false);
+    if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true });
+  };
   const openComments = (item: Video) => {
     commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setCommentsVideoId(item.video_id);
@@ -352,7 +359,10 @@ export default function WatchVideoPage() {
       setLoaded(false);
       setError('');
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-      const feedResponse = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal });
+      const [feedResponse, community] = await Promise.all([
+        authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }),
+        fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, 20, 'discussions').catch(() => ({ items: [] as PublicDiscussionPost[] })),
+      ]);
       if (!feedResponse.ok) throw new Error('Watch could not load');
       const feed = await feedResponse.json() as Feed;
       let items = feed.videos;
@@ -365,6 +375,7 @@ export default function WatchVideoPage() {
         items = [exact, ...items];
       }
       setVideos(items);
+      setPosts(Array.isArray(community?.items) ? community.items : []);
       setNextVideoCursor(feed.next_cursor);
       setVideoCatalogExhausted(!feed.has_more);
       setActiveId(requestedId || items[0]?.video_id || '');
@@ -372,7 +383,7 @@ export default function WatchVideoPage() {
     };
     void loadFeed().catch((e) => { if (e.name !== 'AbortError') { setError(e.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authedFetch, retryKey, selectedIssueSlug]);
+  }, [authedFetch, feedRevision, retryKey, selectedIssueSlug]);
   const appendUniqueVideos = useCallback((incoming: Video[]) => {
     setVideos((current) => {
       const seen = new Set(current.map((item) => item.video_id));
@@ -451,10 +462,19 @@ export default function WatchVideoPage() {
     if (requested && feedViewport) { const composerFirst = requested.previousElementSibling instanceof HTMLElement && requested.previousElementSibling.hasAttribute('data-feed-composer'); feedViewport.scrollTo({ top: composerFirst ? 0 : requested.offsetTop, behavior: 'auto' }); }
     lastScrolledRouteId.current = videoId;
   }, [loaded, videoId, videos]);
+  useEffect(() => {
+    if (!loaded || !posts.length) return;
+    const postId = Number(new URLSearchParams(location.search).get('post'));
+    if (!Number.isInteger(postId) || postId < 1) return;
+    const requested = document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`);
+    const feedViewport = requested?.closest<HTMLElement>('[aria-label="Civic feed"]');
+    if (requested && feedViewport) feedViewport.scrollTo({ top: requested.offsetTop, behavior: 'auto' });
+  }, [loaded, location.search, posts]);
   if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#070b14] p-8 text-center text-white" role="alert"><h1 className="text-3xl font-black">Watch is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-slate-300">The video feed could not connect. Your place is not lost—try again, or continue to the agenda.</p><div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="button" onClick={() => setRetryKey((current) => current + 1)} className="min-h-11 rounded-xl bg-[#dda91f] px-6 font-bold text-slate-950">Try again</button><Link to="/agenda" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-500 px-6 font-bold text-white">Open the agenda</Link></div></main>;
   if (!loaded) return <main className="min-h-screen bg-[#070b14] p-12 text-center text-white">Loading Watch…</main>;
-  if (!videos.length && !fallbacks.length && loadingContinuation) return <main className="min-h-screen bg-[#070b14] p-12 text-center text-white">Loading real civic material…</main>;
-  if (!videos.length && !fallbacks.length) return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#070b14] p-4 text-center text-white"><WatchQuickComposer /><h1 className="mt-5 text-3xl font-bold">Civic material is temporarily unavailable.</h1><p className="max-w-xl text-slate-300">Nothing synthetic will be inserted. Try the live civic records again.</p><button type="button" className="rounded-full bg-amber-300 px-5 py-3 font-bold text-slate-950" onClick={() => void loadContinuation()}>Try again</button></main>;
+  if (!posts.length && !videos.length && !fallbacks.length && loadingContinuation) return <main className="min-h-screen bg-[#070b14] p-12 text-center text-white">Loading real civic material…</main>;
+  if (!posts.length && !videos.length && !fallbacks.length) return <><main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#070b14] p-4 text-center text-white"><WatchQuickComposer onOpen={openComposer} /><h1 className="mt-5 text-3xl font-bold">Civic material is temporarily unavailable.</h1><p className="max-w-xl text-slate-300">Nothing synthetic will be inserted. Try the live civic records again.</p><button type="button" className="rounded-full bg-amber-300 px-5 py-3 font-bold text-slate-950" onClick={() => void loadContinuation()}>Try again</button></main><PostComposerModal open={composerOpen} onClose={closeComposer} onPublished={() => setFeedRevision((value) => value + 1)} /></>;
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
-  return <><main ref={feedViewportRef} onScroll={(event) => { const node = event.currentTarget; if (node.scrollHeight - node.scrollTop - node.clientHeight < node.clientHeight * 2) void loadContinuation(); }} className="relative h-[calc(100dvh-52px)] snap-y snap-proximity scroll-pb-[72px] overflow-y-auto overscroll-y-contain bg-[#070b14]" aria-label={selectedIssueSlug ? `Civic video feed for ${videos[0]?.issue.title || selectedIssueSlug}` : 'Civic video feed'}><div data-feed-composer className="relative z-20 snap-start py-3 md:absolute md:inset-x-0 md:top-3 md:py-0"><WatchQuickComposer /></div>{videos.map((item, index) => <VideoCard key={item.video_id} item={item} active={activeId === item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(item.video_id)} onChange={updateVideo} onComments={() => openComments(item)} position={index + 1} total={videos.length} />)}{fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}{(loadingContinuation || continuationError || billCatalogExhausted) && <section className="snap-start bg-[#070b14] px-6 py-8 text-center text-sm text-slate-300" aria-live="polite">{loadingContinuation ? 'Loading more real civic material…' : continuationError ? <><p>{continuationError} Already-loaded items remain available.</p><button type="button" className="mt-3 rounded-full border border-amber-300 px-4 py-2 font-bold text-amber-300" onClick={() => void loadContinuation()}>Try again</button></> : <><p>You are caught up with the available real feed.</p><Link className="mt-3 inline-block font-bold text-amber-300 underline" to="/agenda">Explore the full Agenda</Link></>}</section>}</main>{commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}</>;
+  const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
+  return <><main ref={feedViewportRef} onScroll={(event) => { const node = event.currentTarget; if (node.scrollHeight - node.scrollTop - node.clientHeight < node.clientHeight * 2) void loadContinuation(); }} className="relative h-[calc(100dvh-52px)] snap-y snap-proximity scroll-pb-[72px] overflow-y-auto overscroll-y-contain bg-[#070b14]" aria-label="Civic feed"><div data-feed-composer className="relative z-20 snap-start py-3 md:absolute md:inset-x-0 md:top-3 md:py-0"><WatchQuickComposer onOpen={openComposer} /></div>{posts.map((item) => <CommunityFeedPost key={`post-${item.id}`} item={item} onChange={updatePost} onComments={() => setCommentsPostId(item.id)} />)}{videos.map((item, index) => <VideoCard key={item.video_id} item={item} active={activeId === item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(item.video_id)} onChange={updateVideo} onComments={() => openComments(item)} position={index + 1} total={videos.length} />)}{fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}{(loadingContinuation || continuationError || billCatalogExhausted) && <section className="snap-start bg-[#070b14] px-6 py-8 text-center text-sm text-slate-300" aria-live="polite">{loadingContinuation ? 'Loading more real civic material…' : continuationError ? <><p>{continuationError} Already-loaded items remain available.</p><button type="button" className="mt-3 rounded-full border border-amber-300 px-4 py-2 font-bold text-amber-300" onClick={() => void loadContinuation()}>Try again</button></> : <><p>You are caught up with the available real feed.</p><Link className="mt-3 inline-block font-bold text-amber-300 underline" to="/agenda">Explore the full Agenda</Link></>}</section>}</main>{commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}{commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}<PostComposerModal open={composerOpen} onClose={closeComposer} onPublished={(postId) => { setFeedRevision((value) => value + 1); navigate(`/videos?post=${postId}`, { replace: true }); }} /></>;
 }
