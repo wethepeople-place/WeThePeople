@@ -390,13 +390,87 @@ def _openrouter_request(messages: list[dict], question: str, allow_tools: bool) 
     return data
 
 
+def _format_verified_tool_result(
+    tool_results: list[dict],
+    source_registry: dict[str, str],
+) -> Optional[dict]:
+    """Build a readable answer when verified tools succeeded but the model did not."""
+    sources = [
+        {"label": label[:100], "url": url}
+        for url, label in list(source_registry.items())[:5]
+    ]
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+
+        votes = result.get("votes") or []
+        name = str(result.get("name") or "").strip()
+        if name and votes:
+            lines = [f"Here are {name}'s most recent recorded votes:"]
+            for vote in votes[:5]:
+                date = str(vote.get("date") or "Date not listed")
+                position = str(vote.get("position") or "Position not listed")
+                subject = str(
+                    vote.get("bill_title")
+                    or vote.get("question")
+                    or vote.get("bill_id")
+                    or "Recorded roll call"
+                )
+                outcome = str(vote.get("result") or "").strip()
+                line = f"- {date} — {position}: {subject}"
+                if outcome:
+                    line += f" ({outcome})"
+                lines.append(line)
+            return {
+                "answer": "\n".join(lines),
+                "action": None,
+                "suggestions": [
+                    "Explain the first vote in plain language.",
+                    f"Show me more of {name}'s recorded votes.",
+                ],
+                "sources": sources,
+            }
+
+        representatives = result.get("representatives") or []
+        if representatives:
+            lines = [
+                f"Here are the recent recorded votes returned for ZIP {result.get('zip_code')}:"
+            ]
+            for representative in representatives[:6]:
+                representative_name = str(representative.get("name") or "Representative")
+                recent_votes = representative.get("latest_votes") or []
+                lines.append(f"{representative_name}:")
+                if not recent_votes:
+                    lines.append("- No recent recorded votes were returned.")
+                    continue
+                for vote in recent_votes[:3]:
+                    lines.append(
+                        f"- {vote.get('date') or 'Date not listed'} — "
+                        f"{vote.get('position') or 'Position not listed'}: "
+                        f"{vote.get('bill_title') or vote.get('question') or 'Recorded roll call'}"
+                    )
+            return {
+                "answer": "\n".join(lines),
+                "action": None,
+                "suggestions": [
+                    "Show me more votes for my House representative.",
+                    "Explain one of these votes in plain language.",
+                ],
+                "sources": sources,
+            }
+
+    return None
+
+
 def _parse_message_with_retry(
     messages: list[dict],
     message: dict,
     question: str,
     source_registry: dict[str, str],
+    tool_results: list[dict],
 ) -> dict:
-    """Parse a final message, retrying one invalid gateway serialization."""
+    """Parse a final message, then fall back to verified tool evidence."""
     content = _message_text(message.get("content"))
     parsed = _parse_final_response(content, source_registry)
     if parsed["answer"].strip().casefold() != "[object object]":
@@ -415,10 +489,22 @@ def _parse_message_with_retry(
     data = _openrouter_request(retry_messages, question, allow_tools=False)
     choices = data.get("choices") or []
     retry_message = choices[0].get("message", {}) if choices else {}
-    return _parse_final_response(
+    retried = _parse_final_response(
         _message_text(retry_message.get("content")),
         source_registry,
     )
+    if retried["answer"].strip().casefold() != "[object object]":
+        return retried
+
+    verified = _format_verified_tool_result(tool_results, source_registry)
+    if verified:
+        return verified
+    return {
+        "answer": "I found the relevant data, but could not format it just now. Please try again.",
+        "action": None,
+        "suggestions": [],
+        "sources": [],
+    }
 
 
 def _call_guide(
@@ -444,6 +530,7 @@ def _call_guide(
     messages.append({"role": "user", "content": question})
 
     source_registry: dict[str, str] = {}
+    tool_results: list[dict] = []
 
     # ZIP + representative questions are the guide's most common path. Resolve
     # them directly with the trusted read-only tool, then make one model call
@@ -459,6 +546,7 @@ def _call_guide(
             "find_representatives",
             {"zip_code": zip_match.group(1)},
         )
+        tool_results.append(result)
         _register_sources(result, source_registry)
         messages.append({
             "role": "system",
@@ -482,6 +570,7 @@ def _call_guide(
             message,
             question,
             source_registry,
+            tool_results,
         )
 
     # Permit two read-only tool rounds, then force a final answer from the
@@ -492,7 +581,7 @@ def _call_guide(
         message = choices[0].get("message", {}) if choices else {}
         tool_calls = message.get("tool_calls") or []
         if not tool_calls:
-            return _parse_message_with_retry(messages, message, question, source_registry)
+            return _parse_message_with_retry(messages, message, question, source_registry, tool_results)
 
         assistant_message = {
             "role": "assistant",
@@ -514,6 +603,7 @@ def _call_guide(
             except (json.JSONDecodeError, TypeError):
                 arguments = {}
             result = execute_guide_tool(name, arguments)
+            tool_results.append(result)
             _register_sources(result, source_registry)
             messages.append({
                 "role": "tool",
@@ -529,7 +619,7 @@ def _call_guide(
     data = _openrouter_request(messages, question, allow_tools=False)
     choices = data.get("choices") or []
     message = choices[0].get("message", {}) if choices else {}
-    return _parse_message_with_retry(messages, message, question, source_registry)
+    return _parse_message_with_retry(messages, message, question, source_registry, tool_results)
 
 
 def _fallback_guide(question: str, page: str) -> dict:
