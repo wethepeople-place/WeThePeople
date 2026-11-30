@@ -317,9 +317,50 @@ def test_object_object_gateway_response_retries_once(monkeypatch):
         {"content": "[object Object]"},
         "Show me Andy Harris's votes.",
         {},
+        [],
     )
 
     assert len(calls) == 1
     assert calls[0]["allow_tools"] is False
     assert result["answer"].startswith("Andy Harris")
     assert result["suggestions"] == ["Explain the first vote."]
+
+
+
+def test_repeated_object_object_uses_verified_vote_tool_result(monkeypatch):
+    source_url = "https://clerk.house.gov/Votes/2026327"
+
+    monkeypatch.setattr(
+        guide,
+        "_openrouter_request",
+        lambda messages, question, allow_tools: {
+            "choices": [{"message": {"content": "[object Object]"}}]
+        },
+    )
+
+    result = guide._parse_message_with_retry(
+        [{"role": "user", "content": "Show me Andy Harris's votes."}],
+        {"content": "[object Object]"},
+        "Show me Andy Harris's votes.",
+        {source_url: "Official House roll call"},
+        [{
+            "name": "Andy Harris",
+            "votes": [{
+                "date": "2026-11-19",
+                "position": "Yea",
+                "bill_title": "Preventive Health Savings Act",
+                "result": "Passed",
+                "source_url": source_url,
+            }],
+        }],
+    )
+
+    assert result["answer"] == (
+        "Here are Andy Harris's most recent recorded votes:\n"
+        "- 2026-11-19 — Yea: Preventive Health Savings Act (Passed)"
+    )
+    assert result["suggestions"][0] == "Explain the first vote in plain language."
+    assert result["sources"] == [{
+        "label": "Official House roll call",
+        "url": source_url,
+    }]
