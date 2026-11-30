@@ -1,0 +1,178 @@
+"""Tests for the data-grounded Civic Guide."""
+
+import json
+
+from routers import guide
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+def test_guide_uses_tool_history_and_returns_clickable_options(monkeypatch):
+    calls = []
+    source_url = "https://clerk.house.gov/Votes/2026123"
+
+    responses = [
+        {
+            "model": "openai/gpt-5-mini",
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {
+                            "name": "find_representatives",
+                            "arguments": json.dumps({"zip_code": "21136"}),
+                        },
+                    }],
+                }
+            }],
+            "usage": {"prompt_tokens": 20, "completion_tokens": 8, "cost": 0},
+        },
+        {
+            "model": "openai/gpt-5-mini",
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": json.dumps({
+                        "answer": "Your House member voted Yea on the latest recorded roll call.",
+                        "follow_up_questions": [
+                            "Show the five most recent votes.",
+                            "What was that bill about?",
+                        ],
+                        "action": {
+                            "type": "navigate",
+                            "path": "/politics/find-rep?zip=21136",
+                            "label": "Review representatives",
+                        },
+                        "sources": [{
+                            "label": "Official House roll call",
+                            "url": source_url,
+                        }],
+                    }),
+                }
+            }],
+            "usage": {"prompt_tokens": 80, "completion_tokens": 40, "cost": 0},
+        },
+    ]
+
+    def fake_post(url, **kwargs):
+        calls.append({"url": url, **kwargs})
+        return _FakeResponse(responses.pop(0))
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
+    monkeypatch.setattr(guide.requests, "post", fake_post)
+    monkeypatch.setattr("services.budget.check_budget", lambda estimated_cost: (True, 5.0))
+    monkeypatch.setattr(
+        guide,
+        "execute_guide_tool",
+        lambda name, arguments: {
+            "zip_code": arguments["zip_code"],
+            "representatives": [{
+                "person_id": "example-member",
+                "name": "Example Member",
+                "latest_votes": [{
+                    "position": "Yea",
+                    "source_url": source_url,
+                }],
+            }],
+            "sources": [{"label": "Official House roll call", "url": source_url}],
+        },
+    )
+
+    result = guide._call_guide(
+        "How did my representative vote?",
+        "/politics/find-rep",
+        [
+            guide.GuideHistoryItem(role="user", content="My ZIP is 21136."),
+            guide.GuideHistoryItem(
+                role="assistant",
+                content="I found your federal delegation.",
+            ),
+        ],
+    )
+
+    assert calls[0]["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert calls[0]["json"]["model"] == "openai/gpt-5-mini"
+    assert calls[0]["json"]["tools"]
+    assert any(
+        message.get("role") == "assistant"
+        and message.get("content") == "I found your federal delegation."
+        for message in calls[0]["json"]["messages"]
+    )
+    assert any(
+        message.get("role") == "tool"
+        and message.get("tool_call_id") == "call_1"
+        for message in calls[1]["json"]["messages"]
+    )
+    assert result["answer"].startswith("Your House member voted Yea")
+    assert result["action"]["path"] == "/politics/find-rep?zip=21136"
+    assert result["suggestions"] == [
+        "Show the five most recent votes.",
+        "What was that bill about?",
+    ]
+    assert result["sources"] == [{
+        "label": "Official House roll call",
+        "url": source_url,
+    }]
+
+
+def test_guide_drops_untrusted_sources_and_navigation():
+    source_url = "https://www.congress.gov/roll-call-vote/example"
+    result = guide._parse_final_response(
+        json.dumps({
+            "answer": "Here is the grounded answer.",
+            "follow_up_questions": [],
+            "action": {
+                "type": "navigate",
+                "path": "https://malicious.example/leave",
+                "label": "Leave",
+            },
+            "sources": [
+                {"label": "Invented", "url": "https://malicious.example/source"},
+                {"label": "Congress.gov", "url": source_url},
+            ],
+        }),
+        {source_url: "Official roll call"},
+    )
+
+    assert result["action"] is None
+    assert result["sources"] == [{
+        "label": "Congress.gov",
+        "url": source_url,
+    }]
+
+
+def test_fallback_asks_for_zip_instead_of_redirecting():
+    result = guide._fallback_guide(
+        "Show what my representative voted for.",
+        "/politics/find-rep",
+    )
+
+    assert "five-digit ZIP" in result["answer"]
+    assert result["action"] is None
+
+
+def test_action_is_optional_and_user_controlled():
+    result = guide._parse_final_response(
+        json.dumps({
+            "answer": "Bicameral means the legislature has two chambers.",
+            "follow_up_questions": ["Why are there two chambers?"],
+            "action": None,
+            "sources": [],
+        }),
+        {},
+    )
+
+    assert result["action"] is None
+    assert result["suggestions"] == ["Why are there two chambers?"]
