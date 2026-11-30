@@ -103,7 +103,17 @@ def fec_get(endpoint: str, params: dict, retries: int = 3) -> Optional[dict]:
             resp.raise_for_status()
             return resp.json()
         except requests.exceptions.RequestException as e:
-            log.error(f"FEC API error ({endpoint}): {e}")
+            # requests includes the fully prepared URL in exception text. That
+            # URL contains the FEC API key, so never interpolate the exception
+            # or request URL into logs.
+            status = e.response.status_code if e.response is not None else None
+            error_type = type(e).__name__
+            error_summary = (
+                f"{error_type} (HTTP {status})"
+                if status is not None
+                else error_type
+            )
+            log.error("FEC API error (%s): %s", endpoint, error_summary)
             if attempt < retries - 1:
                 time.sleep(2)
                 continue
