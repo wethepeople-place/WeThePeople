@@ -36,7 +36,7 @@ Behavior:
 2. For questions about current representatives, votes, bills, people, or WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
 3. If a required detail is missing, ask exactly one short, specific follow-up question. Example: ask for a five-digit ZIP before identifying "my representatives."
 4. Use conversation history to understand follow-ups such as "her latest votes" or "what about the other senator?"
-5. Be proactive after answering: suggest two or three useful follow-up questions based on the actual result.
+5. Be proactive after answering: provide two or three useful follow-up messages based on the actual result. These become clickable buttons sent verbatim as the user's next message, so write them in the user's voice (for example, \"Show me Andy Harris's five most recent votes.\"), never as questions addressed to the user.
 6. Be nonpartisan. Describe evidence and uncertainty without favoring a party, candidate, ideology, or election outcome.
 7. Distinguish federal representatives from state and local officials. A ZIP can cross House districts; never guess when the data says an address is required.
 8. Cite only source URLs returned by tools. Prefer Congress.gov and other primary government sources.
@@ -378,7 +378,12 @@ def _call_guide(
             "role": "system",
             "content": (
                 "Verified read-only WeThePeople tool result for this question. "
-                "Answer directly from this evidence and cite only its source URLs:\n"
+                "Answer directly from this evidence and cite only its source URLs. "
+                "For a voting question, name every returned representative and include "
+                "at least three recent dated vote positions for each when available; "
+                "if a member has no returned votes, say so plainly. Never promise details "
+                "will appear 'below' unless those details are actually in the answer. "
+                "Write follow_up_questions as concise messages the user would click to send:\n"
                 + json.dumps(result, default=str)[:24000]
             ),
         })
