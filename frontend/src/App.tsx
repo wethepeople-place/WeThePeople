@@ -23,20 +23,22 @@ import ErrorBoundary from "./components/ErrorBoundary";
 // average visitor. Lazy-load so the chunk only ships when the user
 // actually navigates somewhere it gets mounted, and even then the
 // initial bundle parse doesn't block on it.
-const ChatAgent = React.lazy(() => import("./components/ChatAgent"));
+const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
 
 // ── Lazy-loaded pages ──
 
-const HomePage = React.lazy(() => import("./pages/HomePage"));
+const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
 const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
 const DiscussionsPage = React.lazy(() => import("./pages/DiscussionsPage"));
 const DiscussionDetailPage = React.lazy(() => import("./pages/DiscussionDetailPage"));
+const DiscussionReplyPage = React.lazy(() => import("./pages/DiscussionReplyPage"));
 const WatchVideoPage = React.lazy(() => import("./pages/WatchVideoPage"));
+const SavedVideosPage = React.lazy(() => import("./pages/SavedVideosPage"));
 const GovernmentPage = React.lazy(() => import("./pages/GovernmentPage"));
 const CourtsPage = React.lazy(() => import("./pages/CourtsPage"));
 const CourtCasePage = React.lazy(() => import("./pages/CourtCasePage"));
@@ -54,6 +56,19 @@ const ActivityFeedPage = React.lazy(() => import("./pages/ActivityFeedPage"));
 const LegislationTrackerPage = React.lazy(() => import("./pages/LegislationTrackerPage"));
 const CommitteesPage = React.lazy(() => import("./pages/CommitteesPage"));
 const RepresentativeLookupPage = React.lazy(() => import("./pages/RepresentativeLookupPage"));
+const ActHubPage = React.lazy(() => import("./pages/ActHubPage"));
+const ActModerationPage = React.lazy(() => import("./pages/ActModerationPage"));
+const ElectionsPage = React.lazy(() => import("./pages/ElectionsPage"));
+const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscoveryPage"));
+
+function ElectionsEntry() {
+  const location = useLocation();
+  const isEmbedded = new URLSearchParams(location.search).get("embed") === "1";
+
+  return isEmbedded
+    ? <ElectionsPage />
+    : <Navigate to="/act#act-option-vote" replace />;
+}
 const ComingSoonPage = React.lazy(() => import("./pages/ComingSoonPage"));
 const FinanceDashboardPage = React.lazy(() => import("./pages/FinanceDashboardPage"));
 const InstitutionPage = React.lazy(() => import("./pages/InstitutionPage"));
@@ -126,6 +141,7 @@ const InfluenceTimelinePage = React.lazy(() => import("./pages/InfluenceTimeline
 const AnomaliesPage = React.lazy(() => import("./pages/AnomaliesPage"));
 // Verify pages removed — verification moved to verify.wethepeople.place
 const CivicHubPage = React.lazy(() => import("./pages/CivicHubPage"));
+const AgendaPage = React.lazy(() => import("./pages/AgendaPage"));
 const PromiseDetailPage = React.lazy(() => import("./pages/PromiseDetailPage"));
 const BadgesPage = React.lazy(() => import("./pages/BadgesPage"));
 const CivicVerifyPage = React.lazy(() => import("./pages/CivicVerifyPage"));
@@ -167,8 +183,8 @@ function SectorRedirect({ to }: { to: string }) {
   return <Navigate to={`${to}/${id}`} replace />;
 }
 
-// Landing page has its own SiteHeader with search + Log in/Sign up.
-// All other pages rely on the global floating overlays.
+// The friendly help assistant stays available on every full page. Embedded
+// pages omit app chrome so the parent page provides a single assistant.
 //
 // The EcosystemNav is a 52px sticky bar pinned at top:0 on every page,
 // and now hosts the auth controls on its right side. The previous
@@ -176,19 +192,22 @@ function SectorRedirect({ to }: { to: string }) {
 // routinely overlapped EcosystemNav's right-side WTP identifier on
 // pages like /civic. Auth lives in exactly one place now.
 const GlobalOverlays: React.FC = () => {
-  const { pathname } = useLocation();
-  const isLanding = pathname === "/";
-  const isReadOnlyIssue = pathname.startsWith("/issues/");
-  if (isLanding || isReadOnlyIssue) return null;
   // Null fallback: ChatAgent is a floating button that materializes
   // once its chunk lands. There's nothing to paint while it's loading,
   // and the spinner used for full-route Suspense would look out of place
   // as a floating overlay.
   return (
     <Suspense fallback={null}>
-      <ChatAgent />
+      <CivicGuide />
     </Suspense>
   );
+};
+
+const AppChrome: React.FC = () => {
+  const { search } = useLocation();
+  const isEmbedded = new URLSearchParams(search).get('embed') === '1' || window.self !== window.top;
+  if (isEmbedded) return null;
+  return <><EcosystemNav active="core" /><CivicJourneyNav /><GlobalOverlays /></>;
 };
 
 const App: React.FC = () => (
@@ -199,25 +218,29 @@ const App: React.FC = () => (
           Verify / Research / Journal without hunting for a link. Sticky at
           top:0 with z-[60]; the per-page SiteHeader / SectorHeader stick
           right below it (top-[52px], z-50). */}
-      <EcosystemNav active="core" />
-      <CivicJourneyNav />
+      <AppChrome />
       <RouteScrollManager />
-      <GlobalOverlays />
       <Suspense fallback={
         <div className="flex h-screen items-center justify-center bg-slate-950">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
         </div>
       }>
         <Routes>
-          {/* Sector selector */}
-          <Route path="/" element={<HomePage />} />
+          {/* The video feed is the primary public entry point. Keep /videos
+              canonical so video scroll/navigation always produces one URL. */}
+          <Route path="/" element={<Navigate to="/videos" replace />} />
+          <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/issues/:slug" element={<IssueDetailPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
           <Route path="/discuss" element={<DiscussionsPage />} />
+          <Route path="/proposals" element={<DiscussionsPage />} />
           <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
+          <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
           <Route path="/watch" element={<WatchVideoPage />} />
           <Route path="/watch/:videoId" element={<WatchVideoPage />} />
+          <Route path="/videos" element={<WatchVideoPage />} />
+          <Route path="/videos/:videoId" element={<WatchVideoPage />} />
           <Route path="/government" element={<GovernmentPage />} />
           <Route path="/courts" element={<CourtsPage />} />
           <Route path="/courts/:caseId" element={<CourtCasePage />} />
@@ -256,6 +279,10 @@ const App: React.FC = () => (
           <Route path="/politics/legislation" element={<PoliticsLayout><LegislationTrackerPage /></PoliticsLayout>} />
           <Route path="/politics/committees" element={<PoliticsLayout><CommitteesPage /></PoliticsLayout>} />
           <Route path="/politics/find-rep" element={<PoliticsLayout><RepresentativeLookupPage /></PoliticsLayout>} />
+          <Route path="/act" element={<ActHubPage />} />
+          <Route path="/act/moderation" element={<ActModerationPage />} />
+          <Route path="/elections" element={<ElectionsEntry />} />
+          <Route path="/forecasts" element={<ForecastDiscoveryPage />} />
           <Route path="/politics/trades" element={<PoliticsLayout><CongressionalTradesPage /></PoliticsLayout>} />
           <Route path="/politics/lobbying" element={<PoliticsLayout><SectorLobbyingPage /></PoliticsLayout>} />
           <Route path="/politics/contracts" element={<PoliticsLayout><SectorContractsPage /></PoliticsLayout>} />
@@ -381,8 +408,9 @@ const App: React.FC = () => (
           <Route path="/education/enforcement" element={<EducationLayout><SectorEnforcementPage /></EducationLayout>} />
           <Route path="/education/:companyId" element={<EducationLayout><EducationCompanyProfilePage /></EducationLayout>} />
 
-          {/* Civic Hub — accountability, proposals, badges, verification */}
-          <Route path="/civic" element={<CivicHubPage />} />
+          {/* Agenda is canonical; keep /civic as a compatibility redirect. */}
+          <Route path="/agenda" element={<AgendaPage />} />
+          <Route path="/civic" element={<Navigate to="/agenda" replace />} />
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
           <Route path="/civic/promises" element={<CivicHubPage />} />
           <Route path="/civic/promises/:promiseId" element={<PromiseDetailPage />} />
@@ -405,6 +433,7 @@ const App: React.FC = () => (
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/saved" element={<SavedVideosPage />} />
 
           {/* Legal / Info pages */}
           <Route path="/privacy" element={<PrivacyPolicyPage />} />
