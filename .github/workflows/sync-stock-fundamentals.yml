@@ -1,0 +1,90 @@
+name: Sync stock fundamentals
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sync-market-fundamentals-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Backfill every tracked market sector
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+          docker exec "$api_container" python -m jobs.backfill_stock_fundamentals
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+          import sqlite3
+          from jobs.backfill_stock_fundamentals import _resolve_db_path, _today_iso
+
+          expected = {
+              "institution",
+              "company",
+              "tech_company",
+              "defense_company",
+              "energy_company",
+              "transportation_company",
+              "chemicals_company",
+              "agriculture_company",
+              "education_company",
+              "telecom_company",
+          }
+          conn = sqlite3.connect(_resolve_db_path())
+          rows = conn.execute(
+              """
+              SELECT entity_type, COUNT(*)
+              FROM stock_fundamentals
+              WHERE snapshot_date = ?
+                AND (market_cap IS NOT NULL OR pe_ratio IS NOT NULL OR profit_margin IS NOT NULL)
+              GROUP BY entity_type
+              """,
+              (_today_iso(),),
+          ).fetchall()
+          conn.close()
+          coverage = dict(rows)
+          missing = sorted(expected - {key for key, value in coverage.items() if value > 0})
+          print(json.dumps({"rich_fundamentals_today": coverage}, indent=2, sort_keys=True))
+          if missing:
+              raise SystemExit(f"Missing rich market fundamentals for: {', '.join(missing)}")
+          PY
+          REMOTE
+
+      - name: Verify public sector APIs
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.wethepeople.place/defense/companies/aerovironment/stock" \
+            | python -c 'import json,sys; data=json.load(sys.stdin); stock=data.get("latest_stock"); assert stock and any(stock.get(k) is not None for k in ("market_cap","pe_ratio","profit_margin")); print(json.dumps(stock, indent=2))'
+          curl --fail --silent --show-error \
+            "https://api.wethepeople.place/agriculture/compare?ids=agco,adm" \
+            | python -c 'import json,sys; rows=json.load(sys.stdin).get("companies", []); assert len(rows)==2; assert all(any(row.get(k) is not None for k in ("market_cap","pe_ratio","profit_margin")) for row in rows); print(json.dumps(rows, indent=2))'
+
