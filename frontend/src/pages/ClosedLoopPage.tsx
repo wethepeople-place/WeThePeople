@@ -292,7 +292,7 @@ export default function ClosedLoopPage() {
               margin: '0 0 10px',
             }}
           >
-            From donation to legislative outcome to reward.
+            Where lobbying, legislation, and campaign donations overlap.
           </h1>
           <p
             style={{
@@ -304,9 +304,10 @@ export default function ClosedLoopPage() {
               margin: 0,
             }}
           >
-            When the complete sequence can be documented from public sources, we
-            call it a closed loop. Correlation, not causation — but the pattern
-            is what it is.
+            We flag public-record overlaps between corporate lobbying priorities,
+            bills before a politician’s committee, and campaign donations to that
+            politician. Correlation, not causation — and not proof of a
+            chronological sequence.
           </p>
         </div>
 

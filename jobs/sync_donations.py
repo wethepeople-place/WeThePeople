@@ -53,6 +53,12 @@ log = logging.getLogger("sync_donations")
 
 FEC_API_KEY = os.getenv("FEC_API_KEY", "DEMO_KEY")
 FEC_BASE_URL = "https://api.open.fec.gov/v1"
+# A standard OpenFEC key permits 1,000 calls/hour. Sleeping 3.75 seconds
+# before every attempt keeps one serialized production backfill below that cap.
+FEC_REQUEST_DELAY_SECONDS = max(
+    0.0,
+    float(os.getenv("FEC_REQUEST_DELAY_SECONDS", "3.75")),
+)
 
 
 def current_fec_cycle(today: Optional[date] = None) -> str:
@@ -84,6 +90,7 @@ def fec_get(endpoint: str, params: dict, retries: int = 3) -> Optional[dict]:
 
     for attempt in range(retries):
         try:
+            time.sleep(FEC_REQUEST_DELAY_SECONDS)
             resp = requests.get(url, params=params, timeout=30)
             if resp.status_code == 429:
                 wait = 2 ** (attempt + 1)

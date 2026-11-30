@@ -417,6 +417,12 @@ def find_closed_loops(
     if person_id:
         sql_filters.append("person_id = :person_id")
         sql_params["person_id"] = person_id
+    if year_from:
+        sql_filters.append("donation_date >= :donation_start")
+        sql_params["donation_start"] = f"{year_from}-01-01"
+    if year_to:
+        sql_filters.append("donation_date <= :donation_end")
+        sql_params["donation_end"] = f"{year_to}-12-31"
 
     where_clause = " AND ".join(sql_filters)
     having_clause = f"HAVING total_amount >= {float(min_donation)}" if min_donation > 0 else ""
@@ -448,11 +454,17 @@ def find_closed_loops(
         {limit_sql(200)}
     """)
     donation_pairs = db.execute(raw_sql, sql_params).fetchall()
+    empty_stats = {
+        **_empty_stats(),
+        "limit": limit,
+        "offset": offset,
+        "max_per_company": max_per_company,
+    }
     if not donation_pairs:
-        return {"closed_loops": [], "stats": _empty_stats()}
+        return {"closed_loops": [], "stats": empty_stats}
 
     if _check_timeout():
-        return {"closed_loops": [], "stats": {**_empty_stats(), "partial": True}}
+        return {"closed_loops": [], "stats": {**empty_stats, "partial": True}}
 
     # Build lookup: (entity_id, entity_type, person_id) -> donation info
     donation_map = {}
@@ -536,6 +548,10 @@ def find_closed_loops(
     if year_from:
         bill_refs_q = bill_refs_q.filter(
             BillAction.action_date >= f"{year_from}-01-01"
+        )
+    if year_to:
+        bill_refs_q = bill_refs_q.filter(
+            BillAction.action_date <= f"{year_to}-12-31"
         )
 
     bill_refs = bill_refs_q.limit(2000).all()

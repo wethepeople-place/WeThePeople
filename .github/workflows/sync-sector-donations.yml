@@ -1,0 +1,236 @@
+name: Backfill FEC company donations
+
+on:
+  workflow_dispatch:
+    inputs:
+      sector:
+        description: Sector to backfill from OpenFEC
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - finance
+          - health
+          - tech
+          - energy
+          - transportation
+          - defense
+          - chemicals
+          - agriculture
+          - telecom
+          - education
+      cycle:
+        description: FEC two-year transaction period
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - "2026"
+          - "2024"
+          - "2022"
+          - "2020"
+
+concurrency:
+  group: sync-sector-donations-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync ${{ matrix.sector }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment: production
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        sector: ${{ fromJSON(inputs.sector == 'all' && '["finance","health","tech","energy","transportation","defense","chemicals","agriculture","telecom","education"]' || format('["{0}"]', inputs.sector)) }}
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Import FEC donations
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=120 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'bash -s' -- "${{ matrix.sector }}" "${{ inputs.cycle }}" <<'REMOTE'
+          set -Eeuo pipefail
+          sector="$1"
+          requested_cycle="$2"
+          api_container="wtp-api"
+
+          docker inspect "$api_container" >/dev/null
+          docker exec "$api_container" python -c '
+          import os
+          key = os.environ.get("FEC_API_KEY", "").strip()
+          if not key or key == "DEMO_KEY" or any(ch in key for ch in "\r\n"):
+              raise SystemExit("Protected FEC_API_KEY is missing or invalid")
+          print("Protected FEC credential is present")
+          '
+
+          if [ "$requested_cycle" = "all" ]; then
+            cycles=(2020 2022 2024 2026)
+          else
+            cycles=("$requested_cycle")
+          fi
+
+          for cycle in "${cycles[@]}"; do
+            echo "::group::${sector} cycle ${cycle}"
+            docker exec "$api_container" sh -lc '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              FEC_REQUEST_DELAY_SECONDS=3.75
+              export DATABASE_URL FEC_REQUEST_DELAY_SECONDS
+              exec python -m jobs.sync_donations --sector "$1" --cycle "$2"
+            ' sh "$sector" "$cycle"
+            echo "::endgroup::"
+          done
+
+          docker exec -i "$api_container" python - "$sector" <<'PY'
+          import json
+          import sys
+          from models.database import CompanyDonation, SessionLocal
+
+          sector = sys.argv[1]
+          db = SessionLocal()
+          try:
+              total = db.query(CompanyDonation).filter(
+                  CompanyDonation.entity_type == sector
+              ).count()
+              matched = db.query(CompanyDonation).filter(
+                  CompanyDonation.entity_type == sector,
+                  CompanyDonation.person_id.isnot(None),
+              ).count()
+          finally:
+              db.close()
+
+          print(json.dumps({
+              "sector": sector,
+              "donations": total,
+              "matched_donations": matched,
+          }, indent=2))
+          PY
+          REMOTE
+
+  verify:
+    name: Verify Closed Loops production data
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    needs: sync
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Verify database coverage and refresh cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+
+          docker exec "$api_container" python -c '
+          import json
+          from sqlalchemy import func
+          from models.database import CompanyDonation, SessionLocal
+
+          db = SessionLocal()
+          try:
+              total = db.query(CompanyDonation).count()
+              matched = db.query(CompanyDonation).filter(
+                  CompanyDonation.person_id.isnot(None)
+              ).count()
+              sectors = db.query(
+                  CompanyDonation.entity_type,
+                  func.count(CompanyDonation.id),
+              ).group_by(CompanyDonation.entity_type).all()
+          finally:
+              db.close()
+
+          print(json.dumps({
+              "donations": total,
+              "matched_donations": matched,
+              "sectors": dict(sectors),
+          }, indent=2))
+          if total <= 0 or matched <= 0:
+              raise SystemExit("FEC backfill produced no matched donation coverage")
+          '
+
+          docker exec -i "$api_container" python - <<'PY'
+          from services.closed_loop_detection import _CACHE_FILE
+
+          for path in (
+              _CACHE_FILE,
+              _CACHE_FILE.with_suffix(".lock"),
+              _CACHE_FILE.with_suffix(".tmp"),
+          ):
+              path.unlink(missing_ok=True)
+          print("Removed stale Closed Loops cache")
+          PY
+
+          docker restart "$api_container" >/dev/null
+          healthy=0
+          for attempt in $(seq 1 18); do
+            if curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null; then
+              healthy=1
+              break
+            fi
+            sleep 5
+          done
+          test "$healthy" = "1"
+          docker exec "$api_container" python -m jobs.warm_closed_loop_cache --quiet
+          REMOTE
+
+      - name: Verify public Closed Loops API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.wethepeople.place/influence/closed-loops?year_from=2020&year_to=2026&limit=25&offset=0&max_per_company=1" \
+            --output closed-loops.json
+
+          python - <<'PY'
+          import json
+
+          with open("closed-loops.json", encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          loops = payload.get("closed_loops") or []
+          stats = payload.get("stats") or {}
+          donation_pairs = int(stats.get("donation_pairs_examined") or 0)
+          print(json.dumps({
+              "loops_returned": len(loops),
+              "donation_pairs_examined": donation_pairs,
+              "stats": stats,
+          }, indent=2))
+          if donation_pairs <= 0:
+              raise SystemExit("Public API still examines zero donation pairs")
+          if not loops:
+              raise SystemExit("Public API still returns zero closed loops")
+          PY
