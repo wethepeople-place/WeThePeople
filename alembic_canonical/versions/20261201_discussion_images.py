@@ -1,15 +1,15 @@
 """Add sanitized images attached to community feed posts.
 
-Revision ID: canonical_discussion_images_004
-Revises: canonical_external_forecasts_003
+Revision ID: canonical_discussion_images_005
+Revises: canonical_vote_session_004
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "canonical_discussion_images_004"
-down_revision = "canonical_external_forecasts_003"
+revision = "canonical_discussion_images_005"
+down_revision = "canonical_vote_session_004"
 branch_labels = None
 depends_on = None
 
