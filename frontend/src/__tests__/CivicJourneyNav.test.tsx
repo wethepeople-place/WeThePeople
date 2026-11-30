@@ -9,7 +9,6 @@ it('connects the simplified civic journey destinations', () => {
   const expected = {
     Agenda: '/agenda',
     Videos: '/videos',
-    Issues: '/issues/housing-rent',
     ACT: '/act',
     Jobs: 'https://research.wethepeople.place/gov-salaries',
     Representatives: '/politics/find-rep',
@@ -20,6 +19,7 @@ it('connects the simplified civic journey destinations', () => {
   for (const [label, href] of Object.entries(expected)) {
     expect(screen.getAllByRole('link', { name: label })[0].getAttribute('href')).toBe(href);
   }
+  expect(screen.queryByRole('link', { name: 'Issues' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Discuss' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Post' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Solutions' })).toBeNull();
