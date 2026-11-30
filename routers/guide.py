@@ -25,7 +25,7 @@ GUIDE_LIMIT = int(os.getenv("WTP_GUIDE_FREE_LIMIT", "20"))
 GUIDE_WINDOW_SECONDS = 86400
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-5-mini")
-_OPENROUTER_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "45"))
+_OPENROUTER_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "30"))
 
 GUIDE_SYSTEM_PROMPT = """You are Civic Guide, WeThePeople's nonpartisan, data-grounded assistant.
 
@@ -218,9 +218,26 @@ def _parse_final_response(
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
     try:
         payload = json.loads(raw)
+        # Some OpenAI-compatible providers return strict JSON as a JSON string
+        # rather than as the object itself. Unwrap that provider variation so
+        # users never see escaped JSON in the conversation.
+        for _ in range(2):
+            if not isinstance(payload, str):
+                break
+            nested = payload.strip()
+            if not nested.startswith(("{", "[")):
+                break
+            payload = json.loads(nested)
     except (json.JSONDecodeError, TypeError):
+        payload = None
+
+    if not isinstance(payload, dict):
         return {
-            "answer": raw or "I couldn't prepare a helpful answer just now.",
+            "answer": (
+                str(payload).strip()
+                if isinstance(payload, str) and payload.strip()
+                else raw or "I couldn't prepare a helpful answer just now."
+            ),
             "action": None,
             "suggestions": [],
             "sources": [],
@@ -341,6 +358,37 @@ def _call_guide(
     messages.append({"role": "user", "content": question})
 
     source_registry: dict[str, str] = {}
+
+    # ZIP + representative questions are the guide's most common path. Resolve
+    # them directly with the trusted read-only tool, then make one model call
+    # over the evidence. This removes an unnecessary tool-selection round trip
+    # while preserving the same source validation and answer schema.
+    zip_match = re.search(r"\b(\d{5})\b", question)
+    representative_terms = (
+        "representative", "representatives", "rep", "senator",
+        "congress", "voted", "vote", "voting",
+    )
+    if zip_match and any(term in question.casefold() for term in representative_terms):
+        result = execute_guide_tool(
+            "find_representatives",
+            {"zip_code": zip_match.group(1)},
+        )
+        _register_sources(result, source_registry)
+        messages.append({
+            "role": "system",
+            "content": (
+                "Verified read-only WeThePeople tool result for this question. "
+                "Answer directly from this evidence and cite only its source URLs:\n"
+                + json.dumps(result, default=str)[:24000]
+            ),
+        })
+        data = _openrouter_request(messages, question, allow_tools=False)
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        return _parse_final_response(
+            str(message.get("content") or ""),
+            source_registry,
+        )
 
     # Permit two read-only tool rounds, then force a final answer from the
     # gathered evidence. This bounds latency, cost, and accidental loops.
