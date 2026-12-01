@@ -156,6 +156,21 @@ def test_search_then_influence_uses_sector_database(engine, monkeypatch):
         result = guide_tools.execute_guide_tool(
             "get_entity_influence", {"sector": sector, "entity_id": match["entity_id"], "limit": 2}
         )
+        assert result["profile_path"] == expected_path
+        profile_url = f"https://app.wethepeople.place{expected_path}"
+        assert match["source_url"] == profile_url
+        assert profile_url in {source["url"] for source in result["sources"]}
         assert result["profile"]["ticker"] == ticker
         assert result["market_data"]["available"] is False
         assert len(result["donations"]["records"]) <= 2
+
+
+def test_technology_profile_button_uses_same_route_as_citation():
+    canonical = influence._profile_path("tech", "microsoft")
+    citation = influence._profile_url(canonical)
+    for proposed in (canonical, "/tech/microsoft", "/tech/companies/microsoft"):
+        action = guide._normalise_action({
+            "type": "navigate", "path": proposed, "label": "Open Microsoft profile",
+        })
+        assert action["path"] == "/technology/microsoft"
+        assert influence._profile_url(action["path"]) == citation
