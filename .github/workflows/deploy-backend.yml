@@ -29,17 +29,6 @@ jobs:
     outputs:
       market_job_changed: ${{ steps.market_changes.outputs.changed }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-      - name: Check for market importer changes
-        id: market_changes
-        run: |
-          if git diff --quiet HEAD^ HEAD -- jobs/backfill_stock_fundamentals.py connectors/yahoo_finance.py; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
       - name: Set up SSH agent
         uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -52,6 +41,24 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Check for market importer changes since the deployed checkout
+        id: market_changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          changed="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          cd /opt/wethepeople/app
+          git fetch --quiet origin main
+          if git diff --quiet HEAD origin/main -- jobs/backfill_stock_fundamentals.py connectors/yahoo_finance.py; then
+            echo false
+          else
+            echo true
+          fi
+          REMOTE
+          )"
+          [[ "$changed" = true || "$changed" = false ]]
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Upload protected API credentials
         shell: bash
         env:
@@ -177,7 +184,7 @@ jobs:
             }
             trap rollback ERR
 
-            processes="$(docker top "$api_container" -eo args)"
+            processes="$(docker top "$api_container" -eo pid,args)"
             if grep -Eq '[j]obs[./]sync_donations' <<< "$processes"; then
               echo "Deploy deferred while the FEC importer is active."
               exit 1
