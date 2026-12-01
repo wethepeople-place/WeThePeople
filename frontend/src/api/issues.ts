@@ -70,9 +70,7 @@ export async function fetchIssueDetail(slug: string) {
     read<{ issue_slug: string; total: number; series: EvidenceSeries[] }>(`/issues/${safeSlug}/evidence`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: [] as EvidenceSeries[] }, available: false })),
     read<{ issue_slug: string; total: number; bills: IssueBill[] }>(`/issues/${safeSlug}/bills`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, bills: [] as IssueBill[] }, available: false })),
     read<{ total: number; videos: IssueVideo[] }>(`/videos?limit=25&issue_slug=${safeSlug}`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, videos: [] as IssueVideo[] }, available: false })),
-    slug === 'jobs-unemployment'
-      ? read<{ total: number; jobs: FederalJob[]; source: IssueSource }>(`/issues/${safeSlug}/federal-jobs`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: false }))
-      : Promise.resolve({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: true }),
+    read<{ total: number; jobs: FederalJob[]; source: IssueSource }>(`/issues/${safeSlug}/federal-jobs`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: false })),
   ]);
   return {
     summary,
