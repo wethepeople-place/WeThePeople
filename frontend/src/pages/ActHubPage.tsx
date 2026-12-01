@@ -36,59 +36,83 @@ export default function ActHubPage() {
     return () => window.removeEventListener('message', receiveZip);
   }, []);
 
-  return <main className="relative min-h-screen overflow-hidden bg-[#0b0c0f] px-3 pb-32 pt-4 text-white sm:px-8 sm:py-12">
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[520px] bg-[radial-gradient(circle_at_18%_0%,rgba(164,174,190,0.08),transparent_44%),radial-gradient(circle_at_88%_12%,rgba(255,255,255,0.035),transparent_35%)]" />
-    <div className="relative mx-auto max-w-6xl">
-      <header className="rounded-[28px] border border-white/[0.07] bg-[#14161a]/90 px-5 py-6 shadow-2xl shadow-black/20 backdrop-blur-xl sm:px-10 sm:py-10">
-        <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_250px] lg:gap-10">
-          <div>
-            <div className="flex items-center gap-3"><span className="h-2 w-2 rounded-full bg-slate-400 shadow-[0_0_14px_rgba(180,190,205,0.35)]" /><p className="text-[11px] font-bold uppercase tracking-[0.22em] text-slate-500">Civic action</p></div>
-            <h1 className="mt-5 text-sm font-semibold tracking-wide text-slate-400">ACT</h1>
-            <p className="mt-2 text-3xl font-semibold leading-[1.08] tracking-[-0.035em] text-slate-100 sm:text-5xl xl:text-6xl">Don’t like what those old folks decide? <span className="bg-gradient-to-r from-slate-100 to-slate-400 bg-clip-text text-transparent">Change who gets to decide.</span></p>
-            <p className="mt-5 max-w-3xl text-lg font-medium leading-7 text-slate-200 sm:text-2xl sm:leading-8">If their agenda doesn’t align with yours, vote them out.</p>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400 sm:text-base sm:leading-7">Plan your vote. Contact your representatives. Make your voice count. You stay in control; nothing is sent without your say.</p>
+  return <main className="relative min-h-screen overflow-hidden bg-[#070B14] px-4 pb-32 pt-7 text-[#F8FAFC] sm:px-8 sm:pt-10">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[600px] bg-[radial-gradient(circle_at_14%_0%,rgba(23,59,112,0.34),transparent_45%),radial-gradient(circle_at_92%_8%,rgba(242,184,75,0.09),transparent_30%)]" />
+    <div className="relative mx-auto max-w-[1120px]">
+      <header className="border-b border-[#2A3A52] pb-10 sm:pb-14">
+        <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+          <div className="lg:col-span-7">
+            <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.2em]">
+              <span className="text-[#F2B84B]">Civic action</span>
+              <span className="text-[#60708A]" aria-hidden="true">�</span>
+              <h1 className="text-[#A8B4C7]">ACT</h1>
+            </div>
+            <p className="mt-6 text-[32px] font-extrabold leading-[38px] tracking-[-0.035em] text-[#F8FAFC] sm:text-[46px] sm:leading-[52px] lg:text-[56px] lg:leading-[62px]">
+              Don't like what politicians decide?{' '}
+              <span className="block text-[#F2B84B]">Change who gets to decide.</span>
+            </p>
+            <p className="mt-6 max-w-2xl text-lg font-semibold leading-7 text-[#F8FAFC] sm:text-xl sm:leading-8">If their agenda doesn't align with yours, vote them out.</p>
+            <p className="mt-3 max-w-2xl text-base leading-7 text-[#A8B4C7]">Plan your vote. Contact your representatives. Make your voice count. You stay in control; nothing is sent without your say.</p>
           </div>
 
-          <figure className="mx-auto w-full max-w-[250px] rounded-[26px] border border-white/10 bg-white/[0.025] p-2 shadow-2xl shadow-black/30 lg:justify-self-end">
-            <div className="aspect-[9/14] overflow-hidden rounded-[20px] bg-[#0d0f13]">
-              <img
-                src="/images/act-dan-patrick-thc-june-2025.png"
-                alt="Texas Lieutenant Governor Dan Patrick speaking at a podium in a June 2025 Fox 4 clip about his THC policy position"
-                className="h-full w-full object-cover object-center saturate-[0.82] contrast-[0.96]"
-                fetchPriority="high"
-              />
+          <figure className="w-full lg:col-span-5 lg:justify-self-end">
+            <div className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] p-2 shadow-[0_24px_70px_rgba(0,0,0,0.35)]">
+              <div className="aspect-[16/10] overflow-hidden rounded-xl bg-[#0D1626]">
+                <img
+                  src="/images/act-dan-patrick-thc-june-2025.png"
+                  alt="Texas Lieutenant Governor Dan Patrick speaking at a podium in a June 2025 Fox 4 clip about his THC policy position"
+                  className="h-full w-full object-cover object-center saturate-[0.82] contrast-[0.98]"
+                  fetchPriority="high"
+                />
+              </div>
             </div>
-            <figcaption className="px-2 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">Policy debate · Texas · June 2025</figcaption>
+            <figcaption className="pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#78869B]">Policy debate � Texas � June 2025</figcaption>
           </figure>
         </div>
       </header>
-      <div aria-label="ACT options" className="mt-6 sm:mt-8">
-        <div className="relative">
-          <section aria-labelledby="act-option-vote" className="overflow-hidden rounded-[28px] border border-white/[0.07] bg-[#121418] shadow-2xl shadow-black/20">
-            <div className="flex items-center gap-4 border-b border-[#7195c9]/35 border-l-4 border-l-[#8fb2e1] bg-[#182638] p-5 text-white sm:p-7"><span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#9dbce7] text-xl font-black text-[#101d2c] shadow-lg shadow-black/20" aria-hidden="true">1</span><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-[#abc7ed]">Step 1 of 2 · Voting</p><h2 id="act-option-vote" className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Plan my vote</h2><p className="mt-1 text-base leading-6 text-[#c4d2e5]">Choose your state below. We’ll guide you through the rest.</p></div><Vote className="ml-auto hidden h-7 w-7 text-[#9dbce7] sm:block" aria-hidden="true" /></div>
-            <iframe ref={electionsFrame} title="Step 1: Plan my vote" src="/elections?embed=1" style={{ height: frameHeights.elections }} className="block w-full border-0 bg-[#eef1f5]" loading="eager" />
-          </section>
-        </div>
 
-        <div className="relative flex h-24 items-center justify-center" aria-label="Continue to step 2">
-          <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-gradient-to-b from-white/[0.04] via-slate-500/45 to-white/[0.04]" />
+      <div aria-label="ACT options" className="mt-9 sm:mt-12">
+        <section aria-labelledby="act-option-vote" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
+          <div className="flex items-start gap-4 border-b border-[#315A91] bg-[#173B70] p-5 sm:items-center sm:p-7">
+            <span className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#F2B84B] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#070B14]">Step 1</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 � Voting</p>
+              <h2 id="act-option-vote" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Plan my vote</h2>
+              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Choose your state below. We'll guide you through the rest.</p>
+            </div>
+            <Vote className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
+          </div>
+          <iframe ref={electionsFrame} title="Step 1: Plan my vote" src="/elections?embed=1" style={{ height: frameHeights.elections }} className="block w-full border-0 bg-[#eef1f5]" loading="eager" />
+        </section>
+
+        <div className="relative flex min-h-28 items-center justify-center py-5" aria-label="Continue to step 2">
+          <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#2A3A52]" />
           <a
             href="#act-option-reps"
-            className="group relative inline-flex min-h-12 items-center gap-2 rounded-full border border-[#9584bd]/55 bg-[#302a43] px-5 text-sm font-bold tracking-wide text-[#e5dff1] shadow-xl shadow-black/20 backdrop-blur-xl transition hover:border-[#b2a2d9]/80 hover:bg-[#39314e] hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#9584bd]/30"
+            className="group relative flex min-h-14 w-full max-w-md items-center justify-between gap-4 rounded-xl border border-[#3A4B64] bg-[#17243A] px-5 text-sm font-extrabold text-[#F8FAFC] shadow-xl shadow-black/25 transition hover:-translate-y-0.5 hover:border-[#F2B84B]/70 hover:bg-[#1E2E47] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25 sm:w-auto sm:min-w-96"
           >
             <span className="hidden sm:inline">Next: contact your representatives</span>
             <span className="sm:hidden">Continue to step 2</span>
-            <ArrowDown className="h-5 w-5 text-[#afa0d4] transition-transform group-hover:translate-y-0.5 group-hover:text-white" aria-hidden="true" />
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#262015] text-[#F2B84B]">
+              <ArrowDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
+            </span>
           </a>
         </div>
 
-        <div className="relative">
-          <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-[28px] border border-white/[0.07] bg-[#121418] shadow-2xl shadow-black/20">
-            <div className="flex items-center gap-4 border-b border-[#9584bd]/35 border-l-4 border-l-[#aa9ace] bg-[#28243a] p-5 text-white sm:p-7"><span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-[#afa0d4] text-xl font-black text-[#211c30] shadow-lg shadow-black/20" aria-hidden="true">2</span><div><p className="text-xs font-bold uppercase tracking-[0.2em] text-[#c5b9e3]">Step 2 of 2 · Representation</p><h2 id="act-option-reps" className="mt-1 text-2xl font-bold tracking-tight text-white sm:text-3xl">Contact my representatives</h2><p className="mt-1 text-base leading-6 text-[#d1cae1]">Enter your ZIP code, choose a representative, then decide how to contact them.</p></div><Users className="ml-auto hidden h-7 w-7 text-[#afa0d4] sm:block" aria-hidden="true" /></div>
-            <iframe ref={representativesFrame} title="Step 2: Contact my representatives" src="/politics/find-rep?embed=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="lazy" />
-          </section>
-        </div>
+        <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
+          <div className="flex items-start gap-4 border-b border-[#2A3A52] bg-[#121F33] p-5 sm:items-center sm:p-7">
+            <span className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-[#4B5C74] bg-[#1E2E47] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#D8E1ED]">Step 2</span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 � Representation</p>
+              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">Contact my representatives</h2>
+              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">Enter your ZIP code, choose a representative, then decide how to contact them.</p>
+            </div>
+            <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
+          </div>
+          <iframe ref={representativesFrame} title="Step 2: Contact my representatives" src="/politics/find-rep?embed=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="lazy" />
+        </section>
       </div>
     </div>
   </main>;
 }
+
