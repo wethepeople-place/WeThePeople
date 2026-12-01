@@ -47,7 +47,6 @@ export default function CivicGuide() {
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
-  const [limit, setLimit] = useState(20);
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
@@ -83,19 +82,18 @@ export default function CivicGuide() {
     if (open) {
       const t = setTimeout(() => inputRef.current?.focus(), 100);
       timersRef.current.push(t);
-      // Fetch remaining questions; gate on `open` so closing the chat
-      // before the request resolves doesn't setState late.
-      let cancelled = false;
-      getGuideRemaining()
-        .then((data) => {
-          if (cancelled) return;
-          setRemaining(data.remaining);
-          setLimit(data.limit);
-        })
-        .catch((err) => { console.warn('[ChatAgent] fetch failed:', err); });
-      return () => { cancelled = true; };
     }
   }, [open]);
+
+  // A failed response can still consume a question on the server.
+  useEffect(() => {
+    if (!open || sending) return;
+    let cancelled = false;
+    getGuideRemaining()
+      .then(({ remaining }) => { if (!cancelled) setRemaining(remaining); })
+      .catch(() => { if (!cancelled) setRemaining(null); });
+    return () => { cancelled = true; };
+  }, [open, sending]);
 
   // Auto-scroll to bottom
   useEffect(() => {
@@ -159,10 +157,6 @@ export default function CivicGuide() {
         loading: false,
       });
 
-      if (!response.cached && remaining !== null) {
-        setRemaining((prev) => (prev !== null ? Math.max(0, prev - 1) : null));
-      }
-
     } catch (err: unknown) {
       updateMessage(loadingId, {
         text: err instanceof Error ? err.message : "Sorry, I couldn't process that question. Please try again.",
@@ -171,7 +165,7 @@ export default function CivicGuide() {
     } finally {
       setSending(false);
     }
-  }, [sending, messages, addMessage, updateMessage, location.pathname, location.search, remaining]);
+  }, [sending, messages, addMessage, updateMessage, location.pathname, location.search]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {

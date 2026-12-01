@@ -21,7 +21,7 @@ from services.rate_limit_store import check_rate_limit
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["guide"])
 
-GUIDE_LIMIT = int(os.getenv("WTP_GUIDE_FREE_LIMIT", "20"))
+GUIDE_LIMIT = int(os.getenv("WTP_GUIDE_FREE_LIMIT", "100"))
 GUIDE_WINDOW_SECONDS = 86400
 _OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 _OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-5-mini")
