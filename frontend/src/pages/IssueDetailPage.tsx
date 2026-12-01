@@ -21,6 +21,7 @@ import { buildRepresentativeLookupPath, formatBillNumber, normalizeZip } from '.
 type State = {
   summary: IssueSummary;
   evidence: EvidenceSeries[];
+  moneySeries: EvidenceSeries | null;
   bills: IssueBill[];
   billTotal: number;
   videos: IssueVideo[];
@@ -28,7 +29,7 @@ type State = {
   federalJobs: FederalJob[];
   federalJobTotal: number;
   federalJobsSource: IssueSource | null;
-  availability: { evidence: boolean; bills: boolean; videos: boolean; federalJobs: boolean };
+  availability: { evidence: boolean; money: boolean; bills: boolean; videos: boolean; federalJobs: boolean };
 };
 
 const date = (value: string) => new Intl.DateTimeFormat('en-US', {
@@ -36,20 +37,6 @@ const date = (value: string) => new Intl.DateTimeFormat('en-US', {
 }).format(new Date(value));
 const number = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
 const phaseLabel = { past: 'Resolved', current: 'In progress', upcoming: 'Upcoming', enacted: 'Enacted' } as const;
-
-const IMMIGRATION_ENFORCEMENT_FUNDING = [
-  { year: 2021, value: 28.63 },
-  { year: 2022, value: 29.64 },
-  { year: 2023, value: 30.44 },
-  { year: 2024, value: 31.29 },
-  { year: 2025, value: 32.11 },
-];
-
-const IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE: IssueSource = {
-  publisher: 'U.S. Department of Homeland Security, FY 2021-2025 Future Years Homeland Security Program',
-  url: 'https://www.dhs.gov/sites/default/files/publications/ocfo_-_fy_2021-2025_fyhsp_-_executive_summary.pdf',
-  retrieved_at: '2026-12-01T00:00:00Z',
-};
 
 function videoThumbnail(video: IssueVideo) {
   const poster = video.delivery?.poster_url;
@@ -81,59 +68,53 @@ function SourceLink({ source, checkedLabel = 'Source checked' }: { source: Issue
   </div>;
 }
 
-function EvidenceVisual({ series }: { series: EvidenceSeries }) {
-  const observations = series.observations.slice(-6);
-  if (observations.length === 1) {
-    const observation = observations[0];
-    const percentage = series.unit.toLowerCase().includes('percent');
-    return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f4f7fb] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div><p className="text-4xl font-black tracking-[-.04em] text-[#111827] sm:text-5xl">{valueLabel(series, observation.value)}</p><p className="mt-1 text-sm font-semibold text-slate-500">Observation from {date(observation.date)}</p></div>
-        <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-slate-600 ring-1 ring-slate-200">One sourced observation</span>
-      </div>
-      {percentage && <div className="mt-5" role="img" aria-label={`${valueLabel(series, observation.value)} on a scale from 0 to 100 percent`}>
-        <div className="h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF] shadow-[0_0_18px_rgba(10,132,255,.38)]" style={{ width: `${Math.max(0, Math.min(100, observation.value))}%` }} /></div>
-        <div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div>
-      </div>}
-    </div>;
-  }
+function moneyLabel(value: number) {
+  return `$${number(value)}B`;
+}
 
-  if (observations.length > 1) {
-    const max = Math.max(...observations.map((item) => item.value)) || 1;
-    const latest = observations.at(-1)!;
-    const previous = observations.at(-2)!;
-    const change = previous.value ? Math.round(((latest.value - previous.value) / previous.value) * 100) : 0;
-    const funding = series.key.startsWith('census-net-international-migration') ? IMMIGRATION_ENFORCEMENT_FUNDING.slice(-observations.length) : [];
-    const fundingMin = funding.length ? Math.min(...funding.map((item) => item.value)) : 0;
-    const fundingMax = funding.length ? Math.max(...funding.map((item) => item.value)) : 0;
-    const fundingRange = fundingMax - fundingMin || 1;
-    const fundingPoints = funding.map((item, index) => ({
-      ...item,
-      x: observations.length === 5 ? 64 + (index * 123) : 52 + (index * (516 / Math.max(1, observations.length - 1))),
-      y: 82 - (((item.value - fundingMin) / fundingRange) * 46),
-    }));
-    const accessibleSpending = funding.length ? ` CBP and ICE federal funding, ${funding.map((item) => `${item.year}: $${item.value.toFixed(2)} billion`).join(', ')}.` : '';
-    return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ')}.${accessibleSpending}`}>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Annual totals</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />Net migration</span>{funding.length > 0 && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>CBP + ICE federal funding</span>}</div><p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p></div>
-      <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
-        {funding.length > 0 && <section aria-label="CBP and ICE federal funding trend" className="rounded-2xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50 to-white px-3 pb-2 pt-3">
-          <div className="flex items-center justify-between px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">Federal budget authority</p><p className="text-[11px] font-bold text-emerald-700">CBP + ICE � $ billions</p></div>
-          <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
-            <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={fundingPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
-            {fundingPoints.map((point) => <g key={point.year}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">${point.value.toFixed(2)}B</text></g>)}
-          </svg>
-        </section>}
-        <section aria-label="Net international migration annual totals" className="rounded-2xl border border-sky-200/80 bg-white px-3 pb-1 pt-3">
-          <p className="px-1 text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">Net international migration</p>
-          <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
-            {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
-          </div>
-        </section>
-      </div></div>
-      <p className="mt-3 text-xs leading-5 text-slate-500">The mint trend shows combined CBP and ICE federal budget authority-the official dollars available to spend. Blue bars show exact annual Census migration counts. Latest comparable Census vintage: {new Date(latest.date).getUTCFullYear()}.</p>
-    </div>;
-  }
-  return <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">No observations are available yet.</div>;
+function EvidenceVisual({ series, moneySeries }: { series: EvidenceSeries; moneySeries: EvidenceSeries | null }) {
+  const observations = series.observations.slice(-6);
+  const money = moneySeries?.observations.slice(-6) || [];
+  if (!observations.length) return <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">No observations are available yet.</div>;
+
+  const max = Math.max(...observations.map((item) => item.value)) || 1;
+  const latest = observations.at(-1)!;
+  const previous = observations.length > 1 ? observations.at(-2)! : null;
+  const change = previous?.value ? Math.round(((latest.value - previous.value) / previous.value) * 100) : null;
+  const moneyMin = money.length ? Math.min(...money.map((item) => item.value)) : 0;
+  const moneyRange = money.length ? Math.max(...money.map((item) => item.value)) - moneyMin || 1 : 1;
+  const moneyPoints = money.map((item, index) => ({
+    ...item,
+    x: 52 + (index * (516 / Math.max(1, money.length - 1))),
+    y: 82 - (((item.value - moneyMin) / moneyRange) * 46),
+  }));
+  const accessibleStats = observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ');
+  const accessibleMoney = moneySeries && money.length
+    ? ` ${moneySeries.title}, ${money.map((item) => `${new Date(item.date).getUTCFullYear()}: ${moneyLabel(item.value)}`).join(', ')}.`
+    : '';
+
+  return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${accessibleStats}.${accessibleMoney}`}>
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Statistics + federal dollars</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />{series.title}</span>{moneySeries && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>{moneySeries.title}</span>}</div>
+      {change !== null && previous && <p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p>}
+    </div>
+    <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
+      {moneySeries && money.length > 0 && <section aria-label={`${moneySeries.title} trend`} className="rounded-2xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50 to-white px-3 pb-2 pt-3">
+        <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">{moneySeries.title}</p><p className="shrink-0 text-[11px] font-bold text-emerald-700">$ billions</p></div>
+        {money.length > 1 ? <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
+          <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={moneyPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
+          {moneyPoints.map((point) => <g key={point.date}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">{moneyLabel(point.value)}</text><text x={point.x} y="96" textAnchor="middle" fill="#47705b" fontSize="11" fontWeight="700">{new Date(point.date).getUTCFullYear()}</text></g>)}
+        </svg> : <p className="px-1 py-5 text-3xl font-black text-emerald-800">{moneyLabel(money[0].value)}</p>}
+      </section>}
+      <section aria-label={`${series.title} statistics`} className="rounded-2xl border border-sky-200/80 bg-white px-3 pb-1 pt-3">
+        <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">{series.title}</p><p className="shrink-0 text-[11px] font-bold text-[#075b9b]">{series.unit}</p></div>
+        {observations.length > 1 ? <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
+          {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
+        </div> : <div className="px-1 py-4"><p className="text-4xl font-black tracking-[-.04em] text-[#111827]">{valueLabel(series, observations[0].value)}</p>{series.unit.toLowerCase().includes('percent') && <><div className="mt-4 h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF]" style={{ width: `${Math.max(0, Math.min(100, observations[0].value))}%` }} /></div><div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div></>}</div>}
+      </section>
+    </div></div>
+    {moneySeries?.context_note && <p className="mt-3 text-xs leading-5 text-slate-500">{moneySeries.context_note}</p>}
+  </div>;
 }
 
 function GuidanceStep({ number: stepNumber, label, text, icon: Icon }: { number: number; label: string; text: string; icon: typeof Play }) {
@@ -210,8 +191,9 @@ export default function IssueDetailPage() {
   }, [slug]);
 
   useEffect(() => {
-    if (!data || !hash) return;
-    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    if (!data) return;
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    else window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [data, hash]);
 
   useEffect(() => {
@@ -224,6 +206,7 @@ export default function IssueDetailPage() {
   if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data…</main>;
 
   const leadSeries = ISSUE_TRENDS[slug] || data.evidence.find((series) => series.observations.length > 1) || data.evidence[0];
+  const moneySeries = data.moneySeries;
   const issueName = data.summary.title;
   const issueLower = issueName.toLowerCase();
   const selectedVideo = data.videos.find((video) => video.video_id === selectedVideoId) || null;
@@ -253,7 +236,7 @@ export default function IssueDetailPage() {
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
         {!data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
         {data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
-        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p><div className="mt-4"><EvidenceVisual series={leadSeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{leadSeries.key.startsWith('census-net-international-migration') && <SourceLink source={IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE} />}</div></article>}
+        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p>{!data.availability.money && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Federal-dollar context is temporarily unavailable.</p>}<div className="mt-4"><EvidenceVisual series={leadSeries} moneySeries={moneySeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{moneySeries && <SourceLink source={moneySeries.source} />}</div></article>}
       </section>
 
       <section id="watch" aria-labelledby="watch-heading" className="scroll-mt-24">
@@ -308,5 +291,3 @@ export default function IssueDetailPage() {
     {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}${location.search}${location.hash}`} onClose={closeVideo} onChange={updateVideo} />}
   </main>;
 }
-
-

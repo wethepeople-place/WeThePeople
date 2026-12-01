@@ -21,6 +21,7 @@ from services.issue_connections import (
     bill_match_note,
     matched_bills_query,
 )
+from services.issue_money import agenda_money_series
 from utils.congress_urls import congress_bill_url
 
 
@@ -188,6 +189,16 @@ def get_issue_evidence(slug: str, db: Session = Depends(get_db)):
     if priority_series is not None:
         series.insert(0, priority_series)
     return {"issue_slug": slug, "total": len(series), "series": series}
+
+
+@router.get("/{slug}/money")
+def get_issue_money(slug: str, db: Session = Depends(get_db)):
+    """Return the relevant official federal-dollar series for an Agenda topic."""
+    _get_issue_or_404(slug, db)
+    series = agenda_money_series(slug)
+    if series is None:
+        raise HTTPException(status_code=503, detail="Federal money context is temporarily unavailable")
+    return {"issue_slug": slug, "series": series}
 
 
 @router.get("/{slug}/bills", response_model=IssueBillsResponse)

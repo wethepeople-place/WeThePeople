@@ -44,7 +44,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onComments }
   const action = bill
     ? { to: `/politics/bill/${bill.reference_id}`, label: `Act on ${bill.label || bill.reference_id.toUpperCase()}` }
     : issue
-      ? { to: `/issues/${issue.reference_id}#legislation`, label: `View ${issue.label || issue.reference_id} agenda` }
+      ? { to: `/issues/${issue.reference_id}`, label: `View ${issue.label || issue.reference_id} agenda` }
       : null;
 
   return <>
@@ -84,4 +84,3 @@ export default function CommunityFeedPost({ item, topics, onChange, onComments }
     </div>}
   </>;
 }
-
