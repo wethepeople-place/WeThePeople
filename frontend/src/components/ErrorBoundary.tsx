@@ -9,6 +9,20 @@ interface ErrorBoundaryState {
   error?: Error;
 }
 
+const ASSET_RELOAD_KEY = "wtp:last-stale-asset-reload";
+const ASSET_RELOAD_COOLDOWN_MS = 60_000;
+
+export function isStaleAssetError(error: Error): boolean {
+  const message = `${error.name} ${error.message}`.toLowerCase();
+  return (
+    message.includes("failed to fetch dynamically imported module") ||
+    message.includes("error loading dynamically imported module") ||
+    message.includes("importing a module script failed") ||
+    message.includes("chunkloaderror") ||
+    (message.includes("loading chunk") && message.includes("failed"))
+  );
+}
+
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   state: ErrorBoundaryState = { hasError: false };
 
@@ -17,8 +31,22 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    // Optionally log error
-    // console.error(error, info);
+    if (!isStaleAssetError(error)) return;
+
+    // A user can keep an older SPA build open while a new deploy replaces its
+    // hashed lazy-loaded chunks. Reload once to fetch the current entrypoint.
+    // The cooldown prevents a bad deploy or network outage from causing a
+    // reload loop; in that case the normal recovery screen remains visible.
+    const now = Date.now();
+    try {
+      const lastReload = Number(window.sessionStorage.getItem(ASSET_RELOAD_KEY) || 0);
+      if (now - lastReload < ASSET_RELOAD_COOLDOWN_MS) return;
+      window.sessionStorage.setItem(ASSET_RELOAD_KEY, String(now));
+    } catch {
+      // Storage can be unavailable in strict privacy modes. A single reload is
+      // still the most useful recovery for a missing deploy asset.
+    }
+    window.location.reload();
   }
 
   render() {
@@ -49,3 +77,4 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 }
 
 export default ErrorBoundary;
+

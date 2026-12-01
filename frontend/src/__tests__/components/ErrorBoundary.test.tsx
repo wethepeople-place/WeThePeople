@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import ErrorBoundary from '../../components/ErrorBoundary';
+import ErrorBoundary, { isStaleAssetError } from '../../components/ErrorBoundary';
 
 // A component that throws during render
 function ThrowingComponent({ message }: { message: string }): React.JSX.Element {
@@ -69,4 +69,16 @@ describe('ErrorBoundary', () => {
     );
     expect(screen.getByText('Unique error message xyz')).toBeTruthy();
   });
+
+  it('recognizes stale deploy asset failures', () => {
+    expect(isStaleAssetError(new Error(
+      'Failed to fetch dynamically imported module: https://app.wethepeople.place/assets/TrendChart-old.js'
+    ))).toBe(true);
+    expect(isStaleAssetError(new Error('Loading chunk 42 failed'))).toBe(true);
+  });
+
+  it('does not treat ordinary application errors as stale assets', () => {
+    expect(isStaleAssetError(new Error('Test explosion'))).toBe(false);
+  });
 });
+
