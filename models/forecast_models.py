@@ -97,6 +97,21 @@ class ExternalForecastAudit(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class ExternalForecastPrediction(Base):
+    """A private, non-monetary user choice on an imported market question."""
+    __tablename__ = "external_forecast_predictions"
+
+    id = Column(Integer, primary_key=True)
+    external_market_id = Column(Integer, ForeignKey("external_forecast_markets.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    option_key = Column(String(120), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    market = relationship("ExternalForecastMarket")
+    __table_args__ = (UniqueConstraint("external_market_id", "user_id", name="uq_external_forecast_prediction_user"),)
+
+
 class ForecastResolutionProposal(Base):
     """Append-only proposal requiring review by a different administrator."""
     __tablename__ = "forecast_resolution_proposals"
