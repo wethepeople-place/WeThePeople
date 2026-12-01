@@ -228,3 +228,18 @@ def test_ticker_repair_updates_reviewed_symbols_once():
     assert conn.execute("SELECT ticker FROM tracked_institutions").fetchone()[0] == "FISV"
     assert conn.execute("SELECT ticker FROM tracked_transportation_companies").fetchone()[0] == "EMBJ"
 
+
+def test_reliance_collision_repair_never_substitutes_us_reliance():
+    conn = _stock_db()
+    conn.execute(
+        "CREATE TABLE tracked_chemical_companies "
+        "(id INTEGER PRIMARY KEY, display_name TEXT, ticker TEXT, is_active INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO tracked_chemical_companies (display_name, ticker, is_active) "
+        "VALUES ('Reliance Industries Limited', 'RS', 1)"
+    )
+
+    assert job._repair_reliance_collision(conn) == 1
+    assert job._repair_reliance_collision(conn) == 0
+    assert conn.execute("SELECT ticker FROM tracked_chemical_companies").fetchone()[0] == "RELIANCE"
