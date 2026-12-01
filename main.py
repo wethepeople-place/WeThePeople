@@ -50,7 +50,9 @@ async def lifespan(app: FastAPI):
     # environments; checkfirst makes this a no-op once it has run.
     from models.database import engine
     from models.social_models import DiscussionImage
+    from models.forecast_models import ExternalForecastPrediction
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
+    ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
 
     if os.getenv("DISABLE_STARTUP_FETCH") != "1":
         def _bg_fetch():
