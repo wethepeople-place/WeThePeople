@@ -130,8 +130,8 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
 
   if (!open) return null;
   const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex w-full flex-col overflow-hidden border-l border-white/10 bg-[#090d16] text-white ${embedded ? 'h-full' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
-      <header className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <div><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{items.reduce((sum, item) => sum + 1 + item.reply_count, 0)}</span></h2><p className="mt-1 line-clamp-1 text-xs text-slate-400">{videoCaption}</p></div>
+      <header className={`flex items-center justify-between border-b border-white/10 px-5 py-4 ${embedded ? 'pr-20' : ''}`}>
+        <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{items.reduce((sum, item) => sum + 1 + item.reply_count, 0)}</span></h2><p className="mt-1 line-clamp-1 text-xs text-slate-400">{videoCaption}</p></div>
         {!embedded && <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close comments"><X className="h-5 w-5" /></button>}
       </header>
       <div className="flex-1 overflow-y-auto overscroll-contain">
