@@ -3,14 +3,16 @@ import { useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 
 const desktop = [
-  { label: 'Feed', to: '/videos', Icon: LayoutList },
-  { label: 'Agenda', to: '/agenda', Icon: ScrollText },
-  { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', Icon: BriefcaseBusiness, external: true },
-  { label: 'ACT', to: '/act', Icon: Landmark },
-  { label: 'Reps', to: '/politics/find-rep', Icon: Users },
-  { label: 'Laws', to: '/politics/legislation', Icon: ScrollText },
-  { label: 'Forecasts', to: '/forecasts', Icon: BarChart3 },
+  { label: 'Feed', to: '/videos' },
+  { label: 'Agenda', to: '/agenda' },
+  { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', external: true },
+  { label: 'ACT', to: '/act' },
+  { label: 'Reps', to: '/politics/find-rep' },
+  { label: 'Laws', to: '/politics/legislation' },
+  { label: 'Forecasts', to: '/forecasts' },
 ] as const;
+
+const desktopIcons = { Feed: LayoutList, Agenda: ScrollText, Jobs: BriefcaseBusiness, ACT: Landmark, Reps: Users, Laws: ScrollText, Forecasts: BarChart3 } as const;
 
 const mobile = [
   { label: 'Feed', to: '/videos', Icon: LayoutList },
@@ -46,7 +48,8 @@ export default function CivicJourneyNav() {
     <nav aria-label="Civic journey" className="fixed bottom-3 left-1/2 z-[70] hidden w-[min(920px,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-[#263042] bg-[#080E1A]/95 px-2 py-1 text-[#94A3B8] shadow-[0_12px_36px_rgba(0,0,0,.48)] backdrop-blur md:block">
       <div className="grid grid-cols-7 gap-1">
         {desktop.map((item) => {
-          const content = <><item.Icon className="h-[18px] w-[18px]" aria-hidden="true" /><span>{item.label}</span></>;
+          const Icon = desktopIcons[item.label];
+          const content = <><Icon className="h-[18px] w-[18px]" aria-hidden="true" /><span>{item.label}</span></>;
           return 'external' in item && item.external
             ? <a key={item.label} href={item.to} className={desktopLink}>{content}</a>
             : <NavLink key={item.label} to={item.to} className={({ isActive }) => `${desktopLink} ${isActive ? 'bg-[#F5B800]/15 text-[#F5B800]' : ''}`}>{content}</NavLink>;
