@@ -64,3 +64,13 @@ it('keeps the panel open and refreshes the thread after a reply is posted', asyn
   expect(screen.getByRole('dialog', { name: 'Comments for Housing video' })).toBeTruthy();
   expect(vi.mocked(fetch).mock.calls[1][1]).toMatchObject({ method: 'POST' });
 });
+
+it('reserves header space for the dialog close button when embedded', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) }));
+
+  const { container } = render(<MemoryRouter><VideoCommentsPanel embedded videoId="community-42" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
+  await screen.findByText('No published comments yet');
+
+  expect(container.querySelector('header')?.className).toContain('pr-20');
+  expect(screen.queryByRole('button', { name: 'Close comments' })).toBeNull();
+});
