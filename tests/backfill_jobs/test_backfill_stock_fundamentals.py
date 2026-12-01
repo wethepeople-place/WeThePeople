@@ -90,11 +90,12 @@ def test_iter_targets_emits_sector_specific_type():
     conn = _stock_db()
     conn.execute(
         "CREATE TABLE tracked_defense_companies "
-        "(id INTEGER PRIMARY KEY, company_id TEXT, ticker TEXT, display_name TEXT)"
+        "(id INTEGER PRIMARY KEY, company_id TEXT, ticker TEXT, display_name TEXT, is_active INTEGER)"
     )
     conn.execute(
         "INSERT INTO tracked_defense_companies "
-        "(company_id, ticker, display_name) VALUES ('aerovironment', 'AVAV', 'AeroVironment Inc.')"
+        "(company_id, ticker, display_name, is_active) "
+        "VALUES ('aerovironment', 'AVAV', 'AeroVironment Inc.', 1)"
     )
 
     targets = list(job._iter_targets(conn, limit=0, restrict_table="tracked_defense_companies"))
@@ -109,6 +110,21 @@ def test_iter_targets_emits_sector_specific_type():
             "AeroVironment Inc.",
         )
     ]
+
+
+def test_iter_targets_ignores_inactive_entities():
+    conn = _stock_db()
+    conn.execute(
+        "CREATE TABLE tracked_defense_companies "
+        "(id INTEGER PRIMARY KEY, company_id TEXT, ticker TEXT, display_name TEXT, is_active INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO tracked_defense_companies "
+        "(company_id, ticker, display_name, is_active) "
+        "VALUES ('spirit', 'SPR', 'Spirit AeroSystems', 0)"
+    )
+
+    assert list(job._iter_targets(conn, 0, "tracked_defense_companies")) == []
 
 
 def test_price_only_snapshot_does_not_block_rich_retry():
@@ -195,3 +211,20 @@ def test_yield_repair_is_idempotent_and_preserves_other_sources():
     job._repair_dividend_units(conn)
     yields = dict(conn.execute("SELECT ticker, round(dividend_yield, 4) FROM stock_fundamentals"))
     assert yields == {"AFL": 0.0203, "OTH": 0.034}
+
+
+def test_ticker_repair_updates_reviewed_symbols_once():
+    conn = _stock_db()
+    for table, _, _ in job.TRACKED_TICKER_RENAMES:
+        conn.execute(
+            f"CREATE TABLE IF NOT EXISTS {table} "
+            "(id INTEGER PRIMARY KEY, ticker TEXT, is_active INTEGER)"
+        )
+    conn.execute("INSERT INTO tracked_institutions (ticker, is_active) VALUES ('FI', 1)")
+    conn.execute("INSERT INTO tracked_transportation_companies (ticker, is_active) VALUES ('ERJ', 1)")
+
+    assert job._repair_tracked_tickers(conn) == 2
+    assert job._repair_tracked_tickers(conn) == 0
+    assert conn.execute("SELECT ticker FROM tracked_institutions").fetchone()[0] == "FISV"
+    assert conn.execute("SELECT ticker FROM tracked_transportation_companies").fetchone()[0] == "EMBJ"
+

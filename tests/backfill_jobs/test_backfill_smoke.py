@@ -62,6 +62,36 @@ class TestYahooFinanceConnector:
         assert result["profit_margin"] == 0.083
         assert round(result["dividend_yield"], 4) == 0.0203
 
+    def test_missing_display_fields_are_derived_from_quote_fundamentals(self):
+        from connectors.yahoo_finance import fetch_overview
+
+        info = {
+            "symbol": "EXAMPLE",
+            "regularMarketPrice": 25.0,
+            "sharesOutstanding": 40_000_000,
+            "trailingEps": 2.0,
+            "totalRevenue": 500_000_000,
+            "netIncomeToCommon": 50_000_000,
+        }
+        with patch("connectors.yahoo_finance._fetch_yfinance", return_value=info):
+            result = fetch_overview("EXAMPLE")
+
+        assert result["market_cap"] == 1_000_000_000
+        assert result["pe_ratio"] == 12.5
+        assert result["profit_margin"] == 0.1
+
+    def test_fast_info_only_fills_missing_quote_fields(self):
+        from connectors.yahoo_finance import _merge_fast_info
+
+        result = _merge_fast_info(
+            {"marketCap": 10, "regularMarketPrice": None},
+            {"market_cap": 20, "last_price": 30, "year_high": 40},
+        )
+
+        assert result["marketCap"] == 10
+        assert result["regularMarketPrice"] == 30
+        assert result["fiftyTwoWeekHigh"] == 40
+
     def test_stooq_quote_parses_ohlcv_csv(self):
         """The Stooq endpoint returns a single CSV row. We require
         Symbol/Date/OHLC/Volume to come back as floats."""

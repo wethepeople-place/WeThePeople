@@ -1,4 +1,4 @@
-"""Free stock-snapshot connector — yfinance primary, Stooq fallback.
+"""Free stock-snapshot connector - yfinance primary, Stooq fallback.
 
 Why this exists:
   We already have `connectors/alpha_vantage.py` but the free tier is
@@ -6,8 +6,8 @@ Why this exists:
 
   yfinance (the third-party Python library that wraps Yahoo Finance's
   public endpoints with proper cookie/crumb handling) gives us full
-  fundamentals — market_cap, P/E, EPS, dividends, sector, industry,
-  52w range — with no API key. It works reliably from a real server
+  fundamentals - market_cap, P/E, EPS, dividends, sector, industry,
+  52w range - with no API key. It works reliably from a real server
   (Hetzner) where Yahoo's rate-limiter is more permissive than from
   random consumer IPs. From a laptop you'll often get 429s.
 
@@ -71,6 +71,36 @@ def _safe_float(v: Any) -> Optional[float]:
         return None
 
 
+def _merge_fast_info(info: dict, fast_info: Any) -> dict:
+    """Fill quote fields that Yahoo sometimes omits from ``Ticker.info``.
+
+    ``fast_info`` is deliberately only a fallback.  The richer ``info``
+    payload remains authoritative when both endpoints return a value.
+    """
+    merged = dict(info or {})
+    key_map = {
+        "market_cap": "marketCap",
+        "last_price": "regularMarketPrice",
+        "year_high": "fiftyTwoWeekHigh",
+        "year_low": "fiftyTwoWeekLow",
+        "fifty_day_average": "fiftyDayAverage",
+        "two_hundred_day_average": "twoHundredDayAverage",
+    }
+    for source_key, target_key in key_map.items():
+        if merged.get(target_key) is not None:
+            continue
+        try:
+            value = fast_info.get(source_key)
+        except (AttributeError, KeyError, TypeError):
+            try:
+                value = getattr(fast_info, source_key)
+            except (AttributeError, KeyError, TypeError):
+                value = None
+        if value is not None:
+            merged[target_key] = value
+    return merged
+
+
 def fetch_stooq_quote(ticker: str) -> Optional[dict]:
     """Stooq fallback. Returns price + intraday OHLCV or None."""
     if not ticker:
@@ -103,7 +133,7 @@ def fetch_stooq_quote(ticker: str) -> Optional[dict]:
 
 
 def _fetch_yfinance(ticker: str) -> Optional[dict]:
-    """yfinance .info call — returns the rich fundamentals dict, or
+    """yfinance .info call - returns the rich fundamentals dict, or
     None if yfinance can't find the ticker / Yahoo errored / library
     isn't installed."""
     try:
@@ -113,9 +143,16 @@ def _fetch_yfinance(ticker: str) -> Optional[dict]:
         return None
     try:
         t = yf.Ticker("BRK-B" if ticker == "BRK.B" else ticker)
-        info = t.info
+        info = t.info or {}
+        try:
+            info = _merge_fast_info(info, t.fast_info)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("yfinance fast_info %s err: %s", ticker, exc)
         # yfinance returns an empty-ish dict when Yahoo has no data
-        if not info or not info.get("symbol") and not info.get("regularMarketPrice"):
+        if not info or not any(
+            info.get(key) is not None
+            for key in ("symbol", "regularMarketPrice", "marketCap")
+        ):
             return None
         return info
     except Exception as exc:  # noqa: BLE001
@@ -125,7 +162,7 @@ def _fetch_yfinance(ticker: str) -> Optional[dict]:
 
 def fetch_finnhub(ticker: str) -> Optional[dict]:
     """Finnhub.io fallback for tickers yfinance can't resolve. Free
-    tier is 60 req/min, 30K/mo — plenty for our daily 600-entity
+    tier is 60 req/min, 30K/mo - plenty for our daily 600-entity
     backfill, especially since this only fires on yfinance misses
     (typically 5-10% of entities).
 
@@ -141,7 +178,7 @@ def fetch_finnhub(ticker: str) -> Optional[dict]:
     if not key:
         return None
     try:
-        # Profile call — sector/industry/name/mcap. Returns {} when ticker unknown.
+        # Profile call - sector/industry/name/mcap. Returns {} when ticker unknown.
         r = requests.get(
             "https://finnhub.io/api/v1/stock/profile2",
             params={"symbol": ticker, "token": key},
@@ -154,7 +191,7 @@ def fetch_finnhub(ticker: str) -> Optional[dict]:
         if not profile.get("ticker") and not profile.get("name"):
             return None
 
-        # Quote call — current price + 52w range.
+        # Quote call - current price + 52w range.
         rq = requests.get(
             "https://finnhub.io/api/v1/quote",
             params={"symbol": ticker, "token": key},
@@ -186,7 +223,7 @@ def fetch_finnhub(ticker: str) -> Optional[dict]:
 def fetch_overview(ticker: str) -> Optional[dict]:
     """Compose a StockFundamentals-shaped dict.
 
-    yfinance is the primary source — it handles Yahoo's cookie/crumb
+    yfinance is the primary source - it handles Yahoo's cookie/crumb
     auth and returns the full quoteSummary modules (market cap, P/E,
     EPS, dividends, sector, 52w range). Falls back to Stooq for the
     handful of tickers yfinance can't resolve.
@@ -200,17 +237,34 @@ def fetch_overview(ticker: str) -> Optional[dict]:
 
     today = date.today().isoformat()
     if info:
+        current_price = _safe_float(info.get("currentPrice") or info.get("regularMarketPrice"))
+        shares = _safe_float(info.get("sharesOutstanding") or info.get("impliedSharesOutstanding"))
+        market_cap = _safe_float(info.get("marketCap"))
+        if market_cap is None and current_price is not None and shares is not None:
+            market_cap = current_price * shares
+
+        eps = _safe_float(info.get("trailingEps") or info.get("epsTrailingTwelveMonths"))
+        pe_ratio = _safe_float(info.get("trailingPE"))
+        if pe_ratio is None and current_price is not None and eps is not None and eps > 0:
+            pe_ratio = current_price / eps
+
+        revenue = _safe_float(info.get("totalRevenue"))
+        profit_margin = _safe_float(info.get("profitMargins"))
+        net_income = _safe_float(info.get("netIncomeToCommon") or info.get("netIncome"))
+        if profit_margin is None and revenue not in (None, 0) and net_income is not None:
+            profit_margin = net_income / revenue
+
         yield_percent = _safe_float(info.get("dividendYield"))
         return {
             "snapshot_date": today,
-            "market_cap": _safe_float(info.get("marketCap")),
-            "pe_ratio": _safe_float(info.get("trailingPE")),
+            "market_cap": market_cap,
+            "pe_ratio": pe_ratio,
             "forward_pe": _safe_float(info.get("forwardPE")),
             "peg_ratio": _safe_float(info.get("pegRatio") or info.get("trailingPegRatio")),
             "price_to_book": _safe_float(info.get("priceToBook")),
-            "eps": _safe_float(info.get("trailingEps") or info.get("epsTrailingTwelveMonths")),
-            "revenue_ttm": _safe_float(info.get("totalRevenue")),
-            "profit_margin": _safe_float(info.get("profitMargins")),
+            "eps": eps,
+            "revenue_ttm": revenue,
+            "profit_margin": profit_margin,
             "operating_margin": _safe_float(info.get("operatingMargins")),
             "return_on_equity": _safe_float(info.get("returnOnEquity")),
             "dividend_yield": yield_percent / 100 if yield_percent is not None else None,
@@ -222,12 +276,12 @@ def fetch_overview(ticker: str) -> Optional[dict]:
             "sector": info.get("sector"),
             "industry": info.get("industry"),
             "description": (info.get("longName") or info.get("shortName") or info.get("longBusinessSummary") or "")[:1000],
-            "_current_price": _safe_float(info.get("currentPrice") or info.get("regularMarketPrice")),
+            "_current_price": current_price,
             "_latest_trading_day": today,
             "dedupe_hash": _hash(ticker, today),
         }
 
-    # yfinance miss — try Stooq for at least the price
+    # yfinance miss - try Stooq for at least the price
     stooq = fetch_stooq_quote(ticker)
     if not stooq:
         return None
@@ -263,3 +317,4 @@ if __name__ == "__main__":
     import sys
     sym = sys.argv[1] if len(sys.argv) > 1 else "AAPL"
     print(json.dumps(fetch_overview(sym), indent=2))
+
