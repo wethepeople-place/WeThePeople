@@ -59,6 +59,8 @@ jobs:
           tests/test_civic_slice_contract.py
           tests/test_committee_initialization.py
           tests/test_congress_legislators_import.py
+          tests/test_guide.py
+          tests/test_guide_influence_tools.py
           tests/test_vote_bill_backfill.py
           tests/test_sync_donations_cycle.py
 

@@ -14,6 +14,11 @@ from fastapi import HTTPException
 from sqlalchemy import and_, desc, func, or_
 
 from models.database import Bill, MemberVote, SessionLocal, TrackedMember, Vote
+from services.guide_influence_tools import (
+    INFLUENCE_TOOL_SCHEMAS,
+    get_entity_influence,
+    search_sector_entities,
+)
 
 
 def _bill_source_url(bill: Bill) -> str:
@@ -375,11 +380,16 @@ GUIDE_TOOL_SCHEMAS = [
 ]
 
 
+GUIDE_TOOL_SCHEMAS.extend(INFLUENCE_TOOL_SCHEMAS)
+
+
 _TOOL_HANDLERS = {
     "find_representatives": find_representatives,
     "search_people": search_people,
     "get_member_voting_record": get_member_voting_record,
     "search_legislation": search_legislation,
+    "search_sector_entities": search_sector_entities,
+    "get_entity_influence": get_entity_influence,
 }
 
 
