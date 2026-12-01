@@ -121,7 +121,8 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
     expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
-    expect(within(dialog).getByRole('link', { name: 'Contact your representatives about Immigration' }).getAttribute('href')).toBe('/politics/find-rep?issue=immigration');
+    expect(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' })).toBeTruthy();
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(7);
@@ -134,6 +135,22 @@ describe('IssueDetailPage guided issue journey', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Immigration follow-up' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
+  });
+
+  it('carries the ZIP from the video viewer into Find Your Rep', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'immigration-video', content_origin: 'reviewed', caption: 'Immigration explained', creator_label: 'Public broadcaster',
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123', canonical_url: 'https://www.youtube.com/watch?v=abc123', source_label: 'YouTube', poster_url: null, development_only: false },
+      issue: { slug: 'immigration', title: 'Immigration' }, like_count: 0, discussion_count: 0,
+    }] });
+    renderIssue();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Watch and discuss: Immigration explained' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Immigration explained' });
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' }), { target: { value: '21136' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' }));
+
+    expect((await screen.findByTestId('location')).textContent).toBe('/politics/find-rep?issue=immigration&zip=21136');
   });
 
   it('uses readable bill cards with relevance, latest action, and a predictable expansion', async () => {

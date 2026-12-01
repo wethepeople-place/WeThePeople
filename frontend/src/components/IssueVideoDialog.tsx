@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Bookmark, ExternalLink, Heart, MessageCircle, Play, Users, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
 import type { IssueVideo } from '../api/issues';
+import { normalizeZip } from '../lib/billActionContext';
 import { useAuth } from '../contexts/AuthContext';
 import { getOfficialEmbedUrl, getValidatedProvider } from '../features/watch/providers';
 import ShareButton from './ShareButton';
@@ -28,6 +29,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
   const [showAllRelated, setShowAllRelated] = useState(false);
+  const [representativeZip, setRepresentativeZip] = useState('');
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -50,6 +52,14 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   useEffect(() => { setShowAllRelated(false); }, [video?.video_id]);
 
   if (!video) return null;
+
+  const openRepresentativeLookup = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const params = new URLSearchParams({ issue: video.issue.slug });
+    const validZip = normalizeZip(representativeZip);
+    if (validZip) params.set('zip', validZip);
+    navigate(`/politics/find-rep?${params.toString()}`);
+  };
 
   const toggle = async (kind: 'like' | 'save') => {
     if (!isAuthenticated) { navigate(`/login?next=${encodeURIComponent(returnPath)}`); return; }
@@ -97,7 +107,10 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
               <button type="button" disabled={busy === 'save'} aria-pressed={Boolean(video.saved)} onClick={() => void toggle('save')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Bookmark className={`h-5 w-5 ${video.saved ? 'fill-white' : ''}`} />Save</button>
               <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><MessageCircle className="h-5 w-5" />{video.discussion_count || 0}</span>
               <ShareButton url={`${window.location.origin}${returnPath}`} title={video.caption} text={video.caption} />
-              <Link to={`/politics/find-rep?issue=${encodeURIComponent(video.issue.slug)}`} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0878e8] px-4 font-black text-white shadow-[0_10px_24px_rgba(8,120,232,.25)] outline-none transition hover:bg-[#006edc] focus-visible:ring-4 focus-visible:ring-sky-300" aria-label={`Contact your representatives about ${video.issue.title}`}><Users className="h-5 w-5" aria-hidden="true" />Contact your reps about {video.issue.title}</Link>
+              <form onSubmit={openRepresentativeLookup} className="flex basis-full flex-col gap-2 rounded-2xl border border-sky-400/25 bg-sky-400/10 p-3 sm:flex-row sm:items-end" aria-label={`Contact representatives about ${video.issue.title}`}>
+                <label className="min-w-0 flex-1 text-xs font-bold text-slate-200" htmlFor={`issue-rep-zip-${video.video_id}`}>ZIP code <span className="font-normal text-slate-400">(optional)</span><input id={`issue-rep-zip-${video.video_id}`} type="text" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={representativeZip} onChange={(event) => setRepresentativeZip(event.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="Enter ZIP code" aria-label={`ZIP code for ${video.issue.title} representatives`} className="mt-1 block min-h-11 w-full rounded-xl border border-white/15 bg-[#070b14] px-4 text-base font-semibold text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-sky-300" /></label>
+                <button type="submit" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0878e8] px-4 font-black text-white shadow-[0_10px_24px_rgba(8,120,232,.25)] outline-none transition hover:bg-[#006edc] focus-visible:ring-4 focus-visible:ring-sky-300" aria-label={`Contact your reps about ${video.issue.title}`}><Users className="h-5 w-5" aria-hidden="true" />Contact your reps about {video.issue.title}</button>
+              </form>
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
             <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
