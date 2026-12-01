@@ -48,7 +48,14 @@ def search_jobs(
     if not email or not api_key:
         raise ValueError("USAJobs email and API key are not configured. Register free at developer.usajobs.gov")
 
-    params: Dict[str, Any] = {"ResultsPerPage": min(limit, 100)}
+    # The public Jobs destination must never surface announcements that are
+    # limited to current federal employees or another closed hiring path.
+    # USAJOBS' Search API returns only active announcements; WhoMayApply keeps
+    # that active set bounded to openings available to the general public.
+    params: Dict[str, Any] = {
+        "ResultsPerPage": min(limit, 100),
+        "WhoMayApply": "public",
+    }
     if keyword.strip():
         params["Keyword"] = keyword.strip()
     if agency:
