@@ -75,7 +75,7 @@ const DATA_SOURCES = [
   'FEC (PAC Donations)',
   'Federal Register (Enforcement Actions)',
   'FDIC BankFind (Bank Financials)',
-  'Alpha Vantage (Stock Data)',
+  'Market snapshots (Yahoo Finance and other providers)',
   'FRED (Economic Indicators)',
   'SAM.gov (Contractor Data)',
   'Regulations.gov (Regulatory Comments)',

@@ -51,6 +51,7 @@ class TestYahooFinanceConnector:
             "marketCap": 9_500_000_000,
             "trailingPE": 45.2,
             "profitMargins": 0.083,
+            "dividendYield": 2.03,
         }
         with patch("connectors.yahoo_finance._fetch_yfinance", return_value=info):
             result = fetch_overview("AVAV")
@@ -59,6 +60,7 @@ class TestYahooFinanceConnector:
         assert result["market_cap"] == 9_500_000_000
         assert result["pe_ratio"] == 45.2
         assert result["profit_margin"] == 0.083
+        assert round(result["dividend_yield"], 4) == 0.0203
 
     def test_stooq_quote_parses_ohlcv_csv(self):
         """The Stooq endpoint returns a single CSV row. We require

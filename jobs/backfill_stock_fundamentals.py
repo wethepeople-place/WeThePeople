@@ -215,6 +215,23 @@ def run(limit: int, dry_run: bool, restrict_table: str | None) -> int:
     return _run_targets(db_path, limit, dry_run, restrict_table)
 
 
+def _repair_dividend_units(conn: sqlite3.Connection) -> None:
+    """Convert this importer's existing Yahoo yields once. Other writers use different hashes."""
+    with conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS stock_import_migrations (name TEXT PRIMARY KEY)")
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO stock_import_migrations VALUES (?)", ("yahoo_yield_fraction",)
+        )
+        if inserted.rowcount == 0:
+            return
+        conn.create_function("stock_import_hash", 4, _snapshot_hash)
+        conn.execute("""
+            UPDATE stock_fundamentals SET dividend_yield = dividend_yield / 100.0
+            WHERE dividend_yield IS NOT NULL
+              AND dedupe_hash = stock_import_hash(entity_type, entity_id, ticker, snapshot_date)
+        """)
+
+
 def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -222,6 +239,7 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
     if dry_run:
         client_fetch = None
     else:
+        _repair_dividend_units(conn)
         # Imported lazily so a misconfigured env can still --dry-run.
         from connectors.yahoo_finance import fetch_overview as client_fetch  # noqa
 
