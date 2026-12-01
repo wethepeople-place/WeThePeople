@@ -17,17 +17,17 @@ function renderIssue(path = '/issues/immigration') {
   return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /><Route path="*" element={<LocationProbe />} /></Routes></MemoryRouter>);
 }
 
-function mockIssueFetch({ evidence = [], bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
-  evidence?: unknown[]; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
+function mockIssueFetch({ slug = 'immigration', title = 'Immigration', summary = 'Immigration, border policy, DACA, family separation, and ICE.', evidence = [], bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
+  slug?: string; title?: string; summary?: string; evidence?: unknown[]; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
 } = {}) {
   vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
     const url = String(input);
     const payload = url.includes('/discussions/videos/') ? { items: [] }
-      : url.includes('/evidence') ? { issue_slug: 'immigration', series: evidence }
-      : url.includes('/bills') ? { issue_slug: 'immigration', total: billTotal, bills }
-        : url.includes('/federal-jobs') ? { issue_slug: 'immigration', total: federalJobTotal, jobs: federalJobs, source }
+      : url.includes('/evidence') ? { issue_slug: slug, series: evidence }
+      : url.includes('/bills') ? { issue_slug: slug, total: billTotal, bills }
+        : url.includes('/federal-jobs') ? { issue_slug: slug, total: federalJobTotal, jobs: federalJobs, source }
           : url.includes('/videos') ? { total: videoTotal, videos }
-            : { slug: 'immigration', title: 'Immigration', summary: 'Immigration, border policy, DACA, family separation, and ICE.' };
+            : { slug, title, summary };
     return Promise.resolve({ ok: true, json: async () => payload });
   }));
 }
@@ -76,6 +76,33 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.queryByText('44%')).toBeNull();
     expect(screen.getByRole('link', { name: /U.S. Census Bureau/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
+  });
+
+  it('uses two verified annual series when a non-immigration topic provides them', async () => {
+    const wageSource = { ...source, url: 'https://www.bls.gov/developers/', publisher: 'BLS wages' };
+    const rentSource = { ...source, url: 'https://www.bls.gov/cpi/factsheets/owners-equivalent-rent-and-rent.htm', publisher: 'BLS rent' };
+    mockIssueFetch({
+      slug: 'housing-rent',
+      title: 'Housing & Rent',
+      summary: 'Housing costs and rents.',
+      evidence: [{
+        key: 'avg_wage', title: 'Average hourly earnings, total private', unit: 'USD per hour',
+        geography: { type: 'country', id: 'US' }, source: wageSource,
+        observations: [2021, 2022, 2023, 2024].map((year, index) => ({ date: `${year}-01-01`, value: [30.61, 32.26, 33.7, 35.06][index], source_record_id: `wage-${year}`, source: wageSource })),
+      }, {
+        key: 'rent_cpi', title: 'Rent of primary residence price index', unit: 'CPI index, Dec. 1982=100',
+        geography: { type: 'country', id: 'US' }, source: rentSource,
+        observations: [2021, 2022, 2023, 2024].map((year, index) => ({ date: `${year}-01-01`, value: [349.136, 370.2, 399.644, 420.061][index], source_record_id: `rent-${year}`, source: rentSource })),
+      }],
+    });
+    renderIssue('/issues/housing-rent');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Housing & Rent facts & trends' })).toBeTruthy());
+    expect(screen.getByRole('img', { name: /Average hourly earnings.*Rent of primary residence price index/ })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Rent of primary residence price index trend' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Average hourly earnings, total private annual totals' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /BLS wages/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /BLS rent/ })).toBeTruthy();
   });
 
   it('shows one video section, guides discussion through videos, and expands real items only', async () => {
