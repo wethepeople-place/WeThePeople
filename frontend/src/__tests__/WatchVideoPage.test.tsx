@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import WatchVideoPage from '../pages/WatchVideoPage';
 
@@ -24,13 +24,18 @@ const post = {
   image: null, reactions: { like: 14, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
 };
 
+function RouteProbe() {
+  const location = useLocation();
+  return <output data-testid="route-probe">{location.pathname}{location.search}</output>;
+}
+
 describe('WatchVideoPage civic feed redesign', () => {
   beforeEach(() => {
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('renders text and video in one natural-height 740px feed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
@@ -130,5 +135,39 @@ describe('WatchVideoPage civic feed redesign', () => {
     fireEvent.change(selector, { target: { value: 'immigration' } });
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
   });
-});
 
+  it('tracks the card at the viewport anchor without scrolling back or rotating routes', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+    }));
+    let visibleCard: 'post' | 'video' = 'post';
+    const rect = (top: number, bottom: number) => ({ x: 0, y: top, width: 740, height: bottom - top, top, right: 740, bottom, left: 0, toJSON: () => ({}) });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.feedPostId) return visibleCard === 'post' ? rect(40, 700) : rect(-700, -40);
+      if (this.dataset.videoId) return visibleCard === 'video' ? rect(40, 700) : rect(720, 1320);
+      return rect(0, 0);
+    });
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => window.setTimeout(() => callback(0), 0));
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle) => window.clearTimeout(handle));
+    const scrollSpy = HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
+
+    render(<MemoryRouter initialEntries={['/videos']}><RouteProbe /><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos?post=7'));
+    expect(scrollSpy).not.toHaveBeenCalled();
+
+    visibleCard = 'video';
+    fireEvent.scroll(window);
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos/community-42'));
+    expect(scrollSpy).not.toHaveBeenCalled();
+
+    fireEvent.scroll(window);
+    fireEvent.scroll(window);
+    await new Promise((resolve) => window.setTimeout(resolve, 10));
+    expect(screen.getByTestId('route-probe').textContent).toBe('/videos/community-42');
+    expect(scrollSpy).not.toHaveBeenCalled();
+  });
+});
