@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { Bookmark, ExternalLink, Heart, MessageCircle, Play, Users, X } from 'lucide-react';
+import { BarChart3, Bookmark, ExternalLink, Heart, MessageCircle, Play, Users, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -111,6 +111,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
                 <label className="min-w-0 flex-1 text-xs font-bold text-slate-200" htmlFor={`issue-rep-zip-${video.video_id}`}>ZIP code <span className="font-normal text-slate-400">(optional)</span><input id={`issue-rep-zip-${video.video_id}`} type="text" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={representativeZip} onChange={(event) => setRepresentativeZip(event.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="Enter ZIP code" aria-label={`ZIP code for ${video.issue.title} representatives`} className="mt-1 block min-h-11 w-full rounded-xl border border-white/15 bg-[#070b14] px-4 text-base font-semibold text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-sky-300" /></label>
                 <button type="submit" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[#0878e8] px-4 font-black text-white shadow-[0_10px_24px_rgba(8,120,232,.25)] outline-none transition hover:bg-[#006edc] focus-visible:ring-4 focus-visible:ring-sky-300" aria-label={`Contact your reps about ${video.issue.title}`}><Users className="h-5 w-5" aria-hidden="true" />Contact your reps about {video.issue.title}</button>
               </form>
+              <Link to="/forecasts" aria-label={`Forecast ${video.issue.title}`} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[#A78BFA]/55 bg-[#24163D] px-4 font-black text-[#C4B5FD] outline-none transition hover:bg-[#31204F] focus-visible:ring-4 focus-visible:ring-[#A78BFA] sm:ml-auto sm:w-auto"><BarChart3 className="h-5 w-5" aria-hidden="true" />Forecast</Link>
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
             <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
