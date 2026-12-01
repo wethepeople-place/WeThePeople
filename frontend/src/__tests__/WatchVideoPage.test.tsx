@@ -55,7 +55,12 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
-    expect(composer.closest('.sticky')).toBeTruthy();
+    const stickyComposer = composer.closest('.sticky');
+    expect(stickyComposer).toBeTruthy();
+    expect(stickyComposer?.className).toContain('top-[52px]');
+    expect(stickyComposer?.className).toContain('bg-[#0D131F]');
+    expect(stickyComposer?.className).toContain('pt-4');
+    expect(stickyComposer?.className).not.toContain('/95');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
