@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, ExternalLink, Heart, MessageCircle, Play, X } from 'lucide-react';
+import { Bookmark, ExternalLink, Heart, MessageCircle, Play, Users, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -97,6 +97,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
               <button type="button" disabled={busy === 'save'} aria-pressed={Boolean(video.saved)} onClick={() => void toggle('save')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Bookmark className={`h-5 w-5 ${video.saved ? 'fill-white' : ''}`} />Save</button>
               <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><MessageCircle className="h-5 w-5" />{video.discussion_count || 0}</span>
               <ShareButton url={`${window.location.origin}${returnPath}`} title={video.caption} text={video.caption} />
+              <Link to={`/politics/find-rep?issue=${encodeURIComponent(video.issue.slug)}`} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-[#0878e8] px-4 font-black text-white shadow-[0_10px_24px_rgba(8,120,232,.25)] outline-none transition hover:bg-[#006edc] focus-visible:ring-4 focus-visible:ring-sky-300" aria-label={`Contact your representatives about ${video.issue.title}`}><Users className="h-5 w-5" aria-hidden="true" />Contact your reps about {video.issue.title}</Link>
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
             <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
