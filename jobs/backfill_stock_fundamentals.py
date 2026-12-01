@@ -3,7 +3,7 @@ ticker but lacks a recent snapshot.
 
 Why a separate script:
   Existing per-sector sync jobs (sync_health_data, sync_finance_political_data,
-  …) call Alpha Vantage. The free Alpha Vantage tier is 25 req/day —
+  .) call Alpha Vantage. The free Alpha Vantage tier is 25 req/day -
   with ~545 tracked companies that's a 22-day backfill, and we'd
   burn the whole quota every time we onboarded a new sector. Yahoo's
   public chart endpoint is unauthenticated, no daily quota, and
@@ -59,6 +59,22 @@ TABLES = [
     ("tracked_agriculture_companies",       "company_id",     "agriculture_company"),
     ("tracked_education_companies",         "company_id",     "education_company"),
     ("tracked_telecom_companies",           "company_id",     "telecom_company"),
+]
+
+# Verified same-issuer ticker changes.  These are safe to apply because the
+# legal/public company continued under the new symbol; acquisitions and
+# take-private transactions are intentionally excluded.
+TRACKED_TICKER_RENAMES = [
+    ("tracked_agriculture_companies", "CNHI", "CNH"),
+    ("tracked_chemical_companies", "CNHI", "CNH"),
+    ("tracked_chemical_companies", "RELIANCE", "RS"),
+    ("tracked_institutions", "BK", "BNY"),
+    ("tracked_institutions", "FI", "FISV"),
+    ("tracked_institutions", "FLT", "CPAY"),
+    ("tracked_institutions", "NYCB", "FLG"),
+    ("tracked_institutions", "SQ", "XYZ"),
+    ("tracked_transportation_companies", "BMWYY", "BMWKY"),
+    ("tracked_transportation_companies", "ERJ", "EMBJ"),
 ]
 
 
@@ -136,7 +152,7 @@ def _iter_targets(conn, limit: int, restrict_table: str | None):
         try:
             sql = (
                 f"SELECT {id_col}, ticker, display_name FROM {table} "
-                f"WHERE ticker IS NOT NULL AND ticker != '' "
+                f"WHERE is_active = 1 AND ticker IS NOT NULL AND ticker != '' "
                 f"ORDER BY id"
             )
             cur.execute(sql)
@@ -232,6 +248,26 @@ def _repair_dividend_units(conn: sqlite3.Connection) -> None:
         """)
 
 
+def _repair_tracked_tickers(conn: sqlite3.Connection) -> int:
+    """Apply reviewed same-issuer ticker changes once and return rows changed."""
+    with conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS stock_import_migrations (name TEXT PRIMARY KEY)")
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO stock_import_migrations VALUES (?)",
+            ("tracked_ticker_renames_2026_12_01",),
+        )
+        if inserted.rowcount == 0:
+            return 0
+        changed = 0
+        for table, old_ticker, new_ticker in TRACKED_TICKER_RENAMES:
+            result = conn.execute(
+                f"UPDATE {table} SET ticker = ? WHERE ticker = ?",
+                (new_ticker, old_ticker),
+            )
+            changed += max(result.rowcount, 0)
+        return changed
+
+
 def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -240,6 +276,9 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
         client_fetch = None
     else:
         _repair_dividend_units(conn)
+        renamed = _repair_tracked_tickers(conn)
+        if renamed:
+            log.info("updated %d tracked ticker records", renamed)
         # Imported lazily so a misconfigured env can still --dry-run.
         from connectors.yahoo_finance import fetch_overview as client_fetch  # noqa
 
@@ -298,3 +337,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
