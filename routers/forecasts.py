@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from models.auth_models import User
 from models.database import Bill, get_db
 from models.forecast_models import (
-    ExternalForecastMarket, ForecastMarket, ForecastPrediction, ForecastResolutionProposal, ForecastResolutionReceipt,
+    ExternalForecastMarket, ExternalForecastPrediction, ForecastMarket, ForecastPrediction, ForecastResolutionProposal, ForecastResolutionReceipt,
     ForecastResolutionAppeal,
     ReviewedCivicPromise,
 )
@@ -165,6 +165,41 @@ def _save_prediction(market: ForecastMarket, choice: str, user: User, db: Sessio
     db.commit()
 
 
+def _external_option_key(label: object) -> str:
+    return str(label).strip().lower()
+
+
+def _external_market_payload(market: ExternalForecastMarket, db: Session, user: User | None) -> dict:
+    keys = [_external_option_key(label) for label in market.outcomes_json]
+    rows = db.query(ExternalForecastPrediction.option_key).filter_by(external_market_id=market.id).all()
+    counts = {key: 0 for key in keys}
+    for (choice,) in rows:
+        if choice in counts:
+            counts[choice] += 1
+    total = sum(counts.values())
+    visible = total >= MIN_PUBLIC_RESPONSES
+    current = None
+    if user:
+        prediction = db.query(ExternalForecastPrediction).filter_by(external_market_id=market.id, user_id=user.id).first()
+        current = prediction.option_key if prediction else None
+    return {
+        "id": market.id, "provider_market_id": market.provider_market_id, "question": market.question,
+        "outcomes": [{
+            "key": keys[index], "label": label,
+            "probability": round(float(market.implied_probabilities_json[index]) * 100, 1),
+            "responses": counts[keys[index]] if visible else None,
+            "share": round(counts[keys[index]] * 100 / total) if visible and total else None,
+        } for index, label in enumerate(market.outcomes_json)],
+        "volume": float(market.volume or 0), "liquidity": float(market.liquidity or 0),
+        "closes_at": market.closes_at.isoformat(), "source_url": market.source_url,
+        "observed_at": market.last_observed_at.isoformat(), "quality_score": market.quality_score,
+        "matched_market_id": market.matched_market_id, "label": "Polymarket market-implied probability",
+        "response_count": total if visible else None, "privacy_threshold": MIN_PUBLIC_RESPONSES,
+        "current_user_choice": current,
+        "rules": "One changeable prediction per signed-in user. No money, purchases, prizes, payouts, or transferable points.",
+    }
+
+
 def _bill_market(bill: Bill, db: Session) -> ForecastMarket:
     market = db.query(ForecastMarket).filter_by(market_type="bill", subject_id=bill.bill_id).first()
     if market:
@@ -221,8 +256,8 @@ def open_forecasts(response: Response, market_type: Literal["bill", "election"] 
 @router.get("/external")
 def external_forecasts(response: Response, provider: Literal["polymarket"] = "polymarket",
                        limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
-                       db: Session = Depends(get_db)):
-    """Published read-only signals that passed the automated quality bot."""
+                       user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
+    """Published signals plus privacy-safe WeThePeople participation."""
     _protect_private_forecast_response(response)
     now = datetime.now(timezone.utc)
     query = db.query(ExternalForecastMarket).filter(
@@ -232,16 +267,30 @@ def external_forecasts(response: Response, provider: Literal["polymarket"] = "po
     )
     total = query.count()
     rows = query.order_by(ExternalForecastMarket.quality_score.desc(), ExternalForecastMarket.last_observed_at.desc()).offset(offset).limit(limit).all()
-    return {"provider": provider, "total": total, "limit": limit, "offset": offset, "items": [{
-        "id": row.id, "provider_market_id": row.provider_market_id, "question": row.question,
-        "outcomes": [{"label": label, "probability": round(float(row.implied_probabilities_json[index]) * 100, 1)}
-                     for index, label in enumerate(row.outcomes_json)],
-        "volume": float(row.volume or 0), "liquidity": float(row.liquidity or 0),
-        "closes_at": row.closes_at.isoformat(), "source_url": row.source_url,
-        "observed_at": row.last_observed_at.isoformat(), "quality_score": row.quality_score,
-        "matched_market_id": row.matched_market_id,
-        "label": "Polymarket market-implied probability",
-    } for row in rows]}
+    return {"provider": provider, "total": total, "limit": limit, "offset": offset,
+            "items": [_external_market_payload(row, db, user) for row in rows]}
+
+
+@router.put("/external/{external_market_id}")
+def predict_external(external_market_id: int, body: PredictionWrite, response: Response,
+                     user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    _reject_synthetic_user(user)
+    market = db.get(ExternalForecastMarket, external_market_id)
+    if market is None or market.quality_status != "published":
+        raise HTTPException(status_code=404, detail="External forecast not found")
+    if _utc(market.closes_at) <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=409, detail="This forecast is closed")
+    choice = body.option_key.strip().lower()
+    if choice not in {_external_option_key(label) for label in market.outcomes_json}:
+        raise HTTPException(status_code=422, detail="Choose one of the published forecast options")
+    row = db.query(ExternalForecastPrediction).filter_by(external_market_id=market.id, user_id=user.id).first()
+    if row is None:
+        db.add(ExternalForecastPrediction(external_market_id=market.id, user_id=user.id, option_key=choice))
+    else:
+        row.option_key = choice
+    db.commit()
+    return _external_market_payload(market, db, user)
 
 
 @router.get("/bills/{bill_id}")
