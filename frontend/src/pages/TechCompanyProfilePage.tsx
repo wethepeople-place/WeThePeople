@@ -45,7 +45,7 @@ type TabKey = 'lobbying' | 'contracts' | 'enforcement' | 'patents' | 'filings';
 
 export default function TechCompanyProfilePage() {
   const { companyId } = useParams<{ companyId: string }>();
-  const config = SECTOR_MAP.tech;
+  const config = SECTOR_MAP.technology;
   const accent = config.accent;
 
   const [activeTab, setActiveTab] = useState<TabKey>('lobbying');
