@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
 import WatchVideoPage from '../pages/WatchVideoPage';
@@ -49,6 +49,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText(post.body)).toBeTruthy();
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Filter feed by topic' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
@@ -65,7 +67,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
     expect(screen.getByRole('link', { name: /Housing & Rent/ }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
-    expect(screen.getByText('PBS NewsHour � Original source')).toBeTruthy();
+    expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
     expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comments, 1' })).toBeTruthy();
@@ -84,6 +86,49 @@ describe('WatchVideoPage civic feed redesign', () => {
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     expect(await screen.findByText('Civic issue briefing')).toBeTruthy();
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Explore 7 linked bills' }).getAttribute('href')).toBe('/issues/housing-rent');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+  });
+
+  it('routes issue-only video actions to the issue agenda', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ bills: [] })], next_cursor: null, has_more: false }) });
+    }));
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect((await screen.findByRole('link', { name: 'View Housing & Rent agenda' })).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.queryByRole('link', { name: /Contact reps about/i })).toBeNull();
+  });
+
+  it('deduplicates community and reviewed records for the same source video', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo(), makeVideo({ video_id: 'reviewed-housing', content_origin: 'reviewed' })], next_cursor: null, has_more: false }) });
+    }));
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await screen.findByText('A civic video about housing policy');
+    expect(container.querySelectorAll('[data-video-id]')).toHaveLength(1);
+  });
+
+  it('filters the complete mixed feed by topic through the URL-backed selector', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'immigration', title: 'Immigration' }] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const selector = await screen.findByRole('combobox', { name: 'Filter feed by topic' });
+    await screen.findByRole('option', { name: 'Immigration' });
+    fireEvent.change(selector, { target: { value: 'immigration' } });
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
   });
 });
+

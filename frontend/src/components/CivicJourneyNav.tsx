@@ -5,12 +5,14 @@ import { NavLink } from 'react-router-dom';
 const desktop = [
   { label: 'Feed', to: '/videos' },
   { label: 'Agenda', to: '/agenda' },
-  { label: 'ACT', to: '/act' },
-  { label: 'Representatives', to: '/politics/find-rep' },
   { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', external: true },
+  { label: 'ACT', to: '/act' },
+  { label: 'Reps', to: '/politics/find-rep' },
   { label: 'Laws', to: '/politics/legislation' },
   { label: 'Forecasts', to: '/forecasts' },
 ] as const;
+
+const desktopIcons = { Feed: LayoutList, Agenda: ScrollText, Jobs: BriefcaseBusiness, ACT: Landmark, Reps: Users, Laws: ScrollText, Forecasts: BarChart3 } as const;
 
 const mobile = [
   { label: 'Feed', to: '/videos', Icon: LayoutList },
@@ -25,6 +27,7 @@ const more = [
   { label: 'Forecasts', to: '/forecasts', Icon: BarChart3 },
 ] as const;
 
+const desktopLink = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-2 text-[10px] font-semibold text-[#94A3B8] outline-none hover:bg-[#1D2433] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 const mobileLink = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[10px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 
 export default function CivicJourneyNav() {
@@ -32,7 +35,7 @@ export default function CivicJourneyNav() {
     const query = window.matchMedia?.('(max-width: 767px)');
     if (!query) return;
     const previousPadding = document.body.style.paddingBottom;
-    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '68px' : previousPadding; };
+    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '68px' : '88px'; };
     updatePadding();
     query.addEventListener?.('change', updatePadding);
     return () => {
@@ -42,13 +45,14 @@ export default function CivicJourneyNav() {
   }, []);
 
   return <>
-    <nav aria-label="Civic journey" className="sticky top-[52px] z-50 hidden border-b border-[#263042] bg-[#080e1a]/95 px-4 backdrop-blur md:block">
-      <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto py-2">
+    <nav aria-label="Civic journey" className="fixed bottom-3 left-1/2 z-[70] hidden w-[min(920px,calc(100%-2rem))] -translate-x-1/2 rounded-xl border border-[#263042] bg-[#080E1A]/95 px-2 py-1 text-[#94A3B8] shadow-[0_12px_36px_rgba(0,0,0,.48)] backdrop-blur md:block">
+      <div className="grid grid-cols-7 gap-1">
         {desktop.map((item) => {
-          const className = 'shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-[#94A3B8] outline-none hover:bg-[#1D2433] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+          const Icon = desktopIcons[item.label];
+          const content = <><Icon className="h-[18px] w-[18px]" aria-hidden="true" /><span>{item.label}</span></>;
           return 'external' in item && item.external
-            ? <a key={item.label} href={item.to} className={className}>{item.label}</a>
-            : <NavLink key={item.label} to={item.to} className={({ isActive }) => isActive ? `${className} bg-[#F5B800]/15 text-[#F5B800]` : className}>{item.label}</NavLink>;
+            ? <a key={item.label} href={item.to} className={desktopLink}>{content}</a>
+            : <NavLink key={item.label} to={item.to} className={({ isActive }) => `${desktopLink} ${isActive ? 'bg-[#F5B800]/15 text-[#F5B800]' : ''}`}>{content}</NavLink>;
         })}
       </div>
     </nav>
@@ -72,3 +76,4 @@ export default function CivicJourneyNav() {
     </nav>
   </>;
 }
+
