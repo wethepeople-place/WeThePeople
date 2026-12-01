@@ -189,6 +189,7 @@ export default function WatchVideoPage() {
   const initialVideoId = useRef(videoId || '');
   const initialIssueSlug = useRef(selectedIssueSlug);
   const observerRouteId = useRef('');
+  const visibleRouteId = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [videos, setVideos] = useState<Video[]>([]);
@@ -300,35 +301,62 @@ export default function WatchVideoPage() {
   }, [loadContinuation]);
   useEffect(() => {
     if (!videos.length && !posts.length) return;
-    const observer = new IntersectionObserver((entries) => {
-      const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-      const node = visible?.target as HTMLElement | undefined;
+    let frame = 0;
+    const syncVisibleRoute = () => {
+      frame = 0;
+      const anchor = Math.min(window.innerHeight * 0.35, 320);
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'));
+      const visible = cards
+        .map((node) => ({ node, rect: node.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight);
+      const anchored = visible.find(({ rect }) => rect.top <= anchor && rect.bottom > anchor);
+      const selected = anchored || visible.sort((a, b) => Math.abs(a.rect.top - anchor) - Math.abs(b.rect.top - anchor))[0];
+      const node = selected?.node;
       if (!node) return;
       const postId = node.dataset.feedPostId || '';
       if (postId) {
+        const routeId = `post-${postId}`;
+        if (visibleRouteId.current === routeId) return;
+        visibleRouteId.current = routeId;
+        observerRouteId.current = routeId;
         const params = new URLSearchParams({ post: postId });
         if (selectedIssueSlug) params.set('issue', selectedIssueSlug);
-        observerRouteId.current = `post-${postId}`;
         navigate(`/videos?${params.toString()}`, { replace: true });
         return;
       }
       const id = node.dataset.videoId || '';
-      if (!id) return;
-      setActiveId(id); observerRouteId.current = id;
+      if (!id || visibleRouteId.current === id) return;
+      visibleRouteId.current = id;
+      observerRouteId.current = id;
+      setActiveId(id);
       const issueQuery = selectedIssueSlug ? `?issue=${encodeURIComponent(selectedIssueSlug)}` : '';
       navigate(`/videos/${id}${issueQuery}`, { replace: true });
-    }, { threshold: [0.2, 0.45] });
-    document.querySelectorAll('[data-feed-post-id], [data-video-id]').forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
+    };
+    const scheduleSync = () => {
+      if (!frame) frame = window.requestAnimationFrame(syncVisibleRoute);
+    };
+    scheduleSync();
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync);
+    return () => {
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [navigate, posts, selectedIssueSlug, videos]);
   useEffect(() => {
     if (!loaded || !videoId || !videos.length || observerRouteId.current === videoId) { observerRouteId.current = ''; return; }
+    visibleRouteId.current = videoId;
     Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, videoId, videos]);
   useEffect(() => {
     if (!loaded || !posts.length) return;
     const postId = Number(new URLSearchParams(location.search).get('post'));
-    if (Number.isInteger(postId) && postId > 0) document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`)?.scrollIntoView?.({ block: 'start' });
+    if (!Number.isInteger(postId) || postId <= 0) return;
+    const routeId = `post-${postId}`;
+    if (observerRouteId.current === routeId) { observerRouteId.current = ''; return; }
+    visibleRouteId.current = routeId;
+    document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, location.search, posts]);
 
   const mixedItems = useMemo(() => [
@@ -371,4 +399,3 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId) => { setFeedRevision((value) => value + 1); navigate(`/videos?post=${postId}`, { replace: true }); }} />
   </>;
 }
-
