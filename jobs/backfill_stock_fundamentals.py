@@ -67,7 +67,6 @@ TABLES = [
 TRACKED_TICKER_RENAMES = [
     ("tracked_agriculture_companies", "CNHI", "CNH"),
     ("tracked_chemical_companies", "CNHI", "CNH"),
-    ("tracked_chemical_companies", "RELIANCE", "RS"),
     ("tracked_institutions", "BK", "BNY"),
     ("tracked_institutions", "FI", "FISV"),
     ("tracked_institutions", "FLT", "CPAY"),
@@ -268,6 +267,23 @@ def _repair_tracked_tickers(conn: sqlite3.Connection) -> int:
         return changed
 
 
+def _repair_reliance_collision(conn: sqlite3.Connection) -> int:
+    """Undo the short-lived RS mapping if the earlier cleanup reached production."""
+    with conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS stock_import_migrations (name TEXT PRIMARY KEY)")
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO stock_import_migrations VALUES (?)",
+            ("restore_reliance_industries_ticker_2026_12_01",),
+        )
+        if inserted.rowcount == 0:
+            return 0
+        result = conn.execute(
+            "UPDATE tracked_chemical_companies SET ticker = 'RELIANCE' "
+            "WHERE ticker = 'RS' AND display_name = 'Reliance Industries Limited'"
+        )
+        return max(result.rowcount, 0)
+
+
 def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -279,6 +295,9 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
         renamed = _repair_tracked_tickers(conn)
         if renamed:
             log.info("updated %d tracked ticker records", renamed)
+        corrected = _repair_reliance_collision(conn)
+        if corrected:
+            log.info("restored %d Reliance Industries ticker record", corrected)
         # Imported lazily so a misconfigured env can still --dry-run.
         from connectors.yahoo_finance import fetch_overview as client_fetch  # noqa
 
