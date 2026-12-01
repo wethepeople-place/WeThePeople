@@ -152,7 +152,7 @@ export default function ForecastDiscoveryPage() {
           </div>
         </div>
         <div className="mt-5 border-t border-[#2A3A52] pt-4 text-sm leading-6 text-[#7F9FD0]">
-          WeThePeople does not accept bets or provide money, prizes, payouts, transferable credits, or financial contracts; forecasts are not polls, endorsements, official results, or voting advice.
+          WeThePeople does not accept bets or provide money, prizes, payouts, transferable credits, or financial contracts. Forecasts are not polls, endorsements, official results, or voting advice.
         </div>
       </section>
 
