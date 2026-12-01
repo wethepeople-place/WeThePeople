@@ -57,3 +57,9 @@ PR #237 deployed a 100-question allowance per client IP per rolling 24 hours. Th
 > Where can I find official crime statistics for Baltimore County, Maryland, and what is the latest year you can verify?
 
 The Guide named the county police, Maryland State Police and the FBI Crime Data Explorer. It provided no source links in the answer and claimed 2023 was the latest complete year on the county police website. The county has published a 2024 annual report. The test verified the quota fix. Hold the crime-data answer out of marketing demos until dated sources are checked. [Baltimore County Police 2024 annual report](https://www.baltimorecountymd.gov/files/departments/police/documents/2024annualreport.pdf)
+
+### Reading a longer answer
+
+> i live in 21136 - i want weedto be legalized. what can i do?
+
+In the owner's screenshot, only the opening and part of the first step fit in the chat panel. Use this as a reading-view demo after release. Show a long answer opening at its first line, type a follow-up, then shrink the panel with the draft still in place. [Draft feature PR #239](https://github.com/wethepeople-place/WeThePeople/pull/239)
