@@ -8,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from models.auth_models import User
 from models.database import Base, Bill, get_db
-from models.forecast_models import ExternalForecastMarket, ForecastMarket, ForecastPrediction, ForecastResolutionReceipt
+from models.forecast_models import ExternalForecastMarket, ExternalForecastPrediction, ForecastMarket, ForecastPrediction, ForecastResolutionReceipt
 from jobs.forecast_retention import expire_forecast_predictions
 from routers.forecasts import router
 from services.forecast_tokens import sign_election_contest
@@ -79,6 +79,39 @@ def test_external_forecast_endpoint_only_exposes_quality_checked_published_rows(
     payload = client.get("/forecasts/external").json()
     assert payload["total"] == 1 and payload["items"][0]["provider_market_id"] == "good"
     assert payload["items"][0]["label"] == "Polymarket market-implied probability"
+    assert payload["items"][0]["response_count"] is None
+    assert payload["items"][0]["outcomes"][0]["key"] == "yes"
+
+
+def test_external_prediction_is_changeable_private_and_propagates_aggregates():
+    app, client, Session = _environment(); user_ids = _seed(Session)
+    now = datetime.now(timezone.utc)
+    with Session() as session:
+        market = ExternalForecastMarket(provider="polymarket", provider_market_id="predict", question="Will it happen?",
+            outcomes_json=["Yes", "No"], implied_probabilities_json=[.6, .4], volume="5000", liquidity="2000",
+            closes_at=now + timedelta(days=30), source_url="https://polymarket.com/event/predict", category="Politics",
+            quality_status="published", quality_score=100, quality_reasons_json=[], last_observed_at=now)
+        session.add(market); session.commit(); market_id = market.id
+    assert client.put(f"/forecasts/external/{market_id}", json={"option_key": "yes"}).status_code == 401
+    for index, user_id in enumerate(user_ids[:5]):
+        _as_user(app, Session, user_id)
+        response = client.put(f"/forecasts/external/{market_id}", json={"option_key": "no" if index == 0 else "yes"})
+        assert response.status_code == 200
+        assert response.headers["cache-control"] == "private, no-store"
+        if index < 4:
+            assert response.json()["response_count"] is None
+    payload = response.json()
+    assert payload["response_count"] == 5
+    assert {item["key"]: item["responses"] for item in payload["outcomes"]} == {"yes": 4, "no": 1}
+    assert "No money" in payload["rules"]
+    _as_user(app, Session, user_ids[0])
+    changed = client.put(f"/forecasts/external/{market_id}", json={"option_key": "YES"}).json()
+    assert changed["current_user_choice"] == "yes"
+    propagated = client.get("/forecasts/external").json()["items"][0]
+    assert propagated["response_count"] == 5
+    assert {item["key"]: item["responses"] for item in propagated["outcomes"]} == {"yes": 5, "no": 0}
+    with Session() as session:
+        assert session.query(ExternalForecastPrediction).filter_by(external_market_id=market_id).count() == 5
 
 
 def test_one_changeable_prediction_and_privacy_threshold():
