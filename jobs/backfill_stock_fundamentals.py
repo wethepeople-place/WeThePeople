@@ -205,6 +205,17 @@ def run(limit: int, dry_run: bool, restrict_table: str | None) -> int:
     if not db_path.exists():
         log.error("DB not found at %s", db_path)
         return 1
+    # Production workers share the database volume across containers.
+    if sys.platform.startswith("linux") and not dry_run:
+        import fcntl
+
+        with db_path.with_suffix(".stock-sync.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return _run_targets(db_path, limit, dry_run, restrict_table)
+    return _run_targets(db_path, limit, dry_run, restrict_table)
+
+
+def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
 

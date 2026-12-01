@@ -2,6 +2,9 @@ name: Sync stock fundamentals
 
 on:
   workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: "37 23 * * 1-5"
 
 concurrency:
   group: sync-market-fundamentals-production
