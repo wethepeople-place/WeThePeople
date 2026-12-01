@@ -1,5 +1,5 @@
+import { Image as ImageIcon, Link2, LoaderCircle, Type, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Image as ImageIcon, Link2, LoaderCircle, Type, Video, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { createDiscussion, createImageDiscussion } from '../api/civic';
@@ -7,15 +7,10 @@ import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
 
 export type ComposerAction = 'photo' | 'video' | 'link' | '';
-type Mode = 'text' | 'video-link' | 'image' | 'video-upload';
-type Props = {
-  open: boolean;
-  onClose: () => void;
-  onPublished?: (postId: number) => void;
-  initialAction?: ComposerAction;
-};
+type Mode = 'text' | 'video-link' | 'image';
+type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number) => void; initialAction?: ComposerAction };
 
-const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : action === 'video' ? 'video-upload' : action === 'link' ? 'video-link' : 'text';
+const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : action === 'video' || action === 'link' ? 'video-link' : 'text';
 
 export default function PostComposerModal({ open, onClose, onPublished, initialAction = '' }: Props) {
   const { isAuthenticated } = useAuth();
@@ -23,6 +18,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const [body, setBody] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [issueSlug, setIssueSlug] = useState('');
+  const [issueConfirmed, setIssueConfirmed] = useState(false);
   const [issues, setIssues] = useState<AgendaIssue[]>([]);
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState('');
@@ -33,6 +29,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   useEffect(() => {
     if (!open) return;
     setMode(modeFromAction(initialAction));
+    setIssueConfirmed(false);
     fetchIssueAgenda().then((result) => setIssues(result.items || [])).catch(() => setIssues([]));
     const priorOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -45,7 +42,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
   const resetAndClose = () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setMode('text'); setBody(''); setVideoUrl(''); setIssueSlug(''); setImage(null);
+    setMode('text'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssueConfirmed(false); setImage(null);
     setImagePreview(''); setAltText(''); setError(''); setSubmitting(false); onClose();
   };
 
@@ -56,13 +53,13 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     setError('');
   };
 
+  const selectedIssue = issues.find((issue) => issue.slug === issueSlug);
   const canPublish = useMemo(() => {
-    if (!issueSlug || submitting) return false;
+    if (!issueSlug || !issueConfirmed || submitting) return false;
     if (mode === 'text') return Boolean(body.trim());
     if (mode === 'video-link') return Boolean(videoUrl.trim());
-    if (mode === 'image') return Boolean(image);
-    return false;
-  }, [body, image, issueSlug, mode, submitting, videoUrl]);
+    return Boolean(image);
+  }, [body, image, issueConfirmed, issueSlug, mode, submitting, videoUrl]);
 
   const publish = async (event: FormEvent) => {
     event.preventDefault();
@@ -71,11 +68,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     try {
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
-        : await createDiscussion({
-            body: body.trim(),
-            issue_slug: issueSlug,
-            ...(mode === 'video-link' ? { video_url: videoUrl.trim() } : {}),
-          });
+        : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? { video_url: videoUrl.trim() } : {}) });
       onPublished?.(result.id);
       resetAndClose();
     } catch (reason) {
@@ -85,38 +78,45 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   };
 
   if (!open) return null;
-  const modes: Array<{ id: Mode; label: string; icon: typeof Type; disabled?: boolean }> = [
+  const modes: Array<{ id: Mode; label: string; icon: typeof Type }> = [
     { id: 'text', label: 'Text', icon: Type },
-    { id: 'video-link', label: 'Video link', icon: Link2 },
     { id: 'image', label: 'Image', icon: ImageIcon },
-    { id: 'video-upload', label: 'Video upload', icon: Video, disabled: true },
+    { id: 'video-link', label: 'Video link', icon: Link2 },
   ];
+  const fieldClass = 'mt-2 w-full rounded-lg border border-[#263042] bg-[#080E1A] px-3 py-3 font-normal text-[#F1F5F9] outline-none placeholder:text-[#64748B] focus-visible:border-[#38BDF8] focus-visible:ring-2 focus-visible:ring-[#38BDF8]/30';
 
   return <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) resetAndClose(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="feed-composer-title" className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-white/15 bg-[#0d1422] text-white shadow-2xl sm:rounded-3xl">
-      <header className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <div><h2 id="feed-composer-title" className="text-xl font-black">Share with the community</h2><p className="mt-1 text-sm text-slate-400">Your post will appear in this feed.</p></div>
-        <button type="button" onClick={resetAndClose} aria-label="Close composer" className="grid h-11 w-11 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70"><X className="h-5 w-5" /></button>
+    <section role="dialog" aria-modal="true" aria-labelledby="feed-composer-title" className="max-h-[94dvh] w-full max-w-2xl overflow-y-auto rounded-t-xl border border-[#263042] bg-[#0D131F] text-[#F1F5F9] shadow-2xl sm:rounded-xl">
+      <header className="flex items-center justify-between border-b border-[#263042] px-4 py-3 sm:px-5">
+        <button type="button" onClick={resetAndClose} aria-label="Close composer" className="grid h-11 w-11 place-content-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><X className="h-5 w-5" /></button>
+        <h2 id="feed-composer-title" className="text-base font-bold sm:text-lg">Create a civic post</h2>
+        <span className="h-11 w-11" aria-hidden="true" />
       </header>
 
-      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-12 items-center rounded-xl bg-amber-300 px-6 font-black text-slate-950" to={`/login?next=${encodeURIComponent('/videos?compose=1')}`}>Sign in</Link></div> : <form onSubmit={publish} className="p-5">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Post type">
-          {modes.map(({ id, label, icon: Icon, disabled }) => <button key={id} type="button" disabled={disabled} onClick={() => { setMode(id); setError(''); }} className={`flex min-h-12 items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70 disabled:cursor-not-allowed disabled:opacity-35 ${mode === id ? 'border-amber-300 bg-amber-300/15 text-amber-200' : 'border-white/15 bg-white/[.05] text-slate-200 hover:bg-white/10'}`}><Icon className="h-5 w-5" />{label}</button>)}
+      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]" to={`/login?next=${encodeURIComponent('/videos?compose=1')}`}>Sign in</Link></div> : <form onSubmit={publish} className="p-4 sm:p-5">
+        <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#263042] bg-[#161C28] p-2" aria-label="Post type">
+          {modes.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { setMode(id); setError(''); }} className={`flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:text-sm ${mode === id ? 'bg-[#242D3F] text-[#F5B800]' : 'text-[#DDE2F4] hover:bg-[#1D2433]'}`}><Icon className="h-4 w-4" />{label}</button>)}
         </div>
 
-        {mode === 'text' && <label className="mt-5 block font-bold">Your post<textarea autoFocus required maxLength={10000} rows={7} value={body} onChange={(event) => setBody(event.target.value)} placeholder="What should people know or discuss?" className="mt-2 w-full resize-y rounded-2xl border border-white/15 bg-white/[.06] p-4 text-lg font-normal leading-7 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" /></label>}
+        {(mode === 'text' || mode === 'image') && <label className="mt-5 block text-sm font-bold">Commentary {mode === 'image' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea autoFocus={mode === 'text'} required={mode === 'text'} maxLength={10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
-        {mode === 'video-link' && <><label className="mt-5 block font-bold">Paste a video link<input autoFocus required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, or Facebook" className="mt-2 min-h-12 w-full rounded-xl border border-white/15 bg-white/[.06] px-4 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" /></label><label className="mt-4 block font-bold">Add your thoughts <span className="font-normal text-slate-400">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className="mt-2 w-full resize-y rounded-2xl border border-white/15 bg-white/[.06] p-4 font-normal text-white outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70" /></label></>}
+        {mode === 'video-link' && <><label className="mt-5 block text-sm font-bold">Video link<input autoFocus required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, or Facebook" className={fieldClass} /></label><label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label></>}
 
-        {mode === 'image' && <><label className="mt-5 block font-bold">Choose an image<input autoFocus required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full rounded-xl border border-white/15 bg-white/[.06] p-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-amber-300 file:px-4 file:py-2 file:font-bold file:text-slate-950" /></label>{imagePreview && <img src={imagePreview} alt="Selected upload preview" className="mt-4 max-h-80 w-full rounded-2xl bg-black object-contain" />}<label className="mt-4 block font-bold">Caption <span className="font-normal text-slate-400">(optional)</span><textarea maxLength={10000} rows={3} value={body} onChange={(event) => setBody(event.target.value)} className="mt-2 w-full resize-y rounded-2xl border border-white/15 bg-white/[.06] p-4 font-normal text-white outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70" /></label><label className="mt-4 block font-bold">Image description <span className="font-normal text-slate-400">(optional)</span><input maxLength={500} value={altText} onChange={(event) => setAltText(event.target.value)} placeholder="Describe the image for people using screen readers" className="mt-2 min-h-12 w-full rounded-xl border border-white/15 bg-white/[.06] px-4 font-normal text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" /></label></>}
+        {mode === 'image' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
+          <label className="block text-sm font-bold">Attached image<input autoFocus required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
+          {imagePreview && <img src={imagePreview} alt="Selected upload preview" className="mt-4 max-h-72 w-full rounded-lg bg-[#080E1A] object-contain" />}
+          <label className="mt-4 block text-sm font-bold">Image description (Alt text)<input maxLength={500} value={altText} onChange={(event) => setAltText(event.target.value)} placeholder="Describe the image for people using screen readers" className={fieldClass} /></label>
+        </div>}
 
-        <label className="mt-5 block font-bold">Issue<select required value={issueSlug} onChange={(event) => setIssueSlug(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-white/15 bg-[#172033] px-4 text-white outline-none focus-visible:ring-4 focus-visible:ring-amber-300/70"><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select></label>
+        <fieldset className="mt-5 rounded-xl border border-[#263042] bg-[#161C28] p-4">
+          <div className="flex items-center justify-between gap-3"><legend className="text-sm font-bold">Civic issue (Required)</legend><span className="text-[11px] font-bold text-[#F5B800]">Choose and confirm</span></div>
+          <select aria-label="Civic issue" required value={issueSlug} onChange={(event) => { setIssueSlug(event.target.value); setIssueConfirmed(false); }} className={`${fieldClass} min-h-12`}><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select>
+          {issueSlug && <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-5 text-[#DDE2F4]"><input type="checkbox" checked={issueConfirmed} onChange={(event) => setIssueConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>I confirm this post belongs under <strong className="text-white">{selectedIssue?.title || issueSlug}</strong>.</span></label>}
+        </fieldset>
 
-        {mode === 'video-upload' && <p className="mt-5 rounded-2xl border border-white/10 bg-white/[.05] p-4 text-sm leading-6 text-slate-300">Direct video-file uploads will be enabled after this image and text placement test. Video links work now.</p>}
-        {error && <p role="alert" className="mt-4 rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-sm text-rose-200">{error}</p>}
-        <button type="submit" disabled={!canPublish} className="mt-6 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-300 px-5 font-black text-slate-950 outline-none hover:bg-amber-200 focus-visible:ring-4 focus-visible:ring-white/70 disabled:cursor-not-allowed disabled:opacity-40">{submitting && <LoaderCircle className="h-5 w-5 animate-spin" />}Publish to feed</button>
+        {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
+        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{!issueConfirmed && issueSlug ? 'Confirm issue first' : 'Publish'}</button></div>
       </form>}
     </section>
   </div>;
 }
-
