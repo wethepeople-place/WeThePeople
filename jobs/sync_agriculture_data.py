@@ -119,7 +119,7 @@ AGRICULTURE_COMPANIES = [
     # Farm Equipment
     {"company_id": "deere", "display_name": "Deere & Company", "ticker": "DE", "sector_type": "farm_equipment", "headquarters": "Moline, IL", "sec_cik": "0000315189"},
     {"company_id": "agco", "display_name": "AGCO Corporation", "ticker": "AGCO", "sector_type": "farm_equipment", "headquarters": "Duluth, GA", "sec_cik": "0000880266"},
-    {"company_id": "cnh-industrial", "display_name": "CNH Industrial N.V.", "ticker": "CNHI", "sector_type": "farm_equipment", "headquarters": "Basildon, UK", "sec_cik": "0001567094"},
+    {"company_id": "cnh-industrial", "display_name": "CNH Industrial N.V.", "ticker": "CNH", "sector_type": "farm_equipment", "headquarters": "Basildon, UK", "sec_cik": "0001567094"},
     {"company_id": "tractor-supply", "display_name": "Tractor Supply Company", "ticker": "TSCO", "sector_type": "farm_equipment", "headquarters": "Brentwood, TN", "sec_cik": "0000916365"},
     {"company_id": "titan-machinery", "display_name": "Titan Machinery Inc.", "ticker": "TITN", "sector_type": "farm_equipment", "headquarters": "West Fargo, ND", "sec_cik": "0001409171"},
     {"company_id": "lindsay", "display_name": "Lindsay Corporation", "ticker": "LNN", "sector_type": "farm_equipment", "headquarters": "Omaha, NE", "sec_cik": "0000836157"},
