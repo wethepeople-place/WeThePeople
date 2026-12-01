@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, FileText,
   Landmark, MessageCircle, Play, Search, TrendingUp, Users, Vote,
@@ -159,6 +159,9 @@ export default function IssueDetailPage() {
   const [showAllVideos, setShowAllVideos] = useState(false);
   const [showAllBills, setShowAllBills] = useState(false);
   const [error, setError] = useState('');
+  const videoTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const restoreVideoFocusRef = useRef(false);
+  const selectedVideoId = new URLSearchParams(location.search).get('video');
 
   useEffect(() => {
     let active = true;
@@ -175,19 +178,25 @@ export default function IssueDetailPage() {
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [data, hash]);
 
+  useEffect(() => {
+    if (selectedVideoId || !restoreVideoFocusRef.current) return;
+    restoreVideoFocusRef.current = false;
+    videoTriggerRef.current?.focus();
+  }, [selectedVideoId]);
+
   if (error) return <main className="min-h-screen bg-[#edede9] px-6 py-16 text-slate-950"><div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-8"><h1 className="text-3xl font-black">Issue guide</h1><p className="mt-3 text-slate-600">We could not load this issue right now. Please try again. Your other pages are still available.</p></div></main>;
   if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data…</main>;
 
   const leadSeries = ISSUE_TRENDS[slug] || data.evidence.find((series) => series.observations.length > 1) || data.evidence[0];
   const issueName = data.summary.title;
   const issueLower = issueName.toLowerCase();
-  const selectedVideoId = new URLSearchParams(location.search).get('video');
   const selectedVideo = data.videos.find((video) => video.video_id === selectedVideoId) || null;
   const openVideo = (video: IssueVideo) => {
     const params = new URLSearchParams(location.search); params.set('video', video.video_id);
     navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash });
   };
   const closeVideo = () => {
+    restoreVideoFocusRef.current = true;
     const params = new URLSearchParams(location.search); params.delete('video');
     navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash }, { replace: true });
   };
@@ -221,7 +230,7 @@ export default function IssueDetailPage() {
         </div>
         {!data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
           : data.videos.length === 0 ? <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No reviewed videos are connected to {issueLower} yet. Continue below for official bills and actions.</p>
-            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 3).map((video) => <button type="button" key={video.video_id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm outline-none transition hover:border-[#245b87] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => openVideo(video)} aria-label={`Watch and discuss: ${video.caption}`}>
+            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 3).map((video) => <button type="button" key={video.video_id} className="group overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm outline-none transition hover:border-[#245b87] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
               {videoThumbnail(video) ? <img src={videoThumbnail(video)!} alt="" className="aspect-video w-full bg-slate-200 object-cover" loading="lazy" /> : <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-slate-200 text-[#245b87]"><Play className="h-10 w-10" /></span>}
               <span className="block p-4"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[#245b87]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 block text-base font-black leading-6 text-slate-950 group-hover:text-[#164d78]">{video.caption}</span><span className="mt-2 block text-sm text-slate-600">{video.creator_label}</span><span className="mt-1 block text-xs text-slate-500">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span><span className="mt-3 block text-sm font-bold text-[#164d78]">Watch and comment <ArrowRight className="inline h-4 w-4" /></span></span>
             </button>)}</div>
