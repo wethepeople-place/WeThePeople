@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bookmark, ExternalLink, Heart, MessageCircle, X } from 'lucide-react';
+import { Bookmark, ExternalLink, Heart, MessageCircle, Play, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -100,9 +100,15 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
             <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
-            {relatedVideos.length > 0 && <section className="mt-8 border-t border-white/10 pt-6" aria-label={`More videos about ${video.issue.title}`}>
-              <h4 className="text-lg font-black">More {video.issue.title} videos</h4>
-              <div className="mt-3 space-y-2">{visibleRelatedVideos.map((item) => <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="flex min-h-16 w-full flex-col items-start justify-center rounded-xl border border-white/10 bg-white/[.04] px-4 py-3 text-left outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70"><span className="font-bold leading-5">{item.caption}</span><span className="mt-1 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span></button>)}</div>
+            {relatedVideos.length > 0 && <section className="mt-8 border-t border-white/10 pt-6" aria-label={`${video.issue.title} video feed`}>
+              <div><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Keep watching</p><h4 className="mt-1 text-lg font-black">{video.issue.title} video feed</h4></div>
+              <div className="mt-3 space-y-3">{visibleRelatedVideos.map((item) => {
+                const thumbnail = posterUrl(item);
+                return <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="group grid min-h-24 w-full grid-cols-[7rem_minmax(0,1fr)] overflow-hidden rounded-2xl border border-white/10 bg-white/[.04] text-left outline-none transition hover:border-amber-300/40 hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70">
+                  <span className="relative min-h-24 overflow-hidden bg-slate-900">{thumbnail ? <img src={thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : <span className="absolute inset-0 bg-gradient-to-br from-slate-700 to-slate-950" />}<span className="absolute inset-0 bg-black/20" /><span className="absolute left-1/2 top-1/2 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-slate-950 shadow-lg"><Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" /></span></span>
+                  <span className="flex min-w-0 flex-col justify-center px-4 py-3"><span className="line-clamp-2 font-bold leading-5">{item.caption}</span><span className="mt-2 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span><span className="mt-2 text-xs font-black text-amber-300">Play in this viewer</span></span>
+                </button>;
+              })}</div>
               {relatedVideos.length > 5 && <button type="button" aria-expanded={showAllRelated} onClick={() => setShowAllRelated((current) => !current)} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 font-bold text-amber-300 outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70">{showAllRelated ? 'Show fewer videos' : `Show ${relatedVideos.length - 5} more videos`}</button>}
             </section>}
           </div>
