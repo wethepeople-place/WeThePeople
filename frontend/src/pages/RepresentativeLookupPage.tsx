@@ -71,6 +71,31 @@ interface RepLookupResponse {
   representatives: Representative[];
 }
 
+const LOOKUP_CACHE_TTL_MS = 60 * 60 * 1000;
+
+function readLookupCache(zipCode: string): any | null {
+  try {
+    const raw = window.sessionStorage.getItem(`wtp:representatives:${zipCode}`);
+    if (!raw) return null;
+    const cached = JSON.parse(raw);
+    if (!cached?.savedAt || Date.now() - cached.savedAt > LOOKUP_CACHE_TTL_MS) {
+      window.sessionStorage.removeItem(`wtp:representatives:${zipCode}`);
+      return null;
+    }
+    return cached.data || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLookupCache(zipCode: string, data: unknown) {
+  try {
+    window.sessionStorage.setItem(`wtp:representatives:${zipCode}`, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // Storage can be unavailable in privacy modes. The live request still succeeds.
+  }
+}
+
 // ── Party tokens ──
 // Hex pair enables opacity combinations like `${hex}20`/`${hex}33`/`${hex}10`
 const PARTY_HEX: Record<string, string> = {
@@ -180,6 +205,38 @@ export default function RepresentativeLookupPage() {
     setSubmittedZip(cleaned);
     setShowZipEditor(false);
 
+    const cached = readLookupCache(cleaned);
+    if (cached) {
+      const rawReps: any[] = Array.isArray(cached?.representatives) ? cached.representatives : [];
+      setResolvedState(String(cached?.state || ''));
+      setGeneratedAt(String(cached?.generated_at || ''));
+      setDistrictResolutionRequired(cached?.district_resolution_required === true);
+      setReps(rawReps.map((r) => ({
+        person_id: String(r.person_id || ''),
+        display_name: String(r.display_name || r.name || ''),
+        party: String(r.party || ''),
+        chamber: String(r.chamber || ''),
+        state: String(r.state || cached?.state || ''),
+        district: r.district ?? null,
+        photo_url: r.photo_url ?? null,
+        bioguide_id: r.bioguide_id ? String(r.bioguide_id).toUpperCase() : null,
+        is_active: r.is_active !== false,
+        profile_available: r.profile_available !== false,
+        official_url: r.official_url ?? null,
+        votes: Array.isArray(r.votes) ? r.votes : [],
+        bills: Array.isArray(r.bills) ? r.bills : [],
+        election_forecasts: Array.isArray(r.election_forecasts) ? r.election_forecasts : [],
+        committees: Array.isArray(r.committees) ? r.committees : [],
+        trades: Array.isArray(r.trades) ? r.trades : [],
+        donors: Array.isArray(r.donors) ? r.donors : [],
+        anomalies: Array.isArray(r.anomalies) ? r.anomalies : [],
+        sources: Array.isArray(r.sources) ? r.sources : [],
+      })));
+      setDataUnavailable(rawReps.length === 0);
+      setLoading(false);
+      return;
+    }
+
     try {
       // GET /lookup/{zip} returns the district-specific House rep + the
       // two senators for that ZIP (3 reps total). The previous
@@ -198,6 +255,7 @@ export default function RepresentativeLookupPage() {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      writeLookupCache(cleaned, data);
       const rawReps: any[] = Array.isArray(data?.representatives) ? data.representatives : [];
       setResolvedState(String(data?.state || ''));
       setGeneratedAt(String(data?.generated_at || ''));
