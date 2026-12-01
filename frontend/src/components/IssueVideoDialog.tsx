@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Bookmark, ExternalLink, Heart, MessageCircle, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Bookmark, ExternalLink, Heart, MessageCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -27,15 +27,24 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const navigate = useNavigate();
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!video) return;
+    const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    closeButtonRef.current?.focus();
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onCloseRef.current(); };
     window.addEventListener('keydown', close);
-    return () => { document.body.style.overflow = before; window.removeEventListener('keydown', close); };
-  }, [onClose, video]);
+    return () => {
+      document.body.style.overflow = before;
+      window.removeEventListener('keydown', close);
+      window.setTimeout(() => returnFocusTo?.focus(), 0);
+    };
+  }, []);
 
   if (!video) return null;
 
@@ -69,9 +78,9 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
       <div className="flex min-h-0 flex-col">
         <header className="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6">
           <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue · {video.issue.title}</p><h2 id="issue-video-title" className="truncate text-base font-black sm:text-lg">{video.caption}</h2></div>
-          <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close video"><X className="h-5 w-5" /></button>
+          <button ref={closeButtonRef} type="button" onClick={onClose} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-black outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:text-sm" aria-label={`Back to ${video.issue.title} agenda`}><ArrowLeft className="h-4 w-4" /><span>Back to {video.issue.title} agenda</span></button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="relative grid min-h-[250px] flex-1 place-content-center overflow-hidden bg-black sm:min-h-[360px]">
             {embedUrl ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={video.caption} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
               : normalizedDelivery?.mode === 'hosted_video' && video.media_url ? <video className="absolute inset-0 h-full w-full object-contain" src={video.media_url} controls playsInline />
@@ -82,19 +91,18 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
               <button type="button" disabled={busy === 'like'} aria-pressed={Boolean(video.liked)} onClick={() => void toggle('like')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Heart className={`h-5 w-5 ${video.liked ? 'fill-rose-500 text-rose-500' : ''}`} />{video.like_count || 0}</button>
               <button type="button" disabled={busy === 'save'} aria-pressed={Boolean(video.saved)} onClick={() => void toggle('save')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Bookmark className={`h-5 w-5 ${video.saved ? 'fill-white' : ''}`} />Save</button>
               <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><MessageCircle className="h-5 w-5" />{video.discussion_count || 0}</span>
-              <ShareButton url={`${window.location.origin}/videos/${video.video_id}`} title={video.caption} text={video.caption} />
+              <ShareButton url={`${window.location.origin}${returnPath}`} title={video.caption} text={video.caption} />
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
-            <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}&play=1`}>Open all {video.issue.title} videos</Link>
+            <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
             {videos.length > 1 && <section className="mt-8 border-t border-white/10 pt-6" aria-label={`More videos about ${video.issue.title}`}>
               <h4 className="text-lg font-black">More {video.issue.title} videos</h4>
-              <p className="mt-1 text-sm text-slate-400">Scroll down to browse and open another video in this issue.</p>
-              <div className="mt-3 space-y-2">{videos.filter((item) => item.video_id !== video.video_id).map((item) => <button key={item.video_id} type="button" onClick={() => onSelect(item)} className="flex min-h-16 w-full flex-col items-start justify-center rounded-xl border border-white/10 bg-white/[.04] px-4 py-3 text-left outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70"><span className="font-bold leading-5">{item.caption}</span><span className="mt-1 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span></button>)}</div>
+              <div className="mt-3 space-y-2">{videos.filter((item) => item.video_id !== video.video_id).map((item) => <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="flex min-h-16 w-full flex-col items-start justify-center rounded-xl border border-white/10 bg-white/[.04] px-4 py-3 text-left outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70"><span className="font-bold leading-5">{item.caption}</span><span className="mt-1 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span></button>)}</div>
             </section>}
           </div>
         </div>
       </div>
-      <div className="min-h-0 border-t border-white/10 md:border-l md:border-t-0"><VideoCommentsPanel embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
+      <div className="min-h-0 border-t border-white/10 md:border-l md:border-t-0"><VideoCommentsPanel key={video.video_id} embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
     </section>
   </div>;
 }
