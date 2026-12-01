@@ -43,6 +43,9 @@ import { subscribeToChatOpen } from "./chatAgentBus";
 
 export default function CivicGuide() {
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const manualSize = useRef(false);
+  const latestMessageRef = useRef<HTMLDivElement>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -95,10 +98,22 @@ export default function CivicGuide() {
     return () => { cancelled = true; };
   }, [open, sending]);
 
-  // Auto-scroll to bottom
+  // Start a finished answer at its first line. In compact mode, open up when
+  // the reply and its controls exceed the visible conversation area.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+    if (!open) return;
+    const latest = messages[messages.length - 1];
+    const row = latestMessageRef.current;
+    if (latest?.role === "assistant" && !latest.loading && row) {
+      const viewport = row.parentElement;
+      if (!manualSize.current && viewport && row.offsetHeight > viewport.clientHeight) {
+        setExpanded(true);
+      }
+      row.scrollIntoView({ block: "start" });
+    } else {
+      messagesEndRef.current?.scrollIntoView({ block: "end" });
+    }
+  }, [messages, open]);
 
   const addMessage = useCallback((msg: Omit<Message, "id">) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -172,9 +187,6 @@ export default function CivicGuide() {
       e.preventDefault();
       sendMessage(input);
     }
-    if (e.key === "Escape") {
-      setOpen(false);
-    }
   };
 
   return (
@@ -209,7 +221,21 @@ export default function CivicGuide() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
             transition={{ type: "spring", stiffness: 300, damping: 25 }}
-            className="fixed bottom-24 right-4 z-[90] flex h-[600px] w-[430px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-128px)] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#101216]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl md:right-6 md:max-w-[calc(100vw-48px)]"
+            role="region"
+            aria-label="Civic Guide conversation"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              if (expanded) {
+                manualSize.current = true;
+                setExpanded(false);
+              } else {
+                setOpen(false);
+              }
+            }}
+            className={`fixed z-[90] flex flex-col overflow-hidden border border-white/10 bg-[#101216] shadow-2xl shadow-black/50 ${expanded
+              ? "inset-x-0 top-0 mx-auto h-dvh w-full sm:top-[3dvh] sm:h-[94dvh] sm:w-[min(56rem,94vw)] sm:rounded-[28px]"
+              : "bottom-24 right-4 h-[600px] w-[430px] max-w-[calc(100vw-32px)] max-h-[calc(100dvh-128px)] rounded-[28px] md:right-6 md:max-w-[calc(100vw-48px)]"}`}
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] bg-white/[0.025] px-5 py-4">
@@ -220,20 +246,37 @@ export default function CivicGuide() {
                   {navigator.platform?.includes("Mac") ? "\u2318K" : "Ctrl+K"}
                 </kbd>
               </div>
-              <button
-                onClick={() => setOpen(false)}
-                className="rounded-xl p-2 text-white/40 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
-                aria-label="Close chat"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={expanded ? "Shrink Civic Guide" : "Expand Civic Guide"}
+                  onClick={() => {
+                    manualSize.current = true;
+                    setExpanded((value) => !value);
+                  }}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-white/15 px-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10"
+                >
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d={expanded ? "M21 9h-6V3M3 15h6v6" : "M15 3h6v6M9 21H3v-6"} />
+                    <path d="m15 9 6-6M3 21l6-6" />
+                  </svg>
+                  {expanded ? "Shrink" : "Expand"}
+                </button>
+                <button
+                  onClick={() => setOpen(false)}
+                  className="rounded-xl p-2 text-white/40 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  aria-label="Close chat"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             {/* Messages */}
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+            <div className={`min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain py-4 ${expanded ? "px-4 sm:px-8 sm:py-6" : "px-4"}`}>
               {messages.length === 0 && (
                 <div className="space-y-5 px-1 pt-3">
                   <div><p className="text-xs font-semibold text-slate-400">Not sure where to start? That’s okay.</p><h2 className="mt-1 text-xl font-semibold tracking-tight text-slate-100">You don’t need to know what to ask.</h2><p className="mt-2 text-sm leading-6 text-slate-500">Tap one simple choice and I’ll guide you from this page.</p></div>
@@ -254,13 +297,14 @@ export default function CivicGuide() {
                 </div>
               )}
 
-              {messages.map((msg) => (
+              {messages.map((msg, index) => (
                 <div
                   key={msg.id}
+                  ref={index === messages.length - 1 ? latestMessageRef : undefined}
                   className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    className={`min-w-0 break-words rounded-2xl ${expanded ? "max-w-full px-4 py-3 text-base leading-7 sm:max-w-[72ch] sm:px-5" : "max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed"} ${
                       msg.role === "user"
                         ? "bg-gradient-to-br from-[#3f454f] to-[#292d33] text-slate-100 rounded-br-md shadow-lg shadow-black/10"
                         : "border border-white/[0.07] bg-white/[0.055] text-slate-200 rounded-bl-md"
@@ -328,7 +372,7 @@ export default function CivicGuide() {
             </div>
 
             {/* Input area */}
-            <div className="shrink-0 border-t border-white/[0.08] bg-white/[0.02] px-3 py-3">
+            <div className={`shrink-0 border-t border-white/[0.08] bg-white/[0.02] px-3 py-3 ${expanded ? "pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8" : ""}`}>
               <div className="flex items-center gap-2">
                 <input
                   ref={inputRef}
