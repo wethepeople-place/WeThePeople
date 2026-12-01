@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from connectors.usajobs import search_jobs
+from services.issue_jobs import search_issue_jobs
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill, SourceDocument, get_db
 from models.issue_models import EvidenceObservation, EvidenceSeries, Issue, IssueBill
@@ -268,12 +268,10 @@ def get_issue_bills(slug: str, db: Session = Depends(get_db)):
 
 @router.get("/{slug}/federal-jobs")
 def get_issue_federal_jobs(slug: str, db: Session = Depends(get_db)):
-    """Return real USAJOBS listings only for the employment Agenda topic."""
-    _get_issue_or_404(slug, db)
-    if slug != "jobs-unemployment":
-        raise HTTPException(status_code=404, detail="Federal jobs are connected to Jobs & Unemployment")
+    """Match current public USAJOBS listings to the issue used by feed content."""
+    issue = _get_issue_or_404(slug, db)
     try:
-        result = search_jobs(limit=12)
+        result = search_issue_jobs(slug, issue.title, limit=12)
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=503, detail="USAJOBS is not configured") from exc
     if "error" in result:
@@ -282,6 +280,7 @@ def get_issue_federal_jobs(slug: str, db: Session = Depends(get_db)):
         "issue_slug": slug,
         "total": result["total"],
         "jobs": result["jobs"],
+        "selection": result["selection"],
         "source": {
             "url": "https://www.usajobs.gov/",
             "publisher": "USAJOBS",

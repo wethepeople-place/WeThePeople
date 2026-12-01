@@ -100,7 +100,7 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
       : { to: `/issues/${item.issue.slug}#legislation`, label: `View ${item.issue.title} agenda` };
   const quiet = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
-    <Link to={civicAction.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{civicAction.label}</Link>
+    <div className="flex flex-wrap gap-2"><Link to={civicAction.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{civicAction.label}</Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} className="inline-flex min-h-11 items-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-4 text-xs font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">View {item.issue.title} jobs</Link></div>
     <div className="ml-auto flex items-center gap-1" aria-label="Video actions">
       <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={quiet}><Heart className={`h-4 w-4 ${item.liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.like_count}</button>
       <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={quiet}><MessageCircle className="h-4 w-4" />{item.discussion_count}</button>
@@ -171,7 +171,7 @@ function CivicFallbackCard({ item }: { item: CivicFallback }) {
     <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
     {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
     {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
-    <Link className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-4 text-sm font-bold text-[#080E1A]" to={`/issues/${item.slug}#legislation`}>View {item.title} agenda</Link>
+    <div className="mt-4 flex flex-wrap gap-2"><Link className="inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-4 text-sm font-bold text-[#080E1A]" to={`/issues/${item.slug}#legislation`}>View {item.title} agenda</Link><Link className="inline-flex min-h-11 items-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-4 text-sm font-bold text-[#7DD3FC]" to={`/issues/${item.slug}#federal-jobs`}>View {item.title} jobs</Link></div>
   </article>;
   return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
     <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>

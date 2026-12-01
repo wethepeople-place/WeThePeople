@@ -17,16 +17,17 @@ function renderIssue(path = '/issues/immigration') {
   return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /><Route path="*" element={<LocationProbe />} /></Routes></MemoryRouter>);
 }
 
-function mockIssueFetch({ evidence = [], bills = [], videos = [], billTotal = bills.length, videoTotal = videos.length }: {
-  evidence?: unknown[]; bills?: unknown[]; videos?: unknown[]; billTotal?: number; videoTotal?: number;
+function mockIssueFetch({ evidence = [], bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
+  evidence?: unknown[]; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
 } = {}) {
   vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
     const url = String(input);
     const payload = url.includes('/discussions/videos/') ? { items: [] }
       : url.includes('/evidence') ? { issue_slug: 'immigration', series: evidence }
       : url.includes('/bills') ? { issue_slug: 'immigration', total: billTotal, bills }
-        : url.includes('/videos') ? { total: videoTotal, videos }
-          : { slug: 'immigration', title: 'Immigration', summary: 'Immigration, border policy, DACA, family separation, and ICE.' };
+        : url.includes('/federal-jobs') ? { issue_slug: 'immigration', total: federalJobTotal, jobs: federalJobs, source }
+          : url.includes('/videos') ? { total: videoTotal, videos }
+            : { slug: 'immigration', title: 'Immigration', summary: 'Immigration, border policy, DACA, family separation, and ICE.' };
     return Promise.resolve({ ok: true, json: async () => payload });
   }));
 }
@@ -201,7 +202,24 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /Contact your representatives/ })).toBeTruthy();
   });
 
-  it('shows official USAJOBS listings only on the jobs topic', async () => {
+  it('shows algorithmically related current jobs for the feed topic', async () => {
+    mockIssueFetch({ federalJobs: [{
+      position_title: 'Immigration Services Officer',
+      organization_name: 'U.S. Citizenship and Immigration Services',
+      department_name: 'Department of Homeland Security',
+      location: 'Multiple locations',
+      schedule_type: 'Full-time',
+      url: 'https://www.usajobs.gov/job/immigration',
+    }], federalJobTotal: 7 });
+    renderIssue('/issues/immigration');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Federal jobs related to Immigration' })).toBeTruthy());
+    expect(screen.getByRole('heading', { name: 'Immigration Services Officer' })).toBeTruthy();
+    expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/issues/immigration/federal-jobs'))).toBe(true);
+  });
+
+  it('shows every current public USAJOBS opening on the general jobs topic', async () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ slug: 'jobs-unemployment', title: 'Jobs & Unemployment', summary: 'Labor-market opportunity.' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ issue_slug: 'jobs-unemployment', series: [] }) })

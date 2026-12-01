@@ -59,6 +59,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })).toHaveLength(2);
+    for (const link of screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })) expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
@@ -75,6 +77,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
     expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
@@ -95,6 +98,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(await screen.findByText('Civic issue briefing')).toBeTruthy();
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
@@ -107,6 +111,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     }));
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     expect((await screen.findByRole('link', { name: 'View Housing & Rent agenda' })).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.queryByRole('link', { name: /Contact reps about/i })).toBeNull();
   });
 
