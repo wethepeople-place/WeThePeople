@@ -8,7 +8,10 @@ vi.mock('../components/SectorHeader', () => ({ PoliticsSectorHeader: () => null 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
 
 describe('RepresentativeLookupPage coverage state', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    window.sessionStorage.clear();
+  });
 
   it('does not call a valid ZIP invalid when tracked state data is absent', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
@@ -51,7 +54,7 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     render(<MemoryRouter initialEntries={['/politics/find-rep?issue=immigration&bill_id=hr1158-119&bill_number=H.R.+1158&bill_title=Unaccompanied+Children+Protection+and+Accountability+Act&zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Contact your representatives about H.R. 1158 — Unaccompanied Children Protection and Accountability Act.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Contact your representatives about H.R. 1158 - Unaccompanied Children Protection and Accountability Act.' })).toBeTruthy();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'no-store' }));
     expect(screen.getByText(/Using ZIP/).textContent).toContain('21136');
     expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
@@ -93,20 +96,51 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByText('Contact the office')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'What do you think happens next?' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeNull();
     expect(screen.getAllByRole('link', { name: 'Full public record' })[0].getAttribute('target')).toBe('_blank');
     expect(screen.getAllByRole('link', { name: /What happens next/ })[0].getAttribute('target')).toBe('_blank');
-    expect(screen.getAllByRole('link', { name: 'Browse all sourced forecasts' })[0].getAttribute('target')).toBe('_blank');
-    expect(screen.getAllByLabelText('No sourced promises available')).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Open Bets' }).getAttribute('target')).toBe('_blank');
+    expect(screen.getAllByLabelText('No sourced promises available')).toHaveLength(1);
     expect(screen.queryByRole('link', { name: /View .*promise/ })).toBeNull();
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
     expect(screen.getByText('House address needed')).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('A sourced test bill')).toBeTruthy());
     expect(screen.getByText('Who will win?')).toBeTruthy();
-    expect(screen.getByText(/No sourced forecast is published for Chris Van Hollen/)).toBeTruthy();
+    expect(screen.queryByText(/No sourced forecast is published for Chris Van Hollen/)).toBeNull();
     expect(screen.getByRole('link', { name: /Enter your street address/ }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21208');
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
+  });
+
+  it('uses a private session cache and loads connected promises only for the selected representative', async () => {
+    const lookupPayload = {
+      zip_code: '21136',
+      state: 'MD',
+      representatives: [
+        { person_id: 'h001052', name: 'House Representative', party: 'R', chamber: 'house', state: 'MD', district: '2' },
+        { person_id: 'a000382', name: 'Angela D. Alsobrooks', party: 'D', chamber: 'senate', state: 'MD', district: null },
+      ],
+    };
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      if (String(input).includes('/civic/promises')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, items: [] }) });
+      return Promise.resolve({ ok: true, status: 200, json: async () => lookupPayload });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Selected - reviewing below' });
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(1));
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review Angela D. Alsobrooks' }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy());
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(2));
+    expect(screen.queryByRole('heading', { name: 'What do you think happens next for House Representative?' })).toBeNull();
+
+    first.unmount();
+    render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Selected - reviewing below' });
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
   });
 });
 
