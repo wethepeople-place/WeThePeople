@@ -1,4 +1,4 @@
-import { ArrowRight, Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
+import { Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -6,15 +6,16 @@ import { setDiscussionBookmark, setDiscussionReaction, type PublicDiscussionPost
 import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import ShareButton from './ShareButton';
+import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 
-type Props = { item: PublicDiscussionPost; onChange: (next: PublicDiscussionPost) => void; onComments: () => void };
+type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onComments: () => void };
 
 function postedDate(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
 }
 
-export default function CommunityFeedPost({ item, onChange, onComments }: Props) {
+export default function CommunityFeedPost({ item, topics, onChange, onComments }: Props) {
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -50,7 +51,7 @@ export default function CommunityFeedPost({ item, onChange, onComments }: Props)
     <article data-feed-post-id={item.id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
-          {issue ? <Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issue.label || issue.reference_id}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : <span />}
+          {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
         </div>
 
         <div className="mt-2 flex items-center gap-3">
