@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type CSSProperties, useEffect, useState } from 'react';
 import { CalendarDays, CheckCircle2, ExternalLink, EyeOff, Landmark, ShieldCheck, Vote } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -12,6 +12,17 @@ import {
 } from '../api/civic';
 
 type Filter = 'all' | 'bill' | 'election';
+
+const celebrationParticles = [
+  { symbol: '❤️', x: -88, y: -72, rotate: -22, delay: 0, size: 22 },
+  { symbol: '✨', x: -52, y: -104, rotate: 16, delay: 35, size: 19 },
+  { symbol: '🎈', x: -18, y: -118, rotate: -10, delay: 70, size: 24 },
+  { symbol: '💚', x: 24, y: -112, rotate: 18, delay: 25, size: 21 },
+  { symbol: '🎉', x: 62, y: -92, rotate: 28, delay: 65, size: 22 },
+  { symbol: '💛', x: 92, y: -58, rotate: 20, delay: 10, size: 20 },
+  { symbol: '💙', x: -76, y: -34, rotate: -18, delay: 80, size: 19 },
+  { symbol: '⭐', x: 78, y: -28, rotate: 30, delay: 90, size: 18 },
+] as const;
 
 const closeLabel = (value: string) => new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
@@ -57,6 +68,7 @@ export default function ForecastDiscoveryPage() {
   const [external, setExternal] = useState<ExternalForecastMarket[]>([]);
   const [externalError, setExternalError] = useState(false);
   const [externalVisibleCount, setExternalVisibleCount] = useState(10);
+  const [celebration, setCelebration] = useState<{ marketId: number; optionKey: string; nonce: number } | null>(null);
 
   useEffect(() => {
     setLoading(true);
@@ -81,6 +93,11 @@ export default function ForecastDiscoveryPage() {
         setExternalError(true);
       });
   }, []);
+
+  function triggerCelebration(marketId: number, optionKey: string) {
+    if (!/^(yes|no)$/i.test(optionKey)) return;
+    setCelebration({ marketId, optionKey, nonce: Date.now() });
+  }
 
   async function chooseForecast(market: ForecastMarket, optionKey: string) {
     setSavingMarketId(market.id);
@@ -126,7 +143,7 @@ export default function ForecastDiscoveryPage() {
           </div>
         </div>
         <div className="mt-5 border-t border-[#2A3A52] pt-4 text-sm leading-6 text-[#7F9FD0]">
-          WeThePeople does not accept bets or provide money, prizes, payouts, transferable credits, or financial contracts; forecasts are not polls, endorsements, official results, or voting advice.
+          WeThePeople does not accept bets or provide money, prizes, payouts, transferable credits, or financial contracts; Forecasts are not polls, endorsements, official results, or voting advice.
         </div>
       </section>
 
@@ -179,11 +196,23 @@ export default function ForecastDiscoveryPage() {
                     aria-label={`Predict ${option.label}`}
                     aria-pressed={selected}
                     disabled={savingMarketId === market.id}
-                    onClick={() => chooseForecast(market, option.key)}
-                    className={`min-h-12 rounded-xl border px-3 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B84B] disabled:cursor-wait disabled:opacity-70 sm:px-5 ${tone.surface} ${selected ? tone.selected : ''}`}
+                    onClick={() => { triggerCelebration(market.id, option.key); void chooseForecast(market, option.key); }}
+                    className={`relative min-h-12 rounded-xl border px-3 py-3 text-left transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F2B84B] disabled:cursor-wait disabled:opacity-70 sm:px-5 ${tone.surface} ${selected ? tone.selected : ''}`}
                   >
                     <span className="flex items-center justify-between gap-2 text-sm font-black sm:text-base"><span className="inline-flex items-center gap-2">Predict {option.label}{selected && <CheckCircle2 aria-hidden="true" className="h-4 w-4" />}</span>{visible && <span>{option.share ?? 0}%</span>}</span>
                     {visible && <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-black/30"><span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${option.share ?? 0}%` }} /></span>}
+                    {celebration?.marketId === market.id && celebration.optionKey === option.key && celebrationParticles.map((particle, index) => <span
+                      key={`${celebration.nonce}-${index}`}
+                      aria-hidden="true"
+                      className="forecast-celebration-particle"
+                      style={{
+                        '--burst-x': `${particle.x}px`,
+                        '--burst-y': `${particle.y}px`,
+                        '--burst-rotate': `${particle.rotate}deg`,
+                        '--burst-delay': `${particle.delay}ms`,
+                        '--burst-size': `${particle.size}px`,
+                      } as CSSProperties}
+                    >{particle.symbol}</span>)}
                   </button>;
                 })}
               </div>
