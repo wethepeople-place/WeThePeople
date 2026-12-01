@@ -3,7 +3,6 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { MapPin, Search, Users, AlertCircle, ArrowLeft, ArrowRight, Heart, ExternalLink, FileText, Vote as VoteIcon, ChartNoAxesCombined, Landmark } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { getApiBaseUrl } from '../api/client';
-import { fetchPromises, type PromiseItem } from '../api/civic';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import RepresentativeActPanel from '../components/RepresentativeActPanel';
 import useEmbeddedFrameHeight from '../hooks/useEmbeddedFrameHeight';
@@ -59,7 +58,6 @@ interface Representative {
     source_name: string;
     forecast_url: string;
   }>;
-  promises: PromiseItem[];
   committees: Array<{ committee_name: string; role: string }>;
   trades: unknown[];
   donors: unknown[];
@@ -71,6 +69,31 @@ interface RepLookupResponse {
   zip: string;
   total: number;
   representatives: Representative[];
+}
+
+const LOOKUP_CACHE_TTL_MS = 60 * 60 * 1000;
+
+function readLookupCache(zipCode: string): any | null {
+  try {
+    const raw = window.sessionStorage.getItem(`wtp:representatives:${zipCode}`);
+    if (!raw) return null;
+    const cached = JSON.parse(raw);
+    if (!cached?.savedAt || Date.now() - cached.savedAt > LOOKUP_CACHE_TTL_MS) {
+      window.sessionStorage.removeItem(`wtp:representatives:${zipCode}`);
+      return null;
+    }
+    return cached.data || null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLookupCache(zipCode: string, data: unknown) {
+  try {
+    window.sessionStorage.setItem(`wtp:representatives:${zipCode}`, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // Storage can be unavailable in privacy modes. The live request still succeeds.
+  }
 }
 
 // ── Party tokens ──
@@ -182,6 +205,38 @@ export default function RepresentativeLookupPage() {
     setSubmittedZip(cleaned);
     setShowZipEditor(false);
 
+    const cached = readLookupCache(cleaned);
+    if (cached) {
+      const rawReps: any[] = Array.isArray(cached?.representatives) ? cached.representatives : [];
+      setResolvedState(String(cached?.state || ''));
+      setGeneratedAt(String(cached?.generated_at || ''));
+      setDistrictResolutionRequired(cached?.district_resolution_required === true);
+      setReps(rawReps.map((r) => ({
+        person_id: String(r.person_id || ''),
+        display_name: String(r.display_name || r.name || ''),
+        party: String(r.party || ''),
+        chamber: String(r.chamber || ''),
+        state: String(r.state || cached?.state || ''),
+        district: r.district ?? null,
+        photo_url: r.photo_url ?? null,
+        bioguide_id: r.bioguide_id ? String(r.bioguide_id).toUpperCase() : null,
+        is_active: r.is_active !== false,
+        profile_available: r.profile_available !== false,
+        official_url: r.official_url ?? null,
+        votes: Array.isArray(r.votes) ? r.votes : [],
+        bills: Array.isArray(r.bills) ? r.bills : [],
+        election_forecasts: Array.isArray(r.election_forecasts) ? r.election_forecasts : [],
+        committees: Array.isArray(r.committees) ? r.committees : [],
+        trades: Array.isArray(r.trades) ? r.trades : [],
+        donors: Array.isArray(r.donors) ? r.donors : [],
+        anomalies: Array.isArray(r.anomalies) ? r.anomalies : [],
+        sources: Array.isArray(r.sources) ? r.sources : [],
+      })));
+      setDataUnavailable(rawReps.length === 0);
+      setLoading(false);
+      return;
+    }
+
     try {
       // GET /lookup/{zip} returns the district-specific House rep + the
       // two senators for that ZIP (3 reps total). The previous
@@ -191,7 +246,7 @@ export default function RepresentativeLookupPage() {
       // district-aware endpoint and adapt the shape.
       const res = await fetch(
         `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
-        { cache: 'no-store' },
+        { cache: 'default' },
       );
       if (res.status === 404) {
         setDataUnavailable(true);
@@ -200,6 +255,7 @@ export default function RepresentativeLookupPage() {
       }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      writeLookupCache(cleaned, data);
       const rawReps: any[] = Array.isArray(data?.representatives) ? data.representatives : [];
       setResolvedState(String(data?.state || ''));
       setGeneratedAt(String(data?.generated_at || ''));
@@ -220,7 +276,6 @@ export default function RepresentativeLookupPage() {
         votes: Array.isArray(r.votes) ? r.votes : [],
         bills: Array.isArray(r.bills) ? r.bills : [],
         election_forecasts: Array.isArray(r.election_forecasts) ? r.election_forecasts : [],
-        promises: [],
         committees: Array.isArray(r.committees) ? r.committees : [],
         trades: Array.isArray(r.trades) ? r.trades : [],
         donors: Array.isArray(r.donors) ? r.donors : [],
@@ -228,17 +283,6 @@ export default function RepresentativeLookupPage() {
         sources: Array.isArray(r.sources) ? r.sources : [],
       }));
       setReps(adapted);
-      void Promise.all(adapted.map(async (rep) => {
-        try {
-          const result = await fetchPromises({ person_id: rep.person_id, limit: 3, sort: 'newest' });
-          return { personId: rep.person_id, promises: Array.isArray(result.items) ? result.items : [] };
-        } catch {
-          return { personId: rep.person_id, promises: [] as PromiseItem[] };
-        }
-      })).then((promiseResults) => {
-        const byPerson = new Map(promiseResults.map((item) => [item.personId, item.promises]));
-        setReps((current) => current.map((rep) => byPerson.has(rep.person_id) ? { ...rep, promises: byPerson.get(rep.person_id) || [] } : rep));
-      });
       setDataUnavailable(adapted.length === 0);
     } catch (err) {
       console.warn('[RepresentativeLookupPage] zip lookup failed:', err);
@@ -911,8 +955,8 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
       </div>
     </header>
 
-    <section
-      aria-label={`Community forecast for ${rep.display_name}`}
+    {rep.election_forecasts.length > 0 && <section
+      aria-label={`Election forecast for ${rep.display_name}`}
       style={{ marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', borderRadius: 14, border: '1px solid #3b4657', background: 'linear-gradient(120deg, #172130 0%, #171b24 60%, #211d30 100%)', padding: '16px 18px' }}
     >
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 13, minWidth: 0 }}>
@@ -920,28 +964,19 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
           <ChartNoAxesCombined size={19} />
         </span>
         <div style={{ minWidth: 0 }}>
-          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 750, letterSpacing: '.13em', textTransform: 'uppercase', color: '#a9b8cb' }}>Community forecast</p>
+          <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 750, letterSpacing: '.13em', textTransform: 'uppercase', color: '#a9b8cb' }}>Source-backed election forecast</p>
           <h3 style={{ marginTop: 4, fontFamily: "'Inter', sans-serif", fontSize: 18, fontWeight: 780, color: '#f4f7fb' }}>
-            What do you think happens next for {rep.display_name}?
+            {rep.election_forecasts[0].question}
           </h3>
-          {rep.promises.length ? <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#c6cfdb' }}>
-            Promise to watch: <Link to={`/civic/promises/${rep.promises[0].id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#d8e6f8', fontWeight: 700 }}>{rep.promises[0].title}</Link>
-          </p> : <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#b8c2cf' }}>
-            No sourced promise is connected yet. We won’t guess.
-          </p>}
+          <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#c6cfdb' }}>
+            Closes {shortDate(rep.election_forecasts[0].closes_at)}. Open the forecast to review its source and resolution rules.
+          </p>
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {rep.promises.length ? <Link to={`/civic/promises?person_id=${encodeURIComponent(rep.person_id)}&person_name=${encodeURIComponent(rep.display_name)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px solid #6b7b90', background: '#f4f7fb', color: '#142033', padding: '0 13px', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
-          View {rep.promises.length} sourced {rep.promises.length === 1 ? 'promise' : 'promises'}
-        </Link> : <span aria-label="No sourced promises available" style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px solid #3d4755', background: '#171c24', color: '#aeb8c6', padding: '0 13px', fontSize: 13, fontWeight: 700 }}>
-          No promises available
-        </span>}
-        <Link to={rep.election_forecasts[0]?.forecast_url || `/forecasts?person_id=${encodeURIComponent(rep.person_id)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 10, background: '#d3dbe7', color: '#111722', padding: '0 14px', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
-          What happens next? <ArrowRight size={14} />
-        </Link>
-      </div>
-    </section>
+      <Link to={rep.election_forecasts[0].forecast_url} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, background: '#d3dbe7', color: '#111722', padding: '0 14px', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
+        Open forecast
+      </Link>
+    </section>}
 
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
       <section style={panels.shell}>

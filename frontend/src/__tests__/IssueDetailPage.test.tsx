@@ -52,8 +52,9 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.queryByText(/Layout demo/)).toBeNull();
 
     expect(screen.getByRole('link', { name: /Contact your representatives/ }).getAttribute('href')).toBe('/politics/find-rep?issue=immigration');
-    expect(screen.getByRole('link', { name: /Review the legislation/ }).getAttribute('href')).toBe('/issues/immigration#legislation');
+    expect(screen.getByRole('link', { name: /Review the legislation/ }).getAttribute('href')).toBe('/issues/immigration');
     expect(screen.getByRole('link', { name: /Prepare to vote/ }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration#act-option-vote');
+    expect(screen.getAllByText('Start')[0].parentElement?.className).toContain('pt-4');
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/discussions'))).toBe(false);
   });
 

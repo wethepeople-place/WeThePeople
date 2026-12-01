@@ -17,49 +17,50 @@ import EducationLayout from "./layouts/EducationLayout";
 // VerifyLayout removed — verification moved to verify.wethepeople.place
 import DashboardLayout from "./layouts/DashboardLayout";
 import ErrorBoundary from "./components/ErrorBoundary";
+import lazyWithRefresh from "./lib/lazyWithRefresh";
 // ChatAgent is mounted on every non-landing page but its
 // implementation (~30 KB minified, including the JetBrains-Mono
 // monospace shenanigans + the suggestion list) is rarely used by the
 // average visitor. Lazy-load so the chunk only ships when the user
 // actually navigates somewhere it gets mounted, and even then the
 // initial bundle parse doesn't block on it.
-const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
+const CivicGuide = lazyWithRefresh(() => import("./components/ChatAgent"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
 
 // ── Lazy-loaded pages ──
 
-const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
-const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
-const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
-const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
-const DiscussionsPage = React.lazy(() => import("./pages/DiscussionsPage"));
-const DiscussionDetailPage = React.lazy(() => import("./pages/DiscussionDetailPage"));
-const DiscussionReplyPage = React.lazy(() => import("./pages/DiscussionReplyPage"));
-const WatchVideoPage = React.lazy(() => import("./pages/WatchVideoPage"));
-const SavedVideosPage = React.lazy(() => import("./pages/SavedVideosPage"));
-const GovernmentPage = React.lazy(() => import("./pages/GovernmentPage"));
-const CourtsPage = React.lazy(() => import("./pages/CourtsPage"));
-const CourtCasePage = React.lazy(() => import("./pages/CourtCasePage"));
-const PoliticsDashboardPage = React.lazy(() => import("./pages/PoliticsDashboardPage"));
-const PeoplePage = React.lazy(() => import("./pages/PeoplePage"));
-const PersonProfilePage = React.lazy(() => import("./pages/PersonProfilePage"));
-const ClaimDetailPage = React.lazy(() => import("./pages/ClaimDetailPage"));
-const BillDetailPage = React.lazy(() => import("./pages/BillDetailPage"));
-const VoteDetailPage = React.lazy(() => import("./pages/VoteDetailPage"));
-const ComparePageNew = React.lazy(() => import("./pages/ComparePageNew"));
-const PressToolsPage = React.lazy(() => import("./pages/PressToolsPage"));
-const ActivityFeedPage = React.lazy(() => import("./pages/ActivityFeedPage"));
+const SectorsPage = lazyWithRefresh(() => import("./pages/SectorsPage"));
+const IssueDetailPage = lazyWithRefresh(() => import("./pages/IssueDetailPage"));
+const SolutionsPage = lazyWithRefresh(() => import("./pages/SolutionsPage"));
+const SolutionDetailPage = lazyWithRefresh(() => import("./pages/SolutionDetailPage"));
+const DiscussionsPage = lazyWithRefresh(() => import("./pages/DiscussionsPage"));
+const DiscussionDetailPage = lazyWithRefresh(() => import("./pages/DiscussionDetailPage"));
+const DiscussionReplyPage = lazyWithRefresh(() => import("./pages/DiscussionReplyPage"));
+const WatchVideoPage = lazyWithRefresh(() => import("./pages/WatchVideoPage"));
+const SavedVideosPage = lazyWithRefresh(() => import("./pages/SavedVideosPage"));
+const GovernmentPage = lazyWithRefresh(() => import("./pages/GovernmentPage"));
+const CourtsPage = lazyWithRefresh(() => import("./pages/CourtsPage"));
+const CourtCasePage = lazyWithRefresh(() => import("./pages/CourtCasePage"));
+const PoliticsDashboardPage = lazyWithRefresh(() => import("./pages/PoliticsDashboardPage"));
+const PeoplePage = lazyWithRefresh(() => import("./pages/PeoplePage"));
+const PersonProfilePage = lazyWithRefresh(() => import("./pages/PersonProfilePage"));
+const ClaimDetailPage = lazyWithRefresh(() => import("./pages/ClaimDetailPage"));
+const BillDetailPage = lazyWithRefresh(() => import("./pages/BillDetailPage"));
+const VoteDetailPage = lazyWithRefresh(() => import("./pages/VoteDetailPage"));
+const ComparePageNew = lazyWithRefresh(() => import("./pages/ComparePageNew"));
+const PressToolsPage = lazyWithRefresh(() => import("./pages/PressToolsPage"));
+const ActivityFeedPage = lazyWithRefresh(() => import("./pages/ActivityFeedPage"));
 // Balance of Power is rendered inline in PoliticsDashboardPage — the standalone
 // page has been removed.
-const LegislationTrackerPage = React.lazy(() => import("./pages/LegislationTrackerPage"));
-const CommitteesPage = React.lazy(() => import("./pages/CommitteesPage"));
-const RepresentativeLookupPage = React.lazy(() => import("./pages/RepresentativeLookupPage"));
-const ActHubPage = React.lazy(() => import("./pages/ActHubPage"));
-const ActModerationPage = React.lazy(() => import("./pages/ActModerationPage"));
-const ElectionsPage = React.lazy(() => import("./pages/ElectionsPage"));
-const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscoveryPage"));
+const LegislationTrackerPage = lazyWithRefresh(() => import("./pages/LegislationTrackerPage"));
+const CommitteesPage = lazyWithRefresh(() => import("./pages/CommitteesPage"));
+const RepresentativeLookupPage = lazyWithRefresh(() => import("./pages/RepresentativeLookupPage"));
+const ActHubPage = lazyWithRefresh(() => import("./pages/ActHubPage"));
+const ActModerationPage = lazyWithRefresh(() => import("./pages/ActModerationPage"));
+const ElectionsPage = lazyWithRefresh(() => import("./pages/ElectionsPage"));
+const ForecastDiscoveryPage = lazyWithRefresh(() => import("./pages/ForecastDiscoveryPage"));
 
 function ElectionsEntry() {
   const location = useLocation();
@@ -69,17 +70,17 @@ function ElectionsEntry() {
     ? <ElectionsPage />
     : <Navigate to="/act#act-option-vote" replace />;
 }
-const ComingSoonPage = React.lazy(() => import("./pages/ComingSoonPage"));
-const FinanceDashboardPage = React.lazy(() => import("./pages/FinanceDashboardPage"));
-const InstitutionPage = React.lazy(() => import("./pages/InstitutionPage"));
+const ComingSoonPage = lazyWithRefresh(() => import("./pages/ComingSoonPage"));
+const FinanceDashboardPage = lazyWithRefresh(() => import("./pages/FinanceDashboardPage"));
+const InstitutionPage = lazyWithRefresh(() => import("./pages/InstitutionPage"));
 // News / Insider Trades / Market Movers all live on wtp-research now; routes
 // below redirect via MovedToResearchPage.
-const FinanceComparePage = React.lazy(() => import("./pages/FinanceComparePage"));
-const InstitutionDirectoryPage = React.lazy(() => import("./pages/InstitutionDirectoryPage"));
-const TechDashboardPage = React.lazy(() => import("./pages/TechDashboardPage"));
-const TechCompaniesPage = React.lazy(() => import("./pages/TechCompaniesPage"));
-const TechComparePage = React.lazy(() => import("./pages/TechComparePage"));
-const TechCompanyProfilePage = React.lazy(() => import("./pages/TechCompanyProfilePage"));
+const FinanceComparePage = lazyWithRefresh(() => import("./pages/FinanceComparePage"));
+const InstitutionDirectoryPage = lazyWithRefresh(() => import("./pages/InstitutionDirectoryPage"));
+const TechDashboardPage = lazyWithRefresh(() => import("./pages/TechDashboardPage"));
+const TechCompaniesPage = lazyWithRefresh(() => import("./pages/TechCompaniesPage"));
+const TechComparePage = lazyWithRefresh(() => import("./pages/TechComparePage"));
+const TechCompanyProfilePage = lazyWithRefresh(() => import("./pages/TechCompanyProfilePage"));
 // PatentSearchPage moved to wtp-research; /technology/patents redirects via
 // MovedToResearchPage.
 // LobbyingBreakdownPage / ContractTimelinePage / EnforcementTrackerPage
@@ -87,85 +88,85 @@ const TechCompanyProfilePage = React.lazy(() => import("./pages/TechCompanyProfi
 // were pulling weight in the bundle for nothing. The mobile app still
 // has equivalent screens; if a web route ever needs them, restore the
 // imports alongside the matching <Route> definitions.
-const HealthDashboardPage = React.lazy(() => import("./pages/HealthDashboardPage"));
-const HealthCompaniesPage = React.lazy(() => import("./pages/HealthCompaniesPage"));
-const HealthComparePage = React.lazy(() => import("./pages/HealthComparePage"));
-const HealthCompanyProfilePage = React.lazy(() => import("./pages/HealthCompanyProfilePage"));
+const HealthDashboardPage = lazyWithRefresh(() => import("./pages/HealthDashboardPage"));
+const HealthCompaniesPage = lazyWithRefresh(() => import("./pages/HealthCompaniesPage"));
+const HealthComparePage = lazyWithRefresh(() => import("./pages/HealthComparePage"));
+const HealthCompanyProfilePage = lazyWithRefresh(() => import("./pages/HealthCompanyProfilePage"));
 // Drug lookup is deliberately not exposed in the UI; the underlying endpoints
 // stay live. Pipeline + FDA Approvals moved to wtp-research and redirect via
 // MovedToResearchPage.
-const EnergyDashboardPage = React.lazy(() => import("./pages/EnergyDashboardPage"));
-const EnergyCompaniesPage = React.lazy(() => import("./pages/EnergyCompaniesPage"));
-const EnergyCompanyProfilePage = React.lazy(() => import("./pages/EnergyCompanyProfilePage"));
-const EnergyComparePage = React.lazy(() => import("./pages/EnergyComparePage"));
-const TransportationDashboardPage = React.lazy(() => import("./pages/TransportationDashboardPage"));
-const TransportationCompaniesPage = React.lazy(() => import("./pages/TransportationCompaniesPage"));
-const TransportationCompanyProfilePage = React.lazy(() => import("./pages/TransportationCompanyProfilePage"));
-const TransportationComparePage = React.lazy(() => import("./pages/TransportationComparePage"));
-const DefenseDashboardPage = React.lazy(() => import("./pages/DefenseDashboardPage"));
-const DefenseCompaniesPage = React.lazy(() => import("./pages/DefenseCompaniesPage"));
-const DefenseCompanyProfilePage = React.lazy(() => import("./pages/DefenseCompanyProfilePage"));
-const DefenseComparePage = React.lazy(() => import("./pages/DefenseComparePage"));
-const ChemicalsDashboardPage = React.lazy(() => import("./pages/ChemicalsDashboardPage"));
-const ChemicalsCompaniesPage = React.lazy(() => import("./pages/ChemicalsCompaniesPage"));
-const ChemicalsCompanyProfilePage = React.lazy(() => import("./pages/ChemicalsCompanyProfilePage"));
-const ChemicalsComparePage = React.lazy(() => import("./pages/ChemicalsComparePage"));
-const AgricultureDashboardPage = React.lazy(() => import("./pages/AgricultureDashboardPage"));
-const AgricultureCompaniesPage = React.lazy(() => import("./pages/AgricultureCompaniesPage"));
-const AgricultureCompanyProfilePage = React.lazy(() => import("./pages/AgricultureCompanyProfilePage"));
-const AgricultureComparePage = React.lazy(() => import("./pages/AgricultureComparePage"));
-const TelecomDashboardPage = React.lazy(() => import("./pages/TelecomDashboardPage"));
-const TelecomCompaniesPage = React.lazy(() => import("./pages/TelecomCompaniesPage"));
-const TelecomCompanyProfilePage = React.lazy(() => import("./pages/TelecomCompanyProfilePage"));
-const TelecomComparePage = React.lazy(() => import("./pages/TelecomComparePage"));
-const EducationDashboardPage = React.lazy(() => import("./pages/EducationDashboardPage"));
-const EducationCompaniesPage = React.lazy(() => import("./pages/EducationCompaniesPage"));
-const EducationCompanyProfilePage = React.lazy(() => import("./pages/EducationCompanyProfilePage"));
-const EducationComparePage = React.lazy(() => import("./pages/EducationComparePage"));
-const CongressionalTradesPage = React.lazy(() => import("./pages/CongressionalTradesPage"));
-const StateExplorerPage = React.lazy(() => import("./pages/StateExplorerPage"));
-const StateDashboardPage = React.lazy(() => import("./pages/StateDashboardPage"));
-const InfluenceExplorerPage = React.lazy(() => import("./pages/InfluenceExplorerPage"));
-const InfluenceMapPage = React.lazy(() => import("./pages/InfluenceMapPage"));
-const InfluenceNetworkPage = React.lazy(() => import("./pages/InfluenceNetworkPage"));
-const SectorLobbyingPage = React.lazy(() => import("./pages/SectorLobbyingPage"));
-const SectorContractsPage = React.lazy(() => import("./pages/SectorContractsPage"));
-const SectorEnforcementPage = React.lazy(() => import("./pages/SectorEnforcementPage"));
+const EnergyDashboardPage = lazyWithRefresh(() => import("./pages/EnergyDashboardPage"));
+const EnergyCompaniesPage = lazyWithRefresh(() => import("./pages/EnergyCompaniesPage"));
+const EnergyCompanyProfilePage = lazyWithRefresh(() => import("./pages/EnergyCompanyProfilePage"));
+const EnergyComparePage = lazyWithRefresh(() => import("./pages/EnergyComparePage"));
+const TransportationDashboardPage = lazyWithRefresh(() => import("./pages/TransportationDashboardPage"));
+const TransportationCompaniesPage = lazyWithRefresh(() => import("./pages/TransportationCompaniesPage"));
+const TransportationCompanyProfilePage = lazyWithRefresh(() => import("./pages/TransportationCompanyProfilePage"));
+const TransportationComparePage = lazyWithRefresh(() => import("./pages/TransportationComparePage"));
+const DefenseDashboardPage = lazyWithRefresh(() => import("./pages/DefenseDashboardPage"));
+const DefenseCompaniesPage = lazyWithRefresh(() => import("./pages/DefenseCompaniesPage"));
+const DefenseCompanyProfilePage = lazyWithRefresh(() => import("./pages/DefenseCompanyProfilePage"));
+const DefenseComparePage = lazyWithRefresh(() => import("./pages/DefenseComparePage"));
+const ChemicalsDashboardPage = lazyWithRefresh(() => import("./pages/ChemicalsDashboardPage"));
+const ChemicalsCompaniesPage = lazyWithRefresh(() => import("./pages/ChemicalsCompaniesPage"));
+const ChemicalsCompanyProfilePage = lazyWithRefresh(() => import("./pages/ChemicalsCompanyProfilePage"));
+const ChemicalsComparePage = lazyWithRefresh(() => import("./pages/ChemicalsComparePage"));
+const AgricultureDashboardPage = lazyWithRefresh(() => import("./pages/AgricultureDashboardPage"));
+const AgricultureCompaniesPage = lazyWithRefresh(() => import("./pages/AgricultureCompaniesPage"));
+const AgricultureCompanyProfilePage = lazyWithRefresh(() => import("./pages/AgricultureCompanyProfilePage"));
+const AgricultureComparePage = lazyWithRefresh(() => import("./pages/AgricultureComparePage"));
+const TelecomDashboardPage = lazyWithRefresh(() => import("./pages/TelecomDashboardPage"));
+const TelecomCompaniesPage = lazyWithRefresh(() => import("./pages/TelecomCompaniesPage"));
+const TelecomCompanyProfilePage = lazyWithRefresh(() => import("./pages/TelecomCompanyProfilePage"));
+const TelecomComparePage = lazyWithRefresh(() => import("./pages/TelecomComparePage"));
+const EducationDashboardPage = lazyWithRefresh(() => import("./pages/EducationDashboardPage"));
+const EducationCompaniesPage = lazyWithRefresh(() => import("./pages/EducationCompaniesPage"));
+const EducationCompanyProfilePage = lazyWithRefresh(() => import("./pages/EducationCompanyProfilePage"));
+const EducationComparePage = lazyWithRefresh(() => import("./pages/EducationComparePage"));
+const CongressionalTradesPage = lazyWithRefresh(() => import("./pages/CongressionalTradesPage"));
+const StateExplorerPage = lazyWithRefresh(() => import("./pages/StateExplorerPage"));
+const StateDashboardPage = lazyWithRefresh(() => import("./pages/StateDashboardPage"));
+const InfluenceExplorerPage = lazyWithRefresh(() => import("./pages/InfluenceExplorerPage"));
+const InfluenceMapPage = lazyWithRefresh(() => import("./pages/InfluenceMapPage"));
+const InfluenceNetworkPage = lazyWithRefresh(() => import("./pages/InfluenceNetworkPage"));
+const SectorLobbyingPage = lazyWithRefresh(() => import("./pages/SectorLobbyingPage"));
+const SectorContractsPage = lazyWithRefresh(() => import("./pages/SectorContractsPage"));
+const SectorEnforcementPage = lazyWithRefresh(() => import("./pages/SectorEnforcementPage"));
 // ComplaintsDashboardPage moved to wtp-research; /finance/complaints redirects
 // via MovedToResearchPage.
-const ClosedLoopPage = React.lazy(() => import("./pages/ClosedLoopPage"));
-const MoneyFlowPage = React.lazy(() => import("./pages/MoneyFlowPage"));
-const DataExplorerPage = React.lazy(() => import("./pages/DataExplorerPage"));
-const DataStoryPage = React.lazy(() => import("./pages/DataStoryPage"));
-const InfluenceTimelinePage = React.lazy(() => import("./pages/InfluenceTimelinePage"));
-const AnomaliesPage = React.lazy(() => import("./pages/AnomaliesPage"));
+const ClosedLoopPage = lazyWithRefresh(() => import("./pages/ClosedLoopPage"));
+const MoneyFlowPage = lazyWithRefresh(() => import("./pages/MoneyFlowPage"));
+const DataExplorerPage = lazyWithRefresh(() => import("./pages/DataExplorerPage"));
+const DataStoryPage = lazyWithRefresh(() => import("./pages/DataStoryPage"));
+const InfluenceTimelinePage = lazyWithRefresh(() => import("./pages/InfluenceTimelinePage"));
+const AnomaliesPage = lazyWithRefresh(() => import("./pages/AnomaliesPage"));
 // Verify pages removed — verification moved to verify.wethepeople.place
-const CivicHubPage = React.lazy(() => import("./pages/CivicHubPage"));
-const AgendaPage = React.lazy(() => import("./pages/AgendaPage"));
-const PromiseDetailPage = React.lazy(() => import("./pages/PromiseDetailPage"));
-const BadgesPage = React.lazy(() => import("./pages/BadgesPage"));
-const CivicVerifyPage = React.lazy(() => import("./pages/CivicVerifyPage"));
-const CivicStatePage = React.lazy(() => import("./pages/CivicStatePage"));
-const DigestSignupPage = React.lazy(() => import("./pages/DigestSignupPage"));
-const LoginPage = React.lazy(() => import("./pages/LoginPage"));
-const SignupPage = React.lazy(() => import("./pages/SignupPage"));
-const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage"));
-const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage"));
-const AccountPage = React.lazy(() => import("./pages/AccountPage"));
-const ZipLookupPage = React.lazy(() => import("./pages/ZipLookupPage"));
+const CivicHubPage = lazyWithRefresh(() => import("./pages/CivicHubPage"));
+const AgendaPage = lazyWithRefresh(() => import("./pages/AgendaPage"));
+const PromiseDetailPage = lazyWithRefresh(() => import("./pages/PromiseDetailPage"));
+const BadgesPage = lazyWithRefresh(() => import("./pages/BadgesPage"));
+const CivicVerifyPage = lazyWithRefresh(() => import("./pages/CivicVerifyPage"));
+const CivicStatePage = lazyWithRefresh(() => import("./pages/CivicStatePage"));
+const DigestSignupPage = lazyWithRefresh(() => import("./pages/DigestSignupPage"));
+const LoginPage = lazyWithRefresh(() => import("./pages/LoginPage"));
+const SignupPage = lazyWithRefresh(() => import("./pages/SignupPage"));
+const ForgotPasswordPage = lazyWithRefresh(() => import("./pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazyWithRefresh(() => import("./pages/ResetPasswordPage"));
+const AccountPage = lazyWithRefresh(() => import("./pages/AccountPage"));
+const ZipLookupPage = lazyWithRefresh(() => import("./pages/ZipLookupPage"));
 // Stories moved to the Journal site — routes redirect via MovedToJournalPage
-const MovedToJournalPage = React.lazy(() => import("./pages/MovedToJournalPage"));
-const MovedToResearchPage = React.lazy(() => import("./pages/MovedToResearchPage"));
-const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage"));
-const PrivacyPolicyPage = React.lazy(() => import("./pages/PrivacyPolicyPage"));
-const TermsOfUsePage = React.lazy(() => import("./pages/TermsOfUsePage"));
-const DisclaimerPage = React.lazy(() => import("./pages/DisclaimerPage"));
-const AboutPage = React.lazy(() => import("./pages/AboutPage"));
-const CitePage = React.lazy(() => import("./pages/CitePage"));
-const ApiAccessPage = React.lazy(() => import("./pages/ApiAccessPage"));
-const ApiDocsPage = React.lazy(() => import("./pages/ApiDocsPage"));
-const PricingPage = React.lazy(() => import("./pages/PricingPage"));
-const MethodologyPage = React.lazy(() => import("./pages/MethodologyPage"));
+const MovedToJournalPage = lazyWithRefresh(() => import("./pages/MovedToJournalPage"));
+const MovedToResearchPage = lazyWithRefresh(() => import("./pages/MovedToResearchPage"));
+const NotFoundPage = lazyWithRefresh(() => import("./pages/NotFoundPage"));
+const PrivacyPolicyPage = lazyWithRefresh(() => import("./pages/PrivacyPolicyPage"));
+const TermsOfUsePage = lazyWithRefresh(() => import("./pages/TermsOfUsePage"));
+const DisclaimerPage = lazyWithRefresh(() => import("./pages/DisclaimerPage"));
+const AboutPage = lazyWithRefresh(() => import("./pages/AboutPage"));
+const CitePage = lazyWithRefresh(() => import("./pages/CitePage"));
+const ApiAccessPage = lazyWithRefresh(() => import("./pages/ApiAccessPage"));
+const ApiDocsPage = lazyWithRefresh(() => import("./pages/ApiDocsPage"));
+const PricingPage = lazyWithRefresh(() => import("./pages/PricingPage"));
+const MethodologyPage = lazyWithRefresh(() => import("./pages/MethodologyPage"));
 
 /**
  * Redirect /<sector>/companies/<id> -> /<sector>/<id> (or /<sector>/institutions/<id>
