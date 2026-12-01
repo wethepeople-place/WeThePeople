@@ -243,3 +243,26 @@ def test_reliance_collision_repair_never_substitutes_us_reliance():
     assert job._repair_reliance_collision(conn) == 1
     assert job._repair_reliance_collision(conn) == 0
     assert conn.execute("SELECT ticker FROM tracked_chemical_companies").fetchone()[0] == "RELIANCE"
+
+
+def test_reliance_collision_snapshot_is_removed_once():
+    conn = _stock_db()
+    job._insert_snapshot(
+        conn,
+        "chemicals_company",
+        "reliance-industries",
+        "RS",
+        _fields(market_cap=10_000_000_000),
+    )
+    job._insert_snapshot(
+        conn,
+        "chemicals_company",
+        "other-company",
+        "RS",
+        _fields(market_cap=20_000_000_000),
+    )
+
+    assert job._remove_reliance_collision_snapshot(conn) == 1
+    assert job._remove_reliance_collision_snapshot(conn) == 0
+    rows = conn.execute("SELECT entity_id, ticker FROM stock_fundamentals").fetchall()
+    assert rows == [("other-company", "RS")]
