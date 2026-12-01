@@ -143,15 +143,15 @@ def get_outlays_by_function(year: int) -> List[Dict[str, Any]]:
     """
     params: Dict[str, Any] = {
         "fields": (
-            "record_date,record_fiscal_year,function_desc,subfunction_desc,"
-            "current_fytd_outly_amt"
+            "record_date,record_fiscal_year,classification_desc,"
+            "current_fytd_rcpt_outly_amt,line_code_nbr,record_type_cd"
         ),
         "filter": f"record_date:eq:{year}-09-30",
         "page[size]": 500,
-        "sort": "function_desc,subfunction_desc",
+        "sort": "line_code_nbr",
     }
     data = _fiscal_get(
-        "/v1/accounting/mts/mts_table_9_outlays_functions_subfunctions",
+        "/v1/accounting/mts/mts_table_9",
         params,
     )
     results = data.get("data", [])

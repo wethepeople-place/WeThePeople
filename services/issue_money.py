@@ -81,7 +81,10 @@ def clear_issue_money_cache() -> None:
 
 
 def _function_total(rows: list[dict], function_name: str) -> float | None:
-    matches = [row for row in rows if _normalized(row.get("function_desc")) == _normalized(function_name)]
+    matches = [
+        row for row in rows
+        if _normalized(row.get("classification_desc") or row.get("function_desc")) == _normalized(function_name)
+    ]
     if not matches:
         return None
     total_rows = [
@@ -92,7 +95,10 @@ def _function_total(rows: list[dict], function_name: str) -> float | None:
     values = []
     for row in candidates:
         try:
-            values.append(float(str(row.get("current_fytd_outly_amt", "")).replace(",", "")))
+            raw_value = row.get("current_fytd_rcpt_outly_amt")
+            if raw_value is None:
+                raw_value = row.get("current_fytd_outly_amt", "")
+            values.append(float(str(raw_value).replace(",", "")))
         except (TypeError, ValueError):
             continue
     if not values:
@@ -144,12 +150,12 @@ def agenda_money_series(slug: str, now: datetime | None = None) -> dict | None:
     }
     observations = []
     for year in years:
-        amount_millions = _function_total(_year_rows(year), rule.function_name)
-        if amount_millions is None:
+        amount_dollars = _function_total(_year_rows(year), rule.function_name)
+        if amount_dollars is None:
             continue
         observations.append({
             "date": f"{year}-09-30",
-            "value": round(amount_millions / 1000, 2),
+            "value": round(amount_dollars / 1_000_000_000, 2),
             "source_record_id": f"MTS-{year}-{rule.function_name}",
             "source": source,
         })

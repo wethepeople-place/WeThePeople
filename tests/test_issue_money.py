@@ -11,9 +11,8 @@ from tests.test_housing_rent_api import _client
 def _treasury_rows(_year):
     return [
         {
-            "function_desc": rule.function_name,
-            "subfunction_desc": "",
-            "current_fytd_outly_amt": "125000.0",
+            "classification_desc": rule.function_name,
+            "current_fytd_rcpt_outly_amt": "125000000000.0",
         }
         for rule in {item.function_name: item for item in MONEY_RULES.values()}.values()
     ]
