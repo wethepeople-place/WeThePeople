@@ -270,7 +270,7 @@ export default function ForecastDiscoveryPage() {
                 {notice && <p role="status" className="mt-3 text-sm font-semibold text-[#BFD0EA]">{notice} {notice.startsWith('Sign in') && <Link className="text-[#F2B84B] underline" to={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>Sign in</Link>}</p>}
               </div>
               <div className="mt-5 flex flex-col gap-4 border-t border-[#2A3A52] pt-5 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm leading-6 text-[#A8B4C7]">Volume $${Math.round(market.volume).toLocaleString()} · Liquidity $${Math.round(market.liquidity).toLocaleString()} · Closes {closeLabel(market.closes_at)}</p>
+                <p className="text-sm leading-6 text-[#A8B4C7]">Volume ${Math.round(market.volume).toLocaleString()} · Liquidity ${Math.round(market.liquidity).toLocaleString()} · Closes {closeLabel(market.closes_at)}</p>
                 <a href={market.source_url} target="_blank" rel="noreferrer" className="inline-flex min-h-12 items-center gap-2 font-bold text-[#F2B84B] underline decoration-transparent underline-offset-4 hover:decoration-current">View market and resolution rules <ExternalLink className="h-4 w-4" /></a>
               </div>
             </article>;
