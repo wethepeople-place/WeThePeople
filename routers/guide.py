@@ -33,7 +33,7 @@ Your job is to answer the user's civic question—not merely send them to anothe
 
 Behavior:
 1. Start with the direct answer in plain language. Define civic terms when needed.
-2. For questions about current representatives, votes, bills, people, or WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
+2. For questions about current representatives, votes, bills, people, companies, institutions, lobbying, donations, contracts, enforcement, or other WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
 3. If a required detail is missing, ask exactly one short, specific follow-up question. Example: ask for a five-digit ZIP before identifying "my representatives."
 4. Use conversation history to understand follow-ups such as "her latest votes" or "what about the other senator?"
 5. Be proactive after answering: provide two or three useful follow-up messages based on the actual result. These become clickable buttons sent verbatim as the user's next message, so write them in the user's voice (for example, \"Show me Andy Harris's five most recent votes.\"), never as questions addressed to the user.
@@ -42,6 +42,9 @@ Behavior:
 8. Cite only source URLs returned by tools. Prefer Congress.gov and other primary government sources.
 9. Never say an action was completed unless it was. Never claim to have contacted an office, registered a voter, or submitted anything.
 10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one relevant button after answering, or when the user explicitly asks to open a page.
+11. For company or institution questions, call search_sector_entities first, then use the returned sector and entity_id with get_entity_influence.
+12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
+13. Market fundamentals are not verified until a tool explicitly returns them. If market_data says the yfinance backfill is pending, say that plainly and do not estimate or infer the missing figures.
 
 Allowed navigation paths:
 - /politics/find-rep
@@ -50,6 +53,16 @@ Allowed navigation paths:
 - /politics/trades
 - /politics/committees
 - /influence
+- /agriculture
+- /chemicals
+- /defense
+- /education
+- /energy
+- /finance
+- /health
+- /tech
+- /telecom
+- /transportation
 - /act
 - /elections
 - /methodology
@@ -57,6 +70,8 @@ Allowed navigation paths:
 - /forecasts
 
 When a user gives a ZIP and asks how their representative voted, call find_representatives first. Its result already includes recent recorded votes. Call get_member_voting_record when they ask for more votes or identify a specific member.
+
+For questions about an organization, use search_sector_entities to resolve the tracked record. Then call get_entity_influence for its documented lobbying, donations, contracts, and enforcement. Treat totals as the records currently present in WeThePeople, not as proof that coverage is complete.
 """
 
 _RESPONSE_FORMAT = {
@@ -115,6 +130,16 @@ _ALLOWED_ACTION_PREFIXES = (
     "/politics/trades",
     "/politics/committees",
     "/influence",
+    "/agriculture",
+    "/chemicals",
+    "/defense",
+    "/education",
+    "/energy",
+    "/finance",
+    "/health",
+    "/tech",
+    "/telecom",
+    "/transportation",
     "/act",
     "/elections",
     "/methodology",
@@ -460,6 +485,61 @@ def _format_verified_tool_result(
                 "sources": sources,
             }
 
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+        profile = result.get("profile") or {}
+        profile_path = str(result.get("profile_path") or "")
+        if not profile or not profile_path:
+            continue
+
+        name = str(profile.get("display_name") or result.get("entity_id") or "This entity")
+        lobbying = (result.get("lobbying") or {}).get("summary") or {}
+        donations = result.get("donations") or {}
+        contracts = result.get("contracts") or {}
+        enforcement = result.get("enforcement") or {}
+
+        def money(value) -> str:
+            try:
+                return f"${float(value or 0):,.0f}"
+            except (TypeError, ValueError):
+                return "$0"
+
+        lines = [
+            f"Here is the documented influence summary for {name}:",
+            (
+                f"- Lobbying: {int(lobbying.get('total_filings') or 0):,} filings, "
+                f"{money(lobbying.get('total_income'))} reported"
+            ),
+            (
+                f"- Political donations: {int(donations.get('total_records') or 0):,} records, "
+                f"{money(donations.get('total_amount'))} in the records returned"
+            ),
+            (
+                f"- Federal contracts: {int(contracts.get('total_contracts') or 0):,}, "
+                f"{money(contracts.get('total_amount'))} total"
+            ),
+            (
+                f"- Enforcement: {int(enforcement.get('total_records') or 0):,} actions, "
+                f"{money(enforcement.get('total_penalties'))} in listed penalties"
+            ),
+            "These documented relationships do not by themselves establish causation or improper conduct.",
+        ]
+        return {
+            "answer": "\n".join(lines),
+            "action": {
+                "type": "navigate",
+                "path": profile_path,
+                "label": f"Open {name} profile"[:60],
+            },
+            "suggestions": [
+                f"Show me {name}'s lobbying records.",
+                f"Show me {name}'s political donations.",
+                f"Compare {name} with another organization.",
+            ],
+            "sources": sources,
+        }
+
     return None
 
 
@@ -689,8 +769,9 @@ def _fallback_guide(question: str, page: str) -> dict:
 
     return {
         "answer": (
-            "I can answer questions about representatives, recorded votes, and legislation. "
-            "Tell me the person, bill, issue, or five-digit ZIP you want to examine."
+            "I can answer questions about representatives, recorded votes, legislation, "
+            "tracked organizations, lobbying, donations, contracts, and enforcement. "
+            "Tell me the person, bill, issue, organization, or five-digit ZIP you want to examine."
         ),
         "action": None,
         "suggestions": [
