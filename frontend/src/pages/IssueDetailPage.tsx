@@ -58,6 +58,28 @@ function videoThumbnail(video: IssueVideo) {
   return null;
 }
 
+function VideoCardPreview({ video }: { video: IssueVideo }) {
+  const thumbnail = videoThumbnail(video);
+  if (thumbnail) return <img src={thumbnail} alt="" className="aspect-video w-full bg-slate-200 object-cover" loading="lazy" />;
+
+  const providerVideoId = video.delivery?.provider_video_id;
+  if (video.delivery?.provider === 'tiktok' && providerVideoId && /^\d{10,25}$/.test(providerVideoId)) {
+    const playerUrl = `https://www.tiktok.com/player/v1/${providerVideoId}?autoplay=0&controls=0&description=0&music_info=0&rel=0`;
+    return <span aria-hidden="true" className="relative block aspect-video w-full overflow-hidden bg-black">
+      <iframe
+        src={playerUrl}
+        title=""
+        tabIndex={-1}
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[320%] w-full -translate-x-1/2 -translate-y-1/2 border-0"
+      />
+    </span>;
+  }
+
+  return <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-slate-200 text-[#245b87]"><Play className="h-10 w-10" /></span>;
+}
+
 function valueLabel(series: EvidenceSeries, value: number) {
   return series.unit.toLowerCase().includes('percent') ? `${number(value)}%` : `${number(value)} ${series.unit}`;
 }
@@ -267,7 +289,7 @@ export default function IssueDetailPage() {
         {!data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
           : data.videos.length === 0 ? <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No reviewed videos are connected to {issueLower} yet. Continue below for official bills and actions.</p>
             : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 6).map((video) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
-              {videoThumbnail(video) ? <img src={videoThumbnail(video)!} alt="" className="aspect-video w-full bg-slate-200 object-cover" loading="lazy" /> : <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-slate-200 text-[#245b87]"><Play className="h-10 w-10" /></span>}
+              <VideoCardPreview video={video} />
               <span className="flex flex-1 flex-col p-4"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[#0071e3]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 block text-base font-black leading-6 text-slate-950 group-hover:text-[#006edc]">{video.caption}</span><span className="mt-2 block text-sm text-slate-600">{video.creator_label}</span><span className="mt-1 block text-xs text-slate-500">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span><span className="mt-auto flex min-h-11 items-center justify-between rounded-xl bg-[#0878e8] px-4 text-sm font-black text-white shadow-[0_9px_22px_rgba(10,132,255,.25)] transition group-hover:bg-[#006edc]">Watch and comment <ArrowRight className="h-4 w-4" /></span></span>
             </button>)}</div>
             {data.videos.length > 6 && <button type="button" aria-expanded={showAllVideos} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/80 bg-white/[.82] px-4 py-3.5 font-black text-[#006edc] shadow-[0_12px_34px_rgba(15,23,42,.07)] ring-1 ring-slate-200/80 outline-none transition hover:bg-white hover:shadow-[0_16px_40px_rgba(15,23,42,.11)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => setShowAllVideos((current) => !current)}>{showAllVideos ? <><ChevronUp className="h-5 w-5" />Show fewer videos</> : <><ChevronDown className="h-5 w-5" />Show {data.videos.length - 6} more videos</>}</button>}
