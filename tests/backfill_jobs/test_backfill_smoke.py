@@ -40,6 +40,26 @@ import pytest
 class TestYahooFinanceConnector:
     """Stooq-CSV parsing + Finnhub mapping + composed fetch_overview shape."""
 
+    def test_yfinance_info_maps_displayed_fundamentals(self):
+        """The production dependency must provide the three fields rendered
+        by every sector comparison page."""
+        from connectors.yahoo_finance import fetch_overview
+
+        info = {
+            "symbol": "AVAV",
+            "regularMarketPrice": 250.0,
+            "marketCap": 9_500_000_000,
+            "trailingPE": 45.2,
+            "profitMargins": 0.083,
+        }
+        with patch("connectors.yahoo_finance._fetch_yfinance", return_value=info):
+            result = fetch_overview("AVAV")
+
+        assert result is not None
+        assert result["market_cap"] == 9_500_000_000
+        assert result["pe_ratio"] == 45.2
+        assert result["profit_margin"] == 0.083
+
     def test_stooq_quote_parses_ohlcv_csv(self):
         """The Stooq endpoint returns a single CSV row. We require
         Symbol/Date/OHLC/Volume to come back as floats."""

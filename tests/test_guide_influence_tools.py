@@ -25,7 +25,7 @@ def test_sector_aliases_and_tool_registration():
     assert "get_entity_influence" in names
 
 
-def test_entity_influence_is_bounded_sourced_and_withholds_market_data(monkeypatch):
+def test_entity_influence_is_bounded_sourced_and_returns_dated_market_data(monkeypatch):
     config = SimpleNamespace(
         tag="defense",
         entity_label="companies",
@@ -40,7 +40,7 @@ def test_entity_influence_is_bounded_sourced_and_withholds_market_data(monkeypat
             "company_id": entity_id,
             "display_name": "Example Defense",
             "ticker": "EXDF",
-            "latest_stock": {"market_cap": 123},
+            "latest_stock": {"market_cap": 123, "ticker": "EXDF", "snapshot_date": "2026-11-30"},
         },
     )
     monkeypatch.setattr(
@@ -95,8 +95,9 @@ def test_entity_influence_is_bounded_sourced_and_withholds_market_data(monkeypat
     assert result["profile"]["display_name"] == "Example Defense"
     assert "latest_stock" not in result["profile"]
     assert result["market_data"] == {
-        "status": "pending_verified_yfinance_backfill",
-        "available": False,
+        "available": True, "market_cap": 123, "ticker": "EXDF",
+        "snapshot_date": "2026-11-30", "pe_ratio": None, "profit_margin": None, "eps": None,
+        "source_url": "https://app.wethepeople.place/defense/example-defense",
     }
     assert result["lobbying"]["filings"][0]["source_url"].endswith("/lda-123/")
     assert result["enforcement"]["actions"][0]["source_url"].startswith("https://")

@@ -262,10 +262,20 @@ def get_entity_influence(
                 "entity_id": identifier,
             }
 
-        # Market fundamentals remain withheld until the separate all-sector
-        # yfinance recovery is deployed and its coverage check passes.
         detail = dict(detail)
-        detail.pop("latest_stock", None)
+        stock = detail.pop("latest_stock", None) or {}
+        metrics = {key: stock.get(key) for key in ("market_cap", "pe_ratio", "profit_margin", "eps")}
+        market_data = {"available": False}
+        if (stock.get("snapshot_date") and detail.get("ticker")
+                and stock.get("ticker") == detail["ticker"]
+                and any(value is not None for value in metrics.values())):
+            market_data = {
+                "available": True,
+                "snapshot_date": stock["snapshot_date"],
+                "ticker": stock["ticker"],
+                "source_url": _profile_url(_profile_path(sector_name, identifier)),
+                **metrics,
+            }
 
         lobbying_summary = get_entity_lobbying_summary(db, config, identifier) or {}
         lobbying = get_entity_lobbying(db, config, identifier, limit=limit, offset=0) or {}
@@ -350,10 +360,7 @@ def get_entity_influence(
                 "total_penalties": enforcement.get("total_penalties") or 0,
                 "actions": enforcement_rows,
             },
-            "market_data": {
-                "status": "pending_verified_yfinance_backfill",
-                "available": False,
-            },
+            "market_data": market_data,
             "interpretation_note": (
                 "These records show documented financial and policy relationships; "
                 "they do not by themselves establish causation or improper conduct."
@@ -392,7 +399,7 @@ INFLUENCE_TOOL_SCHEMAS = [
             "name": "get_entity_influence",
             "description": (
                 "Get a bounded evidence summary for one resolved entity: lobbying, "
-                "political donations, federal contract totals, and enforcement actions."
+                "political donations, federal contract totals, enforcement actions, and dated market fundamentals."
             ),
             "strict": True,
             "parameters": {

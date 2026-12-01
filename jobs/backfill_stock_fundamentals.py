@@ -27,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import logging
 import os
 import sqlite3
@@ -43,18 +44,21 @@ log = logging.getLogger("backfill_stock_fundamentals")
 
 
 # (table, id_col, entity_type-for-stock_fundamentals).
-# `entity_type` is the discriminator we already use: 'institution' for
-# tracked_institutions, 'company' for everything else.
+# These discriminators are part of the API contract: every reader filters by
+# the matching value before selecting the newest snapshot. Keep this list in
+# sync with the sector router configs and the custom health/finance/tech
+# routers. A generic "company" value makes rows invisible to most sectors.
 TABLES = [
     ("tracked_institutions",                "institution_id", "institution"),
-    ("tracked_tech_companies",              "company_id",     "company"),
-    ("tracked_defense_companies",           "company_id",     "company"),
-    ("tracked_energy_companies",            "company_id",     "company"),
-    ("tracked_transportation_companies",    "company_id",     "company"),
-    ("tracked_chemical_companies",          "company_id",     "company"),
-    ("tracked_agriculture_companies",       "company_id",     "company"),
-    ("tracked_education_companies",         "company_id",     "company"),
-    ("tracked_telecom_companies",           "company_id",     "company"),
+    ("tracked_companies",                   "company_id",     "company"),
+    ("tracked_tech_companies",              "company_id",     "tech_company"),
+    ("tracked_defense_companies",           "company_id",     "defense_company"),
+    ("tracked_energy_companies",            "company_id",     "energy_company"),
+    ("tracked_transportation_companies",    "company_id",     "transportation_company"),
+    ("tracked_chemical_companies",          "company_id",     "chemicals_company"),
+    ("tracked_agriculture_companies",       "company_id",     "agriculture_company"),
+    ("tracked_education_companies",         "company_id",     "education_company"),
+    ("tracked_telecom_companies",           "company_id",     "telecom_company"),
 ]
 
 
@@ -62,12 +66,57 @@ def _today_iso() -> str:
     return date.today().isoformat()
 
 
+def _resolve_db_path() -> Path:
+    """Resolve the canonical SQLite database used by the API container.
+
+    Production exposes the mounted database through ``WTP_DB_URL`` while
+    local one-off runs historically used ``WTP_DB_PATH``. Supporting both
+    prevents a successful backfill from silently writing to a throwaway DB in
+    the application directory.
+    """
+    explicit_path = os.getenv("WTP_DB_PATH")
+    if explicit_path:
+        return Path(explicit_path).expanduser().resolve()
+
+    for env_name in ("WTP_DB_URL", "DATABASE_URL"):
+        database_url = os.getenv(env_name, "")
+        for prefix in ("sqlite+pysqlite:///", "sqlite:///"):
+            if database_url.startswith(prefix):
+                raw_path = database_url[len(prefix):]
+                candidate = Path(raw_path)
+                if not candidate.is_absolute():
+                    candidate = ROOT / candidate
+                return candidate.resolve()
+
+    return (ROOT / "wethepeople.db").resolve()
+
+
+def _snapshot_hash(
+    entity_type: str,
+    entity_id: str,
+    ticker: str,
+    snapshot_date: str,
+) -> str:
+    """Return an entity-aware snapshot identity.
+
+    A ticker can legitimately appear in more than one sector. Hashing only
+    ticker/date caused the first sector inserted to suppress every other one.
+    """
+    raw = "|".join((entity_type, entity_id, ticker.upper(), snapshot_date))
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 def _has_fresh_snapshot(conn, entity_type: str, entity_id: str) -> bool:
-    """True if a stock_fundamentals row already exists for this entity
-    with snapshot_date == today. Lets us re-run safely."""
+    """True when today's row contains at least one displayed fundamental.
+
+    Price-only Stooq fallbacks remain useful data, but they must not block a
+    later yfinance retry from filling market cap, P/E, or profit margin.
+    """
     row = conn.execute(
         "SELECT 1 FROM stock_fundamentals "
-        "WHERE entity_type = ? AND entity_id = ? AND snapshot_date = ? LIMIT 1",
+        "WHERE entity_type = ? AND entity_id = ? AND snapshot_date = ? "
+        "AND (market_cap IS NOT NULL OR pe_ratio IS NOT NULL "
+        "OR profit_margin IS NOT NULL) LIMIT 1",
         (entity_type, entity_id, _today_iso()),
     ).fetchone()
     return row is not None
@@ -114,8 +163,10 @@ def _insert_snapshot(conn, entity_type: str, entity_id: str, ticker: str, fields
         "week_52_high", "week_52_low", "day_50_moving_avg", "day_200_moving_avg",
         "sector", "industry", "description", "dedupe_hash",
     ]
+    snapshot_date = fields.get("snapshot_date") or _today_iso()
+    dedupe_hash = _snapshot_hash(entity_type, entity_id, ticker, snapshot_date)
     values = [
-        entity_type, entity_id, ticker, fields.get("snapshot_date"),
+        entity_type, entity_id, ticker, snapshot_date,
         fields.get("market_cap"), fields.get("pe_ratio"), fields.get("forward_pe"),
         fields.get("peg_ratio"), fields.get("price_to_book"),
         fields.get("eps"), fields.get("revenue_ttm"),
@@ -124,20 +175,47 @@ def _insert_snapshot(conn, entity_type: str, entity_id: str, ticker: str, fields
         fields.get("week_52_high"), fields.get("week_52_low"),
         fields.get("day_50_moving_avg"), fields.get("day_200_moving_avg"),
         fields.get("sector"), fields.get("industry"), fields.get("description"),
-        fields.get("dedupe_hash"),
+        dedupe_hash,
     ]
     placeholders = ",".join("?" * len(cols))
+    update_cols = [col for col in cols if col != "dedupe_hash"]
+    updates = ",".join(f"{col}=excluded.{col}" for col in update_cols)
+    existing = conn.execute(
+        "SELECT id FROM stock_fundamentals "
+        "WHERE entity_type = ? AND entity_id = ? AND ticker = ? "
+        "AND snapshot_date = ? ORDER BY id DESC LIMIT 1",
+        (entity_type, entity_id, ticker, snapshot_date),
+    ).fetchone()
+    if existing:
+        assignments = ",".join(f"{col}=?" for col in cols)
+        conn.execute(
+            f"UPDATE stock_fundamentals SET {assignments} WHERE id=?",
+            [*values, existing[0]],
+        )
+        return
     conn.execute(
-        f"INSERT OR IGNORE INTO stock_fundamentals ({','.join(cols)}) VALUES ({placeholders})",
+        f"INSERT INTO stock_fundamentals ({','.join(cols)}) VALUES ({placeholders}) "
+        f"ON CONFLICT(dedupe_hash) DO UPDATE SET {updates}",
         values,
     )
 
 
 def run(limit: int, dry_run: bool, restrict_table: str | None) -> int:
-    db_path = os.getenv("WTP_DB_PATH", str(ROOT / "wethepeople.db"))
-    if not Path(db_path).exists():
+    db_path = _resolve_db_path()
+    if not db_path.exists():
         log.error("DB not found at %s", db_path)
         return 1
+    # Production workers share the database volume across containers.
+    if sys.platform.startswith("linux") and not dry_run:
+        import fcntl
+
+        with db_path.with_suffix(".stock-sync.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return _run_targets(db_path, limit, dry_run, restrict_table)
+    return _run_targets(db_path, limit, dry_run, restrict_table)
+
+
+def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
 
