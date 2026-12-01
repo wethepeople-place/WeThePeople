@@ -42,35 +42,28 @@ jobs:
           docker exec -i "$api_container" python - <<'PY'
           import json
           import sqlite3
-          from jobs.backfill_stock_fundamentals import _resolve_db_path, _today_iso
+          from jobs.backfill_stock_fundamentals import TABLES, _resolve_db_path, _today_iso
 
-          expected = {
-              "institution",
-              "company",
-              "tech_company",
-              "defense_company",
-              "energy_company",
-              "transportation_company",
-              "chemicals_company",
-              "agriculture_company",
-              "education_company",
-              "telecom_company",
-          }
           conn = sqlite3.connect(_resolve_db_path())
-          rows = conn.execute(
-              """
-              SELECT entity_type, COUNT(*)
-              FROM stock_fundamentals
-              WHERE snapshot_date = ?
-                AND (market_cap IS NOT NULL OR pe_ratio IS NOT NULL OR profit_margin IS NOT NULL)
-              GROUP BY entity_type
-              """,
-              (_today_iso(),),
-          ).fetchall()
+          coverage = {}
+          missing = []
+          for table, id_col, sector in TABLES:
+              rows = conn.execute(f"""
+                  SELECT e.ticker, EXISTS (
+                      SELECT 1 FROM stock_fundamentals s
+                      WHERE s.entity_type = ? AND s.entity_id = e.{id_col}
+                        AND s.ticker = e.ticker AND s.snapshot_date = ?
+                        AND (s.market_cap IS NOT NULL OR s.pe_ratio IS NOT NULL OR s.profit_margin IS NOT NULL)
+                  ) FROM {table} e WHERE e.is_active = 1 AND trim(e.ticker) != ''
+                  ORDER BY e.ticker
+              """, (sector, _today_iso())).fetchall()
+              covered = sum(hit for _, hit in rows)
+              coverage[sector] = {"covered": covered, "eligible": len(rows),
+                                  "missing_tickers": [ticker for ticker, hit in rows if not hit]}
+              if not covered:
+                  missing.append(sector)
           conn.close()
-          coverage = dict(rows)
-          missing = sorted(expected - {key for key, value in coverage.items() if value > 0})
-          print(json.dumps({"rich_fundamentals_today": coverage}, indent=2, sort_keys=True))
+          print(json.dumps(coverage, indent=2, sort_keys=True))
           if missing:
               raise SystemExit(f"Missing rich market fundamentals for: {', '.join(missing)}")
           PY
@@ -87,4 +80,3 @@ jobs:
           curl --fail --silent --show-error \
             "https://api.wethepeople.place/agriculture/compare?ids=agco,adm" \
             | python -c 'import json,sys; rows=json.load(sys.stdin).get("companies", []); assert len(rows)==2; assert all(any(row.get(k) is not None for k in ("market_cap","pe_ratio","profit_margin")) for row in rows); print(json.dumps(rows, indent=2))'
-

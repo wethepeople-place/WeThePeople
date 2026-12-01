@@ -9,7 +9,7 @@ export default function RouteScrollManager() {
   const { pathname, search, hash } = useLocation();
 
   useEffect(() => {
-    if (hash) return;
+    if (hash || pathname === '/videos' || pathname.startsWith('/videos/')) return;
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [hash, pathname, search]);
 

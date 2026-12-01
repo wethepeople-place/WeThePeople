@@ -1,11 +1,11 @@
 """
 Chat assistant router — AI-powered conversational interface for WeThePeople.
 
-Three-tier intent resolution:
+Two-tier intent resolution:
   1. Cached Q&A pairs (free, instant)
-  2. Claude Haiku API fallback (cheap, rate-limited)
+  2. OpenAI via OpenRouter fallback (rate-limited)
 
-Rate limit: 10 Haiku questions per IP per day (free tier).
+Rate limit: 10 model questions per IP per day (free tier).
 """
 
 import hashlib
@@ -14,6 +14,8 @@ import os
 import threading
 import time
 from typing import Optional
+
+import requests
 
 from cachetools import TTLCache
 
@@ -50,7 +52,7 @@ class ChatResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Rate limiting (10 Haiku calls / day / IP) — persistent SQLite store
+# Rate limiting (10 model calls / day / IP) — persistent SQLite store
 # ---------------------------------------------------------------------------
 
 _CHAT_FREE_LIMIT = int(os.getenv("WTP_CHAT_FREE_LIMIT", "10"))
@@ -58,7 +60,7 @@ _CHAT_WINDOW = 86400  # 24 hours
 
 
 def _get_remaining_questions(ip: str) -> int:
-    """Return how many Haiku questions this IP has left today (read-only)."""
+    """Return how many model questions this IP has left today (read-only)."""
     from models.database import get_db
     from services.rate_limit_store import RateLimitRecord
     db = next(get_db())
@@ -125,7 +127,7 @@ def _cache_set(question: str, response: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Haiku system prompt
+# Civic Guide system prompt
 # ---------------------------------------------------------------------------
 
 _DEFAULT_CHAT_PROMPT = (
@@ -134,27 +136,33 @@ _DEFAULT_CHAT_PROMPT = (
 )
 CHAT_SYSTEM_PROMPT = os.getenv("CHAT_SYSTEM_PROMPT", _DEFAULT_CHAT_PROMPT).replace("\\n", "\n")
 
+_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+_OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-5-mini")
+_OPENROUTER_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "30"))
+
 
 # ---------------------------------------------------------------------------
-# Haiku call
+# OpenRouter call
 # ---------------------------------------------------------------------------
 
-def _call_haiku(question: str, context: Optional[dict] = None) -> dict:
-    """Call Claude Haiku and parse the response."""
-    from services.llm.client import get_llm_client
-    from services.budget import check_budget, record_spend, compute_cost
+def _call_openrouter(question: str, context: Optional[dict] = None) -> dict:
+    """Call an explicit OpenAI model through OpenRouter and parse the response."""
+    from services.budget import check_budget, log_token_usage, record_spend
 
-    # Budget check before calling
-    allowed, remaining = check_budget(estimated_cost=0.005)
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("OPENROUTER_API_KEY is not configured")
+
+    # The OpenRouter key also has a provider-side hard cap. This local check
+    # preserves the application's existing defense in depth.
+    allowed, _ = check_budget(estimated_cost=0.005)
     if not allowed:
         return {"answer": "I'm temporarily unavailable. Please try again later.", "action": None, "cached": False}
-
-    client = get_llm_client()
 
     user_message = question
     if context:
         import re
-        # Sanitize context fields to prevent prompt injection
+        # Sanitize context fields to prevent prompt injection.
         page = re.sub(r'[^a-zA-Z0-9/_-]', '', context.get("page", "unknown"))[:60]
         entity_id = re.sub(r'[^a-zA-Z0-9_-]', '', context.get("entity_id", ""))[:60]
         user_message = f"[User is on page: {page}"
@@ -162,29 +170,55 @@ def _call_haiku(question: str, context: Optional[dict] = None) -> dict:
             user_message += f", viewing entity: {entity_id}"
         user_message += f"]\n\n{question}"
 
-    model = "claude-haiku-4-5-20251001"
-    response = client.messages.create(
-        model=model,
-        max_tokens=500,
-        system=CHAT_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_message}],
+    payload = {
+        "model": _OPENROUTER_MODEL,
+        "messages": [
+            {"role": "system", "content": CHAT_SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ],
+        "max_completion_tokens": 500,
+        "reasoning": {"effort": "minimal"},
+        "usage": {"include": True},
+    }
+    response = requests.post(
+        _OPENROUTER_URL,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://app.wethepeople.place",
+            "X-Title": "WeThePeople Civic Guide",
+        },
+        json=payload,
+        timeout=_OPENROUTER_TIMEOUT_SECONDS,
     )
+    response.raise_for_status()
+    data = response.json()
 
-    # Record spend and log usage
-    if hasattr(response, 'usage') and response.usage:
-        in_tok = getattr(response.usage, 'input_tokens', 0) or 0
-        out_tok = getattr(response.usage, 'output_tokens', 0) or 0
-        cost = compute_cost(model, in_tok, out_tok)
-        record_spend(cost, model, in_tok, out_tok)
-        from services.budget import log_token_usage
-        log_token_usage("chat_agent", model, in_tok, out_tok, cost, question[:100])
-
-    if not response.content:
+    choices = data.get("choices") or []
+    message = choices[0].get("message", {}) if choices else {}
+    text = message.get("content")
+    if isinstance(text, list):
+        text = "".join(
+            part.get("text", "")
+            for part in text
+            if isinstance(part, dict) and part.get("type") == "text"
+        )
+    if not isinstance(text, str) or not text.strip():
         text = "I wasn't able to generate a response. Please try rephrasing your question."
     else:
-        text = response.content[0].text.strip()
+        text = text.strip()
 
-    # Parse out ACTION: lines
+    # OpenRouter returns the exact routed model and billed cost in usage.
+    usage = data.get("usage") or {}
+    in_tok = int(usage.get("prompt_tokens") or 0)
+    out_tok = int(usage.get("completion_tokens") or 0)
+    cost = float(usage.get("cost") or 0)
+    routed_model = data.get("model") or _OPENROUTER_MODEL
+    if cost > 0:
+        record_spend(cost, routed_model, in_tok, out_tok)
+        log_token_usage("chat_agent", routed_model, in_tok, out_tok, cost, question[:100])
+
+    # Parse the existing ACTION convention until native tool calls are added.
     action = None
     answer_lines = []
     for line in text.split("\n"):
@@ -201,7 +235,6 @@ def _call_haiku(question: str, context: Optional[dict] = None) -> dict:
 
     answer = "\n".join(answer_lines).strip()
     if not answer and action:
-        # If the entire response was just an action, provide a brief message
         if action.get("type") == "navigate":
             answer = "Taking you there now."
         elif action.get("type") == "search":
@@ -222,8 +255,8 @@ def ask_question(body: ChatRequest, request: Request):
     """
     Ask a question about the platform data.
 
-    Checks cache first, then falls back to Claude Haiku.
-    Rate limited: 10 AI questions per IP per day.
+    Checks cache first, then falls back to OpenAI through OpenRouter.
+    Rate limited: 10 model questions per IP per day.
     """
     question = body.question.strip()
     logger.info("Chat question received: %r", question[:100])
@@ -240,18 +273,18 @@ def ask_question(body: ChatRequest, request: Request):
     # X-Forwarded-For is honored only when the immediate hop is a trusted
     # proxy; see services/auth.get_client_ip. Otherwise we use the direct
     # client IP, since the bare XFF header is trivially spoofable and would
-    # let any caller bypass the per-IP rate limit (chat hits Anthropic at
-    # ~$0.005/call — a real cost vector, not just abuse).
+    # let any caller bypass the per-IP rate limit (model calls are a real
+    # cost vector, not just abuse).
     client_ip = get_client_ip(request)
 
-    # Consume rate limit BEFORE the Haiku call to prevent race conditions
+    # Consume rate limit BEFORE the model call to prevent race conditions
     remaining = _consume_rate_limit(client_ip)
 
-    # Call Haiku
+    # Call OpenAI through OpenRouter
     try:
-        result = _call_haiku(question, body.context)
+        result = _call_openrouter(question, body.context)
     except ValueError as e:
-        # ANTHROPIC_API_KEY not set
+        # OPENROUTER_API_KEY not set
         raise HTTPException(status_code=503, detail="AI chat is temporarily unavailable.")
     except Exception as e:
         logger.error("AI request failed: %s", e)

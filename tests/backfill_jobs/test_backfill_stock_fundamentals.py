@@ -184,4 +184,3 @@ def test_database_url_resolves_to_the_mounted_sqlite_file(monkeypatch, tmp_path)
     monkeypatch.setenv("WTP_DB_URL", f"sqlite:///{db_path.as_posix()}")
 
     assert job._resolve_db_path() == db_path.resolve()
-

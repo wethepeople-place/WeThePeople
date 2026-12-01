@@ -41,16 +41,17 @@ fastscheduler>=0.1.0
 # PDF parsing
 pdfplumber>=0.10.0
 cairosvg>=2.7.0  # OG image generation (SVG to PNG)
+Pillow>=10.4.0
 # docling>=2.0.0  # Optional: OCR for scanned PDFs. Requires PyTorch (~15GB). Install separately if needed.
 
 # Twitter/X API
 tweepy>=4.14.0
 
 # Optional: API clients
-anthropic==2.8.0
 beautifulsoup4>=4.12.0
 lxml>=4.9.0
 
 # Testing
 pytest>=8.0.0
 httpx>=0.27.0
+

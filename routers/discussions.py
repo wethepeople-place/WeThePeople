@@ -1,12 +1,17 @@
 """Sourced Discuss feed plus bounded authenticated safety actions."""
 
 from datetime import datetime, timezone
+import base64
+import binascii
+from io import BytesIO
 from typing import Literal, Optional
 from urllib.parse import parse_qs, urlparse
 import re
 import requests
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
@@ -19,6 +24,7 @@ from models.social_models import (
     DiscussionBookmark,
     DiscussionBlock,
     DiscussionFollow,
+    DiscussionImage,
     DiscussionPost,
     DiscussionReaction,
     DiscussionReply,
@@ -44,6 +50,10 @@ BLOCK_LIMIT = 10
 POST_LIMIT = 5
 ENGAGEMENT_LIMIT = 30
 LINK_SUGGEST_LIMIT = 20
+IMAGE_MAX_INPUT_BYTES = 8 * 1024 * 1024
+IMAGE_MAX_STORED_BYTES = 5 * 1024 * 1024
+IMAGE_MAX_PIXELS = 25_000_000
+IMAGE_MAX_EDGE = 4096
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TIKTOK_ID = re.compile(r"^[0-9]{10,25}$")
 FACEBOOK_ID = re.compile(r"^[A-Za-z0-9_-]{5,100}$")
@@ -85,6 +95,14 @@ class DiscussionCreate(BaseModel):
         return value
 
 
+class ImageDiscussionCreate(BaseModel):
+    body: str = Field(default="", max_length=10000)
+    issue_slug: str = Field(min_length=1, max_length=100)
+    alt_text: str = Field(default="", max_length=500)
+    content_type: Literal["image/jpeg", "image/png", "image/webp"]
+    image_base64: str = Field(min_length=1, max_length=12_000_000)
+
+
 class LinkSuggestionRequest(BaseModel):
     video_url: str = Field(min_length=1, max_length=1000)
 
@@ -122,6 +140,13 @@ class DiscussionVideoLinkItem(BaseModel):
     canonical_url: str
 
 
+class DiscussionImageItem(BaseModel):
+    url: str
+    alt_text: Optional[str]
+    width: int
+    height: int
+
+
 class DiscussionCreatedResponse(BaseModel):
     id: int
     moderation_status: Literal["pending", "published"]
@@ -151,6 +176,7 @@ class DiscussionPostItem(BaseModel):
     updated_at: str
     attachments: list[DiscussionAttachmentItem]
     video_link: Optional[DiscussionVideoLinkItem]
+    image: Optional[DiscussionImageItem]
     reactions: dict[str, int]
     viewer_reactions: list[Literal["like", "insightful", "disagree"]]
     viewer_bookmarked: bool
@@ -272,6 +298,12 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "provider_video_id": row.video_link.provider_video_id,
             "canonical_url": row.video_link.canonical_url,
         } if row.video_link else None),
+        "image": ({
+            "url": f"/discussions/images/{row.image.public_id}",
+            "alt_text": row.image.alt_text,
+            "width": row.image.width,
+            "height": row.image.height,
+        } if row.image else None),
         **_engagement(row, db, user),
     }
 
@@ -326,6 +358,7 @@ def _base_query(db: Session):
         joinedload(DiscussionPost.author),
         selectinload(DiscussionPost.attachments).joinedload(DiscussionAttachment.source),
         joinedload(DiscussionPost.video_link),
+        joinedload(DiscussionPost.image),
     ).filter(DiscussionPost.moderation_status == "published")
 
 
@@ -400,6 +433,93 @@ def create_discussion(
     db.commit()
     db.refresh(post)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
+
+
+def _sanitize_image(raw: bytes) -> tuple[bytes, int, int]:
+    """Decode and re-encode an upload so untrusted metadata is never served."""
+    try:
+        with Image.open(BytesIO(raw)) as candidate:
+            candidate.verify()
+        with Image.open(BytesIO(raw)) as candidate:
+            if candidate.width * candidate.height > IMAGE_MAX_PIXELS:
+                raise HTTPException(status_code=413, detail="Image dimensions are too large")
+            image = ImageOps.exif_transpose(candidate)
+            if image.mode not in {"RGB", "RGBA"}:
+                image = image.convert("RGBA" if "transparency" in image.info else "RGB")
+            image.thumbnail((IMAGE_MAX_EDGE, IMAGE_MAX_EDGE))
+            width, height = image.size
+            output = BytesIO()
+            image.save(output, format="WEBP", quality=85, method=6)
+    except HTTPException:
+        raise
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Upload a valid JPEG, PNG, or WebP image") from exc
+    cleaned = output.getvalue()
+    if not cleaned or len(cleaned) > IMAGE_MAX_STORED_BYTES:
+        raise HTTPException(status_code=413, detail="Image is too large after processing")
+    return cleaned, width, height
+
+
+@router.post("/images", status_code=status.HTTP_201_CREATED, response_model=DiscussionCreatedResponse)
+def create_image_discussion(
+    body: ImageDiscussionCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:create-image", POST_LIMIT, db)
+    clean_body = body.body.strip()
+    clean_alt = body.alt_text.strip()
+    issue_record = db.get(Issue, body.issue_slug)
+    if issue_record is None:
+        raise HTTPException(status_code=422, detail="Choose a reviewed WTP issue")
+    try:
+        raw = base64.b64decode(body.image_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Image upload is not valid base64") from exc
+    if len(raw) > IMAGE_MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 8 MB upload limit")
+    cleaned, width, height = _sanitize_image(raw)
+    post = DiscussionPost(
+        author_id=user.id,
+        author_label=user.display_name or "Community member",
+        body=clean_body or "Shared an image.",
+        moderation_status="published",
+    )
+    post.attachments.append(DiscussionAttachment(
+        attachment_type="issue", issue_slug=body.issue_slug, label=issue_record.title
+    ))
+    post.image = DiscussionImage(
+        public_id=str(uuid4()),
+        content_type="image/webp",
+        image_data=cleaned,
+        size_bytes=len(cleaned),
+        width=width,
+        height=height,
+        alt_text=clean_alt or None,
+    )
+    db.add(post)
+    db.commit()
+    db.refresh(post)
+    return {"id": post.id, "moderation_status": "published", "message": "Posted"}
+
+
+@router.get("/images/{image_id}")
+def get_discussion_image(image_id: str, db: Session = Depends(get_db)):
+    row = db.query(DiscussionImage).join(DiscussionPost).filter(
+        DiscussionImage.public_id == image_id,
+        DiscussionPost.moderation_status == "published",
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(
+        content=row.image_data,
+        media_type="image/webp",
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("", response_model=DiscussionFeedResponse)
@@ -790,3 +910,4 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+

@@ -31,6 +31,11 @@ on:
           - "2024"
           - "2022"
           - "2020"
+      entity_id:
+        description: Optional tracked entity ID for a bounded recovery run
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: sync-sector-donations-production
@@ -62,18 +67,29 @@ jobs:
 
       - name: Import FEC donations
         shell: bash
+        env:
+          RECOVERY_ENTITY_ID: ${{ inputs.entity_id }}
         run: |
           set -euo pipefail
+          entity_id_b64="$(printf '%s' "$RECOVERY_ENTITY_ID" | base64 -w0)"
           ssh \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=120 \
             -o TCPKeepAlive=yes \
             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            'bash -s' -- "${{ matrix.sector }}" "${{ inputs.cycle }}" <<'REMOTE'
+            'bash -s' -- "${{ matrix.sector }}" "${{ inputs.cycle }}" "$entity_id_b64" <<'REMOTE'
           set -Eeuo pipefail
           sector="$1"
           requested_cycle="$2"
+          entity_id="$(printf '%s' "${3:-}" | base64 --decode)"
           api_container="wtp-api"
+
+          case "$entity_id" in
+            *[!A-Za-z0-9._-]*)
+              echo "Invalid entity_id format" >&2
+              exit 2
+              ;;
+          esac
 
           docker inspect "$api_container" >/dev/null
           docker exec "$api_container" python -c '
@@ -96,31 +112,37 @@ jobs:
               DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
               FEC_REQUEST_DELAY_SECONDS=3.75
               export DATABASE_URL FEC_REQUEST_DELAY_SECONDS
+              if [ -n "$3" ]; then
+                exec python -m jobs.sync_donations \
+                  --sector "$1" --cycle "$2" --entity-id "$3"
+              fi
               exec python -m jobs.sync_donations --sector "$1" --cycle "$2"
-            ' sh "$sector" "$cycle"
+            ' sh "$sector" "$cycle" "$entity_id"
             echo "::endgroup::"
           done
 
-          docker exec -i "$api_container" python - "$sector" <<'PY'
+          docker exec -i "$api_container" python - "$sector" "$entity_id" <<'PY'
           import json
           import sys
           from models.database import CompanyDonation, SessionLocal
 
           sector = sys.argv[1]
+          entity_id = sys.argv[2] or None
           db = SessionLocal()
           try:
-              total = db.query(CompanyDonation).filter(
+              query = db.query(CompanyDonation).filter(
                   CompanyDonation.entity_type == sector
-              ).count()
-              matched = db.query(CompanyDonation).filter(
-                  CompanyDonation.entity_type == sector,
-                  CompanyDonation.person_id.isnot(None),
-              ).count()
+              )
+              if entity_id:
+                  query = query.filter(CompanyDonation.entity_id == entity_id)
+              total = query.count()
+              matched = query.filter(CompanyDonation.person_id.isnot(None)).count()
           finally:
               db.close()
 
           print(json.dumps({
               "sector": sector,
+              "entity_id": entity_id,
               "donations": total,
               "matched_donations": matched,
           }, indent=2))
@@ -234,3 +256,5 @@ jobs:
           if not loops:
               raise SystemExit("Public API still returns zero closed loops")
           PY
+
+

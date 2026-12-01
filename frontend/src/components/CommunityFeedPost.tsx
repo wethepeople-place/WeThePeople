@@ -1,0 +1,86 @@
+import { ArrowRight, Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+
+import { setDiscussionBookmark, setDiscussionReaction, type PublicDiscussionPost } from '../api/civic';
+import { getApiBaseUrl } from '../api/client';
+import { useAuth } from '../contexts/AuthContext';
+import ShareButton from './ShareButton';
+
+type Props = { item: PublicDiscussionPost; onChange: (next: PublicDiscussionPost) => void; onComments: () => void };
+
+function postedDate(value: string) {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
+}
+
+export default function CommunityFeedPost({ item, onChange, onComments }: Props) {
+  const { isAuthenticated } = useAuth();
+  const [busy, setBusy] = useState('');
+  const [expanded, setExpanded] = useState(false);
+  const issue = item.attachments.find((attachment) => attachment.type === 'issue');
+  const bill = item.attachments.find((attachment) => attachment.type === 'bill');
+  const liked = item.viewer_reactions?.includes('like');
+  const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
+  const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
+  const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
+
+  const toggleLike = async () => {
+    if (!isAuthenticated) { requireLogin(); return; }
+    setBusy('like');
+    try {
+      const result = await setDiscussionReaction(item.id, 'like', !liked);
+      onChange({ ...item, reactions: result.reactions, viewer_reactions: result.enabled ? [...item.viewer_reactions.filter((value) => value !== 'like'), 'like'] : item.viewer_reactions.filter((value) => value !== 'like') });
+    } finally { setBusy(''); }
+  };
+  const toggleSave = async () => {
+    if (!isAuthenticated) { requireLogin(); return; }
+    setBusy('save');
+    try { const result = await setDiscussionBookmark(item.id, !item.viewer_bookmarked); onChange({ ...item, viewer_bookmarked: result.bookmarked }); }
+    finally { setBusy(''); }
+  };
+
+  const action = bill
+    ? { to: `/politics/bill/${bill.reference_id}`, label: `Act on ${bill.label || bill.reference_id.toUpperCase()}` }
+    : issue
+      ? { to: `/issues/${issue.reference_id}#legislation`, label: `View ${issue.label || issue.reference_id} agenda` }
+      : null;
+
+  return <>
+    <article data-feed-post-id={item.id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+      <div className="p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          {issue ? <Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issue.label || issue.reference_id}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : <span />}
+        </div>
+
+        <div className="mt-2 flex items-center gap-3">
+          <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A]">{item.author.display_name.slice(0, 1).toUpperCase()}</div>
+          <div className="min-w-0"><p className="truncate text-sm font-bold">{item.author.display_name}</p><p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
+        </div>
+
+        {item.body && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{item.body}</p>}
+
+        {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
+          <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
+          <button type="button" onClick={() => setExpanded(true)} className="absolute bottom-2 right-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#263042] bg-[#161C28]/95 px-3 text-xs font-bold text-[#F1F5F9] shadow-lg outline-none hover:bg-[#242D3F] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Expand className="h-4 w-4" />Expand</button>
+        </figure>}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
+          {action ? <Link to={action.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{action.label}</Link> : <span />}
+          <div className="ml-auto flex items-center gap-1" aria-label="Post actions">
+            <button type="button" disabled={busy === 'like'} onClick={() => void toggleLike()} aria-label={`${liked ? 'Unlike' : 'Like'} post`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Heart className={`h-4 w-4 ${liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.reactions?.like || 0}</button>
+            <button type="button" onClick={onComments} aria-label={`Comments, ${item.reply_count}`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><MessageCircle className="h-4 w-4" />{item.reply_count}</button>
+            <button type="button" disabled={busy === 'save'} onClick={() => void toggleSave()} aria-label={item.viewer_bookmarked ? 'Remove saved post' : 'Save post'} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Bookmark className={`h-4 w-4 ${item.viewer_bookmarked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
+            <ShareButton quiet ariaLabel="Share this post" url={shareUrl} title={item.body.slice(0, 80) || 'Community post'} text={item.body} />
+          </div>
+        </div>
+      </div>
+    </article>
+
+    {expanded && imageUrl && <div role="dialog" aria-modal="true" aria-label="Expanded post image" className="fixed inset-0 z-[110] grid place-items-center bg-black/90 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpanded(false); }}>
+      <button type="button" onClick={() => setExpanded(false)} aria-label="Close expanded image" className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full bg-[#161C28] text-white outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><X className="h-5 w-5" /></button>
+      <img src={imageUrl} alt={item.image?.alt_text || ''} className="max-h-[90dvh] max-w-[94vw] object-contain" />
+    </div>}
+  </>;
+}
+

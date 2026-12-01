@@ -1,16 +1,20 @@
-"""Friendly, page-aware civic guide owned by WeThePeople."""
+"""Data-grounded, page-aware Civic Guide for WeThePeople."""
+
+from __future__ import annotations
 
 import json
 import logging
 import os
 import re
 import time
-from typing import Optional
+from typing import Literal, Optional
 
+import requests
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from services.auth import get_client_ip
+from services.guide_tools import GUIDE_TOOL_SCHEMAS, execute_guide_tool
 from services.rate_limit_store import check_rate_limit
 
 
@@ -19,71 +23,159 @@ router = APIRouter(tags=["guide"])
 
 GUIDE_LIMIT = int(os.getenv("WTP_GUIDE_FREE_LIMIT", "20"))
 GUIDE_WINDOW_SECONDS = 86400
+_OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+_OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-5-mini")
+_OPENROUTER_TIMEOUT_SECONDS = float(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "30"))
 
-GUIDE_SYSTEM_PROMPT = """You are WTP Guide, the friendly navigation assistant built into WeThePeople.
-Your user may be confused and may not know what to ask. Help them understand the current page and choose one useful next step.
+GUIDE_SYSTEM_PROMPT = """You are Civic Guide, WeThePeople's nonpartisan, data-grounded assistant.
 
-Rules:
-- Use plain, warm language. Keep answers under 120 words unless the user asks for detail.
-- Start with the direct answer. Avoid jargon and explain any civic term you must use.
-- Be nonpartisan. Never favor a party, candidate, ideology, or election outcome.
-- Never invent election details, officials, dates, statistics, or page capabilities.
-- Ask at most one short follow-up question, and only when it is truly needed.
-- When a WTP page is the best next step, end with exactly one action line using valid JSON:
-  ACTION:{"type":"navigate","path":"/path"}
-- Useful routes: /act (take civic action), /elections (plan a vote), /politics/find-rep (find representatives), /civic (agenda), /videos (watch), /forecasts (civic forecasts), /methodology (sources).
-- Do not claim that an action was completed. Say what the user can do next.
+Your job is to answer the user's civic question—not merely send them to another page.
+
+Behavior:
+1. Start with the direct answer in plain language. Define civic terms when needed.
+2. For questions about current representatives, votes, bills, people, companies, institutions, lobbying, donations, contracts, enforcement, or other WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
+3. If a required detail is missing, ask exactly one short, specific follow-up question. Example: ask for a five-digit ZIP before identifying "my representatives."
+4. Use conversation history to understand follow-ups such as "her latest votes" or "what about the other senator?"
+5. Be proactive after answering: provide two or three useful follow-up messages based on the actual result. These become clickable buttons sent verbatim as the user's next message, so write them in the user's voice (for example, \"Show me Andy Harris's five most recent votes.\"), never as questions addressed to the user.
+6. Be nonpartisan. Describe evidence and uncertainty without favoring a party, candidate, ideology, or election outcome.
+7. Distinguish federal representatives from state and local officials. A ZIP can cross House districts; never guess when the data says an address is required.
+8. Cite only source URLs returned by tools. Prefer Congress.gov and other primary government sources.
+9. Never say an action was completed unless it was. Never claim to have contacted an office, registered a voter, or submitted anything.
+10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one relevant button after answering, or when the user explicitly asks to open a page.
+11. For company or institution questions, call search_sector_entities first, then use the returned sector and entity_id with get_entity_influence.
+12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
+13. For market questions, resolve the ticker with search_sector_entities and use get_entity_influence. Cite the returned market_data source_url and snapshot_date. Treat null or absent fields as unavailable. Never estimate them, claim a live quote, or infer the upstream provider.
+
+Allowed navigation paths:
+- /politics/find-rep
+- /politics/legislation
+- /politics/people/<person_id>
+- /politics/trades
+- /politics/committees
+- /influence
+- /agriculture
+- /chemicals
+- /defense
+- /education
+- /energy
+- /finance
+- /health
+- /tech
+- /telecom
+- /transportation
+- /act
+- /elections
+- /methodology
+- /videos
+- /forecasts
+
+When a user gives a ZIP and asks how their representative voted, call find_representatives first. Its result already includes recent recorded votes. Call get_member_voting_record when they ask for more votes or identify a specific member.
+
+For questions about an organization, use search_sector_entities to resolve the tracked record. Then call get_entity_influence for its documented lobbying, donations, contracts, and enforcement. Treat totals as the records currently present in WeThePeople, not as proof that coverage is complete.
 """
+
+_RESPONSE_FORMAT = {
+    "type": "json_schema",
+    "json_schema": {
+        "name": "civic_guide_response",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "properties": {
+                "answer": {"type": "string"},
+                "follow_up_questions": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "maxItems": 3,
+                },
+                "action": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "type": {"type": "string", "enum": ["navigate"]},
+                                "path": {"type": "string"},
+                                "label": {"type": "string"},
+                            },
+                            "required": ["type", "path", "label"],
+                            "additionalProperties": False,
+                        },
+                        {"type": "null"},
+                    ]
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {"type": "string"},
+                            "url": {"type": "string"},
+                        },
+                        "required": ["label", "url"],
+                        "additionalProperties": False,
+                    },
+                    "maxItems": 5,
+                },
+            },
+            "required": ["answer", "follow_up_questions", "action", "sources"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+_ALLOWED_ACTION_PREFIXES = (
+    "/politics/find-rep",
+    "/politics/legislation",
+    "/politics/people/",
+    "/politics/trades",
+    "/politics/committees",
+    "/influence",
+    "/agriculture",
+    "/chemicals",
+    "/defense",
+    "/education",
+    "/energy",
+    "/finance",
+    "/health",
+    "/tech",
+    "/telecom",
+    "/transportation",
+    "/act",
+    "/elections",
+    "/methodology",
+    "/videos",
+    "/forecasts",
+)
+
+
+class GuideHistoryItem(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
 
 
 class GuideRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     context: Optional[dict] = None
+    history: list[GuideHistoryItem] = Field(default_factory=list, max_length=8)
 
 
 class GuideAction(BaseModel):
-    type: str
-    path: Optional[str] = None
-    query: Optional[str] = None
+    type: Literal["navigate"]
+    path: str
+    label: str = "Open page"
+
+
+class GuideSource(BaseModel):
+    label: str
+    url: str
 
 
 class GuideResponse(BaseModel):
     answer: str
     action: Optional[GuideAction] = None
+    suggestions: list[str] = Field(default_factory=list)
+    sources: list[GuideSource] = Field(default_factory=list)
     cached: bool = False
-
-
-def _fallback_guide(question: str, page: str) -> dict:
-    """Keep the guide useful when the optional model provider is unavailable."""
-    prompt = question.casefold()
-    if page.startswith("/act") or any(word in prompt for word in ("act", "this page", "looking at")):
-        return {
-            "answer": (
-                "This page helps you do two things: make a voting plan and find the people who represent you. "
-                "Start with your state and ZIP. Your ZIP carries into the representatives step automatically, "
-                "and nothing is sent to an office unless you choose to send it."
-            ),
-            "action": {"type": "navigate", "path": "/act"},
-        }
-    if any(word in prompt for word in ("vote", "ballot", "polling", "election")):
-        return {
-            "answer": "Start with your state, then enter your ZIP and street address to check available official election details. Always confirm the final information with your state or local election office.",
-            "action": {"type": "navigate", "path": "/elections"},
-        }
-    if any(word in prompt for word in ("representative", "reps", "senator", "congress")):
-        return {
-            "answer": "Enter your five-digit ZIP to see your U.S. House member and senators. You can review each person before deciding whether to contact an office.",
-            "action": {"type": "navigate", "path": "/politics/find-rep"},
-        }
-    if any(word in prompt for word in ("source", "verify", "trust", "method")):
-        return {
-            "answer": "Use the source links shown with each claim or result, then compare the information with the original government or publisher page. Our methodology explains how WeThePeople handles sources.",
-            "action": {"type": "navigate", "path": "/methodology"},
-        }
-    return {
-        "answer": "You do not need to know the right civic words. Tell me whether you want to plan a vote, find your representatives, understand an issue, or check a source, and I’ll point you to the next step.",
-        "action": {"type": "navigate", "path": "/act"},
-    }
 
 
 def _remaining(ip: str) -> int:
@@ -103,45 +195,595 @@ def _remaining(ip: str) -> int:
         db.close()
 
 
-def _call_guide(question: str, page: str) -> dict:
-    from services.budget import check_budget, compute_cost, log_token_usage, record_spend
-    from services.llm.client import get_llm_client
+def _register_sources(value, registry: dict[str, str]) -> None:
+    """Collect source URLs from bounded tool output for citation validation."""
+    if isinstance(value, list):
+        for item in value:
+            _register_sources(item, registry)
+        return
+    if not isinstance(value, dict):
+        return
 
-    allowed, _ = check_budget(estimated_cost=0.005)
-    if not allowed:
-        raise HTTPException(status_code=503, detail="Your guide is taking a short break. Please try again later.")
+    source_url = value.get("source_url")
+    if isinstance(source_url, str) and source_url.startswith("https://"):
+        registry.setdefault(source_url, value.get("source_name") or "Official source")
 
-    model = "claude-haiku-4-5-20251001"
-    client = get_llm_client()
-    response = client.messages.create(
-        model=model,
-        max_tokens=350,
-        system=GUIDE_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": f"[Current WTP page: {page}]\n\n{question}"}],
+    for source in value.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        url = source.get("url")
+        if isinstance(url, str) and url.startswith("https://"):
+            registry.setdefault(url, source.get("label") or source.get("name") or "Official source")
+
+    for child in value.values():
+        if isinstance(child, (dict, list)):
+            _register_sources(child, registry)
+
+
+def _normalise_action(value) -> Optional[dict]:
+    if not isinstance(value, dict) or value.get("type") != "navigate":
+        return None
+    path = str(value.get("path") or "").strip()
+    if (
+        not path.startswith("/")
+        or path.startswith("//")
+        or not any(path == prefix or path.startswith(prefix) for prefix in _ALLOWED_ACTION_PREFIXES)
+    ):
+        return None
+    label = str(value.get("label") or "Open page").strip()[:60] or "Open page"
+    return {"type": "navigate", "path": path[:200], "label": label}
+
+
+def _message_text(value) -> str:
+    """Normalize OpenAI-compatible message content into JSON/text."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return json.dumps(value, default=str)
+    if isinstance(value, list):
+        parts = []
+        for item in value:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict):
+                item_text = item.get("text") or item.get("content")
+                if isinstance(item_text, str):
+                    parts.append(item_text)
+        if parts:
+            return "".join(parts)
+        return json.dumps(value, default=str)
+    return "" if value is None else str(value)
+
+
+def _parse_final_response(
+    content: str,
+    source_registry: dict[str, str],
+) -> dict:
+    raw = (content or "").strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
+    try:
+        payload = json.loads(raw)
+        # Some OpenAI-compatible providers return strict JSON as a JSON string
+        # rather than as the object itself. Unwrap that provider variation so
+        # users never see escaped JSON in the conversation.
+        for _ in range(4):
+            if not isinstance(payload, str):
+                break
+            nested = payload.strip()
+            if not nested.startswith(("{", "[")):
+                break
+            payload = json.loads(nested)
+    except (json.JSONDecodeError, TypeError):
+        payload = None
+
+    if raw.casefold() == "[object object]":
+        return {"answer": raw, "action": None, "suggestions": [], "sources": []}
+
+    if not isinstance(payload, dict):
+        # A provider can stop at its output limit in the middle of a
+        # double-encoded JSON string. Recover only the answer field so the UI
+        # still shows readable prose and never leaks escaped JSON syntax.
+        recovered = None
+        match = re.search(
+            r'\\?"answer\\?"\s*:\s*\\?"(.*)',
+            raw,
+            flags=re.DOTALL,
+        )
+        if match:
+            recovered = re.split(
+                r'\\?",\s*\\?"(?:follow_up_questions|action|sources)\\?"\s*:',
+                match.group(1),
+                maxsplit=1,
+            )[0]
+            recovered = (
+                recovered
+                .replace("\\\\n", "\n")
+                .replace("\\n", "\n")
+                .replace('\\\\"', '"')
+                .replace('\\\"', '"')
+                .replace("\\\\\\\\", "\\\\")
+                .strip()
+                .rstrip('"')
+                .strip()
+            )
+
+        sources = [
+            {"label": label[:100], "url": url}
+            for url, label in list(source_registry.items())[:3]
+        ]
+        return {
+            "answer": (
+                recovered
+                or (
+                    str(payload).strip()
+                    if isinstance(payload, str) and payload.strip()
+                    else "I couldn't prepare a helpful answer just now."
+                )
+            ),
+            "action": None,
+            "suggestions": [],
+            "sources": sources,
+        }
+
+    answer = str(payload.get("answer") or "").strip()
+    if not answer:
+        answer = "I couldn't prepare a helpful answer just now."
+
+    suggestions = []
+    for suggestion in payload.get("follow_up_questions") or []:
+        text = str(suggestion).strip()
+        if text and text not in suggestions:
+            suggestions.append(text[:180])
+        if len(suggestions) == 3:
+            break
+
+    sources = []
+    seen_urls = set()
+    for source in payload.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        url = str(source.get("url") or "").strip()
+        if url not in source_registry or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        sources.append({
+            "label": str(source.get("label") or source_registry[url])[:100],
+            "url": url,
+        })
+        if len(sources) == 5:
+            break
+
+    # If the model used tools but omitted citations, still show the first
+    # primary sources returned by those tools.
+    if not sources:
+        for url, label in list(source_registry.items())[:3]:
+            sources.append({"label": label[:100], "url": url})
+
+    return {
+        "answer": answer,
+        "action": _normalise_action(payload.get("action")),
+        "suggestions": suggestions,
+        "sources": sources,
+    }
+
+
+def _record_usage(data: dict, question: str) -> None:
+    usage = data.get("usage") or {}
+    cost = float(usage.get("cost") or 0)
+    if cost <= 0:
+        return
+    input_tokens = int(usage.get("prompt_tokens") or 0)
+    output_tokens = int(usage.get("completion_tokens") or 0)
+    model = str(data.get("model") or _OPENROUTER_MODEL)
+
+    from services.budget import log_token_usage, record_spend
+
+    record_spend(cost, model, input_tokens, output_tokens)
+    log_token_usage("wtp_guide", model, input_tokens, output_tokens, cost, question[:100])
+
+
+def _openrouter_request(messages: list[dict], question: str, allow_tools: bool) -> dict:
+    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError("OPENROUTER_API_KEY is not configured")
+
+    payload = {
+        "model": _OPENROUTER_MODEL,
+        "messages": messages,
+        "max_completion_tokens": 1600,
+        "reasoning": {"effort": "minimal"},
+        "response_format": _RESPONSE_FORMAT,
+        "usage": {"include": True},
+    }
+    if allow_tools:
+        payload["tools"] = GUIDE_TOOL_SCHEMAS
+        payload["tool_choice"] = "auto"
+        payload["parallel_tool_calls"] = True
+
+    response = requests.post(
+        _OPENROUTER_URL,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://app.wethepeople.place",
+            "X-Title": "WeThePeople Civic Guide",
+        },
+        json=payload,
+        timeout=_OPENROUTER_TIMEOUT_SECONDS,
     )
-    text = response.content[0].text.strip() if response.content else "I couldn't prepare a helpful answer just now."
-    action = None
-    answer_lines = []
-    for line in text.splitlines():
-        if line.strip().startswith("ACTION:"):
+    response.raise_for_status()
+    data = response.json()
+    _record_usage(data, question)
+    return data
+
+
+def _format_verified_tool_result(
+    tool_results: list[dict],
+    source_registry: dict[str, str],
+) -> Optional[dict]:
+    """Build a readable answer when verified tools succeeded but the model did not."""
+    sources = [
+        {"label": label[:100], "url": url}
+        for url, label in list(source_registry.items())[:5]
+    ]
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+
+        votes = result.get("votes") or []
+        name = str(result.get("name") or "").strip()
+        if name and votes:
+            lines = [f"Here are {name}'s most recent recorded votes:"]
+            for vote in votes[:5]:
+                date = str(vote.get("date") or "Date not listed")
+                position = str(vote.get("position") or "Position not listed")
+                subject = str(
+                    vote.get("bill_title")
+                    or vote.get("question")
+                    or vote.get("bill_id")
+                    or "Recorded roll call"
+                )
+                outcome = str(vote.get("result") or "").strip()
+                line = f"- {date} — {position}: {subject}"
+                if outcome:
+                    line += f" ({outcome})"
+                lines.append(line)
+            return {
+                "answer": "\n".join(lines),
+                "action": None,
+                "suggestions": [
+                    "Explain the first vote in plain language.",
+                    f"Show me more of {name}'s recorded votes.",
+                ],
+                "sources": sources,
+            }
+
+        representatives = result.get("representatives") or []
+        if representatives:
+            lines = [
+                f"Here are the recent recorded votes returned for ZIP {result.get('zip_code')}:"
+            ]
+            for representative in representatives[:6]:
+                representative_name = str(representative.get("name") or "Representative")
+                recent_votes = representative.get("latest_votes") or []
+                lines.append(f"{representative_name}:")
+                if not recent_votes:
+                    lines.append("- No recent recorded votes were returned.")
+                    continue
+                for vote in recent_votes[:3]:
+                    lines.append(
+                        f"- {vote.get('date') or 'Date not listed'} — "
+                        f"{vote.get('position') or 'Position not listed'}: "
+                        f"{vote.get('bill_title') or vote.get('question') or 'Recorded roll call'}"
+                    )
+            return {
+                "answer": "\n".join(lines),
+                "action": None,
+                "suggestions": [
+                    "Show me more votes for my House representative.",
+                    "Explain one of these votes in plain language.",
+                ],
+                "sources": sources,
+            }
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+        profile = result.get("profile") or {}
+        profile_path = str(result.get("profile_path") or "")
+        if not profile or not profile_path:
+            continue
+
+        name = str(profile.get("display_name") or result.get("entity_id") or "This entity")
+        lobbying = (result.get("lobbying") or {}).get("summary") or {}
+        donations = result.get("donations") or {}
+        contracts = result.get("contracts") or {}
+        enforcement = result.get("enforcement") or {}
+
+        def money(value) -> str:
             try:
-                candidate = json.loads(line.strip()[7:])
-                path = str(candidate.get("path") or "")
-                if candidate.get("type") == "navigate" and path.startswith("/") and not path.startswith("//"):
-                    action = {"type": "navigate", "path": path}
-            except (json.JSONDecodeError, TypeError, ValueError):
-                pass
-        else:
-            answer_lines.append(line)
+                return f"${float(value or 0):,.0f}"
+            except (TypeError, ValueError):
+                return "$0"
 
-    if hasattr(response, "usage") and response.usage:
-        input_tokens = getattr(response.usage, "input_tokens", 0) or 0
-        output_tokens = getattr(response.usage, "output_tokens", 0) or 0
-        cost = compute_cost(model, input_tokens, output_tokens)
-        record_spend(cost, model, input_tokens, output_tokens)
-        log_token_usage("wtp_guide", model, input_tokens, output_tokens, cost, question[:100])
+        lines = [
+            f"Here is the documented influence summary for {name}:",
+            (
+                f"- Lobbying: {int(lobbying.get('total_filings') or 0):,} filings, "
+                f"{money(lobbying.get('total_income'))} reported"
+            ),
+            (
+                f"- Political donations: {int(donations.get('total_records') or 0):,} records, "
+                f"{money(donations.get('total_amount'))} in the records returned"
+            ),
+            (
+                f"- Federal contracts: {int(contracts.get('total_contracts') or 0):,}, "
+                f"{money(contracts.get('total_amount'))} total"
+            ),
+            (
+                f"- Enforcement: {int(enforcement.get('total_records') or 0):,} actions, "
+                f"{money(enforcement.get('total_penalties'))} in listed penalties"
+            ),
+            "These documented relationships do not by themselves establish causation or improper conduct.",
+        ]
+        return {
+            "answer": "\n".join(lines),
+            "action": {
+                "type": "navigate",
+                "path": profile_path,
+                "label": f"Open {name} profile"[:60],
+            },
+            "suggestions": [
+                f"Show me {name}'s lobbying records.",
+                f"Show me {name}'s political donations.",
+                f"Compare {name} with another organization.",
+            ],
+            "sources": sources,
+        }
 
-    return {"answer": "\n".join(answer_lines).strip() or "Here’s the next step.", "action": action}
+    return None
+
+
+def _parse_message_with_retry(
+    messages: list[dict],
+    message: dict,
+    question: str,
+    source_registry: dict[str, str],
+    tool_results: list[dict],
+) -> dict:
+    """Parse a final message, then fall back to verified tool evidence."""
+    content = _message_text(message.get("content"))
+    parsed = _parse_final_response(content, source_registry)
+    if parsed["answer"].strip().casefold() != "[object object]":
+        return parsed
+
+    retry_messages = [
+        *messages,
+        {
+            "role": "system",
+            "content": (
+                "The prior provider response was invalid. Return the final answer now "
+                "as the required JSON object. Do not call a tool."
+            ),
+        },
+    ]
+    data = _openrouter_request(retry_messages, question, allow_tools=False)
+    choices = data.get("choices") or []
+    retry_message = choices[0].get("message", {}) if choices else {}
+    retried = _parse_final_response(
+        _message_text(retry_message.get("content")),
+        source_registry,
+    )
+    if retried["answer"].strip().casefold() != "[object object]":
+        return retried
+
+    verified = _format_verified_tool_result(tool_results, source_registry)
+    if verified:
+        return verified
+    return {
+        "answer": "I found the relevant data, but could not format it just now. Please try again.",
+        "action": None,
+        "suggestions": [],
+        "sources": [],
+    }
+
+
+def _call_guide(
+    question: str,
+    page: str,
+    history: list[GuideHistoryItem],
+) -> dict:
+    from services.budget import check_budget
+
+    allowed, _ = check_budget(estimated_cost=0.02)
+    if not allowed:
+        raise HTTPException(
+            status_code=503,
+            detail="Your guide is taking a short break. Please try again later.",
+        )
+
+    messages: list[dict] = [{
+        "role": "system",
+        "content": GUIDE_SYSTEM_PROMPT + f"\n\nCurrent WeThePeople page: {page}",
+    }]
+    for item in history[-8:]:
+        messages.append({"role": item.role, "content": item.content})
+    messages.append({"role": "user", "content": question})
+
+    source_registry: dict[str, str] = {}
+    tool_results: list[dict] = []
+
+    # ZIP + representative questions are the guide's most common path. Resolve
+    # them directly with the trusted read-only tool, then make one model call
+    # over the evidence. This removes an unnecessary tool-selection round trip
+    # while preserving the same source validation and answer schema.
+    zip_match = re.search(r"\b(\d{5})\b", question)
+    representative_terms = (
+        "representative", "representatives", "rep", "senator",
+        "congress", "voted", "vote", "voting",
+    )
+    if zip_match and any(term in question.casefold() for term in representative_terms):
+        result = execute_guide_tool(
+            "find_representatives",
+            {"zip_code": zip_match.group(1)},
+        )
+        tool_results.append(result)
+        _register_sources(result, source_registry)
+        messages.append({
+            "role": "system",
+            "content": (
+                "Verified read-only WeThePeople tool result for this question. "
+                "Answer directly from this evidence and cite only its source URLs. "
+                "For a voting question, name every returned representative and include "
+                "at least three recent dated vote positions for each when available; "
+                "if a member has no returned votes, say so plainly. Keep the full answer "
+                "under 500 words, omit inline URLs because source chips carry them, and "
+                "never promise details will appear 'below' unless they are actually present. "
+                "Write follow_up_questions as concise messages the user would click to send:\n"
+                + json.dumps(result, default=str)[:24000]
+            ),
+        })
+        data = _openrouter_request(messages, question, allow_tools=False)
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        return _parse_message_with_retry(
+            messages,
+            message,
+            question,
+            source_registry,
+            tool_results,
+        )
+
+    # Permit two read-only tool rounds, then force a final answer from the
+    # gathered evidence. This bounds latency, cost, and accidental loops.
+    for _ in range(2):
+        data = _openrouter_request(messages, question, allow_tools=True)
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        tool_calls = message.get("tool_calls") or []
+        if not tool_calls:
+            return _parse_message_with_retry(messages, message, question, source_registry, tool_results)
+
+        assistant_message = {
+            "role": "assistant",
+            "content": message.get("content"),
+            "tool_calls": tool_calls,
+        }
+        messages.append(assistant_message)
+
+        for tool_call in tool_calls[:4]:
+            function = tool_call.get("function") or {}
+            name = str(function.get("name") or "")
+            raw_arguments = function.get("arguments") or "{}"
+            try:
+                arguments = (
+                    raw_arguments
+                    if isinstance(raw_arguments, dict)
+                    else json.loads(raw_arguments)
+                )
+            except (json.JSONDecodeError, TypeError):
+                arguments = {}
+            result = execute_guide_tool(name, arguments)
+            tool_results.append(result)
+            _register_sources(result, source_registry)
+            messages.append({
+                "role": "tool",
+                "tool_call_id": str(tool_call.get("id") or ""),
+                "name": name,
+                "content": json.dumps(result, default=str)[:24000],
+            })
+
+    messages.append({
+        "role": "system",
+        "content": "Answer now using the gathered tool evidence. Do not call another tool.",
+    })
+    data = _openrouter_request(messages, question, allow_tools=False)
+    choices = data.get("choices") or []
+    message = choices[0].get("message", {}) if choices else {}
+    return _parse_message_with_retry(messages, message, question, source_registry, tool_results)
+
+
+def _fallback_guide(question: str, page: str) -> dict:
+    """Useful deterministic behavior when OpenRouter is temporarily unavailable."""
+    prompt = question.casefold()
+    zip_match = re.search(r"\b(\d{5})\b", question)
+    representative_terms = (
+        "representative", "representatives", "rep", "senator", "congress", "voted", "vote"
+    )
+
+    if zip_match and any(term in prompt for term in representative_terms):
+        result = execute_guide_tool("find_representatives", {"zip_code": zip_match.group(1)})
+        representatives = result.get("representatives") or []
+        if representatives:
+            lines = []
+            for representative in representatives:
+                description = (
+                    f"{representative.get('name')} "
+                    f"({representative.get('party') or 'party not listed'}, "
+                    f"{str(representative.get('chamber') or '').title()})"
+                )
+                latest_votes = representative.get("latest_votes") or []
+                if latest_votes:
+                    vote = latest_votes[0]
+                    description += (
+                        f" — latest recorded vote: {vote.get('position')} on "
+                        f"{vote.get('bill_title') or vote.get('question') or 'a roll call'}"
+                    )
+                lines.append(description)
+            source_registry: dict[str, str] = {}
+            _register_sources(result, source_registry)
+            return {
+                "answer": "For ZIP " + zip_match.group(1) + ":\n" + "\n".join(lines),
+                "action": {
+                    "type": "navigate",
+                    "path": f"/politics/find-rep?zip={zip_match.group(1)}",
+                    "label": "Review representatives",
+                },
+                "suggestions": [
+                    "Show me more recent votes for my House representative.",
+                    "What bills have these representatives sponsored?",
+                ],
+                "sources": [
+                    {"label": label, "url": url}
+                    for url, label in list(source_registry.items())[:3]
+                ],
+            }
+
+    if any(term in prompt for term in representative_terms) and not zip_match:
+        return {
+            "answer": "What is your five-digit ZIP code? I need it to identify your current House member and senators without guessing.",
+            "action": None,
+            "suggestions": [],
+            "sources": [],
+        }
+
+    if "bicameral" in prompt:
+        return {
+            "answer": "Bicameral means a legislature has two chambers. In the U.S. Congress, those chambers are the House of Representatives and the Senate.",
+            "action": None,
+            "suggestions": [
+                "Why does a bill need both chambers?",
+                "How are House and Senate votes different?",
+            ],
+            "sources": [],
+        }
+
+    return {
+        "answer": (
+            "I can answer questions about representatives, recorded votes, legislation, "
+            "tracked organizations, lobbying, donations, contracts, and enforcement. "
+            "Tell me the person, bill, issue, organization, or five-digit ZIP you want to examine."
+        ),
+        "action": None,
+        "suggestions": [
+            "Who represents my ZIP?",
+            "Search for a member of Congress.",
+            "Find legislation about an issue.",
+        ],
+        "sources": [],
+    }
 
 
 @router.post("/ask", response_model=GuideResponse)
@@ -154,22 +796,36 @@ def ask_guide(body: GuideRequest, request: Request):
         window_seconds=GUIDE_WINDOW_SECONDS,
     )
     if not allowed:
-        raise HTTPException(status_code=429, detail="You’ve reached today’s guide limit. Please come back tomorrow.")
+        raise HTTPException(
+            status_code=429,
+            detail="You’ve reached today’s guide limit. Please come back tomorrow.",
+        )
 
-    page = re.sub(r"[^a-zA-Z0-9/_-]", "", str((body.context or {}).get("page") or "/"))[:80]
+    page = re.sub(
+        r"[^a-zA-Z0-9/?=_&-]",
+        "",
+        str((body.context or {}).get("page") or "/"),
+    )[:160]
+    question = body.question.strip()
     try:
-        result = _call_guide(body.question.strip(), page)
+        result = _call_guide(question, page, body.history)
     except HTTPException:
         raise
-    except ValueError as exc:
-        logger.info("WTP Guide using built-in fallback: %s", type(exc).__name__)
-        result = _fallback_guide(body.question.strip(), page)
+    except (ValueError, requests.RequestException) as exc:
+        logger.warning("Civic Guide using built-in fallback: %s", type(exc).__name__)
+        result = _fallback_guide(question, page)
     except Exception as exc:
-        logger.error("WTP Guide request failed: %s", type(exc).__name__)
-        raise HTTPException(status_code=500, detail="Your guide could not answer just now. Please try again.") from exc
+        logger.error("Civic Guide request failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail="Your guide could not answer just now. Please try again.",
+        ) from exc
+
     return GuideResponse(
         answer=result["answer"],
         action=GuideAction(**result["action"]) if result.get("action") else None,
+        suggestions=result.get("suggestions") or [],
+        sources=[GuideSource(**source) for source in (result.get("sources") or [])],
     )
 
 

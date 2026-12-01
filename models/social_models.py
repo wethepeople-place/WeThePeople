@@ -5,6 +5,7 @@ not contain Firebase identifiers, private messages, ranking, or media storage.
 """
 
 from sqlalchemy import (
+    LargeBinary,
     CheckConstraint,
     Column,
     DateTime,
@@ -43,6 +44,7 @@ class DiscussionPost(Base):
     replies = relationship("DiscussionReply", back_populates="post", cascade="all, delete-orphan")
     attachments = relationship("DiscussionAttachment", back_populates="post", cascade="all, delete-orphan")
     video_link = relationship("DiscussionVideoLink", back_populates="post", cascade="all, delete-orphan", uselist=False)
+    image = relationship("DiscussionImage", back_populates="post", cascade="all, delete-orphan", uselist=False)
 
 
 class DiscussionVideoLink(Base):
@@ -69,6 +71,38 @@ class DiscussionVideoLink(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     post = relationship("DiscussionPost", back_populates="video_link")
+
+
+class DiscussionImage(Base):
+    """A small, sanitized community image stored durably with its post.
+
+    This is intentionally bounded to one re-encoded WebP image per post. It
+    gives the live feed a safe first image-upload path without depending on a
+    local filesystem that disappears during a Render deploy.
+    """
+
+    __tablename__ = "discussion_images"
+    __table_args__ = (
+        UniqueConstraint("post_id", name="uq_discussion_image_post"),
+        UniqueConstraint("public_id", name="uq_discussion_image_public_id"),
+        CheckConstraint("content_type = 'image/webp'", name="ck_discussion_image_content_type"),
+        CheckConstraint("size_bytes BETWEEN 1 AND 5242880", name="ck_discussion_image_size"),
+        CheckConstraint("width BETWEEN 1 AND 4096", name="ck_discussion_image_width"),
+        CheckConstraint("height BETWEEN 1 AND 4096", name="ck_discussion_image_height"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    public_id = Column(String(36), nullable=False, index=True)
+    post_id = Column(Integer, ForeignKey("discussion_posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    content_type = Column(String(50), nullable=False, server_default="image/webp")
+    image_data = Column(LargeBinary, nullable=False)
+    size_bytes = Column(Integer, nullable=False)
+    width = Column(Integer, nullable=False)
+    height = Column(Integer, nullable=False)
+    alt_text = Column(String(500), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    post = relationship("DiscussionPost", back_populates="image")
 
 
 class DiscussionReply(Base):
@@ -219,3 +253,4 @@ class DiscussionBlock(Base):
     blocker_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     blocked_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+

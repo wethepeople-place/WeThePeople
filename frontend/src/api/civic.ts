@@ -244,6 +244,7 @@ export interface PublicDiscussionPost {
     source?: { url: string; publisher: string } | null;
   }>;
   video_link?: DiscussionVideoLink | null;
+  image?: { url: string; alt_text: string | null; width: number; height: number } | null;
   reactions: Record<'like' | 'insightful' | 'disagree', number>;
   viewer_reactions: Array<'like' | 'insightful' | 'disagree'>;
   viewer_bookmarked: boolean;
@@ -276,6 +277,36 @@ export function fetchPublicDiscussion(postId: number) {
 
 export function createDiscussion(data: { body: string; video_url?: string; issue_slug?: string }) {
   return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string }>('/discussions', { method: 'POST', body: data });
+}
+
+function imageFileToBase64(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      const value = String(reader.result || '');
+      const marker = value.indexOf(',');
+      if (marker < 0) reject(new Error('The selected image could not be read.'));
+      else resolve(value.slice(marker + 1));
+    });
+    reader.addEventListener('error', () => reject(new Error('The selected image could not be read.')));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function createImageDiscussion(data: { file: File; body: string; issue_slug: string; alt_text?: string }) {
+  if (data.file.size > 8 * 1024 * 1024) throw new Error('Image exceeds the 8 MB upload limit.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(data.file.type)) throw new Error('Choose a JPEG, PNG, or WebP image.');
+  const image_base64 = await imageFileToBase64(data.file);
+  return apiFetch<{ id: number; moderation_status: 'published'; message: string }>('/discussions/images', {
+    method: 'POST',
+    body: {
+      body: data.body,
+      issue_slug: data.issue_slug,
+      alt_text: data.alt_text || '',
+      content_type: data.file.type,
+      image_base64,
+    },
+  });
 }
 
 export interface DiscussionLinkSuggestion {

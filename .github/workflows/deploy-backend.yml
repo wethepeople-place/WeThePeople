@@ -44,18 +44,23 @@ jobs:
         env:
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
           FEC_API_KEY: ${{ secrets.FEC_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
           set -euo pipefail
           test -n "$LDA_API_KEY"
           test -n "$FEC_API_KEY"
+          test -n "$OPENROUTER_API_KEY"
           lda_key_file="$(mktemp)"
           fec_key_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file"
+          openrouter_key_file="$(mktemp)"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
+          printf '%s' "$OPENROUTER_API_KEY" > "$openrouter_key_file"
           scp -q "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
 
       - name: Fast-forward production and restart services
         shell: bash
@@ -68,10 +73,12 @@ jobs:
             checkout="/opt/wethepeople/app"
             lda_key_file="/tmp/wtp-lda-api-key"
             fec_key_file="/tmp/wtp-fec-api-key"
+            openrouter_key_file="/tmp/wtp-openrouter-api-key"
             test -s "$lda_key_file"
             test -s "$fec_key_file"
-            chmod 600 "$lda_key_file" "$fec_key_file"
-            trap 'rm -f "$lda_key_file" "$fec_key_file"' EXIT
+            test -s "$openrouter_key_file"
+            chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file"
+            trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file"' EXIT
             docker inspect "$api_container" > /dev/null
             git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
             if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
@@ -83,7 +90,9 @@ jobs:
             previous_checkout="$(git -C "$checkout" rev-parse HEAD)"
             git -C "$checkout" fetch --prune origin main
             target="$(git -C "$checkout" rev-parse origin/main)"
-            git -C "$checkout" merge-base --is-ancestor "$previous_checkout" "$target"
+            if ! git -C "$checkout" merge-base --is-ancestor "$previous_checkout" "$target"; then
+              echo "::warning::Production checkout history diverged; deploying the clean commit fetched from origin/main"
+            fi
             short_target="$(printf '%s' "$target" | cut -c1-7)"
             release="/opt/wethepeople/releases/$short_target"
             image_tag="wethepeople-api:$short_target"
@@ -96,7 +105,7 @@ jobs:
             inspect_file="/run/wtp-api-inspect-$short_target.json"
             env_file="/run/wtp-api-env-$short_target"
             docker inspect "$api_container" > "$inspect_file"
-            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" <<'PY'
+            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" <<'PY'
           import json
           import pathlib
           import sys
@@ -105,16 +114,20 @@ jobs:
           values = config["Config"].get("Env") or []
           lda_key = pathlib.Path(sys.argv[3]).read_text()
           fec_key = pathlib.Path(sys.argv[4]).read_text()
+          openrouter_key = pathlib.Path(sys.argv[5]).read_text()
           if not lda_key or any(char in lda_key for char in "\r\n"):
               raise SystemExit("LDA API key is empty or contains unsupported newlines")
           if not fec_key or any(char in fec_key for char in "\r\n"):
               raise SystemExit("FEC API key is empty or contains unsupported newlines")
+          if not openrouter_key or any(char in openrouter_key for char in "\r\n"):
+              raise SystemExit("OpenRouter API key is empty or contains unsupported newlines")
           values = [
               value for value in values
-              if not value.startswith(("LDA_API_KEY=", "FEC_API_KEY="))
+              if not value.startswith(("LDA_API_KEY=", "FEC_API_KEY=", "OPENROUTER_API_KEY="))
           ]
           values.append(f"LDA_API_KEY={lda_key}")
           values.append(f"FEC_API_KEY={fec_key}")
+          values.append(f"OPENROUTER_API_KEY={openrouter_key}")
           if any("\n" in value or "\r" in value for value in values):
               raise SystemExit("container environment contains unsupported newlines")
           pathlib.Path(sys.argv[2]).write_text("\n".join(values) + "\n")

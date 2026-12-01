@@ -1,41 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, Check, ChevronDown, ExternalLink, Heart, Image as ImageIcon, Link2, MessageCircle, Pause, Play, Search, SquarePen, Video as VideoIcon, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import { ArrowRight, Bookmark, ExternalLink, Heart, Image as ImageIcon, MessageCircle, Play, SquarePen, Video as VideoIcon, Zap } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
-import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
+import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
+import CommunityFeedPost from '../components/CommunityFeedPost';
+import PostCommentsPanel from '../components/PostCommentsPanel';
+import PostComposerModal, { type ComposerAction } from '../components/PostComposerModal';
 import ShareButton from '../components/ShareButton';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
-import { getOfficialEmbedUrl, getProviderLabel, getProviderPrivacyUrl, getValidatedProvider } from '../features/watch/providers';
-
-type Video = {
-  video_id: string; content_origin?: 'reviewed' | 'community'; creator_label: string; caption: string; transcript: string | null;
-  media_url: string; published_at: string;
-  delivery: Delivery | null;
-  accessibility: Accessibility | null;
-  source: { url: string; publisher: string }; issue: { slug: string; title: string };
-  bills: Array<{ bill_id: string; title: string | null }>;
-  discussion_post_id: number | null;
-  like_count: number; discussion_count: number; liked: boolean; saved: boolean;
-};
-type Feed = { videos: Video[]; next_cursor: string | null; has_more: boolean };
-
-type AgendaFallback = {
-  kind: 'agenda'; key: string; slug: string; title: string; summary: string | null;
-  evidenceNote: string | null; billCount: number;
-};
-type BillFallback = {
-  kind: 'bill'; key: string; billId: string; title: string; latestAction: string | null;
-  latestActionDate: string | null;
-};
-type CivicFallback = AgendaFallback | BillFallback;
+import { getOfficialEmbedUrl } from '../features/watch/providers';
 
 type Delivery = {
   mode: 'official_embed' | 'hosted_video' | 'link_out'; provider: string | null;
   provider_video_id: string | null; canonical_url: string; source_label: string | null;
-  poster_url?: string | null;
-  development_only: boolean;
+  poster_url?: string | null; development_only: boolean;
 };
 
 type Accessibility = {
@@ -43,353 +23,247 @@ type Accessibility = {
   official_transcript_label: string; overview_points?: string[]; development_only: boolean;
 };
 
+type Video = {
+  video_id: string; content_origin?: 'reviewed' | 'community'; creator_label: string; caption: string; transcript: string | null;
+  media_url: string; published_at: string; delivery: Delivery | null; accessibility: Accessibility | null;
+  source: { url: string; publisher: string }; issue: { slug: string; title: string };
+  bills: Array<{ bill_id: string; title: string | null }>;
+  discussion_post_id: number | null; like_count: number; discussion_count: number; liked: boolean; saved: boolean;
+};
+
+type Feed = { videos: Video[]; next_cursor: string | null; has_more: boolean };
+type Topic = { slug: string; title: string };
+type AgendaFallback = { kind: 'agenda'; key: string; slug: string; title: string; summary: string | null; evidenceNote: string | null; billCount: number };
+type BillFallback = { kind: 'bill'; key: string; billId: string; title: string; latestAction: string | null; latestActionDate: string | null };
+type CivicFallback = AgendaFallback | BillFallback;
+
+const VIDEO_PAGE_SIZE = 6;
+const CIVIC_PAGE_SIZE = 10;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
-const DESIGN_SPONSOR_BANNER = '/ad-designs/common-ground-coffee-728x90.png';
 
 function postedDate(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
 }
 
-function SponsorBanner() {
-  return <aside aria-label="Sponsored advertisement preview" className="mx-auto hidden w-full max-w-[728px] md:block">
-    <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Sponsored preview</p>
-    <img src={DESIGN_SPONSOR_BANNER} width="728" height="90" alt="Common Ground Coffee — sponsor design preview" className="h-[90px] w-full rounded-xl border border-white/10 object-cover shadow-lg shadow-black/20" />
+function videoContentKey(item: Video) {
+  const provider = item.delivery?.provider?.toLowerCase() || '';
+  const providerId = item.delivery?.provider_video_id?.trim().toLowerCase() || '';
+  if (provider && providerId) return `provider:${provider}:${providerId}`;
+  const canonical = (item.delivery?.canonical_url || item.source.url || item.media_url || '').trim().replace(/\/$/, '').toLowerCase();
+  return canonical ? `url:${canonical}` : `id:${item.video_id}`;
+}
+
+function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
+  const seenIds = new Set(current.map((item) => item.video_id));
+  const seenContent = new Set(current.map(videoContentKey));
+  const result = [...current];
+  for (const item of incoming) {
+    const contentKey = videoContentKey(item);
+    if (seenIds.has(item.video_id) || seenContent.has(contentKey)) continue;
+    seenIds.add(item.video_id);
+    seenContent.add(contentKey);
+    result.push(item);
+  }
+  return result;
+}
+
+function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
+  return <aside className="hidden rounded-xl border border-[#263042] bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] md:flex md:items-center md:gap-3" aria-label="Create a civic post">
+    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
+    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
+    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
 }
 
-function WatchQuickComposer() {
-  const composeUrl = '/discuss?compose=1#composer';
-  const lockedClass = 'inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-bold text-slate-500 opacity-80';
-  return <aside className="mx-auto w-[calc(100%-2rem)] max-w-3xl rounded-2xl border border-white/15 bg-slate-900/95 p-3 text-white shadow-2xl shadow-black/40 backdrop-blur sm:flex sm:items-center sm:gap-3" aria-label="Create a civic post">
-    <Link className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-full bg-white/10 px-4 text-left text-sm font-semibold text-slate-200 outline-none transition hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:text-base" to={composeUrl}>
-      <span className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-amber-300 text-slate-950"><SquarePen className="h-5 w-5" aria-hidden="true" /></span>
-      <span className="truncate">Share a civic video, link, or thought…</span>
-    </Link>
-    <div className="mt-2 flex items-center justify-center gap-1 sm:mt-0" aria-label="Post options">
-      <Link className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-bold text-amber-300 outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70" to={composeUrl}><Link2 className="h-5 w-5" aria-hidden="true" />Post link</Link>
-      <button className={lockedClass} type="button" disabled aria-label="Image — coming soon" title="Image uploads are coming after safety controls are ready"><ImageIcon className="h-5 w-5" aria-hidden="true" />Image</button>
-      <button className={lockedClass} type="button" disabled aria-label="Upload video — coming soon" title="Video uploads are coming after safety controls are ready"><VideoIcon className="h-5 w-5" aria-hidden="true" />Upload</button>
-    </div>
-  </aside>;
-}
-
-function CivicActions({ item, onComments }: { item: Video; onComments: () => void }) {
-  return <div className="mt-5 min-w-0">
-    <div aria-label="Explore this video" className="grid grid-cols-3 gap-2 sm:gap-3">
-      <Link aria-label={`Explore ${item.issue.title}`} className="inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 text-xs font-bold text-white outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base" to={`/issues/${item.issue.slug}`} state={{ returnToVideoId: item.video_id }}><ExternalLink className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" /><span>Explore</span></Link>
-      <button type="button" onClick={onComments} aria-label="View comments for this video" className="relative inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl border border-white/20 bg-white/10 px-2 text-xs font-bold text-white outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base"><MessageCircle className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" /><span>Comments</span><span className="absolute right-1.5 top-1 text-[10px] text-slate-300 sm:static sm:text-base">{item.discussion_count}</span></button>
-      <Link aria-label={`Act on ${item.issue.title}`} className="inline-flex h-12 min-w-0 items-center justify-center gap-1 rounded-xl bg-amber-300 px-2 text-xs font-black text-slate-950 outline-none hover:bg-amber-200 focus-visible:ring-4 focus-visible:ring-white/70 sm:h-14 sm:gap-2 sm:rounded-2xl sm:px-3 sm:text-base" to={`/act?target_type=video&target_id=${encodeURIComponent(item.video_id)}`}><Zap className="h-4 w-4 shrink-0 fill-current sm:h-5 sm:w-5" /><span>ACT</span></Link>
-    </div>
-    {(item.content_origin !== 'community' || item.bills.length > 0) && <div aria-label="Video sources" className="mt-3 flex flex-wrap gap-3 [&_a]:rounded-full [&_a]:bg-white/90 [&_a]:px-4 [&_a]:py-3 [&_a]:font-bold [&_a]:text-slate-950 [&_a]:outline-none [&_a]:focus-visible:ring-4 [&_a]:focus-visible:ring-amber-300/70">
-      {item.content_origin !== 'community' && <a href={item.source.url} target="_blank" rel="noreferrer">{item.source.publisher} <ExternalLink className="inline h-4 w-4" /></a>}
-      {item.bills.map((bill) => <Link key={bill.bill_id} to={`/politics/bill/${bill.bill_id}`} state={{ returnToVideoId: item.video_id }}>{bill.bill_id.toUpperCase()}</Link>)}
-    </div>}
-  </div>;
-}
-
-function ActionRail({ item, onChange, onComments }: { item: Video; onChange: (next: Video) => void; onComments: () => void }) {
+function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (next: Video) => void; onComments: () => void }) {
   const { isAuthenticated, authedFetch } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<'like' | 'save' | ''>('');
-  const [message, setMessage] = useState('');
-  const buttonClass = 'grid h-11 w-11 place-items-center gap-0.5 rounded-full bg-black/70 p-1.5 text-[10px] font-bold text-white outline-none transition focus-visible:ring-4 focus-visible:ring-amber-300/70 disabled:opacity-60 sm:h-12 sm:w-12 sm:text-xs';
   const signIn = () => navigate(`/login?next=${encodeURIComponent(`/videos/${item.video_id}`)}`);
   const toggle = async (kind: 'like' | 'save') => {
     if (!isAuthenticated) { signIn(); return; }
-    setBusy(kind); setMessage('');
+    setBusy(kind);
     try {
       const active = kind === 'like' ? !item.liked : !item.saved;
       const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(item.video_id)}/${kind}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
       if (!response.ok) throw new Error(`Could not update ${kind}.`);
-      const state = await response.json();
-      onChange({ ...item, ...state });
-      setMessage(kind === 'like' ? (state.liked ? 'Video liked.' : 'Like removed.') : (state.saved ? 'Video saved privately.' : 'Video removed from saved.'));
-    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Action failed.'); }
-    finally { setBusy(''); }
+      onChange({ ...item, ...await response.json() });
+    } finally { setBusy(''); }
   };
-  return <aside className="absolute bottom-3 right-2 z-10 flex flex-col gap-2 sm:bottom-5 sm:right-3" aria-label="Video actions">
-    <button type="button" className={buttonClass} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} aria-pressed={item.liked} disabled={busy === 'like'} onClick={() => void toggle('like')}><Heart className={`h-5 w-5 ${item.liked ? 'fill-rose-500 text-rose-500' : ''}`} aria-hidden="true" /><span aria-live="polite">{item.like_count}</span></button>
-    <button type="button" className={buttonClass} aria-label={`Open comments for this video, ${item.discussion_count} published contributions`} onClick={onComments}><MessageCircle className="h-5 w-5" aria-hidden="true" /><span>{item.discussion_count}</span></button>
-    <button type="button" className={buttonClass} aria-label={item.saved ? 'Remove video from private saved collection' : 'Save video privately'} aria-pressed={item.saved} disabled={busy === 'save'} onClick={() => void toggle('save')}><Bookmark className={`h-5 w-5 ${item.saved ? 'fill-white' : ''}`} aria-hidden="true" /><span>Save</span></button>
-    <ShareButton rail url={`${window.location.origin}/videos/${item.video_id}`} title={item.caption} text={item.caption} />
-    <span className="sr-only" role="status" aria-live="polite">{message}</span>
-  </aside>;
-}
-
-function WatchStatus({ item }: { item: Video; position: number; total: number }) {
-  return <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-widest">
-    <span className="rounded-full border border-amber-300/40 px-3 py-1.5 text-amber-300">{item.content_origin === 'community' ? 'Community shared' : 'Reviewed source'}</span>
-    <span className="rounded-full border border-white/15 px-3 py-1.5 text-slate-200">Video topic: {item.issue.title}</span>
-    <span className="basis-full text-xs font-medium normal-case tracking-normal text-slate-400">Posted {postedDate(item.published_at)} · Scroll down for more videos in this feed</span>
+  const civicAction = item.bills.length === 1
+    ? { to: `/politics/bill/${item.bills[0].bill_id}`, label: `Act on ${item.bills[0].bill_id.toUpperCase()}` }
+    : item.bills.length > 1
+      ? { to: `/issues/${item.issue.slug}#legislation`, label: `Act on ${item.bills.length} bills` }
+      : { to: `/issues/${item.issue.slug}#legislation`, label: `View ${item.issue.title} agenda` };
+  const quiet = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+  return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
+    <Link to={civicAction.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{civicAction.label}</Link>
+    <div className="ml-auto flex items-center gap-1" aria-label="Video actions">
+      <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={quiet}><Heart className={`h-4 w-4 ${item.liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.like_count}</button>
+      <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={quiet}><MessageCircle className="h-4 w-4" />{item.discussion_count}</button>
+      <button type="button" disabled={busy === 'save'} onClick={() => void toggle('save')} aria-label={item.saved ? 'Remove video from saved' : 'Save video'} className={quiet}><Bookmark className={`h-4 w-4 ${item.saved ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
+      <ShareButton quiet ariaLabel="Share this video" url={`${window.location.origin}/videos/${item.video_id}`} title={item.caption} text={item.caption} />
+    </div>
   </div>;
 }
 
-function IssueCategorySelector({ item }: { item: Video }) {
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [issues, setIssues] = useState<AgendaIssue[]>([]);
-  const [loading, setLoading] = useState(false);
-  useEffect(() => {
-    if (!open || issues.length) return;
-    setLoading(true);
-    fetchIssueAgenda().then((agenda) => setIssues(agenda.items || [])).catch(() => setIssues([])).finally(() => setLoading(false));
-  }, [issues.length, open]);
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
-    window.addEventListener('keydown', close);
-    return () => window.removeEventListener('keydown', close);
-  }, [open]);
-  const filtered = issues.filter((issue) => issue.title.toLowerCase().includes(query.trim().toLowerCase()));
-  const choose = (slug = '') => { setOpen(false); setQuery(''); navigate(slug ? `/videos?issue=${encodeURIComponent(slug)}` : '/videos'); };
-  return <>
-    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label={`Choose another issue; current issue ${item.issue.title}`} className="mt-4 inline-flex max-w-full items-center gap-2 rounded-xl px-2 py-1 text-left text-amber-300 outline-none hover:bg-amber-300/10 hover:text-amber-200 focus-visible:ring-4 focus-visible:ring-amber-300/70">
-      <span className="text-xs font-black uppercase tracking-[0.2em] text-slate-400">Issue</span><span className="truncate text-lg font-black uppercase tracking-wide sm:text-xl">{item.issue.title}</span><ChevronDown className="h-6 w-6 shrink-0" aria-hidden="true" /><span className="hidden text-xs font-bold normal-case tracking-normal text-slate-400 xl:inline">Choose another issue</span>
-    </button>
-    {open && <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0 md:items-start md:p-6 md:pt-[14vh]" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <section role="dialog" aria-modal="true" aria-label="Choose an issue for the video feed" className="max-h-[82vh] w-full max-w-xl overflow-hidden rounded-t-3xl border border-white/15 bg-[#0d1422] text-white shadow-2xl md:rounded-3xl">
-        <header className="flex items-start justify-between border-b border-white/10 p-5"><div><p className="text-xs font-black uppercase tracking-[0.2em] text-amber-300">Video topics</p><h2 className="mt-1 text-2xl font-black">Choose an issue</h2><p className="mt-1 text-sm text-slate-400">The feed will show videos about your selection.</p></div><button type="button" onClick={() => setOpen(false)} aria-label="Close issue picker" className="grid min-h-11 min-w-11 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70"><X className="h-5 w-5" /></button></header>
-        <div className="p-5"><label className="flex min-h-12 items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 font-bold"><Search className="h-5 w-5 text-amber-300" /><span className="sr-only">Find an issue</span><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find an issue" className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-slate-400" /></label>
-          <div className="mt-4 max-h-[52vh] space-y-2 overflow-y-auto pr-1"><button type="button" onClick={() => choose()} className="flex min-h-14 w-full items-center justify-between rounded-2xl border border-white/10 bg-white/[.06] px-4 text-left text-base font-black hover:bg-white/10"><span>All issues</span></button>{loading && <p className="p-4 text-sm text-slate-400">Loading issues…</p>}{!loading && filtered.map((issue) => <button key={issue.slug} type="button" aria-label={`${issue.title}${issue.slug === item.issue.slug ? ' (current issue)' : ''}`} onClick={() => choose(issue.slug)} className={`flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border px-4 text-left text-base font-black ${issue.slug === item.issue.slug ? 'border-amber-300/50 bg-amber-300/10 text-amber-200' : 'border-white/10 bg-white/[.06] hover:bg-white/10'}`}><span>{issue.title}</span>{issue.slug === item.issue.slug && <Check className="h-5 w-5 shrink-0 text-amber-300" />}</button>)}{!loading && issues.length > 0 && filtered.length === 0 && <p className="p-4 text-sm text-slate-300">No issue matches “{query}”.</p>}</div>
-        </div>
-      </section>
-    </div>}
-  </>;
-}
-
-function NarrativePanel({ item, dark = false }: { item: Video; dark?: boolean }) {
+function Narrative({ item }: { item: Video }) {
   if (!item.transcript && !item.accessibility?.official_transcript_url) return null;
   const label = item.accessibility?.text_kind === 'overview' ? 'Overview' : 'Transcript';
-  const overviewPoints = item.accessibility?.text_kind === 'overview' ? item.accessibility.overview_points || [] : [];
-  return <details className={`mt-4 rounded-xl p-4 ${dark ? 'bg-black/70' : 'bg-white/10'}`} open>
-    <summary className="cursor-pointer font-semibold">{label}</summary>
-    {overviewPoints.length > 0
-      ? <ul className="mt-3 list-disc space-y-2 pl-5 leading-6 text-slate-100">{overviewPoints.map((point) => <li key={point}>{point}</li>)}</ul>
-      : item.transcript && <p className="mt-2 leading-7 text-slate-100">{item.transcript}</p>}
-    {item.accessibility?.official_transcript_url && <a className="mt-3 inline-block font-semibold text-amber-300 underline" href={item.accessibility.official_transcript_url} target="_blank" rel="noreferrer">{item.accessibility.official_transcript_label} <ExternalLink className="inline h-4 w-4" /></a>}
+  const points = item.accessibility?.text_kind === 'overview' ? item.accessibility.overview_points || [] : [];
+  return <details className="mt-4 rounded-lg border border-[#263042] bg-[#0D131F] p-3 text-sm text-[#DDE2F4]">
+    <summary className="cursor-pointer font-semibold text-[#94A3B8]">{label}</summary>
+    {points.length ? <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{points.map((point) => <li key={point}>{point}</li>)}</ul> : item.transcript && <p className="mt-3 leading-6">{item.transcript}</p>}
+    {item.accessibility?.official_transcript_url && <a className="mt-3 inline-flex items-center gap-1 font-semibold text-[#F5B800]" href={item.accessibility.official_transcript_url} target="_blank" rel="noreferrer">{item.accessibility.official_transcript_label}<ExternalLink className="h-4 w-4" /></a>}
   </details>;
 }
 
-function OfficialEmbedCard({ item, active, embed, position, total, onChange, onComments }: { item: Video; active: boolean; embed: Delivery; position: number; total: number; onChange: (next: Video) => void; onComments: () => void }) {
-  const [failed, setFailed] = useState(false);
+function VideoCard({ item, active, reducedMotion, onActive, onChange, onComments }: { item: Video; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onComments: () => void }) {
+  const nativeVideo = useRef<HTMLVideoElement>(null);
+  const [mediaFailed, setMediaFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
-  const provider = getValidatedProvider(embed);
-  const embedUrl = getOfficialEmbedUrl(embed);
-  const playerLoaded = active;
-  if (!provider || !embedUrl) return <LinkOutCard item={item} delivery={embed} position={position} total={total} onChange={onChange} onComments={onComments} />;
-  const providerLabel = getProviderLabel(provider);
-  const privacyLine = `Playing connects to ${providerLabel}`;
-  const posterUrl = embed.poster_url?.startsWith('/videos/') ? `${getApiBaseUrl()}${embed.poster_url}` : embed.poster_url;
-  return <article data-video-id={item.video_id} className="snap-start border-b border-white/10 bg-[#070b14] text-white lg:min-h-screen" aria-current={active ? 'true' : undefined} aria-label={`${item.creator_label}. ${item.caption}`}>
-    <div className="mx-auto max-w-7xl px-3 pb-10 pt-5 sm:px-4 lg:flex lg:min-h-screen lg:flex-col lg:justify-center lg:gap-8 lg:px-8 lg:py-8">
-      <div className="grid w-full items-center gap-4 lg:grid-cols-[minmax(320px,0.82fr)_minmax(340px,1fr)] lg:gap-6 lg:pt-16">
-      <div data-video-autoplay-id={item.video_id} className="order-2 relative mx-auto aspect-[9/16] max-h-[72vh] w-full max-w-md overflow-hidden rounded-2xl border border-white/15 bg-[#111827] text-center shadow-2xl shadow-black/40 sm:rounded-3xl lg:order-1">
-        <ActionRail item={item} onChange={onChange} onComments={onComments} />
-        {playerLoaded && !failed ? <iframe
-          className="absolute inset-0 h-full w-full"
-          src={embedUrl}
-          title={`${item.caption} — ${embed.source_label}`}
-          referrerPolicy="strict-origin-when-cross-origin"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-          allowFullScreen
-          onError={() => setFailed(true)}
-        /> : <div className="absolute inset-0 flex flex-col items-center justify-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-8">
-          {posterUrl && !posterFailed && <img src={posterUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
-          <div className="absolute inset-0 bg-gradient-to-b from-black/45 via-black/60 to-black/90" />
-          <div className="relative z-[1] flex flex-col items-center">
-          <p className="text-sm font-bold uppercase tracking-widest text-amber-300">{embed.source_label || providerLabel}</p>
-          <h2 className="mt-3 line-clamp-3 text-2xl font-bold">{failed ? 'Inline player unavailable' : item.caption}</h2>
-          {active && !failed && <p className="mt-5 rounded-full bg-white/10 px-4 py-2 text-sm font-bold text-white">Starting muted…</p>}
-          <p className="mt-5 text-sm text-slate-300">{privacyLine}. <a className="text-amber-300 underline" href={getProviderPrivacyUrl(provider)} target="_blank" rel="noreferrer">Privacy details</a></p>
-          {!active && <p className="mt-4 text-slate-400">Scroll here to start this video muted.</p>}
-          </div>
-        </div>}
-      </div>
-      <div className="contents lg:order-2 lg:block lg:min-w-0 lg:py-6">
-        <div className="order-1 min-w-0 pb-2 pt-1">
-          <WatchStatus item={item} position={position} total={total} />
-          <IssueCategorySelector item={item} />
-          <h1 className="mt-3 text-2xl font-bold leading-tight sm:text-4xl">{item.caption}</h1>
-        </div>
-        <div className="order-3 min-w-0">
-          <CivicActions item={item} onComments={onComments} />
-          <NarrativePanel item={item} />
-        </div>
-      </div>
-      </div>
-      <div className="mt-12 hidden pb-8 md:block"><SponsorBanner /></div>
-    </div>
-  </article>;
-}
+  const delivery = item.delivery;
+  const embedUrl = delivery?.mode === 'official_embed' ? getOfficialEmbedUrl(delivery) : null;
+  const embedAllowed = Boolean(embedUrl && (!delivery?.development_only || DEVELOPMENT_EMBED_AUTHORIZED));
+  const posterUrl = delivery?.poster_url?.startsWith('/') ? `${getApiBaseUrl()}${delivery.poster_url}` : delivery?.poster_url;
+  const native = !delivery || delivery.mode === 'hosted_video';
 
-function LinkOutCard({ item, delivery, position, total, onChange, onComments }: { item: Video; delivery: Delivery; position: number; total: number; onChange: (next: Video) => void; onComments: () => void }) {
-  return <article data-video-id={item.video_id} className="min-h-screen snap-start bg-[#070b14] text-white" aria-label={`${item.creator_label}. ${item.caption}`}>
-    <div className="relative mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-4 py-8 pr-24 sm:px-8 sm:pr-28">
-      <ActionRail item={item} onChange={onChange} onComments={onComments} />
-      <WatchStatus item={item} position={position} total={total} />
-      <IssueCategorySelector item={item} />
-      <p className="mt-3 text-sm font-bold uppercase tracking-widest text-slate-400">{delivery.development_only ? 'Development Watch fixture' : item.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed production source'}</p>
-      <h1 className="mt-3 text-2xl font-bold sm:text-4xl">{item.caption}</h1>
-      <p className="mt-4 leading-7 text-slate-300">Inline playback is unavailable. The overview, official transcript, source, and civic context remain available.</p>
-      <NarrativePanel item={item} />
-      <CivicActions item={item} onComments={onComments} />
-      <div className="mt-12 hidden pb-8 md:block"><SponsorBanner /></div>
-    </div>
-  </article>;
-}
-
-function NativeVideoCard({ item, active, reducedMotion, onActive, position, total, onChange, onComments }: { item: Video; active: boolean; reducedMotion: boolean; onActive: () => void; position: number; total: number; onChange: (next: Video) => void; onComments: () => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
-  const [manualPause, setManualPause] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
-    const node = video.current;
+    const node = nativeVideo.current;
     if (!node) return;
-    if (active && !reducedMotion && !manualPause && !document.hidden) void node.play().catch(() => setManualPause(true));
+    if (active && !reducedMotion && !document.hidden) void node.play().catch(() => undefined);
     else node.pause();
-  }, [active, reducedMotion, manualPause]);
-  return <article data-video-id={item.video_id} className="relative min-h-screen snap-start overflow-hidden bg-[#070b14] text-white" aria-label={`${item.creator_label}. ${item.caption}`}>
-    <ActionRail item={item} onChange={onChange} onComments={onComments} />
-    {!unavailable ? <video ref={video} data-video-autoplay-id={item.video_id} className="absolute inset-0 h-full w-full object-cover" src={item.media_url} muted={muted} loop playsInline preload={active ? 'auto' : 'metadata'} onError={() => setUnavailable(true)} onClick={onActive} /> :
-      <div className="absolute inset-0 grid place-content-center p-8 text-center" role="alert"><h2 className="text-2xl font-bold">Video unavailable</h2><p className="mt-2 text-slate-300">The transcript and official evidence remain available.</p></div>}
-    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/25 to-black/10" />
-    <div className="absolute inset-x-0 bottom-0 mx-auto max-w-4xl p-6 pb-12 sm:p-10">
-      <WatchStatus item={item} position={position} total={total} />
-      <IssueCategorySelector item={item} />
-      <p className="mt-3 text-sm font-bold uppercase tracking-widest text-slate-300">Development Watch fixture</p>
-      <h1 className="mt-3 text-2xl font-bold sm:text-4xl">{item.caption}</h1>
-      <NarrativePanel item={item} dark />
-      <div className="mt-5 flex flex-wrap gap-3">
-        <button className="rounded-full bg-white px-4 py-3 font-bold text-slate-950" onClick={() => { onActive(); setManualPause((v) => !v); }}>{active && !manualPause ? <Pause className="inline h-4 w-4" /> : <Play className="inline h-4 w-4" />} <span className="ml-1">{active && !manualPause ? 'Pause' : 'Play'}</span></button>
-        <button className="rounded-full bg-white px-4 py-3 font-bold text-slate-950" onClick={() => setMuted((v) => !v)}>{muted ? <VolumeX className="inline h-4 w-4" /> : <Volume2 className="inline h-4 w-4" />} <span className="ml-1">{muted ? 'Unmute' : 'Mute'}</span></button>
-        <CivicActions item={item} onComments={onComments} />
+  }, [active, reducedMotion]);
+
+  return <article data-video-id={item.video_id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
+    <div className="p-4 sm:p-5">
+      <div className="flex items-start justify-between gap-3">
+        <Link to={`/issues/${item.issue.slug}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.issue.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
       </div>
+      <div className="mt-2 flex items-center gap-3">
+        <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>
+        <div className="min-w-0"><p className="truncate text-sm font-bold">{item.creator_label}</p><p className="text-[11px] text-[#94A3B8]">{item.content_origin === 'community' ? 'Shared a video' : 'Reviewed video'} - Posted {postedDate(item.published_at)}</p></div>
+      </div>
+      <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
+      <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
+
+      {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div data-video-autoplay-id={item.video_id} className="relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black">
+        {embedAllowed && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={onActive} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
+          {posterUrl && !posterFailed && <img src={posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
+          <span className="absolute inset-0 bg-black/35" />
+          <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl"><Play className="h-6 w-6 fill-current" /></span>
+          <span className="sr-only">Play video</span>
+        </button>}
+      </div>}
+
+      <Narrative item={item} />
+      <VideoActions item={item} onChange={onChange} onComments={onComments} />
     </div>
   </article>;
-}
-
-function VideoCard(props: { item: Video; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onComments: () => void; position: number; total: number }) {
-  const delivery = props.item.delivery;
-  if (delivery?.mode === 'official_embed') {
-    const authorized = (!delivery.development_only || DEVELOPMENT_EMBED_AUTHORIZED)
-      && Boolean(getOfficialEmbedUrl(delivery));
-    return authorized
-      ? <OfficialEmbedCard item={props.item} active={props.active} embed={delivery} position={props.position} total={props.total} onChange={props.onChange} onComments={props.onComments} />
-      : <LinkOutCard item={props.item} delivery={delivery} position={props.position} total={props.total} onChange={props.onChange} onComments={props.onComments} />;
-  }
-  if (delivery?.mode === 'link_out') return <LinkOutCard item={props.item} delivery={delivery} position={props.position} total={props.total} onChange={props.onChange} onComments={props.onComments} />;
-  return <NativeVideoCard {...props} />;
 }
 
 function CivicFallbackCard({ item }: { item: CivicFallback }) {
-  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="min-h-screen snap-start bg-[#0b1220] text-white">
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-24">
-      <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Civic context · Agenda issue</p>
-      <h2 className="mt-4 text-3xl font-bold sm:text-5xl">{item.title}</h2>
-      {item.summary && <p className="mt-5 text-lg leading-8 text-slate-200">{item.summary}</p>}
-      {item.evidenceNote && <p className="mt-5 rounded-2xl bg-white/10 p-5 leading-7 text-slate-100"><span className="font-bold text-amber-300">Reviewed evidence:</span> {item.evidenceNote}</p>}
-      <p className="mt-4 text-sm text-slate-400">{item.billCount} linked {item.billCount === 1 ? 'bill' : 'bills'} in WTP.</p>
-      <Link className="mt-7 inline-flex min-h-12 w-fit items-center rounded-full bg-amber-300 px-6 font-bold text-slate-950" to={`/issues/${item.slug}`}>Explore this issue</Link>
-    </div>
+  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+    <Link to={`/issues/${item.slug}`} className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">{item.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
+    <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
+    {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
+    {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
+    <Link className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-4 text-sm font-bold text-[#080E1A]" to={`/issues/${item.slug}#legislation`}>View {item.title} agenda</Link>
   </article>;
-  return <article data-feed-id={item.key} className="min-h-screen snap-start bg-[#111827] text-white">
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col justify-center px-6 py-24">
-      <p className="text-xs font-bold uppercase tracking-[0.2em] text-sky-300">Civic context · Legislation</p>
-      <h2 className="mt-4 text-3xl font-bold sm:text-5xl">{item.title}</h2>
-      <p className="mt-4 font-semibold text-amber-300">{item.billId.toUpperCase()}</p>
-      {item.latestAction && <p className="mt-5 rounded-2xl bg-white/10 p-5 leading-7 text-slate-100"><span className="font-bold">Latest official action:</span> {item.latestAction}</p>}
-      {item.latestActionDate && <p className="mt-3 text-sm text-slate-400">Action date: {item.latestActionDate}</p>}
-      <Link className="mt-7 inline-flex min-h-12 w-fit items-center rounded-full bg-white px-6 font-bold text-slate-950" to={`/politics/bill/${item.billId}`}>Read the bill record</Link>
-    </div>
+  return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+    <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>
+    <h2 className="mt-3 text-xl font-bold">{item.title}</h2>
+    {item.latestAction && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.latestAction}</p>}
+    <Link className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-sm font-bold text-[#080E1A]" to={`/politics/bill/${item.billId}`}><Zap className="h-4 w-4 fill-current" />Act on {item.billId.toUpperCase()}</Link>
   </article>;
 }
-
-const VIDEO_PAGE_SIZE = 6;
-const CIVIC_PAGE_SIZE = 10;
 
 export default function WatchVideoPage() {
   const { videoId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
+  const { authedFetch } = useAuth();
   const selectedIssueSlug = new URLSearchParams(location.search).get('issue') || '';
   const initialVideoId = useRef(videoId || '');
   const initialIssueSlug = useRef(selectedIssueSlug);
-  const feedViewportRef = useRef<HTMLElement | null>(null);
   const observerRouteId = useRef('');
-  const lastScrolledRouteId = useRef('');
-  const navigate = useNavigate();
-  const { authedFetch } = useAuth();
+  const visibleRouteId = useRef('');
+  const commentsTrigger = useRef<HTMLElement | null>(null);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [videos, setVideos] = useState<Video[]>([]);
+  const [posts, setPosts] = useState<PublicDiscussionPost[]>([]);
+  const [topics, setTopics] = useState<Topic[]>([]);
+  const [fallbacks, setFallbacks] = useState<CivicFallback[]>([]);
   const [activeId, setActiveId] = useState(videoId || '');
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [continuationError, setContinuationError] = useState('');
   const [nextVideoCursor, setNextVideoCursor] = useState<string | null>(null);
   const [videoCatalogExhausted, setVideoCatalogExhausted] = useState(false);
-  const [fallbacks, setFallbacks] = useState<CivicFallback[]>([]);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [billOffset, setBillOffset] = useState(0);
   const [billCatalogExhausted, setBillCatalogExhausted] = useState(false);
   const [loadingContinuation, setLoadingContinuation] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [feedRevision, setFeedRevision] = useState(0);
   const [commentsVideoId, setCommentsVideoId] = useState(() => new URLSearchParams(location.search).get('comments') === '1' ? (videoId || '') : '');
-  const commentsTrigger = useRef<HTMLElement | null>(null);
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
+  const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
+  const [composerAction, setComposerAction] = useState<ComposerAction>('');
+  const continuationInFlight = useRef(false);
+
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
-  const openComments = (item: Video) => {
-    commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setCommentsVideoId(item.video_id);
-  };
-  const closeComments = () => {
-    setCommentsVideoId('');
-    window.setTimeout(() => commentsTrigger.current?.focus(), 0);
-  };
+  const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
+  const openComposer = (action: ComposerAction = '') => { setComposerAction(action); setComposerOpen(true); };
+  const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true }); };
+  const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
+  const closeComments = () => { setCommentsVideoId(''); window.setTimeout(() => commentsTrigger.current?.focus(), 0); };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void authedFetch(`${getApiBaseUrl()}/issues`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Topics unavailable')))
+      .then((payload: { items?: Topic[] }) => setTopics((payload.items || []).map(({ slug, title }) => ({ slug, title }))))
+      .catch((reason) => { if (reason?.name !== 'AbortError') setTopics([]); });
+    return () => controller.abort();
+  }, [authedFetch]);
+
   useEffect(() => {
     const controller = new AbortController();
     const loadFeed = async () => {
-      feedViewportRef.current?.scrollTo({ top: 0, behavior: 'auto' });
-      setLoaded(false);
-      setError('');
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-      const feedResponse = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal });
-      if (!feedResponse.ok) throw new Error('Watch could not load');
+      const [feedResponse, community] = await Promise.all([
+        authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }),
+        fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, 20, 'discussions').catch(() => ({ items: [] as PublicDiscussionPost[] })),
+      ]);
+      if (!feedResponse.ok) throw new Error('Feed could not load');
       const feed = await feedResponse.json() as Feed;
       let items = feed.videos;
       const requestedId = selectedIssueSlug === initialIssueSlug.current ? initialVideoId.current : '';
       if (requestedId && !items.some((item) => item.video_id === requestedId)) {
         const exactResponse = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(requestedId)}`, { signal: controller.signal });
-        if (exactResponse.status === 404) throw new Error('This civic video is unavailable.');
-        if (!exactResponse.ok) throw new Error('Watch could not load');
-        const exact = await exactResponse.json() as Video;
-        items = [exact, ...items];
+        if (!exactResponse.ok) throw new Error(exactResponse.status === 404 ? 'This civic video is unavailable.' : 'Feed could not load');
+        items = [await exactResponse.json() as Video, ...items];
       }
-      setVideos(items);
-      setNextVideoCursor(feed.next_cursor);
-      setVideoCatalogExhausted(!feed.has_more);
-      setActiveId(requestedId || items[0]?.video_id || '');
-      setLoaded(true);
+      setVideos(appendUniqueVideoItems([], items)); setPosts(Array.isArray(community?.items) ? community.items : []);
+      setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more);
+      setActiveId(requestedId || items[0]?.video_id || ''); setLoaded(true);
     };
-    void loadFeed().catch((e) => { if (e.name !== 'AbortError') { setError(e.message); setLoaded(true); } });
+    void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authedFetch, retryKey, selectedIssueSlug]);
-  const appendUniqueVideos = useCallback((incoming: Video[]) => {
-    setVideos((current) => {
-      const seen = new Set(current.map((item) => item.video_id));
-      return [...current, ...incoming.filter((item) => !seen.has(item.video_id))];
-    });
-  }, []);
-  const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => {
-    setFallbacks((current) => {
-      const seen = new Set(current.map((item) => item.key));
-      return [...current, ...incoming.filter((item) => !seen.has(item.key))];
-    });
-  }, []);
+  }, [authedFetch, feedRevision, retryKey, selectedIssueSlug]);
+
+  const appendUniqueVideos = useCallback((incoming: Video[]) => setVideos((current) => appendUniqueVideoItems(current, incoming)), []);
+  const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => setFallbacks((current) => { const seen = new Set(current.map((item) => item.key)); return [...current, ...incoming.filter((item) => !seen.has(item.key))]; }), []);
   const loadContinuation = useCallback(async () => {
-    if (loadingContinuation || billCatalogExhausted) return;
-    setLoadingContinuation(true);
-    setContinuationError('');
+    if (continuationInFlight.current || loadingContinuation || billCatalogExhausted) return;
+    continuationInFlight.current = true;
+    setLoadingContinuation(true); setContinuationError('');
     try {
       if (!videoCatalogExhausted && nextVideoCursor) {
         const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
@@ -397,65 +271,131 @@ export default function WatchVideoPage() {
         if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
         const page = await response.json() as Feed;
         appendUniqueVideos(page.videos);
-        setNextVideoCursor(page.next_cursor);
-        setVideoCatalogExhausted(!page.has_more);
+        const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
+        setNextVideoCursor(stalledCursor ? null : page.next_cursor);
+        setVideoCatalogExhausted(!page.has_more || stalledCursor);
         return;
       }
       if (!agendaLoaded) {
         const response = await authedFetch(`${getApiBaseUrl()}/issues`);
         if (!response.ok) throw new Error('Civic issue context is temporarily unavailable.');
         const agenda = await response.json() as { items?: Array<{ slug: string; title: string; summary?: string | null; evidence_note?: string | null; bill_count?: number }> };
-        appendUniqueFallbacks((agenda.items || []).map((item) => ({
-          kind: 'agenda', key: `agenda:${item.slug}`, slug: item.slug, title: item.title,
-          summary: item.summary || null, evidenceNote: item.evidence_note || null, billCount: item.bill_count || 0,
-        })));
-        setAgendaLoaded(true);
-        return;
+        appendUniqueFallbacks((agenda.items || []).map((item) => ({ kind: 'agenda', key: `agenda:${item.slug}`, slug: item.slug, title: item.title, summary: item.summary || null, evidenceNote: item.evidence_note || null, billCount: item.bill_count || 0 })));
+        setAgendaLoaded(true); return;
       }
       const response = await authedFetch(`${getApiBaseUrl()}/politics/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
       if (!response.ok) throw new Error('Legislation is temporarily unavailable.');
       const page = await response.json() as { total: number; bills?: Array<{ bill_id: string; title?: string | null; latest_action_text?: string | null; latest_action_date?: string | null }> };
       const bills = page.bills || [];
-      appendUniqueFallbacks(bills.map((bill) => ({
-        kind: 'bill', key: `bill:${bill.bill_id}`, billId: bill.bill_id,
-        title: bill.title || bill.bill_id.toUpperCase(), latestAction: bill.latest_action_text || null,
-        latestActionDate: bill.latest_action_date || null,
-      })));
-      const nextOffset = billOffset + bills.length;
-      setBillOffset(nextOffset);
-      setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
-    } catch (reason) {
-      setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.');
-    } finally {
-      setLoadingContinuation(false);
-    }
+      appendUniqueFallbacks(bills.map((bill) => ({ kind: 'bill', key: `bill:${bill.bill_id}`, billId: bill.bill_id, title: bill.title || bill.bill_id.toUpperCase(), latestAction: bill.latest_action_text || null, latestActionDate: bill.latest_action_date || null })));
+      const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
+    } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
+    finally { continuationInFlight.current = false; setLoadingContinuation(false); }
   }, [agendaLoaded, appendUniqueFallbacks, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, loadingContinuation, nextVideoCursor, selectedIssueSlug, videoCatalogExhausted]);
+
+  useEffect(() => { if (loaded && !error && !billCatalogExhausted && (!videos.length || (videoCatalogExhausted && fallbacks.length === 0))) void loadContinuation(); }, [billCatalogExhausted, error, fallbacks.length, loadContinuation, loaded, videoCatalogExhausted, videos.length]);
   useEffect(() => {
-    if (!loaded || error || billCatalogExhausted) return;
-    if (!videos.length || (videoCatalogExhausted && fallbacks.length === 0)) void loadContinuation();
-  }, [billCatalogExhausted, error, fallbacks.length, loadContinuation, loaded, videoCatalogExhausted, videos.length]);
+    const nearEnd = () => { if (document.documentElement.scrollHeight - window.scrollY - window.innerHeight < window.innerHeight * 2) void loadContinuation(); };
+    window.addEventListener('scroll', nearEnd, { passive: true });
+    return () => window.removeEventListener('scroll', nearEnd);
+  }, [loadContinuation]);
   useEffect(() => {
-    if (!videos.length) return;
-    const observer = new IntersectionObserver((entries) => { const visible = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]; if (visible) { const id = (visible.target as HTMLElement).dataset.videoAutoplayId || ''; if (!id) return; setActiveId(id); observerRouteId.current = id; const issueQuery = selectedIssueSlug ? `?issue=${encodeURIComponent(selectedIssueSlug)}` : ''; navigate(`/videos/${id}${issueQuery}`, { replace: true }); } }, { root: feedViewportRef.current, threshold: [0.5] });
-    document.querySelectorAll('[data-video-autoplay-id]').forEach((node) => observer.observe(node));
-    return () => observer.disconnect();
-  }, [videos, navigate, selectedIssueSlug]);
+    if (!videos.length && !posts.length) return;
+    let frame = 0;
+    const syncVisibleRoute = () => {
+      frame = 0;
+      const anchor = Math.min(window.innerHeight * 0.35, 320);
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'));
+      const visible = cards
+        .map((node) => ({ node, rect: node.getBoundingClientRect() }))
+        .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight);
+      const anchored = visible.find(({ rect }) => rect.top <= anchor && rect.bottom > anchor);
+      const selected = anchored || visible.sort((a, b) => Math.abs(a.rect.top - anchor) - Math.abs(b.rect.top - anchor))[0];
+      const node = selected?.node;
+      if (!node) return;
+      const postId = node.dataset.feedPostId || '';
+      if (postId) {
+        const routeId = `post-${postId}`;
+        if (visibleRouteId.current === routeId) return;
+        visibleRouteId.current = routeId;
+        observerRouteId.current = routeId;
+        const params = new URLSearchParams({ post: postId });
+        if (selectedIssueSlug) params.set('issue', selectedIssueSlug);
+        navigate(`/videos?${params.toString()}`, { replace: true });
+        return;
+      }
+      const id = node.dataset.videoId || '';
+      if (!id || visibleRouteId.current === id) return;
+      visibleRouteId.current = id;
+      observerRouteId.current = id;
+      setActiveId(id);
+      const issueQuery = selectedIssueSlug ? `?issue=${encodeURIComponent(selectedIssueSlug)}` : '';
+      navigate(`/videos/${id}${issueQuery}`, { replace: true });
+    };
+    const scheduleSync = () => {
+      if (!frame) frame = window.requestAnimationFrame(syncVisibleRoute);
+    };
+    scheduleSync();
+    window.addEventListener('scroll', scheduleSync, { passive: true });
+    window.addEventListener('resize', scheduleSync);
+    return () => {
+      window.removeEventListener('scroll', scheduleSync);
+      window.removeEventListener('resize', scheduleSync);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [navigate, posts, selectedIssueSlug, videos]);
   useEffect(() => {
-    if (!loaded || !videoId || !videos.length) return;
-    if (observerRouteId.current === videoId) {
-      observerRouteId.current = '';
-      return;
-    }
-    if (lastScrolledRouteId.current === videoId) return;
-    const requested = Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId);
-    const feedViewport = requested?.closest<HTMLElement>('[aria-label="Civic video feed"]');
-    if (requested && feedViewport) { const composerFirst = requested.previousElementSibling instanceof HTMLElement && requested.previousElementSibling.hasAttribute('data-feed-composer'); feedViewport.scrollTo({ top: composerFirst ? 0 : requested.offsetTop, behavior: 'auto' }); }
-    lastScrolledRouteId.current = videoId;
+    if (!loaded || !videoId || !videos.length || observerRouteId.current === videoId) { observerRouteId.current = ''; return; }
+    visibleRouteId.current = videoId;
+    Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, videoId, videos]);
-  if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#070b14] p-8 text-center text-white" role="alert"><h1 className="text-3xl font-black">Watch is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-slate-300">The video feed could not connect. Your place is not lost—try again, or continue to the agenda.</p><div className="mt-6 flex flex-col gap-3 sm:flex-row"><button type="button" onClick={() => setRetryKey((current) => current + 1)} className="min-h-11 rounded-xl bg-[#dda91f] px-6 font-bold text-slate-950">Try again</button><Link to="/agenda" className="flex min-h-11 items-center justify-center rounded-xl border border-slate-500 px-6 font-bold text-white">Open the agenda</Link></div></main>;
-  if (!loaded) return <main className="min-h-screen bg-[#070b14] p-12 text-center text-white">Loading Watch…</main>;
-  if (!videos.length && !fallbacks.length && loadingContinuation) return <main className="min-h-screen bg-[#070b14] p-12 text-center text-white">Loading real civic material…</main>;
-  if (!videos.length && !fallbacks.length) return <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-[#070b14] p-4 text-center text-white"><WatchQuickComposer /><h1 className="mt-5 text-3xl font-bold">Civic material is temporarily unavailable.</h1><p className="max-w-xl text-slate-300">Nothing synthetic will be inserted. Try the live civic records again.</p><button type="button" className="rounded-full bg-amber-300 px-5 py-3 font-bold text-slate-950" onClick={() => void loadContinuation()}>Try again</button></main>;
+  useEffect(() => {
+    if (!loaded || !posts.length) return;
+    const postId = Number(new URLSearchParams(location.search).get('post'));
+    if (!Number.isInteger(postId) || postId <= 0) return;
+    const routeId = `post-${postId}`;
+    if (observerRouteId.current === routeId) { observerRouteId.current = ''; return; }
+    visibleRouteId.current = routeId;
+    document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`)?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, location.search, posts]);
+
+  const mixedItems = useMemo(() => [
+    ...posts.map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
+    ...videos.map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
+  ].sort((a, b) => b.time - a.time), [posts, videos]);
+
+  if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#0D131F] p-8 text-center text-[#F1F5F9]" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></main>;
+  if (!loaded) return <main className="min-h-screen bg-[#0D131F] p-12 text-center text-[#F1F5F9]">Loading Feed.</main>;
+
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
-  return <><main ref={feedViewportRef} onScroll={(event) => { const node = event.currentTarget; if (node.scrollHeight - node.scrollTop - node.clientHeight < node.clientHeight * 2) void loadContinuation(); }} className="relative h-[calc(100dvh-52px)] snap-y snap-proximity scroll-pb-[72px] overflow-y-auto overscroll-y-contain bg-[#070b14]" aria-label={selectedIssueSlug ? `Civic video feed for ${videos[0]?.issue.title || selectedIssueSlug}` : 'Civic video feed'}><div data-feed-composer className="relative z-20 snap-start py-3 md:absolute md:inset-x-0 md:top-3 md:py-0"><WatchQuickComposer /></div>{videos.map((item, index) => <VideoCard key={item.video_id} item={item} active={activeId === item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(item.video_id)} onChange={updateVideo} onComments={() => openComments(item)} position={index + 1} total={videos.length} />)}{fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}{(loadingContinuation || continuationError || billCatalogExhausted) && <section className="snap-start bg-[#070b14] px-6 py-8 text-center text-sm text-slate-300" aria-live="polite">{loadingContinuation ? 'Loading more real civic material…' : continuationError ? <><p>{continuationError} Already-loaded items remain available.</p><button type="button" className="mt-3 rounded-full border border-amber-300 px-4 py-2 font-bold text-amber-300" onClick={() => void loadContinuation()}>Try again</button></> : <><p>You are caught up with the available real feed.</p><Link className="mt-3 inline-block font-bold text-amber-300 underline" to="/agenda">Explore the full Agenda</Link></>}</section>}</main>{commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}</>;
+  const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
+  return <>
+    <main className="min-h-screen bg-[#0D131F] px-3 py-4 text-[#F1F5F9] sm:px-5 sm:py-6" aria-label="Civic feed">
+      <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
+        <section className="flex items-center justify-between gap-3 rounded-xl border border-[#263042] bg-[#161C28] p-3" aria-label="Feed controls">
+          <div>
+            <h1 className="text-sm font-bold text-[#F1F5F9]">Civic feed</h1>
+            <p className="text-xs text-[#94A3B8]">Text, images, and videos</p>
+          </div>
+          <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[#DDE2F4]">
+            <span className="sr-only">Topic</span>
+            <select aria-label="Filter feed by topic" value={selectedIssueSlug} onChange={(event) => navigate(event.target.value ? `/videos?issue=${encodeURIComponent(event.target.value)}` : '/videos')} className="min-h-11 max-w-[210px] rounded-lg border border-[#263042] bg-[#080E1A] px-3 text-sm font-semibold text-[#F1F5F9] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+              <option value="">All topics</option>
+              {topics.map((topic) => <option key={topic.slug} value={topic.slug}>{topic.title}</option>)}
+            </select>
+          </label>
+        </section>
+        <QuickComposer onOpen={openComposer} />
+        {mixedItems.map((entry) => entry.kind === 'post'
+          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
+          : <VideoCard key={entry.item.video_id} item={entry.item} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
+        {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
+        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
+        <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more civic material.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 rounded-lg border border-[#F5B800] px-4 py-2 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : billCatalogExhausted ? <p>You are caught up with the available feed.</p> : null}</section>
+      </div>
+    </main>
+    {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
+    {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
+    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId) => { setFeedRevision((value) => value + 1); navigate(`/videos?post=${postId}`, { replace: true }); }} />
+  </>;
 }
