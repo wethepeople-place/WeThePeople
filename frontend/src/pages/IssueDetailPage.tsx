@@ -36,6 +36,7 @@ const date = (value: string) => new Intl.DateTimeFormat('en-US', {
 }).format(new Date(value));
 const number = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
 const phaseLabel = { past: 'Resolved', current: 'In progress', upcoming: 'Upcoming', enacted: 'Enacted' } as const;
+const INITIAL_VISIBLE_VIDEOS = 6;
 
 const IMMIGRATION_ENFORCEMENT_FUNDING = [
   { year: 2021, value: 28.63 },
@@ -81,7 +82,7 @@ function SourceLink({ source, checkedLabel = 'Source checked' }: { source: Issue
   </div>;
 }
 
-function EvidenceVisual({ series }: { series: EvidenceSeries }) {
+function EvidenceVisual({ series, comparisonSeries }: { series: EvidenceSeries; comparisonSeries?: EvidenceSeries }) {
   const observations = series.observations.slice(-6);
   if (observations.length === 1) {
     const observation = observations[0];
@@ -95,6 +96,46 @@ function EvidenceVisual({ series }: { series: EvidenceSeries }) {
         <div className="h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF] shadow-[0_0_18px_rgba(10,132,255,.38)]" style={{ width: `${Math.max(0, Math.min(100, observation.value))}%` }} /></div>
         <div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div>
       </div>}
+    </div>;
+  }
+
+  if (observations.length > 1 && comparisonSeries?.observations.length) {
+    const comparison = comparisonSeries.observations.slice(-6);
+    const primaryMax = Math.max(...observations.map((item) => item.value)) || 1;
+    const comparisonMin = Math.min(...comparison.map((item) => item.value));
+    const comparisonRange = Math.max(...comparison.map((item) => item.value)) - comparisonMin || 1;
+    const latest = observations.at(-1)!;
+    const previous = observations.at(-2)!;
+    const change = previous.value ? Math.round(((latest.value - previous.value) / previous.value) * 100) : 0;
+    const comparisonPoints = comparison.map((item, index) => ({
+      ...item,
+      x: 52 + (index * (516 / Math.max(1, comparison.length - 1))),
+      y: 82 - (((item.value - comparisonMin) / comparisonRange) * 46),
+    }));
+    const accessiblePrimary = observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ');
+    const accessibleComparison = comparison.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(comparisonSeries, item.value)}`).join(', ');
+
+    return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${accessiblePrimary}. ${comparisonSeries.title}, ${accessibleComparison}.`}>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Annual comparison</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />{series.title}</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>{comparisonSeries.title}</span></div>
+        <p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p>
+      </div>
+      <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
+        <section aria-label={`${comparisonSeries.title} trend`} className="rounded-2xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50 to-white px-3 pb-2 pt-3">
+          <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">{comparisonSeries.title}</p><p className="shrink-0 text-[11px] font-bold text-emerald-700">{comparisonSeries.unit}</p></div>
+          <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
+            <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={comparisonPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
+            {comparisonPoints.map((point) => <g key={point.date}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">{number(point.value)}</text></g>)}
+          </svg>
+        </section>
+        <section aria-label={`${series.title} annual totals`} className="rounded-2xl border border-sky-200/80 bg-white px-3 pb-1 pt-3">
+          <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">{series.title}</p><p className="shrink-0 text-[11px] font-bold text-[#075b9b]">{series.unit}</p></div>
+          <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
+            {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / primaryMax) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
+          </div>
+        </section>
+      </div></div>
+      <p className="mt-3 text-xs leading-5 text-slate-500">Blue bars show {series.title.toLowerCase()}. The mint trend shows {comparisonSeries.title.toLowerCase()}. Each uses its own published unit; compare direction and timing, not raw scale.</p>
     </div>;
   }
 
@@ -224,6 +265,9 @@ export default function IssueDetailPage() {
   if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data…</main>;
 
   const leadSeries = ISSUE_TRENDS[slug] || data.evidence.find((series) => series.observations.length > 1) || data.evidence[0];
+  const comparisonSeries = leadSeries
+    ? data.evidence.find((series) => series.key !== leadSeries.key && series.observations.length > 1)
+    : undefined;
   const issueName = data.summary.title;
   const issueLower = issueName.toLowerCase();
   const selectedVideo = data.videos.find((video) => video.video_id === selectedVideoId) || null;
@@ -253,7 +297,7 @@ export default function IssueDetailPage() {
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
         {!data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
         {data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
-        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p><div className="mt-4"><EvidenceVisual series={leadSeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{leadSeries.key.startsWith('census-net-international-migration') && <SourceLink source={IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE} />}</div></article>}
+        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p><div className="mt-4"><EvidenceVisual series={leadSeries} comparisonSeries={comparisonSeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{comparisonSeries && <SourceLink source={comparisonSeries.source} />}{leadSeries.key.startsWith('census-net-international-migration') && <SourceLink source={IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE} />}</div></article>}
       </section>
 
       <section id="watch" aria-labelledby="watch-heading" className="scroll-mt-24">
@@ -266,11 +310,11 @@ export default function IssueDetailPage() {
         </div>
         {!data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
           : data.videos.length === 0 ? <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No reviewed videos are connected to {issueLower} yet. Continue below for official bills and actions.</p>
-            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 6).map((video) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
+            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : INITIAL_VISIBLE_VIDEOS).map((video) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
               {videoThumbnail(video) ? <img src={videoThumbnail(video)!} alt="" className="aspect-video w-full bg-slate-200 object-cover" loading="lazy" /> : <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-slate-200 text-[#245b87]"><Play className="h-10 w-10" /></span>}
               <span className="flex flex-1 flex-col p-4"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[#0071e3]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 block text-base font-black leading-6 text-slate-950 group-hover:text-[#006edc]">{video.caption}</span><span className="mt-2 block text-sm text-slate-600">{video.creator_label}</span><span className="mt-1 block text-xs text-slate-500">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span><span className="mt-auto flex min-h-11 items-center justify-between rounded-xl bg-[#0878e8] px-4 text-sm font-black text-white shadow-[0_9px_22px_rgba(10,132,255,.25)] transition group-hover:bg-[#006edc]">Watch and comment <ArrowRight className="h-4 w-4" /></span></span>
             </button>)}</div>
-            {data.videos.length > 6 && <button type="button" aria-expanded={showAllVideos} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/80 bg-white/[.82] px-4 py-3.5 font-black text-[#006edc] shadow-[0_12px_34px_rgba(15,23,42,.07)] ring-1 ring-slate-200/80 outline-none transition hover:bg-white hover:shadow-[0_16px_40px_rgba(15,23,42,.11)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => setShowAllVideos((current) => !current)}>{showAllVideos ? <><ChevronUp className="h-5 w-5" />Show fewer videos</> : <><ChevronDown className="h-5 w-5" />Show {data.videos.length - 6} more videos</>}</button>}
+            {data.videos.length > INITIAL_VISIBLE_VIDEOS && <button type="button" aria-expanded={showAllVideos} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/80 bg-white/[.82] px-4 py-3.5 font-black text-[#006edc] shadow-[0_12px_34px_rgba(15,23,42,.07)] ring-1 ring-slate-200/80 outline-none transition hover:bg-white hover:shadow-[0_16px_40px_rgba(15,23,42,.11)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => setShowAllVideos((current) => !current)}>{showAllVideos ? <><ChevronUp className="h-5 w-5" />Show fewer videos</> : <><ChevronDown className="h-5 w-5" />Show {data.videos.length - INITIAL_VISIBLE_VIDEOS} more videos</>}</button>}
             {data.videoTotal > data.videos.length && <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-slate-600">Showing {data.videos.length} recent videos from {data.videoTotal} connected to {issueLower}.</p>{data.videos[0] && <Link className="font-bold text-[#164d78] underline" to={`/videos/${data.videos[0].video_id}?issue=${encodeURIComponent(slug)}&play=1`}>View all {issueLower} videos</Link>}</div>}</>}
       </section>
 
