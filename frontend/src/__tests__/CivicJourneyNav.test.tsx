@@ -21,12 +21,13 @@ it('renames the existing videos destination to Feed without changing its route',
   expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
 });
 
-it('keeps the approved five-item mobile navigation and post action', () => {
+it('keeps the approved seven-item dark mobile navigation', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
-  for (const label of ['Feed', 'Agenda', 'ACT', 'Reps']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
-  expect(within(mobile).getByText('More')).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Create a civic post' }).getAttribute('href')).toBe('/videos?compose=1');
+  for (const label of ['Feed', 'Agenda', 'Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
+  expect(within(mobile).queryByText('More')).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Create a civic post' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
 });
+
 

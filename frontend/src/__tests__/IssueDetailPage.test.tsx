@@ -75,7 +75,7 @@ describe('IssueDetailPage guided issue journey', () => {
   });
 
   it('shows one video section, guides discussion through videos, and expands real items only', async () => {
-    const videos = Array.from({ length: 4 }, (_, index) => ({
+    const videos = Array.from({ length: 8 }, (_, index) => ({
       video_id: `video-${index + 1}`, content_origin: index === 0 ? 'community' : 'reviewed',
       caption: `Immigration video ${index + 1}`, creator_label: 'Public broadcaster',
       delivery: { provider: 'youtube', provider_video_id: `youtube-${index + 1}`, poster_url: `/videos/${index + 1}.jpg` },
@@ -85,12 +85,12 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     const watch = await screen.findByRole('region', { name: 'Watch and discuss immigration' });
-    expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(3);
+    expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(6);
     expect(within(watch).getByText('Shared by a community member')).toBeTruthy();
-    expect(within(watch).getAllByText('Reviewed source')).toHaveLength(2);
-    fireEvent.click(within(watch).getByRole('button', { name: 'Show 1 more videos' }));
-    expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(4);
-    expect(within(watch).getByText('Showing 4 recent videos from 39 connected to immigration.')).toBeTruthy();
+    expect(within(watch).getAllByText('Reviewed source')).toHaveLength(5);
+    fireEvent.click(within(watch).getByRole('button', { name: 'Show 2 more videos' }));
+    expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(8);
+    expect(within(watch).getByText('Showing 8 recent videos from 39 connected to immigration.')).toBeTruthy();
   });
 
   it('opens related videos and comments without losing the issue page', async () => {
@@ -185,4 +185,5 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /View official listing/ }).getAttribute('href')).toBe('https://www.usajobs.gov/job/123');
   });
 });
+
 
