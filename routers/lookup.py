@@ -24,6 +24,7 @@ import re
 import threading
 import time
 import requests
+from copy import deepcopy
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta, datetime, timezone
@@ -62,6 +63,29 @@ _district_lock = threading.Lock()
 _official_district_cache: TTLCache = TTLCache(maxsize=500, ttl=3600)
 _congress_member_cache: TTLCache = TTLCache(maxsize=100, ttl=3600)
 _official_lookup_lock = threading.Lock()
+
+# Complete server-side lookup cache (ZIP -> assembled API payload).
+#
+# This is intentionally separate from HTTP caching. ZIP lookups keep their
+# Cache-Control: no-store response header so browsers and shared proxies do
+# not retain a visitor's ZIP. The API process can still safely reuse the public
+# representative data for repeat lookups, avoiding upstream requests and the
+# database joins that assemble votes, donors, committees, and oversight data.
+_lookup_response_cache: TTLCache = TTLCache(maxsize=500, ttl=600)
+_lookup_response_lock = threading.Lock()
+
+
+def _get_cached_lookup_response(zip_code: str) -> Optional[Dict[str, Any]]:
+    with _lookup_response_lock:
+        cached = _lookup_response_cache.get(zip_code)
+    return deepcopy(cached) if cached is not None else None
+
+
+def _cache_lookup_response(zip_code: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+    with _lookup_response_lock:
+        _lookup_response_cache[zip_code] = deepcopy(payload)
+    return payload
+
 
 _HOUSE_ZIP_URL = "https://ziplook.house.gov/htbin/findrep_house"
 _HOUSE_CLERK_MEMBERS_URL = "https://clerk.house.gov/xml/lists/MemberData.xml"
@@ -473,6 +497,10 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     if len(cleaned) < 5:
         raise HTTPException(status_code=400, detail="Invalid zip code — must be 5 digits")
 
+    cached_response = _get_cached_lookup_response(cleaned)
+    if cached_response is not None:
+        return cached_response
+
     # Override file takes precedence — these ZIPs are known to return
     # stale results from whoismyrepresentative.com. The override gives
     # us the post-redistricting (state, district), and we match
@@ -578,7 +606,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         # statewide senators are still unambiguous and useful.
         live_members = _live_congress_members(state, resolved_districts)
         if live_members:
-            return {
+            return _cache_lookup_response(cleaned, {
                 "zip_code": cleaned,
                 "state": state,
                 "districts": sorted(resolved_districts),
@@ -591,13 +619,13 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                     "members": {"publisher": "Congress.gov", "url": f"{_CONGRESS_API_URL}/member/congress/{_current_congress_number()}/{state}"},
                 },
                 "generated_at": datetime.now(timezone.utc).isoformat(),
-            }
-        return {
+            })
+        return _cache_lookup_response(cleaned, {
             "zip_code": cleaned,
             "state": state,
             "representatives": [],
             "generated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        })
 
     person_ids = [m.person_id for m in members]
     bioguide_ids = [m.bioguide_id for m in members]
@@ -903,7 +931,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         }
         representatives.append(rep)
 
-    return {
+    return _cache_lookup_response(cleaned, {
         "zip_code": cleaned,
         "state": state,
         "districts": sorted(resolved_districts),
@@ -912,7 +940,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         "representative_count": len(representatives),
         "representatives": representatives,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+    })
 
 
 # ── Helpers ──
