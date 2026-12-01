@@ -45,3 +45,7 @@ Clicking the suggested question returned “Failed to fetch.” One retry return
 > Find Microsoft (MSFT) in Technology. Cite its WeThePeople company profile and give me a button to open that same profile.
 
 In the earlier live test, the Guide returned a citation and a profile button pointing to `/technology/microsoft`. The destination crashed when displaying the sector profile. The regression test in [PR #227](https://github.com/wethepeople-place/WeThePeople/pull/227) rendered the Microsoft Corporation heading after the profile button was clicked. The four-question run above tested answer quality.
+
+### Owner's live demo experience
+
+The owner's separate screenshot of the Reisterstown question showed the daily-limit message and zero questions remaining. That attempt produced no immigration answer. During the earlier live tests the allowance fell from four to the limit. The Guide counts requests per client IP over a rolling 24-hour window, so visitors testing from the same IP can share the allowance. Whether these two sessions shared an IP was unverified.
