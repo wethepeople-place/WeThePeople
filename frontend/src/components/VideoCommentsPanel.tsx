@@ -111,11 +111,11 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
 
   useEffect(() => { if (open) void load(); }, [open, videoId]);
   useEffect(() => {
-    if (!open) return;
+    if (!open || embedded) return;
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [embedded, open, onClose]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setSubmitting(true); setError('');
