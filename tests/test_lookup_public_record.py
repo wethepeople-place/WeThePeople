@@ -87,3 +87,4 @@ def test_lookup_response_cache_reuses_an_isolated_copy():
     assert cached == original
     cached["representatives"][0]["person_id"] = "changed"
     assert lookup._get_cached_lookup_response("21136") == original
+    lookup._lookup_response_cache.clear()
