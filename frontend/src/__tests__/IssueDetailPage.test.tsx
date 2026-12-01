@@ -124,6 +124,7 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
     expect(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' })).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'Forecast Immigration' }).getAttribute('href')).toBe('/forecasts');
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(7);
