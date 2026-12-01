@@ -8,12 +8,11 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: t
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('keeps the panel open and refreshes after a video comment is submitted', async () => {
+it('confirms a submitted video comment without silently closing', async () => {
   const onClose = vi.fn();
   vi.stubGlobal('fetch', vi.fn()
     .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 14, moderation_status: 'pending', message: 'Submitted for moderation' }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) }));
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 14, moderation_status: 'pending', message: 'Submitted for moderation' }) }));
 
   const { container } = render(<MemoryRouter><VideoCommentsPanel videoId="community-42" videoCaption="Housing video" open onClose={onClose} /></MemoryRouter>);
 
@@ -24,7 +23,9 @@ it('keeps the panel open and refreshes after a video comment is submitted', asyn
   fireEvent.change(comment, { target: { value: 'A useful reply.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Submit comment for review' }));
 
-  await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledTimes(3));
+  const status = await screen.findByRole('status');
+  expect(status.textContent).toContain('Submitted for moderation. Your comment was received and is awaiting review.');
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(2);
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: 'Comments for Housing video' })).toBeTruthy();
   expect((comment as HTMLTextAreaElement).value).toBe('');
