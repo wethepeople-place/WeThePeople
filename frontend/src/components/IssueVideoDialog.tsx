@@ -27,6 +27,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const navigate = useNavigate();
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const [showAllRelated, setShowAllRelated] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -45,6 +46,8 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
       window.setTimeout(() => returnFocusTo?.focus(), 0);
     };
   }, []);
+
+  useEffect(() => { setShowAllRelated(false); }, [video?.video_id]);
 
   if (!video) return null;
 
@@ -72,6 +75,8 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const provider = normalizedDelivery ? getValidatedProvider(normalizedDelivery) : null;
   const embedUrl = provider && normalizedDelivery?.mode === 'official_embed' ? getOfficialEmbedUrl(normalizedDelivery) : null;
   const canonicalUrl = normalizedDelivery?.canonical_url || video.source?.url || '';
+  const relatedVideos = videos.filter((item) => item.video_id !== video.video_id);
+  const visibleRelatedVideos = showAllRelated ? relatedVideos : relatedVideos.slice(0, 5);
 
   return <div className="fixed inset-0 z-[100] bg-black/75 p-0 md:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-full max-w-7xl overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:rounded-3xl md:border md:border-white/15">
@@ -95,9 +100,10 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
             </div>
             <p className="sr-only" role="status" aria-live="polite">{message}</p>
             <Link className="mt-5 inline-block text-sm font-bold text-amber-300 underline" to={`/videos/${video.video_id}?issue=${encodeURIComponent(video.issue.slug)}`}>View {video.issue.title} video feed</Link>
-            {videos.length > 1 && <section className="mt-8 border-t border-white/10 pt-6" aria-label={`More videos about ${video.issue.title}`}>
+            {relatedVideos.length > 0 && <section className="mt-8 border-t border-white/10 pt-6" aria-label={`More videos about ${video.issue.title}`}>
               <h4 className="text-lg font-black">More {video.issue.title} videos</h4>
-              <div className="mt-3 space-y-2">{videos.filter((item) => item.video_id !== video.video_id).map((item) => <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="flex min-h-16 w-full flex-col items-start justify-center rounded-xl border border-white/10 bg-white/[.04] px-4 py-3 text-left outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70"><span className="font-bold leading-5">{item.caption}</span><span className="mt-1 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span></button>)}</div>
+              <div className="mt-3 space-y-2">{visibleRelatedVideos.map((item) => <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="flex min-h-16 w-full flex-col items-start justify-center rounded-xl border border-white/10 bg-white/[.04] px-4 py-3 text-left outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70"><span className="font-bold leading-5">{item.caption}</span><span className="mt-1 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span></button>)}</div>
+              {relatedVideos.length > 5 && <button type="button" aria-expanded={showAllRelated} onClick={() => setShowAllRelated((current) => !current)} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 font-bold text-amber-300 outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70">{showAllRelated ? 'Show fewer videos' : `Show ${relatedVideos.length - 5} more videos`}</button>}
             </section>}
           </div>
         </div>
