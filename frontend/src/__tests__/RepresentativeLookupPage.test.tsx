@@ -8,7 +8,10 @@ vi.mock('../components/SectorHeader', () => ({ PoliticsSectorHeader: () => null 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
 
 describe('RepresentativeLookupPage coverage state', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    window.sessionStorage.clear();
+    vi.unstubAllGlobals();
+  });
 
   it('does not call a valid ZIP invalid when tracked state data is absent', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
@@ -107,5 +110,30 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByRole('link', { name: /Enter your street address/ }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21208');
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
   });
+
+  it('reuses a recent ZIP lookup without another network request', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        zip_code: '21136',
+        state: 'MD',
+        generated_at: '2026-12-01T12:00:00Z',
+        representatives: [
+          { person_id: 'h001052', name: 'Andy Harris', party: 'R', chamber: 'house', state: 'MD', district: '1' },
+        ],
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getAllByText('Andy Harris').length).toBeGreaterThan(0));
+    first.unmount();
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+    await waitFor(() => expect(screen.getAllByText('Andy Harris').length).toBeGreaterThan(0));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
 });
 
