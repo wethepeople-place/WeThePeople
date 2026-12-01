@@ -44,14 +44,14 @@ export default function ActHubPage() {
           <div className="lg:col-span-7">
             <div className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.2em]">
               <span className="text-[#F2B84B]">Civic action</span>
-              <span className="text-[#60708A]" aria-hidden="true">�</span>
+              <span className="text-[#60708A]" aria-hidden="true">&middot;</span>
               <h1 className="text-[#A8B4C7]">ACT</h1>
             </div>
             <p className="mt-6 text-[32px] font-extrabold leading-[38px] tracking-[-0.035em] text-[#F8FAFC] sm:text-[46px] sm:leading-[52px] lg:text-[56px] lg:leading-[62px]">
-              Don't like what politicians decide?{' '}
+              Don&rsquo;t like what politicians decide?{' '}
               <span className="block text-[#F2B84B]">Change who gets to decide.</span>
             </p>
-            <p className="mt-6 max-w-2xl text-lg font-semibold leading-7 text-[#F8FAFC] sm:text-xl sm:leading-8">If their agenda doesn't align with yours, vote them out.</p>
+            <p className="mt-6 max-w-2xl text-lg font-semibold leading-7 text-[#F8FAFC] sm:text-xl sm:leading-8">If their agenda doesn&rsquo;t align with yours, vote them out.</p>
             <p className="mt-3 max-w-2xl text-base leading-7 text-[#A8B4C7]">Plan your vote. Contact your representatives. Make your voice count. You stay in control; nothing is sent without your say.</p>
           </div>
 
@@ -66,7 +66,7 @@ export default function ActHubPage() {
                 />
               </div>
             </div>
-            <figcaption className="pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#78869B]">Policy debate � Texas � June 2025</figcaption>
+            <figcaption className="pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#78869B]">Policy debate &middot; Texas &middot; June 2025</figcaption>
           </figure>
         </div>
       </header>
@@ -76,9 +76,9 @@ export default function ActHubPage() {
           <div className="flex items-start gap-4 border-b border-[#315A91] bg-[#173B70] p-5 sm:items-center sm:p-7">
             <span className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#F2B84B] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#070B14]">Step 1</span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 � Voting</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 &middot; Voting</p>
               <h2 id="act-option-vote" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Plan my vote</h2>
-              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Choose your state below. We'll guide you through the rest.</p>
+              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Choose your state below. We&rsquo;ll guide you through the rest.</p>
             </div>
             <Vote className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
           </div>
@@ -103,7 +103,7 @@ export default function ActHubPage() {
           <div className="flex items-start gap-4 border-b border-[#2A3A52] bg-[#121F33] p-5 sm:items-center sm:p-7">
             <span className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-[#4B5C74] bg-[#1E2E47] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#D8E1ED]">Step 2</span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 � Representation</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 &middot; Representation</p>
               <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">Contact my representatives</h2>
               <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">Enter your ZIP code, choose a representative, then decide how to contact them.</p>
             </div>
