@@ -70,8 +70,11 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText('2,734,468')).toBeTruthy();
     expect(screen.getByText('1,262,202')).toBeTruthy();
     expect(screen.getByText('54% lower than 2024')).toBeTruthy();
+    expect(screen.getByText('CBP + ICE federal funding')).toBeTruthy();
+    expect(screen.getByText('$32.11B')).toBeTruthy();
     expect(screen.queryByText('44%')).toBeNull();
     expect(screen.getByRole('link', { name: /U.S. Census Bureau/ })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
   });
 
   it('shows one video section, guides discussion through videos, and expands real items only', async () => {
@@ -94,6 +97,11 @@ describe('IssueDetailPage guided issue journey', () => {
   });
 
   it('opens related videos and comments without losing the issue page', async () => {
+    const relatedVideos = Array.from({ length: 6 }, (_, index) => ({
+      video_id: `immigration-related-${index + 1}`, content_origin: 'reviewed', caption: `Immigration related ${index + 1}`, creator_label: 'Public broadcaster',
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: `related-${index + 1}`, canonical_url: `https://www.youtube.com/watch?v=related-${index + 1}`, source_label: 'YouTube', poster_url: null, development_only: false },
+      issue: { slug: 'immigration', title: 'Immigration' }, like_count: 0, discussion_count: 0,
+    }));
     mockIssueFetch({ videos: [{
       video_id: 'immigration-video', content_origin: 'reviewed', caption: 'Immigration explained', creator_label: 'Public broadcaster',
       delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123', canonical_url: 'https://www.youtube.com/watch?v=abc123', source_label: 'YouTube', poster_url: null, development_only: false },
@@ -102,7 +110,7 @@ describe('IssueDetailPage guided issue journey', () => {
       video_id: 'immigration-follow-up', content_origin: 'reviewed', caption: 'Immigration follow-up', creator_label: 'Public broadcaster',
       delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456', canonical_url: 'https://www.youtube.com/watch?v=def456', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 1, discussion_count: 3,
-    }] });
+    }, ...relatedVideos] });
     renderIssue();
 
     const trigger = await screen.findByRole('button', { name: 'Watch and discuss: Immigration explained' });
@@ -113,6 +121,10 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
     expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
+    expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
+    expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(7);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Show fewer videos' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Watch and discuss: Immigration follow-up' }));
     const nextDialog = await screen.findByRole('dialog', { name: 'Immigration follow-up' });
     expect(within(nextDialog).getByLabelText('Comments for Immigration follow-up')).toBeTruthy();
