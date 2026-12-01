@@ -15,7 +15,7 @@ import {
   type BillActionContext,
 } from '../lib/billActionContext';
 
-// ── Types ──
+// �� Types ��
 
 interface Representative {
   person_id: string;
@@ -73,7 +73,37 @@ interface RepLookupResponse {
   representatives: Representative[];
 }
 
-// ── Party tokens ──
+type LookupPayload = Record<string, any> & { representatives?: any[] };
+
+const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
+const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v1:';
+
+function readCachedLookup(zipCode: string): LookupPayload | null {
+  const now = Date.now();
+  try {
+    const raw = window.sessionStorage.getItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { expiresAt?: number; data?: LookupPayload };
+    if (!parsed.expiresAt || parsed.expiresAt <= now || !parsed.data) {
+      window.sessionStorage.removeItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`);
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedLookup(zipCode: string, data: LookupPayload) {
+  const entry = { expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS, data };
+  try {
+    window.sessionStorage.setItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`, JSON.stringify(entry));
+  } catch {
+    // A failed private cache write must never block the lookup result.
+  }
+}
+
+// �� Party tokens ��
 // Hex pair enables opacity combinations like `${hex}20`/`${hex}33`/`${hex}10`
 const PARTY_HEX: Record<string, string> = {
   D: '#4A7FDE',
@@ -140,12 +170,12 @@ function RepresentativePortrait({ rep, size = 56, radius = '50%' }: { rep: Repre
       />}
     </div>
     {portraitUrl && <a href={sourceUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, color: '#9eabbc', fontSize: 9, lineHeight: 1.2, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-      Public domain · GPO
+      Public domain � GPO
     </a>}
   </div>;
 }
 
-// ── Page ──
+// �� Page ��
 
 export default function RepresentativeLookupPage() {
   const [searchParams] = useSearchParams();
@@ -164,7 +194,10 @@ export default function RepresentativeLookupPage() {
   const [generatedAt, setGeneratedAt] = useState('');
   const [searched, setSearched] = useState(false);
   const [showZipEditor, setShowZipEditor] = useState(!journeyZip);
+  const [selectedPersonId, setSelectedPersonId] = useState('');
+  const [selectedRecordLoading, setSelectedRecordLoading] = useState(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const promiseCacheRef = useRef(new Map<string, PromiseItem[]>());
 
   useEmbeddedFrameHeight(isEmbedded, 'representatives', pageRef);
 
@@ -187,19 +220,25 @@ export default function RepresentativeLookupPage() {
       // two senators for that ZIP (3 reps total). The previous
       // implementation called /representatives?zip= which falls back to
       // *all* members of the state when district resolution isn't done
-      // — that produced the "15 reps for MI-2" bug. Now we hit the
+      // - that produced the "15 reps for MI-2" bug. Now we hit the
       // district-aware endpoint and adapt the shape.
-      const res = await fetch(
-        `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
-        { cache: 'no-store' },
-      );
-      if (res.status === 404) {
-        setDataUnavailable(true);
-        setReps([]);
-        return;
+      let data = readCachedLookup(cleaned);
+      if (!data) {
+        const res = await fetch(
+          `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
+          { cache: 'no-store' },
+        );
+        if (res.status === 404) {
+          setDataUnavailable(true);
+          setReps([]);
+          setSelectedPersonId('');
+          return;
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const freshData = await res.json() as LookupPayload;
+        data = freshData;
+        writeCachedLookup(cleaned, freshData);
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
       const rawReps: any[] = Array.isArray(data?.representatives) ? data.representatives : [];
       setResolvedState(String(data?.state || ''));
       setGeneratedAt(String(data?.generated_at || ''));
@@ -228,16 +267,9 @@ export default function RepresentativeLookupPage() {
         sources: Array.isArray(r.sources) ? r.sources : [],
       }));
       setReps(adapted);
-      void Promise.all(adapted.map(async (rep) => {
-        try {
-          const result = await fetchPromises({ person_id: rep.person_id, limit: 3, sort: 'newest' });
-          return { personId: rep.person_id, promises: Array.isArray(result.items) ? result.items : [] };
-        } catch {
-          return { personId: rep.person_id, promises: [] as PromiseItem[] };
-        }
-      })).then((promiseResults) => {
-        const byPerson = new Map(promiseResults.map((item) => [item.personId, item.promises]));
-        setReps((current) => current.map((rep) => byPerson.has(rep.person_id) ? { ...rep, promises: byPerson.get(rep.person_id) || [] } : rep));
+      setSelectedPersonId((current) => {
+        if (adapted.some((rep) => rep.person_id === current)) return current;
+        return adapted.find((rep) => chamberLabel(rep.chamber) === 'House')?.person_id || adapted[0]?.person_id || '';
       });
       setDataUnavailable(adapted.length === 0);
     } catch (err) {
@@ -249,6 +281,7 @@ export default function RepresentativeLookupPage() {
           : 'Unable to load data. Please try again.',
       );
       setReps([]);
+      setSelectedPersonId('');
     } finally {
       setLoading(false);
     }
@@ -284,6 +317,35 @@ export default function RepresentativeLookupPage() {
 
   const isValidZip = zip.trim().replace(/\D/g, '').length >= 5;
   const orderedReps = useMemo(() => prioritizeRepresentativesForBill(reps, billContext), [billContext, reps]);
+  const selectedRep = useMemo(
+    () => orderedReps.find((rep) => rep.person_id === selectedPersonId) || orderedReps[0] || null,
+    [orderedReps, selectedPersonId],
+  );
+
+  useEffect(() => {
+    if (!selectedRep) return;
+    const personId = selectedRep.person_id;
+    const cachedPromises = promiseCacheRef.current.get(personId);
+    if (cachedPromises) {
+      setReps((current) => current.map((rep) => rep.person_id === personId ? { ...rep, promises: cachedPromises } : rep));
+      return;
+    }
+
+    let cancelled = false;
+    setSelectedRecordLoading(true);
+    void fetchPromises({ person_id: personId, limit: 3, sort: 'newest' })
+      .then((result) => Array.isArray(result.items) ? result.items : [])
+      .catch(() => [] as PromiseItem[])
+      .then((promises) => {
+        if (cancelled) return;
+        promiseCacheRef.current.set(personId, promises);
+        setReps((current) => current.map((rep) => rep.person_id === personId ? { ...rep, promises } : rep));
+      })
+      .finally(() => {
+        if (!cancelled) setSelectedRecordLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [selectedRep?.person_id]);
 
   return (
     <div
@@ -444,20 +506,13 @@ export default function RepresentativeLookupPage() {
         </motion.div>
 
         {/* Loading */}
-        {loading && (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '60px 0' }}>
-            <div
-              style={{
-                width: 28,
-                height: 28,
-                borderRadius: '50%',
-                border: '2px solid var(--color-accent)',
-                borderTopColor: 'transparent',
-                animation: 'spin 1s linear infinite',
-              }}
-            />
+        {loading && <div role="status" aria-label="Looking up representatives" className="animate-pulse" style={{ padding: '8px 0 24px' }}>
+          <span className="sr-only">Looking up representatives</span>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+            {[0, 1, 2].map((item) => <div key={item} style={{ minHeight: 178, borderRadius: 14, border: '1px solid var(--color-border)', background: 'var(--color-surface)' }} />)}
           </div>
-        )}
+          <div style={{ minHeight: 300, marginTop: 18, borderRadius: 18, border: '1px solid var(--color-border)', background: 'var(--color-surface)' }} />
+        </div>}
 
         {/* Error state */}
         {!loading && searched && error && !dataUnavailable && (
@@ -625,7 +680,7 @@ export default function RepresentativeLookupPage() {
               {reps.length} representative{reps.length !== 1 ? 's' : ''} for {submittedZip}
             </p>
 
-            {/* State-level fallback banner — only render when the
+            {/* State-level fallback banner - only render when the
                 /lookup/{zip} endpoint couldn't resolve to a single
                 House district and instead returned the full state
                 delegation. The district-aware path returns 3 reps
@@ -645,7 +700,7 @@ export default function RepresentativeLookupPage() {
               >
                 <AlertCircle size={15} style={{ marginTop: 2, color: 'var(--color-accent-text)', flexShrink: 0 }} />
                 <p style={{ fontFamily: "'Inter', sans-serif", fontSize: 12, color: 'var(--color-text-2)', lineHeight: 1.55 }}>
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>House address needed</span> — This ZIP crosses House district boundaries. Your two senators are shown below.{' '}
+                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>House address needed</span> - This ZIP crosses House district boundaries. Your two senators are shown below.{' '}
                   <a
                     href={`https://ziplook.house.gov/htbin/findrep_house?ZIP=${encodeURIComponent(submittedZip)}`}
                     target="_blank"
@@ -681,7 +736,7 @@ export default function RepresentativeLookupPage() {
                     lineHeight: 1.55,
                   }}
                 >
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>State-level lookup</span> — We couldn't resolve this ZIP to a single House district, so we're showing every member of the state delegation. Your specific House rep may not be in this list.
+                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>State-level lookup</span> - We couldn't resolve this ZIP to a single House district, so we're showing every member of the state delegation. Your specific House rep may not be in this list.
                 </p>
               </div>
             )}
@@ -781,7 +836,14 @@ export default function RepresentativeLookupPage() {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: idx * 0.06 }}
                 >
-                  <RepCard rep={rep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />
+                  <RepCard
+                    rep={rep}
+                    issueSlug={issueSlug}
+                    billContext={billContext}
+                    openLinksInNewTab={isEmbedded}
+                    selected={selectedRep?.person_id === rep.person_id}
+                    onSelect={() => setSelectedPersonId(rep.person_id)}
+                  />
                 </motion.div>
               ))}
             </div>
@@ -793,15 +855,16 @@ export default function RepresentativeLookupPage() {
                     Connected public record
                   </p>
                   <h2 id="connected-records-heading" style={{ marginTop: 6, fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 780, color: '#f4f7fb' }}>
-                    What they did—and what comes next
+                    What they did-and what comes next
                   </h2>
                 </div>
                 <p style={{ maxWidth: 560, fontFamily: "'Inter', sans-serif", fontSize: 15, lineHeight: 1.6, color: '#b9c2cf' }}>
                   Votes, bills, forecasts, and oversight data are joined to the same verified person record used by ACT.
                 </p>
               </div>
-              <div style={{ display: 'grid', gap: 14 }}>
-                {orderedReps.map((rep) => <ConnectedRepresentativeRecord key={`record-${rep.person_id}`} rep={rep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />)}
+              <div aria-live="polite">
+                {selectedRep && <ConnectedRepresentativeRecord key={`record-${selectedRep.person_id}`} rep={selectedRep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />}
+                {selectedRecordLoading && <p role="status" style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-3)' }}>Refreshing sourced promises for {selectedRep?.display_name}...</p>}
               </div>
               {generatedAt && <p style={{ marginTop: 10, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--color-text-3)' }}>
                 Record assembled {new Date(generatedAt).toLocaleString()}
@@ -927,7 +990,7 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
           {rep.promises.length ? <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#c6cfdb' }}>
             Promise to watch: <Link to={`/civic/promises/${rep.promises[0].id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#d8e6f8', fontWeight: 700 }}>{rep.promises[0].title}</Link>
           </p> : <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#b8c2cf' }}>
-            No sourced promise is connected yet. We won’t guess.
+            No sourced promise is connected yet. We won't guess.
           </p>}
         </div>
       </div>
@@ -962,10 +1025,10 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
         {rep.bills.length ? rep.bills.slice(0, 3).map((bill, index) => <div key={`${bill.bill_id}-${bill.role}`} style={{ marginTop: 11, paddingTop: index ? 11 : 0, borderTop: index ? '1px solid var(--color-border)' : undefined }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 12, fontWeight: 650, color: recordText.muted, textTransform: 'uppercase' }}>{bill.role}</span>
-            {bill.policy_area && <span style={{ fontSize: 12, color: recordText.muted }}>· {bill.policy_area}</span>}
+            {bill.policy_area && <span style={{ fontSize: 12, color: recordText.muted }}>� {bill.policy_area}</span>}
           </div>
           <a href={bill.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 7, display: 'block', color: recordText.body, fontSize: 14, fontWeight: 550, lineHeight: 1.55, textDecoration: 'none' }}>{bill.title}</a>
-          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>{bill.status || 'Status pending'} · {shortDate(bill.latest_action_date)}</p>
+          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>{bill.status || 'Status pending'} � {shortDate(bill.latest_action_date)}</p>
         </div>) : <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>No sponsored or cosponsored bills are available in the connected source yet.</p>}
       </section>
 
@@ -973,10 +1036,10 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
         <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><ChartNoAxesCombined size={12} /> Next-election outlook</p>
         {rep.election_forecasts.length ? rep.election_forecasts.map((forecast) => <div key={forecast.id} style={{ marginTop: 11 }}>
           <p style={{ fontSize: 14, lineHeight: 1.6, color: recordText.body }}>{forecast.question}</p>
-          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>Closes {shortDate(forecast.closes_at)} · source-backed civic forecast</p>
+          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>Closes {shortDate(forecast.closes_at)} � source-backed civic forecast</p>
           <Link to={forecast.forecast_url} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 9, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 13, fontWeight: 650 }}>Open Bets <ExternalLink size={11} /></Link>
         </div>) : <div style={{ marginTop: 12 }}>
-          <p style={{ fontSize: 14, lineHeight: 1.65, color: recordText.body }}>No sourced forecast is published for {rep.display_name}’s next election yet. This will connect automatically when a verified contest market is available.</p>
+          <p style={{ fontSize: 14, lineHeight: 1.65, color: recordText.body }}>No sourced forecast is published for {rep.display_name}'s next election yet. This will connect automatically when a verified contest market is available.</p>
           <Link to="/forecasts" target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 9, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 13, fontWeight: 650 }}>Browse all sourced forecasts <ExternalLink size={11} /></Link>
         </div>}
       </section>
@@ -1000,9 +1063,9 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
   </article>;
 }
 
-// ── Rep Card ──
+// �� Rep Card ��
 
-function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean }) {
+function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false, selected = false, onSelect }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean; selected?: boolean; onSelect: () => void }) {
   const hex = partyHex(rep.party);
   const token = partyToken(rep.party);
   const isSenate = chamberLabel(rep.chamber) === 'Senate';
@@ -1011,13 +1074,13 @@ function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false
     <div
       style={{
         borderRadius: 12,
-        border: '1px solid var(--color-border)',
-        background: 'var(--color-surface)',
+        border: selected ? '1px solid #dda91f' : '1px solid var(--color-border)',
+        background: selected ? '#191b20' : 'var(--color-surface)',
         padding: 20,
         transition: 'all 200ms',
       }}
       onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--color-border-hover)'; }}
-      onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--color-border)'; }}
+      onMouseLeave={(e) => { e.currentTarget.style.borderColor = selected ? '#dda91f' : 'var(--color-border)'; }}
     >
       <div
         style={{
@@ -1117,6 +1180,26 @@ function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false
             </span>
           )}
         </div>
+
+        <button
+          type="button"
+          onClick={onSelect}
+          aria-pressed={selected}
+          style={{
+            marginTop: 14,
+            width: '100%',
+            minHeight: 44,
+            borderRadius: 10,
+            border: selected ? '1px solid #dda91f' : '1px solid var(--color-border)',
+            background: selected ? '#dda91f' : '#1b2028',
+            color: selected ? '#111722' : 'var(--color-text-1)',
+            fontSize: 13,
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          {selected ? 'Selected - reviewing below' : `Review ${rep.display_name}`}
+        </button>
 
         <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} />
 
