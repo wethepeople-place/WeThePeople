@@ -37,6 +37,20 @@ const date = (value: string) => new Intl.DateTimeFormat('en-US', {
 const number = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
 const phaseLabel = { past: 'Resolved', current: 'In progress', upcoming: 'Upcoming', enacted: 'Enacted' } as const;
 
+const IMMIGRATION_ENFORCEMENT_FUNDING = [
+  { year: 2021, value: 28.63 },
+  { year: 2022, value: 29.64 },
+  { year: 2023, value: 30.44 },
+  { year: 2024, value: 31.29 },
+  { year: 2025, value: 32.11 },
+];
+
+const IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE: IssueSource = {
+  publisher: 'U.S. Department of Homeland Security, FY 2021-2025 Future Years Homeland Security Program',
+  url: 'https://www.dhs.gov/sites/default/files/publications/ocfo_-_fy_2021-2025_fyhsp_-_executive_summary.pdf',
+  retrieved_at: '2026-12-01T00:00:00Z',
+};
+
 function videoThumbnail(video: IssueVideo) {
   const poster = video.delivery?.poster_url;
   if (poster) return poster.startsWith('/') ? `${getApiBaseUrl()}${poster}` : poster;
@@ -89,12 +103,25 @@ function EvidenceVisual({ series }: { series: EvidenceSeries }) {
     const latest = observations.at(-1)!;
     const previous = observations.at(-2)!;
     const change = previous.value ? Math.round(((latest.value - previous.value) / previous.value) * 100) : 0;
-    return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ')}`}>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Annual total</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />People</span><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-full bg-[#30D158]" />Federal spending: pending verified source</span></div><p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p></div>
-      <div className="overflow-x-auto pb-1"><div className="grid min-w-[620px] items-end gap-3 border-b border-slate-300 px-2 pt-8" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
+    const funding = series.key.startsWith('census-net-international-migration') ? IMMIGRATION_ENFORCEMENT_FUNDING.slice(-observations.length) : [];
+    const fundingMin = funding.length ? Math.min(...funding.map((item) => item.value)) : 0;
+    const fundingMax = funding.length ? Math.max(...funding.map((item) => item.value)) : 0;
+    const fundingRange = fundingMax - fundingMin || 1;
+    const fundingPoints = funding.map((item, index) => ({
+      ...item,
+      x: observations.length === 5 ? 64 + (index * 123) : 52 + (index * (516 / Math.max(1, observations.length - 1))),
+      y: 122 - (((item.value - fundingMin) / fundingRange) * 78),
+    }));
+    const accessibleSpending = funding.length ? ` CBP and ICE federal funding, ${funding.map((item) => `${item.year}: $${item.value.toFixed(2)} billion`).join(', ')}.` : '';
+    return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ')}.${accessibleSpending}`}>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Annual totals</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />Net migration</span>{funding.length > 0 && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>CBP + ICE federal funding</span>}</div><p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p></div>
+      <div className="overflow-x-auto pb-1"><div className="relative min-w-[620px]">{funding.length > 0 && <svg aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[162px] w-full overflow-visible" viewBox="0 0 620 162">
+        <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={fundingPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
+        {fundingPoints.map((point) => <g key={point.year}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(12, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">${point.value.toFixed(2)}B</text></g>)}
+      </svg>}<div className="grid items-end gap-3 border-b border-slate-300 px-2 pt-8" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
         {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 150)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
-      </div></div>
-      <p className="mt-3 text-xs leading-5 text-slate-500">Exact annual counts are shown above each bar. Latest comparable Census vintage: {new Date(latest.date).getUTCFullYear()}.</p>
+      </div></div></div>
+      <p className="mt-3 text-xs leading-5 text-slate-500">Blue bars show exact annual Census counts. The mint line shows combined CBP and ICE federal budget authority for each fiscal year-the official dollars available to spend. Latest comparable Census vintage: {new Date(latest.date).getUTCFullYear()}.</p>
     </div>;
   }
   return <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">No observations are available yet.</div>;
@@ -217,7 +244,7 @@ export default function IssueDetailPage() {
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
         {!data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
         {data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
-        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p><div className="mt-4"><EvidenceVisual series={leadSeries} /></div><div className="mt-3"><SourceLink source={leadSeries.source} /></div></article>}
+        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p><div className="mt-4"><EvidenceVisual series={leadSeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{leadSeries.key.startsWith('census-net-international-migration') && <SourceLink source={IMMIGRATION_ENFORCEMENT_FUNDING_SOURCE} />}</div></article>}
       </section>
 
       <section id="watch" aria-labelledby="watch-heading" className="scroll-mt-24">
