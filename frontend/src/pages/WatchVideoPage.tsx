@@ -5,6 +5,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { getApiBaseUrl } from '../api/client';
 import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
 import CommunityFeedPost from '../components/CommunityFeedPost';
+import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction } from '../components/PostComposerModal';
 import ShareButton from '../components/ShareButton';
@@ -69,7 +70,7 @@ function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
 }
 
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="hidden rounded-xl border border-[#263042] bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] md:flex md:items-center md:gap-3" aria-label="Create a civic post">
+  return <aside className="flex items-center gap-2 rounded-xl border border-[#263042] bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
     <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
     <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
@@ -120,7 +121,7 @@ function Narrative({ item }: { item: Video }) {
   </details>;
 }
 
-function VideoCard({ item, active, reducedMotion, onActive, onChange, onComments }: { item: Video; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onComments: () => void }) {
+function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onComments }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onComments: () => void }) {
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
@@ -140,7 +141,7 @@ function VideoCard({ item, active, reducedMotion, onActive, onChange, onComments
   return <article data-video-id={item.video_id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <Link to={`/issues/${item.issue.slug}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.issue.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
+        <FeedTopicPicker currentTopic={item.issue} topics={topics} />
       </div>
       <div className="mt-2 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>
@@ -372,23 +373,10 @@ export default function WatchVideoPage() {
   return <>
     <main className="min-h-screen bg-[#0D131F] px-3 py-4 text-[#F1F5F9] sm:px-5 sm:py-6" aria-label="Civic feed">
       <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
-        <section className="flex items-center justify-between gap-3 rounded-xl border border-[#263042] bg-[#161C28] p-3" aria-label="Feed controls">
-          <div>
-            <h1 className="text-sm font-bold text-[#F1F5F9]">Civic feed</h1>
-            <p className="text-xs text-[#94A3B8]">Text, images, and videos</p>
-          </div>
-          <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[#DDE2F4]">
-            <span className="sr-only">Topic</span>
-            <select aria-label="Filter feed by topic" value={selectedIssueSlug} onChange={(event) => navigate(event.target.value ? `/videos?issue=${encodeURIComponent(event.target.value)}` : '/videos')} className="min-h-11 max-w-[210px] rounded-lg border border-[#263042] bg-[#080E1A] px-3 text-sm font-semibold text-[#F1F5F9] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
-              <option value="">All topics</option>
-              {topics.map((topic) => <option key={topic.slug} value={topic.slug}>{topic.title}</option>)}
-            </select>
-          </label>
-        </section>
-        <QuickComposer onOpen={openComposer} />
+        <div className="sticky top-[68px] z-40 -mx-1 bg-[#0D131F]/95 px-1 pb-2 pt-1 backdrop-blur-md"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'post'
-          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
-          : <VideoCard key={entry.item.video_id} item={entry.item} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
+          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
+          : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
         <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more civic material.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 rounded-lg border border-[#F5B800] px-4 py-2 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : billCatalogExhausted ? <p>You are caught up with the available feed.</p> : null}</section>

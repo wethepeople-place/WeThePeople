@@ -54,12 +54,15 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText(post.body)).toBeTruthy();
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Filter feed by topic' })).toBeTruthy();
+    const composer = screen.getByRole('button', { name: /Share something with the community/ });
+    expect(composer.closest('.sticky')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
+    expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
-  it('uses a clickable issue label, preserved video frame, civic action, and quiet social controls', async () => {
+  it('uses a topic dropdown, preserved video frame, civic action, and quiet social controls', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
@@ -70,7 +73,7 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
-    expect(screen.getByRole('link', { name: /Housing & Rent/ }).getAttribute('href')).toBe('/issues/housing-rent');
+    expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
@@ -126,11 +129,11 @@ describe('WatchVideoPage civic feed redesign', () => {
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'immigration', title: 'Immigration' }] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
-      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    const selector = await screen.findByRole('combobox', { name: 'Filter feed by topic' });
+    const selector = await screen.findByRole('combobox', { name: 'Choose feed topic from Housing & Rent' });
     await screen.findByRole('option', { name: 'Immigration' });
     fireEvent.change(selector, { target: { value: 'immigration' } });
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
