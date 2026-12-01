@@ -60,7 +60,8 @@ Allowed navigation paths:
 - /energy
 - /finance
 - /health
-- /tech
+- /technology
+- /technology/<company_id> (use the exact profile_path returned by the organization tool)
 - /telecom
 - /transportation
 - /act
@@ -137,7 +138,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/energy",
     "/finance",
     "/health",
-    "/tech",
+    "/technology",
     "/telecom",
     "/transportation",
     "/act",
@@ -224,6 +225,10 @@ def _normalise_action(value) -> Optional[dict]:
     if not isinstance(value, dict) or value.get("type") != "navigate":
         return None
     path = str(value.get("path") or "").strip()
+    # Older Guide responses used the API sector name for company pages.
+    path = re.sub(r"^/tech/(?:companies/)?([\w-]+)(?=[?#]|$)", r"/technology/\1", path)
+    if path == "/tech":
+        path = "/technology"
     if (
         not path.startswith("/")
         or path.startswith("//")
