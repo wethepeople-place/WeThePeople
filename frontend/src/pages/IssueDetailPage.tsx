@@ -251,7 +251,7 @@ export default function IssueDetailPage() {
         <div className="mt-5 grid gap-3 md:grid-cols-3"><ActionCard icon={Users} title="Contact your representatives" text={`Find your officials and decide how to contact them about ${issueLower}.`} to={`/politics/find-rep?issue=${encodeURIComponent(slug)}`} accent /><ActionCard icon={Landmark} title="Review the legislation" text="Return to the bills above and choose one to examine in detail." to={`/issues/${slug}#legislation`} /><ActionCard icon={Vote} title="Prepare to vote" text="Check your ballot and polling information before the next election." to={`/act?target_type=issue&target_id=${encodeURIComponent(slug)}#act-option-vote`} /></div>
       </section>
     </div>
-    {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}?video=${encodeURIComponent(selectedVideo.video_id)}`} onClose={closeVideo} onChange={updateVideo} />}
+    {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}${location.search}${location.hash}`} onClose={closeVideo} onChange={updateVideo} />}
   </main>;
 }
 
