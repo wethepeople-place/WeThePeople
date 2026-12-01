@@ -284,6 +284,24 @@ def _repair_reliance_collision(conn: sqlite3.Connection) -> int:
         return max(result.rowcount, 0)
 
 
+def _remove_reliance_collision_snapshot(conn: sqlite3.Connection) -> int:
+    """Remove any RS snapshot attached to the unrelated Reliance Industries entity."""
+    with conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS stock_import_migrations (name TEXT PRIMARY KEY)")
+        inserted = conn.execute(
+            "INSERT OR IGNORE INTO stock_import_migrations VALUES (?)",
+            ("remove_wrong_reliance_snapshot_2026_12_01",),
+        )
+        if inserted.rowcount == 0:
+            return 0
+        result = conn.execute(
+            "DELETE FROM stock_fundamentals "
+            "WHERE entity_type = 'chemicals_company' "
+            "AND entity_id = 'reliance-industries' AND ticker = 'RS'"
+        )
+        return max(result.rowcount, 0)
+
+
 def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -298,6 +316,9 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
         corrected = _repair_reliance_collision(conn)
         if corrected:
             log.info("restored %d Reliance Industries ticker record", corrected)
+        removed = _remove_reliance_collision_snapshot(conn)
+        if removed:
+            log.info("removed %d mismatched Reliance Industries snapshot", removed)
         # Imported lazily so a misconfigured env can still --dry-run.
         from connectors.yahoo_finance import fetch_overview as client_fetch  # noqa
 
