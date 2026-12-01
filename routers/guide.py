@@ -277,6 +277,9 @@ def _parse_final_response(
     except (json.JSONDecodeError, TypeError):
         payload = None
 
+    if raw.casefold() == "[object object]":
+        return {"answer": raw, "action": None, "suggestions": [], "sources": []}
+
     if not isinstance(payload, dict):
         # A provider can stop at its output limit in the middle of a
         # double-encoded JSON string. Recover only the answer field so the UI

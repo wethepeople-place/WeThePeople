@@ -370,7 +370,7 @@ def test_repeated_object_object_uses_verified_vote_tool_result(monkeypatch):
 def test_civic_guide_routes_are_mounted_on_public_api():
     from main import app
 
-    paths = {route.path for route in app.routes}
+    paths = app.openapi()["paths"]
 
     assert "/guide/ask" in paths
     assert "/guide/remaining" in paths
