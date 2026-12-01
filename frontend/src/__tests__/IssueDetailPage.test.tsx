@@ -93,22 +93,34 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(watch).getByText('Showing 4 recent videos from 39 connected to immigration.')).toBeTruthy();
   });
 
-  it('opens a video with engagement and comments without leaving the issue page', async () => {
+  it('opens related videos and comments without losing the issue page', async () => {
     mockIssueFetch({ videos: [{
       video_id: 'immigration-video', content_origin: 'reviewed', caption: 'Immigration explained', creator_label: 'Public broadcaster',
       delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123', canonical_url: 'https://www.youtube.com/watch?v=abc123', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 4, discussion_count: 2,
+    }, {
+      video_id: 'immigration-follow-up', content_origin: 'reviewed', caption: 'Immigration follow-up', creator_label: 'Public broadcaster',
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456', canonical_url: 'https://www.youtube.com/watch?v=def456', source_label: 'YouTube', poster_url: null, development_only: false },
+      issue: { slug: 'immigration', title: 'Immigration' }, like_count: 1, discussion_count: 3,
     }] });
     renderIssue();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Watch and discuss: Immigration explained' }));
+    const trigger = await screen.findByRole('button', { name: 'Watch and discuss: Immigration explained' });
+    trigger.focus();
+    fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Immigration explained' });
     expect(within(dialog).getByText(/Watch without leaving this issue/)).toBeTruthy();
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
-    expect(within(dialog).getByRole('link', { name: 'Open all Immigration videos' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration&play=1');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close video' }));
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Immigration explained' })).toBeNull());
+    expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
+    expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Watch and discuss: Immigration follow-up' }));
+    const nextDialog = await screen.findByRole('dialog', { name: 'Immigration follow-up' });
+    expect(within(nextDialog).getByLabelText('Comments for Immigration follow-up')).toBeTruthy();
+    expect(within(nextDialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-follow-up?issue=immigration');
+    fireEvent.click(within(nextDialog).getByRole('button', { name: 'Back to Immigration agenda' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Immigration follow-up' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 
   it('uses readable bill cards with relevance, latest action, and a predictable expansion', async () => {
