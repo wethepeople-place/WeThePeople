@@ -117,7 +117,7 @@ describe('IssueDetailPage guided issue journey', () => {
     const nextDialog = await screen.findByRole('dialog', { name: 'Immigration follow-up' });
     expect(within(nextDialog).getByLabelText('Comments for Immigration follow-up')).toBeTruthy();
     expect(within(nextDialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-follow-up?issue=immigration');
-    fireEvent.click(within(nextDialog).getByRole('button', { name: 'Back to Immigration agenda' }));
+    fireEvent.click(within(nextDialog).getByRole('button', { name: 'Close video and return to Immigration agenda' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Immigration follow-up' })).toBeNull());
     expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
