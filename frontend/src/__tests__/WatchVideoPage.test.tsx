@@ -1,286 +1,89 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 
-import WatchVideoPage from '../pages/WatchVideoPage'
+import WatchVideoPage from '../pages/WatchVideoPage';
 
-vi.mock('../contexts/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }),
-}))
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }) }));
 
+const makeVideo = (overrides: Record<string, unknown> = {}) => ({
+  video_id: 'community-42', content_origin: 'community', creator_label: 'PBS NewsHour',
+  caption: 'A civic video about housing policy', transcript: null,
+  media_url: 'https://www.youtube.com/watch?v=maODCSHgPww', published_at: '2026-11-10T00:00:00Z',
+  delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'maODCSHgPww', canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'PBS NewsHour', poster_url: '/videos/community/42/poster', development_only: false },
+  accessibility: null, source: { url: 'https://www.youtube.com/watch?v=maODCSHgPww', publisher: 'PBS NewsHour' },
+  issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [{ bill_id: 'hr2041', title: 'Housing bill' }], discussion_post_id: 42,
+  like_count: 8, discussion_count: 1, liked: false, saved: false, ...overrides,
+});
 
-describe('WatchVideoPage', () => {
-  let observerCallback: IntersectionObserverCallback | undefined
-  const scrollTo = vi.fn()
+const post = {
+  id: 7, body: 'Three bipartisan housing bills just cleared committee this week.',
+  author: { id: 2, display_name: 'Elena Morales' }, moderation_status: 'published' as const,
+  reply_count: 3, created_at: '2026-11-28T00:00:00Z', updated_at: '2026-11-28T00:00:00Z',
+  attachments: [{ type: 'issue' as const, reference_id: 'housing-rent', label: 'Housing & Rent' }],
+  image: null, reactions: { like: 14, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
+};
 
+describe('WatchVideoPage civic feed redesign', () => {
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({ total: 0, videos: [], next_cursor: null, has_more: false }),
-    }))
-    Object.defineProperty(window, 'matchMedia', {
-      configurable: true,
-      value: vi.fn().mockReturnValue({ matches: false }),
-    })
-    observerCallback = undefined
-    scrollTo.mockReset()
-    vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: IntersectionObserverCallback) { observerCallback = callback }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    })
-    Object.defineProperty(HTMLElement.prototype, 'scrollTo', {
-      configurable: true,
-      value: scrollTo,
-    })
-  })
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-  })
+  it('renders text and video in one natural-height 740px feed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+    }));
 
-  it('continues an empty video feed with real Agenda material without creating embeds', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => Promise.resolve({
-      ok: true,
-      json: async () => input.includes('/issues')
-        ? { items: [{ slug: 'housing-rent', title: 'Housing & Rent', summary: 'A reviewed issue summary.', evidence_note: 'Rent evidence.', bill_count: 7 }] }
-        : { total: 0, videos: [], next_cursor: null, has_more: false },
-    })))
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch']}>
-        <Routes>
-          <Route path="/watch" element={<WatchVideoPage />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const feed = await screen.findByRole('main', { name: 'Civic feed' });
+    expect(feed.className).not.toContain('snap-');
+    expect(feed.className).not.toContain('overflow-y-auto');
+    expect(Array.from(container.querySelectorAll('div')).some((node) => node.className.includes('max-w-[740px]'))).toBe(true);
+    expect(screen.getByText(post.body)).toBeTruthy();
+    expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
+    expect(screen.queryByText('View Agenda')).toBeNull();
+  });
 
-    await waitFor(() => {
-      expect(screen.getByText('Civic context · Agenda issue')).toBeTruthy()
-    })
-    expect(screen.queryByText('Loading Watch…')).toBeNull()
-    expect(container.querySelectorAll('iframe')).toHaveLength(0)
-    expect(container.querySelectorAll('video')).toHaveLength(0)
-    expect(screen.getByRole('link', { name: 'View Agenda' }).getAttribute('href')).toBe('/issues/housing-rent')
-    expect(screen.getByRole('button', { name: 'Share a civic video, image, or thought.' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Post link' })).toBeNull()
-    expect(screen.getByRole('button', { name: /Image — coming soon/ }).hasAttribute('disabled')).toBe(true)
-    expect(screen.getByRole('button', { name: /Upload video — coming soon/ }).hasAttribute('disabled')).toBe(true)
-  })
+  it('uses a clickable issue label, preserved video frame, civic action, and quiet social controls', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+    }));
 
-  it('autoplays a reviewed provider video muted with the approved actions and sponsor preview', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        total: 1,
-        next_cursor: null,
-        has_more: false,
-        videos: [{
-          video_id: 'housing-rent-road-act-explained',
-          creator_label: 'Money Instructor',
-          caption: 'Senate Passes Housing Bill',
-          transcript: 'Reviewed overview.',
-          media_url: 'https://www.youtube.com/watch?v=maODCSHgPww',
-          published_at: '2026-08-11T00:00:00Z',
-          delivery: {
-            mode: 'official_embed', provider: 'youtube', provider_video_id: 'maODCSHgPww',
-            canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'Money Instructor',
-            poster_url: '/watch-thumbnails/housing-rent-road-act-explained.jpg', development_only: false,
-          },
-          accessibility: null,
-          source: { url: 'https://www.youtube.com/watch?v=maODCSHgPww', publisher: 'Money Instructor' },
-          issue: { slug: 'housing-rent', title: 'Housing & Rent' },
-          bills: [], discussion_post_id: null, like_count: 0, discussion_count: 0, liked: false, saved: false,
-        }],
-      }),
-    }))
+    const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
+    expect(screen.getByRole('link', { name: /Housing & Rent/ }).getAttribute('href')).toBe('/issues/housing-rent');
+    expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
+    expect(screen.getByText('PBS NewsHour � Original source')).toBeTruthy();
+    expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
+    expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Comments, 1' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Share this video' })).toBeTruthy();
+    expect(screen.queryByRole('img', { name: /sponsor/i })).toBeNull();
+  });
 
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/housing-rent-road-act-explained']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1))
-    expect(screen.getByRole('link', { name: 'View Housing & Rent Agenda' }).getAttribute('href')).toBe('/issues/housing-rent')
-    expect(screen.getByRole('button', { name: 'View comments for this video' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'ACT on Housing & Rent: view related bills' }).getAttribute('href')).toBe('/issues/housing-rent#legislation')
-    expect(screen.queryByRole('link', { name: 'Apply for a job' })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Place your forecast' })).toBeNull()
-    expect(screen.queryByText('Scroll for next video')).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Watch at the official source instead' })).toBeNull()
-    expect(container.querySelector('iframe')?.getAttribute('src')).toContain('youtube-nocookie.com/embed/maODCSHgPww')
-    expect(container.querySelector('iframe')?.getAttribute('src')).toContain('mute=1')
-    const sponsorPreview = screen.getByRole('img', { name: 'Common Ground Coffee — sponsor design preview' })
-    expect(sponsorPreview.getAttribute('src')).toBe('/ad-designs/common-ground-coffee-728x90.png')
-    expect(sponsorPreview.parentElement?.parentElement?.className).toContain('mt-12 hidden pb-8 md:block')
-  })
-
-  it('shows an automatically-fed community video with its proxied thumbnail', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        total: 1, next_cursor: null, has_more: false,
-        videos: [{
-          video_id: 'community-42', content_origin: 'community', creator_label: 'Community member',
-          caption: 'YouTube video about Health Care Costs', transcript: null,
-          media_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', published_at: '2026-08-29T00:00:00Z',
-          delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'ssTeslcxXbY', canonical_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', source_label: 'YouTube', poster_url: '/videos/community/42/poster', development_only: false },
-          accessibility: null, source: { url: 'https://www.youtube.com/shorts/ssTeslcxXbY', publisher: 'YouTube' },
-          issue: { slug: 'health-care-costs', title: 'Health Care Costs' }, bills: [], discussion_post_id: 42,
-          like_count: 0, discussion_count: 1, liked: false, saved: false,
-        }],
-      }),
-    }))
-
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/community-42']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(screen.getByText('Community shared')).toBeTruthy())
-    const originBadge = screen.getByText('Community shared')
-    const topicBadge = screen.getByText('Video topic: Health Care Costs')
-    expect(originBadge.className).toContain('text-slate-400')
-    expect(topicBadge.className).toContain('text-amber-300')
-    expect(screen.queryByText(/Scroll down for more videos/i)).toBeNull()
-    expect(screen.getByText('Posted Aug 29, 2026')).toBeTruthy()
-    expect(screen.queryByText('Watch ·')).toBeNull()
-    expect(screen.queryByText('YouTube', { selector: 'span' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Share a civic video, image, or thought.' })).toBeTruthy()
-    expect(screen.getByRole('img', { name: 'Common Ground Coffee — sponsor design preview' })).toBeTruthy()
-    expect(screen.queryByText('Reviewed source')).toBeNull()
-    expect(screen.getByRole('button', { name: /Open comments for this video/ })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: /Open this community conversation/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /Like video/ })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Save video privately' })).toBeTruthy()
-    expect(screen.queryByRole('link', { name: /^YouTube/ })).toBeNull()
-    expect(screen.getByRole('link', { name: 'View Health Care Costs Agenda' }).getAttribute('href')).toBe('/issues/health-care-costs')
-    expect(screen.getByRole('link', { name: 'ACT on Health Care Costs: view related bills' }).getAttribute('href')).toBe('/issues/health-care-costs#legislation')
-    expect(container.querySelectorAll('iframe')).toHaveLength(1)
-    expect(container.querySelector('iframe')?.getAttribute('src')).toContain('mute=1')
-  })
-
-  it('starts the selected provider video after an explicit play link click', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        total: 1, next_cursor: null, has_more: false,
-        videos: [{
-          video_id: 'community-42', content_origin: 'community', creator_label: 'Community member',
-          caption: 'Housing video', transcript: null,
-          media_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', published_at: '2026-08-29T00:00:00Z',
-          delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'ssTeslcxXbY', canonical_url: 'https://www.youtube.com/shorts/ssTeslcxXbY', source_label: 'YouTube', development_only: false },
-          accessibility: null, source: { url: 'https://www.youtube.com/shorts/ssTeslcxXbY', publisher: 'YouTube' },
-          issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [], discussion_post_id: 42,
-          like_count: 0, discussion_count: 1, liked: false, saved: false,
-        }],
-      }),
-    }))
-
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/community-42?play=1']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1))
-    expect(container.querySelector('iframe')?.getAttribute('src')).toContain('autoplay=1')
-    expect(container.querySelector('iframe')?.getAttribute('allow')).toContain('autoplay')
-    expect(screen.queryByRole('button', { name: 'Play video from YouTube' })).toBeNull()
-  })
-
-  it('opens the shared video conversation without leaving Watch', async () => {
-    const video = {
-      video_id: 'housing-rent-road-act-explained', creator_label: 'Money Instructor',
-      caption: 'Senate Passes Housing Bill', transcript: 'Reviewed overview.',
-      media_url: 'https://www.youtube.com/watch?v=maODCSHgPww', published_at: '2026-08-11T00:00:00Z',
-      delivery: { mode: 'link_out', provider: 'youtube', provider_video_id: 'maODCSHgPww', canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'Money Instructor', development_only: false },
-      accessibility: null, source: { url: 'https://www.youtube.com/watch?v=maODCSHgPww', publisher: 'Money Instructor' },
-      issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [], discussion_post_id: null,
-      like_count: 0, discussion_count: 1, liked: false, saved: false,
-    }
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => Promise.resolve({
-      ok: true,
-      json: async () => input.includes('/discussions/videos/')
-        ? { total: 1, limit: 20, offset: 0, items: [{ id: 9, body: 'Evidence first.', author: { id: null, display_name: 'Resident' }, reply_count: 0, attachments: [], created_at: '2026-08-11T00:00:00Z', moderation_status: 'published' }] }
-        : { total: 1, videos: [video], next_cursor: null, has_more: false },
-    })))
-
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/housing-rent-road-act-explained']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-
-    const trigger = await screen.findByRole('button', { name: /Open comments for this video/ })
-    fireEvent.click(trigger)
-    expect(await screen.findByRole('dialog', { name: /Comments for Senate Passes Housing Bill/ })).toBeTruthy()
-    expect(screen.getByText('Evidence first.')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: "View this video's full conversation" })).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Open full discussion' })).toBeNull()
-    expect(screen.getByRole('link', { name: 'Sign in to comment' }).getAttribute('href')).toContain('comments%3D1')
-    expect(container.querySelectorAll('iframe')).toHaveLength(0)
-  })
-
-  it('pages videos near the end and deduplicates canonical video IDs', async () => {
-    const makeVideo = (video_id: string) => ({
-      video_id, creator_label: 'Reviewed source', caption: `Video ${video_id}`,
-      transcript: 'Reviewed overview.', media_url: `https://example.com/${video_id}`, published_at: '2026-08-11T00:00:00Z',
-      delivery: { mode: 'link_out', provider: null, provider_video_id: null, canonical_url: `https://example.com/${video_id}`, source_label: 'Official source', development_only: false },
-      accessibility: null, source: { url: `https://example.com/${video_id}`, publisher: 'Official source' },
-      issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [], discussion_post_id: null,
-      like_count: 0, discussion_count: 0, liked: false, saved: false,
-    })
-    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => Promise.resolve({
-      ok: true,
-      json: async () => input.includes('cursor=next-page')
-        ? { total: 2, videos: [makeVideo('one'), makeVideo('two')], next_cursor: null, has_more: false }
-        : { total: 2, videos: [makeVideo('one')], next_cursor: 'next-page', has_more: true },
-    })))
-
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/one']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-    const feed = await screen.findByRole('main', { name: 'Civic video feed' })
-    Object.defineProperties(feed, {
-      scrollHeight: { configurable: true, value: 2000 },
-      scrollTop: { configurable: true, value: 1200 },
-      clientHeight: { configurable: true, value: 800 },
-    })
-    fireEvent.scroll(feed)
-    await waitFor(() => expect(container.querySelectorAll('[data-video-id]')).toHaveLength(2))
-    expect(container.querySelectorAll('[data-video-id="one"]')).toHaveLength(1)
-    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('cursor=next-page'))).toBe(true)
-  })
-
-  it('does not force-scroll again when visibility updates the video URL', async () => {
-    const videos = ['one', 'two'].map((video_id) => ({
-      video_id, creator_label: 'Reviewed source', caption: `Video ${video_id}`,
-      transcript: 'Reviewed overview.', media_url: `https://example.com/${video_id}`, published_at: '2026-08-11T00:00:00Z',
-      delivery: { mode: 'link_out', provider: null, provider_video_id: null, canonical_url: `https://example.com/${video_id}`, source_label: 'Official source', development_only: false },
-      accessibility: null, source: { url: `https://example.com/${video_id}`, publisher: 'Official source' },
-      issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [], discussion_post_id: null,
-      like_count: 0, discussion_count: 0, liked: false, saved: false,
-    }))
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ total: 2, videos, next_cursor: null, has_more: false }) }))
-
-    const { container } = render(
-      <MemoryRouter initialEntries={['/watch/one']}>
-        <Routes><Route path="/watch/:videoId" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes>
-      </MemoryRouter>,
-    )
-
-    await waitFor(() => expect(container.querySelectorAll('[data-video-id]')).toHaveLength(2))
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    const second = container.querySelector<HTMLElement>('[data-video-id="two"]')!
-    await act(async () => {
-      observerCallback?.([{ isIntersecting: true, intersectionRatio: 1, target: second } as unknown as IntersectionObserverEntry], {} as IntersectionObserver)
-    })
-    expect(scrollTo).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/videos?')).length).toBe(1)
-  })
-})
+  it('continues an empty feed with real agenda material as a compact card', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'housing-rent', title: 'Housing & Rent', summary: 'Reviewed issue summary.', evidence_note: 'Reviewed evidence.', bill_count: 7 }] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Civic issue briefing')).toBeTruthy();
+    expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Explore 7 linked bills' }).getAttribute('href')).toBe('/issues/housing-rent');
+  });
+});
