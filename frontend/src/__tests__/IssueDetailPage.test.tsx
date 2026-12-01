@@ -121,6 +121,7 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
     expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
+    expect(within(dialog).getByRole('link', { name: 'Contact your representatives about Immigration' }).getAttribute('href')).toBe('/politics/find-rep?issue=immigration');
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(7);
