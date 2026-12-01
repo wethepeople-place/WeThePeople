@@ -74,3 +74,16 @@ def test_connected_record_reuses_contact_office_panel():
     source = (Path(__file__).resolve().parents[1] / "frontend" / "src" / "pages" / "RepresentativeLookupPage.tsx").read_text(encoding="utf-8")
     assert 'buttonVariant="compact"' in source
     assert "issueSlug={issueSlug}" in source
+
+
+def test_lookup_response_cache_reuses_an_isolated_copy():
+    lookup._lookup_response_cache.clear()
+    original = {"zip_code": "21136", "representatives": [{"person_id": "h001052"}]}
+
+    returned = lookup._remember_lookup_response("21136", original)
+    cached = lookup._get_cached_lookup_response("21136")
+
+    assert returned is original
+    assert cached == original
+    cached["representatives"][0]["person_id"] = "changed"
+    assert lookup._get_cached_lookup_response("21136") == original
