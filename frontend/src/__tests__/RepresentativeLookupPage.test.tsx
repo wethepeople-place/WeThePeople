@@ -23,7 +23,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     fireEvent.click(screen.getByRole('button', { name: /look up/i }));
 
     await waitFor(() => expect(screen.getByText('Representative data is not yet available here')).toBeTruthy());
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'no-store' });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'default' });
     expect(screen.getByText(/resolves to MD/)).toBeTruthy();
     expect(screen.queryByText(/Please check the zip code/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Official House lookup' }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21136');
@@ -33,7 +33,6 @@ describe('RepresentativeLookupPage coverage state', () => {
 
   it('auto-searches a journey ZIP, renders bill context, and prioritizes the bill chamber', async () => {
     const fetchMock = vi.fn().mockImplementation((input: string) => {
-      if (String(input).includes('/civic/promises')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, items: [] }) });
       return Promise.resolve({
         ok: true,
         status: 200,
@@ -52,7 +51,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     render(<MemoryRouter initialEntries={['/politics/find-rep?issue=immigration&bill_id=hr1158-119&bill_number=H.R.+1158&bill_title=Unaccompanied+Children+Protection+and+Accountability+Act&zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Contact your representatives about H.R. 1158 — Unaccompanied Children Protection and Accountability Act.' })).toBeTruthy();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'no-store' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'default' }));
     expect(screen.getByText(/Using ZIP/).textContent).toContain('21136');
     expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('House Representative'));
@@ -92,18 +91,18 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByText('Their public record')).toBeTruthy();
     expect(screen.getByText('Contact the office')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'What do you think happens next?' })).toBeNull();
-    expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Election forecast for Angela D. Alsobrooks' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Election forecast for Chris Van Hollen' })).toBeNull();
     expect(screen.getAllByRole('link', { name: 'Full public record' })[0].getAttribute('target')).toBe('_blank');
-    expect(screen.getAllByRole('link', { name: /What happens next/ })[0].getAttribute('target')).toBe('_blank');
+    expect(screen.getByRole('link', { name: 'Open forecast' }).getAttribute('target')).toBe('_blank');
     expect(screen.getAllByRole('link', { name: 'Browse all sourced forecasts' })[0].getAttribute('target')).toBe('_blank');
-    expect(screen.getAllByLabelText('No sourced promises available')).toHaveLength(2);
-    expect(screen.queryByRole('link', { name: /View .*promise/ })).toBeNull();
+    expect(screen.queryByText('No promises available')).toBeNull();
+    expect(screen.queryByRole('link', { name: /What happens next/ })).toBeNull();
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
     expect(screen.getByText('House address needed')).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
     await waitFor(() => expect(screen.getByText('A sourced test bill')).toBeTruthy());
-    expect(screen.getByText('Who will win?')).toBeTruthy();
+    expect(screen.getAllByText('Who will win?').length).toBeGreaterThan(0);
     expect(screen.getByText(/No sourced forecast is published for Chris Van Hollen/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Enter your street address/ }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21208');
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
