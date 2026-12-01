@@ -33,3 +33,8 @@ def test_forecast_legal_and_privacy_disclosures_are_published():
     assert "Your private Civic Forecast choice" in privacy
     assert "Account exports include your choices, and account anonymization deletes them" in privacy
     assert "Forecasts are not polls, endorsements, official results, or voting advice" in discovery
+
+
+def test_bare_metal_startup_bootstraps_external_forecast_predictions():
+    main = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)" in main
