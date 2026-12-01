@@ -15,12 +15,19 @@ it('uses a single-column forecast list with accessible green Yes and red No choi
   }] };
   const external = { provider: 'polymarket', total: 1, items: [{
     id: 2, provider_market_id: 'pm-2', question: 'Will Candidate A win?',
-    outcomes: [{ label: 'Yes', probability: 61 }, { label: 'No', probability: 39 }],
+    outcomes: [{ key: 'yes', label: 'Yes', probability: 61, responses: null, share: null }, { key: 'no', label: 'No', probability: 39, responses: null, share: null }],
     volume: 5000, liquidity: 2000, closes_at: '2027-01-03T00:00:00Z',
     source_url: 'https://polymarket.com/event/candidate-a', observed_at: '2026-08-30T11:00:00Z',
     quality_score: 100, matched_market_id: null, label: 'Polymarket market-implied probability',
+    response_count: null, privacy_threshold: 5, current_user_choice: null, rules: 'No money.',
   }] };
-  const fetchMock = vi.fn((url: string) => Promise.resolve({ ok: true, json: async () => url.includes('/forecasts/external') ? external : community }));
+  const savedExternal = { ...external.items[0], current_user_choice: 'yes' };
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => Promise.resolve({
+    ok: true,
+    json: async () => url.includes('/forecasts/external/2') && init?.method === 'PUT'
+      ? savedExternal
+      : url.includes('/forecasts/external') ? external : community,
+  }));
   vi.stubGlobal('fetch', fetchMock);
 
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
@@ -33,7 +40,13 @@ it('uses a single-column forecast list with accessible green Yes and red No choi
   expect(screen.getByRole('button', { name: 'Predict No' }).className).toContain('bg-[#2B1418]');
   expect(screen.getByRole('link', { name: 'Open tracked bill' }).getAttribute('href')).toBe('/politics/bill/hr2725-119');
   expect(await screen.findByRole('heading', { name: 'Will Candidate A win?' })).toBeTruthy();
-  expect(screen.getByText('61%')).toBeTruthy();
+  const externalYes = screen.getByRole('button', { name: 'Predict Yes: Will Candidate A win?' });
+  expect(externalYes.className).toContain('bg-[#0F291E]');
+  expect(screen.getByRole('button', { name: 'Predict No: Will Candidate A win?' }).className).toContain('bg-[#2B1418]');
+  fireEvent.click(externalYes);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/forecasts/external/2'), expect.objectContaining({ method: 'PUT' })));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Predict Yes: Will Candidate A win?' }).getAttribute('aria-pressed')).toBe('true'));
+  expect(screen.getByText(/Your private choice is saved/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Elections' }));
   await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/forecasts?market_type=election'), expect.anything()));
