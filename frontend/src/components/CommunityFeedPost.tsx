@@ -1,4 +1,4 @@
-import { Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
+import { ArrowRight, Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -43,20 +43,19 @@ export default function CommunityFeedPost({ item, onChange, onComments }: Props)
   const action = bill
     ? { to: `/politics/bill/${bill.reference_id}`, label: `Act on ${bill.label || bill.reference_id.toUpperCase()}` }
     : issue
-      ? { to: `/politics/find-rep?issue=${encodeURIComponent(issue.reference_id)}`, label: `Contact reps about ${issue.label || issue.reference_id}` }
+      ? { to: `/issues/${issue.reference_id}#legislation`, label: `View ${issue.label || issue.reference_id} agenda` }
       : null;
 
   return <>
     <article data-feed-post-id={item.id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
-          {issue ? <Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-8 items-center rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issue.label || issue.reference_id} <span aria-hidden="true" className="ml-1"></span></Link> : <span />}
-          <button type="button" className="grid min-h-8 min-w-8 place-content-center rounded-md text-[#64748B] hover:bg-[#242D3F] hover:text-[#DDE2F4]" aria-label="Post options"></button>
+          {issue ? <Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issue.label || issue.reference_id}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : <span />}
         </div>
 
         <div className="mt-2 flex items-center gap-3">
           <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A]">{item.author.display_name.slice(0, 1).toUpperCase()}</div>
-          <div className="min-w-0"><p className="truncate text-sm font-bold">{item.author.display_name}</p><p className="text-[11px] text-[#94A3B8]">Community post � {postedDate(item.created_at)}</p></div>
+          <div className="min-w-0"><p className="truncate text-sm font-bold">{item.author.display_name}</p><p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
         </div>
 
         {item.body && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{item.body}</p>}
@@ -84,3 +83,4 @@ export default function CommunityFeedPost({ item, onChange, onComments }: Props)
     </div>}
   </>;
 }
+
