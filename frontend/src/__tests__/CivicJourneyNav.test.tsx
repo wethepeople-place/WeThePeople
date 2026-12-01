@@ -1,42 +1,32 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import CivicJourneyNav from '../components/CivicJourneyNav';
 
-it('connects the simplified civic journey destinations', () => {
-  render(<MemoryRouter initialEntries={['/government']}><CivicJourneyNav /></MemoryRouter>);
-
-  const expected = {
-    Agenda: '/agenda',
-    Videos: '/videos',
-    ACT: '/act',
-    Jobs: 'https://research.wethepeople.place/gov-salaries',
-    Representatives: '/politics/find-rep',
-    Laws: '/politics/legislation',
-    Forecasts: '/forecasts',
-  };
-
-  for (const [label, href] of Object.entries(expected)) {
-    expect(screen.getAllByRole('link', { name: label })[0].getAttribute('href')).toBe(href);
-  }
-  expect(screen.queryByRole('link', { name: 'Issues' })).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Discuss' })).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Post' })).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Solutions' })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Reps' }).getAttribute('href')).toBe('/politics/find-rep');
+beforeEach(() => {
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+  });
 });
 
-it('keeps the same bottom dock visible on ACT', () => {
-  render(<MemoryRouter initialEntries={['/act']}><CivicJourneyNav /></MemoryRouter>);
-  const dock = screen.getByRole('navigation', { name: 'Primary' });
-  expect(dock.className).toContain('fixed');
-  expect(dock.className).not.toContain('md:hidden');
-  expect(screen.getAllByRole('link', { name: 'ACT' })[1].getAttribute('aria-current')).toBe('page');
+it('renames the existing videos destination to Feed without changing its route', () => {
+  render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
+  const desktop = screen.getByRole('navigation', { name: 'Civic journey' });
+  expect(desktop.className).toContain('fixed');
+  expect(desktop.className).toContain('bottom-3');
+  expect(desktop.className).not.toContain('sticky');
+  expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/videos');
+  expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
 });
 
-it('keeps all seven simple destinations directly reachable', () => {
-  render(<MemoryRouter><CivicJourneyNav /></MemoryRouter>);
-  for (const label of ['Videos', 'Agenda', 'Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts']) {
-    expect(screen.getAllByRole('link', { name: label }).length).toBeGreaterThan(0);
-  }
+it('keeps the approved five-item mobile navigation and post action', () => {
+  render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
+  const mobile = screen.getByRole('navigation', { name: 'Primary' });
+  for (const label of ['Feed', 'Agenda', 'ACT', 'Reps']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
+  expect(within(mobile).getByText('More')).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Create a civic post' }).getAttribute('href')).toBe('/videos?compose=1');
+  expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
 });
+

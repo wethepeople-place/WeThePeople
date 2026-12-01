@@ -11,7 +11,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Any
 
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 
 from models.database import SessionLocal
 from services.sector_queries import (
@@ -157,8 +157,9 @@ def _normalise_sector(value: Any, *, required: bool = True) -> str | None:
     return sector
 
 
-def _profile_path(sector: str, config: SectorConfig, entity_id: str) -> str:
-    return f"/{sector}/{config.entity_label}/{entity_id}"
+def _profile_path(sector: str, entity_id: str) -> str:
+    prefix = "technology" if sector == "tech" else sector
+    return f"/{prefix}/{entity_id}"
 
 
 def _profile_url(path: str) -> str:
@@ -203,14 +204,14 @@ def search_sector_entities(
             )
             for row in rows:
                 entity_id = str(getattr(row, config.entity_id_field))
-                path = _profile_path(sector_name, config, entity_id)
+                path = _profile_path(sector_name, entity_id)
                 name = str(row.display_name or entity_id)
                 ticker = str(row.ticker or "")
                 exact = int(term.casefold() in {name.casefold(), ticker.casefold(), entity_id.casefold()})
                 matches.append({
                     "sector": sector_name,
                     "entity_id": entity_id,
-                    "entity_kind": config.entity_label.rstrip("s"),
+                    "entity_kind": "institution" if sector_name == "finance" else "company",
                     "name": name,
                     "ticker": row.ticker,
                     "sector_type": row.sector_type,
@@ -290,7 +291,7 @@ def get_entity_influence(
             item["source_url"] = item.get("case_url")
             enforcement_rows.append(item)
 
-        path = _profile_path(sector_name, config, identifier)
+        path = _profile_path(sector_name, identifier)
         sources: list[dict[str, str]] = [{
             "label": f"WeThePeople - {detail.get('display_name') or identifier} profile",
             "url": _profile_url(path),

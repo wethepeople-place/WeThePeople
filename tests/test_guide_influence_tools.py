@@ -119,7 +119,7 @@ def test_verified_influence_result_has_readable_provider_fallback():
     result = guide._format_verified_tool_result(
         [{
             "profile": {"display_name": "Example Defense"},
-            "profile_path": "/defense/companies/example-defense",
+            "profile_path": "/defense/example-defense",
             "lobbying": {"summary": {"total_filings": 4, "total_income": 250000}},
             "donations": {"total_records": 3, "total_amount": 15000},
             "contracts": {"total_contracts": 2, "total_amount": 1000000},
@@ -130,8 +130,31 @@ def test_verified_influence_result_has_readable_provider_fallback():
 
     assert result["answer"].startswith("Here is the documented influence summary for Example Defense")
     assert "Lobbying: 4 filings" in result["answer"]
-    assert result["action"]["path"] == "/defense/companies/example-defense"
+    assert result["action"]["path"] == "/defense/example-defense"
     assert result["sources"] == [{
         "label": "FEC record",
         "url": "https://www.fec.gov/example",
     }]
+
+def test_search_then_influence_uses_sector_database(engine, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+
+    monkeypatch.setattr(influence, "SessionLocal", sessionmaker(bind=engine))
+    for ticker, sector, expected_path in [
+        ("TSTB", "finance", "/finance/test-bank"),
+        ("TTCH", "tech", "/technology/test-tech"),
+        ("TDEF", "defense", "/defense/test-defense"),
+        ("TPHA", "health", "/health/test-health"),
+    ]:
+        search = guide_tools.execute_guide_tool(
+            "search_sector_entities", {"query": ticker, "sector": "", "limit": 3}
+        )
+        match = search["matches"][0]
+        assert match["sector"] == sector
+        assert match["profile_path"] == expected_path
+        result = guide_tools.execute_guide_tool(
+            "get_entity_influence", {"sector": sector, "entity_id": match["entity_id"], "limit": 2}
+        )
+        assert result["profile"]["ticker"] == ticker
+        assert result["market_data"]["available"] is False
+        assert len(result["donations"]["records"]) <= 2

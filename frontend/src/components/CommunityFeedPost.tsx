@@ -1,5 +1,5 @@
+import { ArrowRight, Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
 import { useState } from 'react';
-import { Bookmark, Heart, MessageCircle, Zap } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { setDiscussionBookmark, setDiscussionReaction, type PublicDiscussionPost } from '../api/civic';
@@ -17,7 +17,9 @@ function postedDate(value: string) {
 export default function CommunityFeedPost({ item, onChange, onComments }: Props) {
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
+  const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
   const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
@@ -38,32 +40,47 @@ export default function CommunityFeedPost({ item, onChange, onComments }: Props)
     finally { setBusy(''); }
   };
 
-  const actions = <div className="mt-7 flex flex-wrap items-center gap-2">
-    <button type="button" disabled={busy === 'like'} onClick={() => void toggleLike()} aria-label={`${liked ? 'Unlike' : 'Like'} post`} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[.06] px-4 font-bold hover:bg-white/10"><Heart className={`h-5 w-5 ${liked ? 'fill-rose-500 text-rose-500' : ''}`} />{item.reactions?.like || 0}</button>
-    <button type="button" onClick={onComments} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[.06] px-4 font-bold hover:bg-white/10"><MessageCircle className="h-5 w-5" />Comments {item.reply_count}</button>
-    <button type="button" disabled={busy === 'save'} onClick={() => void toggleSave()} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-white/15 bg-white/[.06] px-4 font-bold hover:bg-white/10"><Bookmark className={`h-5 w-5 ${item.viewer_bookmarked ? 'fill-white' : ''}`} />Save</button>
-    <ShareButton ariaLabel="Share this post" url={shareUrl} title={item.body.slice(0, 80)} text={item.body} />
-  </div>;
+  const action = bill
+    ? { to: `/politics/bill/${bill.reference_id}`, label: `Act on ${bill.label || bill.reference_id.toUpperCase()}` }
+    : issue
+      ? { to: `/issues/${issue.reference_id}#legislation`, label: `View ${issue.label || issue.reference_id} agenda` }
+      : null;
 
-  const context = <>
-    <div className="flex items-center gap-3"><div aria-hidden="true" className="grid h-11 w-11 place-content-center rounded-full bg-amber-300 font-black text-slate-950">{item.author.display_name.slice(0, 1).toUpperCase()}</div><div><p className="font-bold">{item.author.display_name}</p><p className="text-xs text-slate-400">Community post - {postedDate(item.created_at)}</p></div></div>
-    {issue && <Link to={`/issues/${issue.reference_id}`} className="mt-6 inline-flex text-xs font-black uppercase tracking-[0.2em] text-amber-300 hover:text-amber-200">Issue - {issue.label || issue.reference_id}</Link>}
-    <p className="mt-4 whitespace-pre-wrap text-2xl font-semibold leading-relaxed sm:text-3xl">{item.body}</p>
-    {issue && <div className="mt-7 flex flex-wrap gap-3"><Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-12 items-center rounded-xl border border-white/20 bg-white/10 px-5 font-bold">View Agenda</Link><Link to={`/issues/${issue.reference_id}#legislation`} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-amber-300 px-5 font-black text-slate-950"><Zap className="h-5 w-5 fill-current" />ACT: Bills</Link></div>}
-    {actions}
+  return <>
+    <article data-feed-post-id={item.id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+      <div className="p-4 sm:p-5">
+        <div className="flex items-start justify-between gap-3">
+          {issue ? <Link to={`/issues/${issue.reference_id}`} className="inline-flex min-h-8 items-center gap-1 rounded-md text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issue.label || issue.reference_id}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link> : <span />}
+        </div>
+
+        <div className="mt-2 flex items-center gap-3">
+          <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A]">{item.author.display_name.slice(0, 1).toUpperCase()}</div>
+          <div className="min-w-0"><p className="truncate text-sm font-bold">{item.author.display_name}</p><p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
+        </div>
+
+        {item.body && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{item.body}</p>}
+
+        {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
+          <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
+          <button type="button" onClick={() => setExpanded(true)} className="absolute bottom-2 right-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#263042] bg-[#161C28]/95 px-3 text-xs font-bold text-[#F1F5F9] shadow-lg outline-none hover:bg-[#242D3F] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Expand className="h-4 w-4" />Expand</button>
+        </figure>}
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
+          {action ? <Link to={action.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{action.label}</Link> : <span />}
+          <div className="ml-auto flex items-center gap-1" aria-label="Post actions">
+            <button type="button" disabled={busy === 'like'} onClick={() => void toggleLike()} aria-label={`${liked ? 'Unlike' : 'Like'} post`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Heart className={`h-4 w-4 ${liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.reactions?.like || 0}</button>
+            <button type="button" onClick={onComments} aria-label={`Comments, ${item.reply_count}`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><MessageCircle className="h-4 w-4" />{item.reply_count}</button>
+            <button type="button" disabled={busy === 'save'} onClick={() => void toggleSave()} aria-label={item.viewer_bookmarked ? 'Remove saved post' : 'Save post'} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Bookmark className={`h-4 w-4 ${item.viewer_bookmarked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
+            <ShareButton quiet ariaLabel="Share this post" url={shareUrl} title={item.body.slice(0, 80) || 'Community post'} text={item.body} />
+          </div>
+        </div>
+      </div>
+    </article>
+
+    {expanded && imageUrl && <div role="dialog" aria-modal="true" aria-label="Expanded post image" className="fixed inset-0 z-[110] grid place-items-center bg-black/90 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpanded(false); }}>
+      <button type="button" onClick={() => setExpanded(false)} aria-label="Close expanded image" className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full bg-[#161C28] text-white outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><X className="h-5 w-5" /></button>
+      <img src={imageUrl} alt={item.image?.alt_text || ''} className="max-h-[90dvh] max-w-[94vw] object-contain" />
+    </div>}
   </>;
-
-  if (imageUrl) return <article data-feed-post-id={item.id} className="min-h-screen snap-start border-b border-white/10 bg-[#070b14] text-white">
-    <div className="mx-auto grid min-h-screen max-w-7xl items-center gap-6 px-4 pb-12 pt-24 lg:grid-cols-[minmax(320px,0.9fr)_minmax(340px,1fr)] lg:px-8">
-      <figure className="overflow-hidden rounded-3xl border border-white/15 bg-black shadow-2xl shadow-black/40"><img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[72vh] w-full object-contain" /></figure>
-      <div>{context}</div>
-    </div>
-  </article>;
-
-  return <article data-feed-post-id={item.id} className="min-h-screen snap-start border-b border-white/10 bg-[#0b1220] text-white">
-    <div className="mx-auto flex min-h-screen max-w-4xl flex-col justify-center px-6 pb-16 pt-28 sm:px-10">
-      <div className="rounded-3xl border border-white/15 bg-white/[.04] p-6 shadow-2xl shadow-black/25 sm:p-10">{context}</div>
-    </div>
-  </article>;
 }
 
