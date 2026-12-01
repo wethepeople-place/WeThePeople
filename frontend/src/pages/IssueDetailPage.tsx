@@ -110,18 +110,27 @@ function EvidenceVisual({ series }: { series: EvidenceSeries }) {
     const fundingPoints = funding.map((item, index) => ({
       ...item,
       x: observations.length === 5 ? 64 + (index * 123) : 52 + (index * (516 / Math.max(1, observations.length - 1))),
-      y: 122 - (((item.value - fundingMin) / fundingRange) * 78),
+      y: 82 - (((item.value - fundingMin) / fundingRange) * 46),
     }));
     const accessibleSpending = funding.length ? ` CBP and ICE federal funding, ${funding.map((item) => `${item.year}: $${item.value.toFixed(2)} billion`).join(', ')}.` : '';
     return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${observations.map((item) => `${new Date(item.date).getUTCFullYear()}: ${valueLabel(series, item.value)}`).join(', ')}.${accessibleSpending}`}>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Annual totals</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />Net migration</span>{funding.length > 0 && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>CBP + ICE federal funding</span>}</div><p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p></div>
-      <div className="overflow-x-auto pb-1"><div className="relative min-w-[620px]">{funding.length > 0 && <svg aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[162px] w-full overflow-visible" viewBox="0 0 620 162">
-        <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={fundingPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
-        {fundingPoints.map((point) => <g key={point.year}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(12, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">${point.value.toFixed(2)}B</text></g>)}
-      </svg>}<div className="grid items-end gap-3 border-b border-slate-300 px-2 pt-8" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
-        {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 150)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
-      </div></div></div>
-      <p className="mt-3 text-xs leading-5 text-slate-500">Blue bars show exact annual Census counts. The mint line shows combined CBP and ICE federal budget authority for each fiscal year-the official dollars available to spend. Latest comparable Census vintage: {new Date(latest.date).getUTCFullYear()}.</p>
+      <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
+        {funding.length > 0 && <section aria-label="CBP and ICE federal funding trend" className="rounded-2xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50 to-white px-3 pb-2 pt-3">
+          <div className="flex items-center justify-between px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">Federal budget authority</p><p className="text-[11px] font-bold text-emerald-700">CBP + ICE � $ billions</p></div>
+          <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
+            <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={fundingPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
+            {fundingPoints.map((point) => <g key={point.year}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">${point.value.toFixed(2)}B</text></g>)}
+          </svg>
+        </section>}
+        <section aria-label="Net international migration annual totals" className="rounded-2xl border border-sky-200/80 bg-white px-3 pb-1 pt-3">
+          <p className="px-1 text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">Net international migration</p>
+          <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
+            {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
+          </div>
+        </section>
+      </div></div>
+      <p className="mt-3 text-xs leading-5 text-slate-500">The mint trend shows combined CBP and ICE federal budget authority-the official dollars available to spend. Blue bars show exact annual Census migration counts. Latest comparable Census vintage: {new Date(latest.date).getUTCFullYear()}.</p>
     </div>;
   }
   return <div className="rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-600">No observations are available yet.</div>;
