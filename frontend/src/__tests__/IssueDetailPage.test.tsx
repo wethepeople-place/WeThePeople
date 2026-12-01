@@ -7,6 +7,13 @@ import IssueDetailPage from '../pages/IssueDetailPage';
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }) }));
 
 const source = { url: 'https://example.gov/source', publisher: 'Official source', retrieved_at: '2026-11-01T00:00:00Z' };
+const moneySource = { url: 'https://www.dhs.gov/funding.pdf', publisher: 'U.S. Department of Homeland Security, FY 2021-2025 Future Years Homeland Security Program', retrieved_at: '2026-12-01T00:00:00Z' };
+const defaultMoneySeries = {
+  key: 'dhs-cbp-ice-budget-authority-2021-2025', title: 'CBP + ICE federal funding', unit: '$ billions',
+  geography: { type: 'country', id: 'US' }, source: moneySource,
+  context_note: 'Combined CBP and ICE federal budget authority reported by DHS.',
+  observations: [2021, 2022, 2023, 2024, 2025].map((year, index) => ({ date: `${year}-09-30`, value: [28.63, 29.64, 30.44, 31.29, 32.11][index], source_record_id: `DHS-FY${year}`, source: moneySource })),
+};
 
 function LocationProbe() {
   const location = useLocation();
@@ -14,16 +21,18 @@ function LocationProbe() {
 }
 
 function renderIssue(path = '/issues/immigration') {
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
   return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /><Route path="*" element={<LocationProbe />} /></Routes></MemoryRouter>);
 }
 
-function mockIssueFetch({ evidence = [], bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
-  evidence?: unknown[]; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
+function mockIssueFetch({ evidence = [], moneySeries = defaultMoneySeries, bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
+  evidence?: unknown[]; moneySeries?: unknown; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
 } = {}) {
   vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
     const url = String(input);
     const payload = url.includes('/discussions/videos/') ? { items: [] }
       : url.includes('/evidence') ? { issue_slug: 'immigration', series: evidence }
+      : url.includes('/money') ? { issue_slug: 'immigration', series: moneySeries }
       : url.includes('/bills') ? { issue_slug: 'immigration', total: billTotal, bills }
         : url.includes('/federal-jobs') ? { issue_slug: 'immigration', total: federalJobTotal, jobs: federalJobs, source }
           : url.includes('/videos') ? { total: videoTotal, videos }
@@ -33,7 +42,7 @@ function mockIssueFetch({ evidence = [], bills = [], videos = [], federalJobs = 
 }
 
 describe('IssueDetailPage guided issue journey', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('presents a simple four-step Immigration flow and distinct action destinations', async () => {
     mockIssueFetch();
@@ -71,11 +80,19 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText('2,734,468')).toBeTruthy();
     expect(screen.getByText('1,262,202')).toBeTruthy();
     expect(screen.getByText('54% lower than 2024')).toBeTruthy();
-    expect(screen.getByText('CBP + ICE federal funding')).toBeTruthy();
+    expect(screen.getAllByText('CBP + ICE federal funding')).toHaveLength(2);
     expect(screen.getByText('$32.11B')).toBeTruthy();
     expect(screen.queryByText('44%')).toBeNull();
     expect(screen.getByRole('link', { name: /U.S. Census Bureau/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
+  });
+
+  it('lands at the top for agenda links without a section hash', async () => {
+    mockIssueFetch();
+    renderIssue('/issues/economy');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy());
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'auto' });
   });
 
   it('shows one video section, guides discussion through videos, and expands real items only', async () => {
@@ -224,6 +241,7 @@ describe('IssueDetailPage guided issue journey', () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => ({ slug: 'jobs-unemployment', title: 'Jobs & Unemployment', summary: 'Labor-market opportunity.' }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ issue_slug: 'jobs-unemployment', series: [] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ issue_slug: 'jobs-unemployment', series: defaultMoneySeries }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ issue_slug: 'jobs-unemployment', total: 0, bills: [] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, videos: [] }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 100, jobs: [{ position_title: 'Program Analyst', organization_name: 'Department of Labor', department_name: 'Department of Labor', location: 'Washington, DC', schedule_type: 'Full-time', url: 'https://www.usajobs.gov/job/123' }], source }) }));
@@ -234,5 +252,3 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /View official listing/ }).getAttribute('href')).toBe('https://www.usajobs.gov/job/123');
   });
 });
-
-

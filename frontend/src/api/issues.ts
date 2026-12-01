@@ -27,7 +27,7 @@ export type EvidenceObservation = {
 export type EvidenceSeries = {
   key: string; title: string; unit: string;
   geography: { type: string; id: string };
-  source: IssueSource; observations: EvidenceObservation[];
+  source: IssueSource; observations: EvidenceObservation[]; context_note?: string;
 };
 export type IssueBill = {
   bill_id: string; congress: number; bill_type: string; bill_number: number;
@@ -66,8 +66,9 @@ export function fetchIssueAgenda() {
 export async function fetchIssueDetail(slug: string) {
   const safeSlug = encodeURIComponent(slug);
   const summary = await read<IssueSummary>(`/issues/${safeSlug}`);
-  const [evidence, bills, feed, federalJobs] = await Promise.all([
+  const [evidence, money, bills, feed, federalJobs] = await Promise.all([
     read<{ issue_slug: string; total: number; series: EvidenceSeries[] }>(`/issues/${safeSlug}/evidence`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: [] as EvidenceSeries[] }, available: false })),
+    read<{ issue_slug: string; series: EvidenceSeries }>(`/issues/${safeSlug}/money`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: null as EvidenceSeries | null }, available: false })),
     read<{ issue_slug: string; total: number; bills: IssueBill[] }>(`/issues/${safeSlug}/bills`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, bills: [] as IssueBill[] }, available: false })),
     read<{ total: number; videos: IssueVideo[] }>(`/videos?limit=25&issue_slug=${safeSlug}`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, videos: [] as IssueVideo[] }, available: false })),
     read<{ total: number; jobs: FederalJob[]; source: IssueSource }>(`/issues/${safeSlug}/federal-jobs`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: false })),
@@ -75,6 +76,7 @@ export async function fetchIssueDetail(slug: string) {
   return {
     summary,
     evidence: evidence.value.series,
+    moneySeries: money.value.series,
     bills: bills.value.bills,
     billTotal: bills.value.total || bills.value.bills.length,
     videos: feed.value.videos,
@@ -82,6 +84,6 @@ export async function fetchIssueDetail(slug: string) {
     federalJobs: federalJobs.value.jobs,
     federalJobTotal: federalJobs.value.total,
     federalJobsSource: federalJobs.value.source,
-    availability: { evidence: evidence.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
+    availability: { evidence: evidence.available, money: money.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
   };
 }

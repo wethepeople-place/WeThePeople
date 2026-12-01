@@ -58,7 +58,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(composer.closest('.sticky')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })).toHaveLength(2);
     for (const link of screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })) expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })).toHaveLength(2);
@@ -100,7 +100,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     expect(await screen.findByText('Civic issue briefing')).toBeTruthy();
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
   });
@@ -114,7 +114,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ bills: [] })], next_cursor: null, has_more: false }) });
     }));
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    expect((await screen.findByRole('link', { name: 'View Housing & Rent agenda' })).getAttribute('href')).toBe('/issues/housing-rent#legislation');
+    expect((await screen.findByRole('link', { name: 'View Housing & Rent agenda' })).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.queryByRole('link', { name: /Contact reps about/i })).toBeNull();
   });

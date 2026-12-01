@@ -135,6 +135,29 @@ def get_revenue_by_source(year: Optional[int] = None) -> List[Dict[str, Any]]:
     return results
 
 
+def get_outlays_by_function(year: int) -> List[Dict[str, Any]]:
+    """Fetch one completed fiscal year's outlays by budget function.
+
+    September 30 is used deliberately so monthly cumulative rows are never
+    mixed into the annual comparison shown on Agenda pages.
+    """
+    params: Dict[str, Any] = {
+        "fields": (
+            "record_date,record_fiscal_year,function_desc,subfunction_desc,"
+            "current_fytd_outly_amt"
+        ),
+        "filter": f"record_date:eq:{year}-09-30",
+        "page[size]": 500,
+        "sort": "function_desc,subfunction_desc",
+    }
+    data = _fiscal_get(
+        "/v1/accounting/mts/mts_table_9_outlays_functions_subfunctions",
+        params,
+    )
+    results = data.get("data", [])
+    log.info("Treasury outlays by function (year=%s): %d records", year, len(results))
+    return results
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
