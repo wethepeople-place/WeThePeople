@@ -86,7 +86,7 @@ function ReplyThread({ post, videoId }: { post: PublicDiscussionPost; videoId: s
       {post.reply_count > 0 && !detail && !error && <p className="text-sm text-slate-400">Loading replies…</p>}
       {isAuthenticated ? <form className="flex items-end gap-2" onSubmit={submit}>
         <label className="sr-only" htmlFor={`reply-${post.id}`}>Reply to {post.author.display_name}</label>
-        <textarea id={`reply-${post.id}`} required maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-black/30 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Write a reply…" />
+        <textarea id={`reply-${post.id}`} required maxLength={10000} rows={2} value={body} onChange={(event) => { setBody(event.target.value); setSuccess(''); }} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-black/30 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Write a reply…" />
         <button disabled={submitting} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post reply"><Send className="h-5 w-5" /></button>
       </form> : <Link className="inline-block py-2 text-sm font-semibold text-amber-300 underline" to={`/login?next=${encodeURIComponent(`/discuss/${post.id}`)}`}>Sign in to reply</Link>}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
@@ -99,6 +99,7 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   const [items, setItems] = useState<PublicDiscussionPost[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -118,11 +119,11 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   }, [embedded, open, onClose]);
 
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setSubmitting(true); setError('');
+    event.preventDefault(); setSubmitting(true); setError(''); setSuccess('');
     try {
-      await createVideoComment(videoId, body);
+      const result = await createVideoComment(videoId, body.trim());
       setBody('');
-      await load();
+      setSuccess(result.message || 'Comment submitted for moderation.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Comment could not be submitted.'); }
     finally { setSubmitting(false); }
   };
@@ -140,10 +141,11 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
         {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} />)}
       </div>
       <footer className="border-t border-white/10 bg-[#090d16] px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
+        {success && <p role="status" className="mb-3 rounded-2xl border border-emerald-300/30 bg-emerald-300/10 px-4 py-3 text-sm font-semibold text-emerald-200">{success}. Your comment was received and is awaiting review.</p>}
         {isAuthenticated ? <form onSubmit={submit} className="flex items-end gap-2">
           <label className="sr-only" htmlFor={`video-comment-${videoId}`}>Add a comment</label>
           <textarea id={`video-comment-${videoId}`} required maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Add a comment…" />
-          <button disabled={submitting} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Submit comment for review"><Send className="h-5 w-5" /></button>
+          <button disabled={submitting || !body.trim()} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label={submitting ? 'Submitting comment' : 'Submit comment for review'}><Send className="h-5 w-5" /></button>
         </form> : <Link className="block rounded-full bg-amber-300 px-5 py-3 text-center font-bold text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70" to={`/login?next=${encodeURIComponent(`/videos/${videoId}?comments=1`)}`}>Sign in to comment</Link>}
       </footer>
     </aside>;
