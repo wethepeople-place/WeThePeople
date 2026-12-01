@@ -49,3 +49,11 @@ In the earlier live test, the Guide returned a citation and a profile button poi
 ### Owner's live demo experience
 
 The owner's separate screenshot of the Reisterstown question showed the daily-limit message and zero questions remaining. That attempt produced no immigration answer. During the earlier live tests the allowance fell from four to the limit. The Guide counts requests per client IP over a rolling 24-hour window, so visitors testing from the same IP can share the allowance. Whether these two sessions shared an IP was unverified.
+
+## December 2, 2026 · Live Guide allowance and Baltimore County crime question
+
+PR #237 deployed a 100-question allowance per client IP per rolling 24 hours. The live API reported 91 remaining out of 100 on the test connection. After one answer the chat displayed 90 remaining. [Deployment](https://github.com/wethepeople-place/WeThePeople/actions/runs/46721889617)
+
+> Where can I find official crime statistics for Baltimore County, Maryland, and what is the latest year you can verify?
+
+The Guide named the county police, Maryland State Police and the FBI Crime Data Explorer. It provided no source links in the answer and claimed 2023 was the latest complete year on the county police website. The county has published a 2024 annual report. The test verified the quota fix. Hold the crime-data answer out of marketing demos until dated sources are checked. [Baltimore County Police 2024 annual report](https://www.baltimorecountymd.gov/files/departments/police/documents/2024annualreport.pdf)
