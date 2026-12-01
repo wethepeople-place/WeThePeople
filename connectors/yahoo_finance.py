@@ -112,7 +112,7 @@ def _fetch_yfinance(ticker: str) -> Optional[dict]:
         logger.info("yfinance not installed; pip install yfinance")
         return None
     try:
-        t = yf.Ticker(ticker)
+        t = yf.Ticker("BRK-B" if ticker == "BRK.B" else ticker)
         info = t.info
         # yfinance returns an empty-ish dict when Yahoo has no data
         if not info or not info.get("symbol") and not info.get("regularMarketPrice"):
@@ -200,6 +200,7 @@ def fetch_overview(ticker: str) -> Optional[dict]:
 
     today = date.today().isoformat()
     if info:
+        yield_percent = _safe_float(info.get("dividendYield"))
         return {
             "snapshot_date": today,
             "market_cap": _safe_float(info.get("marketCap")),
@@ -212,7 +213,7 @@ def fetch_overview(ticker: str) -> Optional[dict]:
             "profit_margin": _safe_float(info.get("profitMargins")),
             "operating_margin": _safe_float(info.get("operatingMargins")),
             "return_on_equity": _safe_float(info.get("returnOnEquity")),
-            "dividend_yield": _safe_float(info.get("dividendYield")),
+            "dividend_yield": yield_percent / 100 if yield_percent is not None else None,
             "dividend_per_share": _safe_float(info.get("dividendRate") or info.get("trailingAnnualDividendRate")),
             "week_52_high": _safe_float(info.get("fiftyTwoWeekHigh")),
             "week_52_low": _safe_float(info.get("fiftyTwoWeekLow")),

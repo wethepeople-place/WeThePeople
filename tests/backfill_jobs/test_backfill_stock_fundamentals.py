@@ -184,3 +184,14 @@ def test_database_url_resolves_to_the_mounted_sqlite_file(monkeypatch, tmp_path)
     monkeypatch.setenv("WTP_DB_URL", f"sqlite:///{db_path.as_posix()}")
 
     assert job._resolve_db_path() == db_path.resolve()
+
+
+def test_yield_repair_is_idempotent_and_preserves_other_sources():
+    conn = _stock_db()
+    job._insert_snapshot(conn, "institution", "aflac", "AFL", _fields(dividend_yield=2.03))
+    job._insert_snapshot(conn, "institution", "other", "OTH", _fields(dividend_yield=0.034))
+    conn.execute("UPDATE stock_fundamentals SET dedupe_hash='other-source' WHERE ticker='OTH'")
+    job._repair_dividend_units(conn)
+    job._repair_dividend_units(conn)
+    yields = dict(conn.execute("SELECT ticker, round(dividend_yield, 4) FROM stock_fundamentals"))
+    assert yields == {"AFL": 0.0203, "OTH": 0.034}

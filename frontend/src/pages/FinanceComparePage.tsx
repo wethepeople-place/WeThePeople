@@ -212,7 +212,7 @@ export default function FinanceComparePage() {
       title="Finance comparison"
       subtitle="Side-by-side financial metrics across valuation, performance, balance sheet, risk, and regulatory activity."
       dataCredit="FDIC + SEC + CFPB + ALPHA VANTAGE"
-      footerNote="FDIC data in thousands USD. Stock data via Alpha Vantage. Complaints via CFPB."
+      footerNote="FDIC data in thousands USD. Stock figures from stored market snapshots. Complaints via CFPB."
       entities={allInstitutions}
       compared={compared}
       entityToDisplay={listToDisplay}
