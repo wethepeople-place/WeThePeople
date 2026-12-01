@@ -25,6 +25,7 @@ import sys
 import hashlib
 import argparse
 import logging
+import re
 import time
 from datetime import datetime, date
 from typing import Iterator, Optional
@@ -260,19 +261,39 @@ def _pac_search_variants(display_name: str) -> list[str]:
     primary = _build_pac_search_name(display_name)
     variants = [primary]
 
+    # OpenFEC's committee search occasionally rejects punctuation-bearing
+    # queries with HTTP 422 even when the same spelling works later. Keep the
+    # specific spelling first, then provide an alphanumeric fallback so one
+    # rejected spelling cannot invalidate an otherwise durable sector run.
+    punctuation_safe_primary = " ".join(
+        re.sub(r"[^A-Z0-9&]+", " ", primary).split()
+    )
+    if punctuation_safe_primary and punctuation_safe_primary != primary:
+        variants.append(punctuation_safe_primary)
+
     # Variant 2: full display name uppercased (preserves "& CO", "FOODS",
     # "RAILROAD" etc. that are sometimes in the PAC name).
     full_upper = display_name.upper().strip()
     if full_upper and full_upper != primary:
         variants.append(full_upper)
+        punctuation_safe_full = " ".join(
+            re.sub(r"[^A-Z0-9&]+", " ", full_upper).split()
+        )
+        if punctuation_safe_full and punctuation_safe_full != full_upper:
+            variants.append(punctuation_safe_full)
 
     # Variant 3: just the first word of the cleaned name. Catches PACs
     # named "Tyson PAC", "Cargill PAC", "Verizon Good Government Club"
     # where only the brand survives in the committee name.
-    if primary:
-        first_token = primary.split()[0]
-        if first_token and first_token != primary:
+    if punctuation_safe_primary:
+        primary_tokens = punctuation_safe_primary.split()
+        first_token = primary_tokens[0]
+        if len(first_token) >= 3 and first_token != punctuation_safe_primary:
             variants.append(first_token)
+        elif len(first_token) < 3 and len(primary_tokens) > 1:
+            # Avoid a dangerously broad one-letter search such as "T" for
+            # "T. Rowe Price"; use the remaining brand phrase instead.
+            variants.append(" ".join(primary_tokens[1:]))
 
     # Dedupe while preserving order.
     seen = set()
@@ -301,6 +322,49 @@ def search_committees(company_name: str) -> list[dict]:
     results = data.get("results", [])
     log.debug(f"  Found {len(results)} committees for '{company_name}'")
     return results
+
+
+def search_committee_variants(
+    display_name: str,
+    entity_id: str,
+) -> tuple[list[dict], list[str]]:
+    """Search ranked company-name variants with a safe HTTP 422 fallback.
+
+    A 422 from the committee-search endpoint can be specific to one query
+    spelling. Continue to the punctuation-safe variants, but fail closed when
+    every variant is rejected or when OpenFEC reports any other final error.
+    """
+    committees: list[dict] = []
+    tried_variants: list[str] = []
+    completed_searches = 0
+
+    for variant in _pac_search_variants(display_name):
+        tried_variants.append(variant)
+        try:
+            committees = search_committees(variant)
+        except FECRequestError as error:
+            if error.status != 422:
+                raise
+            log.warning(
+                "OpenFEC rejected one committee-search spelling for %s; "
+                "trying the next safe variant",
+                entity_id,
+            )
+            continue
+
+        completed_searches += 1
+        time.sleep(0.5)  # Rate limit between successful FEC searches
+        if committees:
+            break
+
+    if completed_searches == 0:
+        raise FECRequestError(
+            "committees/",
+            status=422,
+            error_type="AllSearchVariantsRejected",
+        )
+
+    return committees, tried_variants
 
 
 def iter_committee_disbursement_pages(
@@ -493,14 +557,10 @@ def main():
             # then to the first-word stem. This catches sector-PAC
             # naming patterns the original 1-shot search missed -
             # see `_pac_search_variants` for the list.
-            committees: list[dict] = []
-            tried_variants: list[str] = []
-            for variant in _pac_search_variants(entity["display_name"]):
-                tried_variants.append(variant)
-                committees = search_committees(variant)
-                time.sleep(0.5)  # Rate limit between FEC searches
-                if committees:
-                    break
+            committees, tried_variants = search_committee_variants(
+                entity["display_name"],
+                entity["entity_id"],
+            )
 
             if not committees:
                 log.info(f"  No committees found for '{entity['display_name']}'"
