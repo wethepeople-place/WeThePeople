@@ -61,6 +61,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
     expect(screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })).toHaveLength(2);
     for (const link of screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })) expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })).toHaveLength(2);
+    for (const link of screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })) expect(link.getAttribute('href')).toBe('/forecasts');
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
@@ -78,6 +80,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
     expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
@@ -99,6 +102,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
