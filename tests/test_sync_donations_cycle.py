@@ -159,6 +159,7 @@ def test_schedule_b_rejects_repeated_cursor(monkeypatch):
     assert "PaginationCursorError" in str(error.value)
     assert "api_key=" not in str(error.value)
 
+
 def test_page_dedupe_reserves_hashes_when_session_autoflush_is_disabled():
     from jobs import sync_donations
 
@@ -191,4 +192,67 @@ def test_page_dedupe_reserves_hashes_when_session_autoflush_is_disabled():
         staged_hashes,
     )
     assert session.query_calls == 1
+
+
+def test_pac_search_variants_add_safe_t_rowe_price_fallbacks():
+    from jobs import sync_donations
+
+    variants = sync_donations._pac_search_variants("T. Rowe Price Group Inc.")
+
+    assert variants[0] == "T. ROWE PRICE"
+    assert "T ROWE PRICE" in variants
+    assert "ROWE PRICE" in variants
+    assert "T" not in variants
+    assert "T." not in variants
+
+
+def test_committee_search_422_falls_through_to_safe_variant(monkeypatch):
+    from jobs import sync_donations
+
+    calls = []
+
+    def fake_search(variant):
+        calls.append(variant)
+        if variant == "T. ROWE PRICE":
+            raise sync_donations.FECRequestError(
+                "committees/",
+                status=422,
+                error_type="HTTPError",
+            )
+        return []
+
+    monkeypatch.setattr(sync_donations, "search_committees", fake_search)
+    monkeypatch.setattr(sync_donations.time, "sleep", lambda *_: None)
+
+    committees, tried = sync_donations.search_committee_variants(
+        "T. Rowe Price Group Inc.",
+        "t-rowe-price",
+    )
+
+    assert committees == []
+    assert tried[:2] == ["T. ROWE PRICE", "T ROWE PRICE"]
+    assert calls[:2] == tried[:2]
+
+
+def test_committee_search_fails_when_every_variant_is_rejected(monkeypatch):
+    from jobs import sync_donations
+
+    def reject_every_variant(_variant):
+        raise sync_donations.FECRequestError(
+            "committees/",
+            status=422,
+            error_type="HTTPError",
+        )
+
+    monkeypatch.setattr(sync_donations, "search_committees", reject_every_variant)
+
+    with pytest.raises(sync_donations.FECRequestError) as error:
+        sync_donations.search_committee_variants(
+            "T. Rowe Price Group Inc.",
+            "t-rowe-price",
+        )
+
+    assert error.value.error_type == "AllSearchVariantsRejected"
+    assert error.value.status == 422
+
 
