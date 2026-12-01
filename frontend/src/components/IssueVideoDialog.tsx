@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bookmark, ExternalLink, Heart, MessageCircle } from 'lucide-react';
+import { Bookmark, ExternalLink, Heart, MessageCircle, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -74,11 +74,11 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const canonicalUrl = normalizedDelivery?.canonical_url || video.source?.url || '';
 
   return <div className="fixed inset-0 z-[100] bg-black/75 p-0 md:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="mx-auto grid h-full max-w-7xl overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:rounded-3xl md:border md:border-white/15">
+    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-full max-w-7xl overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:rounded-3xl md:border md:border-white/15">
+      <button ref={closeButtonRef} type="button" onClick={onClose} title={`Close and return to ${video.issue.title} agenda`} aria-label={`Close video and return to ${video.issue.title} agenda`} className="absolute right-3 top-3 z-20 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-slate-900/90 text-white shadow-lg outline-none transition hover:bg-slate-700 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:right-4 sm:top-4"><X className="h-7 w-7" aria-hidden="true" /></button>
       <div className="flex min-h-0 flex-col">
-        <header className="flex items-center justify-between gap-4 border-b border-white/10 px-4 py-3 sm:px-6">
+        <header className="flex items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
           <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue · {video.issue.title}</p><h2 id="issue-video-title" className="truncate text-base font-black sm:text-lg">{video.caption}</h2></div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full bg-white/10 px-3 text-xs font-black outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:text-sm" aria-label={`Back to ${video.issue.title} agenda`}><ArrowLeft className="h-4 w-4" /><span>Back to {video.issue.title} agenda</span></button>
         </header>
         <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="relative grid min-h-[250px] flex-1 place-content-center overflow-hidden bg-black sm:min-h-[360px]">
