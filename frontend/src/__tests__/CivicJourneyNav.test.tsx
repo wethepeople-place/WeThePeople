@@ -13,6 +13,9 @@ beforeEach(() => {
 it('renames the existing videos destination to Feed without changing its route', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
   const desktop = screen.getByRole('navigation', { name: 'Civic journey' });
+  expect(desktop.className).toContain('fixed');
+  expect(desktop.className).toContain('bottom-3');
+  expect(desktop.className).not.toContain('sticky');
   expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/videos');
   expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
@@ -26,3 +29,4 @@ it('keeps the approved five-item mobile navigation and post action', () => {
   expect(screen.getByRole('link', { name: 'Create a civic post' }).getAttribute('href')).toBe('/videos?compose=1');
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
 });
+
