@@ -375,3 +375,22 @@ def test_civic_guide_routes_are_mounted_on_public_api():
     assert "/guide/ask" in paths
     assert "/guide/remaining" in paths
     assert "/v1/guide/ask" in paths
+
+
+def test_last_allowed_guide_question_and_daily_limit(client, db_session, monkeypatch):
+    from models.rate_limit_models import RateLimitRecord
+
+    ip = "192.0.2.100"
+    monkeypatch.setattr(guide, "get_client_ip", lambda request: ip)
+    monkeypatch.setattr(guide, "_call_guide", lambda *args: {"answer": "Test answer"})
+    limit = guide.GUIDE_LIMIT
+    for _ in range(limit - 1):
+        db_session.add(RateLimitRecord(
+            ip_address=ip, endpoint="guide", window_start=guide.time.time(), request_count=1
+        ))
+    db_session.commit()
+
+    assert client.get("/guide/remaining").json() == {"remaining": 1, "limit": limit}
+    assert client.post("/guide/ask", json={"question": "Test question"}).status_code == 200
+    assert client.post("/guide/ask", json={"question": "Another question"}).status_code == 429
+    assert client.get("/guide/remaining").json() == {"remaining": 0, "limit": limit}

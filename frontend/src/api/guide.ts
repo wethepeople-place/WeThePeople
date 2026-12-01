@@ -46,7 +46,7 @@ export async function askGuide(
 }
 
 export async function getGuideRemaining(): Promise<{ remaining: number; limit: number }> {
-  const response = await fetch(`${API_BASE}/guide/remaining`);
+  const response = await fetch(`${API_BASE}/guide/remaining`, { cache: 'no-store' });
   if (!response.ok) throw new Error('Guide availability could not be checked.');
   return response.json();
 }
