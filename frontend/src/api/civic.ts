@@ -136,13 +136,18 @@ export function fetchOpenForecasts(marketType?: 'bill' | 'election') {
 
 export interface ExternalForecastMarket {
   id: number; provider_market_id: string; question: string;
-  outcomes: Array<{ label: string; probability: number }>;
+  outcomes: Array<{ key: string; label: string; probability: number; responses: number | null; share: number | null }>;
   volume: number; liquidity: number; closes_at: string; source_url: string;
   observed_at: string; quality_score: number; matched_market_id: number | null; label: string;
+  response_count: number | null; privacy_threshold: number; current_user_choice: string | null; rules: string;
 }
 
 export function fetchExternalForecasts(limit = 50) {
   return apiFetch<{ provider: 'polymarket'; total: number; items: ExternalForecastMarket[] }>('/forecasts/external', { params: { limit } });
+}
+
+export function setExternalForecast(externalMarketId: number, optionKey: string) {
+  return apiFetch<ExternalForecastMarket>(`/forecasts/external/${externalMarketId}`, { method: 'PUT', body: { option_key: optionKey } });
 }
 
 export function fetchBillForecast(billId: string) {
