@@ -1,61 +1,73 @@
-import { BarChart3, BriefcaseBusiness, Landmark, List, Play, ScrollText, Users } from 'lucide-react';
-import { NavLink } from 'react-router-dom';
+import { BarChart3, BriefcaseBusiness, Landmark, LayoutList, Menu, ScrollText, Users, X } from 'lucide-react';
 import { useEffect } from 'react';
+import { NavLink } from 'react-router-dom';
 
-type JourneyItem = {
-  label: string;
-  to: string;
-  Icon: typeof List;
-  external?: boolean;
-};
-
-const primary: JourneyItem[] = [
-  { label: 'Videos', to: '/videos', Icon: Play },
-  { label: 'Agenda', to: '/agenda', Icon: List },
-  { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', Icon: BriefcaseBusiness, external: true },
-  { label: 'ACT', to: '/act', Icon: Landmark },
-  { label: 'Reps', to: '/politics/find-rep', Icon: Users },
-  { label: 'Laws', to: '/politics/legislation', Icon: ScrollText },
-  { label: 'Forecasts', to: '/forecasts', Icon: BarChart3 },
-];
-
-const desktop: Array<{ label: string; to: string; external?: boolean }> = [
-  { label: 'Videos', to: '/videos' },
+const desktop = [
+  { label: 'Feed', to: '/videos' },
   { label: 'Agenda', to: '/agenda' },
   { label: 'ACT', to: '/act' },
   { label: 'Representatives', to: '/politics/find-rep' },
   { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', external: true },
   { label: 'Laws', to: '/politics/legislation' },
   { label: 'Forecasts', to: '/forecasts' },
-];
+] as const;
+
+const mobile = [
+  { label: 'Feed', to: '/videos', Icon: LayoutList },
+  { label: 'Agenda', to: '/agenda', Icon: ScrollText },
+  { label: 'ACT', to: '/act', Icon: Landmark },
+  { label: 'Reps', to: '/politics/find-rep', Icon: Users },
+] as const;
+
+const more = [
+  { label: 'Jobs', to: 'https://research.wethepeople.place/gov-salaries', Icon: BriefcaseBusiness, external: true },
+  { label: 'Laws', to: '/politics/legislation', Icon: ScrollText },
+  { label: 'Forecasts', to: '/forecasts', Icon: BarChart3 },
+] as const;
+
+const mobileLink = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[10px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 
 export default function CivicJourneyNav() {
   useEffect(() => {
+    const query = window.matchMedia?.('(max-width: 767px)');
+    if (!query) return;
     const previousPadding = document.body.style.paddingBottom;
-    document.body.style.paddingBottom = '72px';
-    return () => { document.body.style.paddingBottom = previousPadding; };
+    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '68px' : previousPadding; };
+    updatePadding();
+    query.addEventListener?.('change', updatePadding);
+    return () => {
+      query.removeEventListener?.('change', updatePadding);
+      document.body.style.paddingBottom = previousPadding;
+    };
   }, []);
 
   return <>
-    <nav aria-label="Civic journey" className="hidden border-b border-border bg-bg/95 px-4 backdrop-blur md:block">
+    <nav aria-label="Civic journey" className="sticky top-[52px] z-50 hidden border-b border-[#263042] bg-[#080e1a]/95 px-4 backdrop-blur md:block">
       <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto py-2">
         {desktop.map((item) => {
-          const className = 'shrink-0 rounded-pill px-3 py-2 text-xs font-semibold text-text-2 hover:bg-surface hover:text-text-1';
-          return item.external
+          const className = 'shrink-0 rounded-lg px-3 py-2 text-xs font-semibold text-[#94A3B8] outline-none hover:bg-[#1D2433] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+          return 'external' in item && item.external
             ? <a key={item.label} href={item.to} className={className}>{item.label}</a>
-            : <NavLink key={item.label} to={item.to} className={({ isActive }) => `shrink-0 rounded-pill px-3 py-2 text-xs font-semibold ${isActive ? 'bg-accent-dim text-accent-text' : 'text-text-2 hover:bg-surface hover:text-text-1'}`}>{item.label}</NavLink>;
+            : <NavLink key={item.label} to={item.to} className={({ isActive }) => isActive ? `${className} bg-[#F5B800]/15 text-[#F5B800]` : className}>{item.label}</NavLink>;
         })}
       </div>
     </nav>
-    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-[70] border-t border-slate-300 bg-white/95 px-2 pb-[max(.2rem,env(safe-area-inset-bottom))] pt-0.5 text-slate-700 shadow-[0_-6px_18px_rgba(15,23,42,.12)] backdrop-blur md:inset-x-auto md:bottom-3 md:left-1/2 md:w-[min(1100px,calc(100vw-2rem))] md:-translate-x-1/2 md:rounded-xl md:border md:px-3 md:py-0.5">
-      <div className="mx-auto grid max-w-4xl" style={{ gridTemplateColumns: `repeat(${primary.length}, minmax(0, 1fr))` }}>
-        {primary.map((item) => {
-          const content = <><item.Icon className="h-[18px] w-[18px] md:h-5 md:w-5" aria-hidden="true" /><span>{item.label}</span></>;
-          const shared = 'flex min-h-11 min-w-11 flex-col items-center justify-center gap-px rounded-md px-0.5 text-[9px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[#174f80] sm:text-[10px] md:min-h-12 md:text-[11px]';
-          return item.external
-            ? <a key={item.label} href={item.to} className={`${shared} text-slate-500 hover:bg-slate-50`}>{content}</a>
-            : <NavLink key={item.label} to={item.to} className={({ isActive }) => `${shared} ${isActive ? 'bg-sky-50 text-[#174f80]' : 'text-slate-500 hover:bg-slate-50'}`}>{content}</NavLink>;
-        })}
+
+    <NavLink to="/videos?compose=1" aria-label="Create a civic post" className="fixed right-3 top-2 z-[61] inline-flex min-h-9 items-center rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] shadow-lg outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:hidden">+ Post</NavLink>
+
+    <nav aria-label="Primary" className="fixed inset-x-0 bottom-0 z-[70] border-t border-[#263042] bg-[#080E1A]/95 px-2 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-1 text-[#94A3B8] shadow-[0_-8px_24px_rgba(0,0,0,.32)] backdrop-blur md:hidden">
+      <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
+        {mobile.map((item) => <NavLink key={item.label} to={item.to} className={({ isActive }) => `${mobileLink} ${isActive ? 'text-[#F5B800]' : 'hover:bg-[#161C28] hover:text-[#F1F5F9]'}`}><item.Icon className="h-[18px] w-[18px]" aria-hidden="true" /><span>{item.label}</span></NavLink>)}
+        <details className="group relative">
+          <summary className={`${mobileLink} cursor-pointer list-none hover:bg-[#161C28] hover:text-[#F1F5F9]`}><Menu className="h-[18px] w-[18px] group-open:hidden" aria-hidden="true" /><X className="hidden h-[18px] w-[18px] group-open:block" aria-hidden="true" /><span>More</span></summary>
+          <div className="absolute bottom-[calc(100%+.65rem)] right-0 w-48 rounded-xl border border-[#263042] bg-[#161C28] p-2 shadow-2xl shadow-black/60">
+            {more.map((item) => {
+              const content = <><item.Icon className="h-4 w-4" aria-hidden="true" />{item.label}</>;
+              const className = 'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-[#DDE2F4] hover:bg-[#242D3F]';
+              return 'external' in item && item.external ? <a key={item.label} href={item.to} className={className}>{content}</a> : <NavLink key={item.label} to={item.to} className={className}>{content}</NavLink>;
+            })}
+          </div>
+        </details>
       </div>
     </nav>
   </>;
