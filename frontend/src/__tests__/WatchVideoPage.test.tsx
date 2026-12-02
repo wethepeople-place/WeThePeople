@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
-import WatchVideoPage from '../pages/WatchVideoPage';
+import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }) }));
 
@@ -30,6 +30,11 @@ function RouteProbe() {
 }
 
 describe('WatchVideoPage civic feed redesign', () => {
+  it('uses the canonical video route after a video-link post is published', () => {
+    expect(publishedFeedPath(687, 'video')).toBe('/videos/community-687');
+    expect(publishedFeedPath(683, 'post')).toBe('/videos?post=683');
+  });
+
   beforeEach(() => {
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
