@@ -63,12 +63,12 @@ describe('WatchVideoPage civic feed redesign', () => {
     const quickComposer = composer.closest('aside');
     expect(quickComposer?.className).toContain('border-[#EF4444]');
     expect(quickComposer?.className).not.toContain('border-[#263042]');
-    const stickyComposer = composer.closest('.sticky');
-    expect(stickyComposer).toBeTruthy();
-    expect(stickyComposer?.className).toContain('top-[52px]');
-    expect(stickyComposer?.className).toContain('bg-[#0D131F]');
-    expect(stickyComposer?.className).toContain('pt-4');
-    expect(stickyComposer?.className).not.toContain('/95');
+    const composerRegion = composer.closest('[data-feed-composer]');
+    expect(composerRegion).toBeTruthy();
+    expect(composerRegion?.className).not.toContain('sticky');
+    expect(composer.closest('.sticky')).toBeNull();
+    expect(feed.className).toContain('overflow-x-clip');
+    expect(feed.className).toContain('pb-28');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
@@ -76,6 +76,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     for (const link of screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })) expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })).toHaveLength(2);
     for (const link of screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })) expect(link.getAttribute('href')).toBe('/forecasts');
+    const civicActionGroups = screen.getAllByRole('group', { name: 'Civic actions for Housing & Rent' });
+    expect(civicActionGroups).toHaveLength(2);
+    for (const group of civicActionGroups) expect(group.className).toContain('grid-cols-3');
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
