@@ -114,6 +114,21 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(watch).getByText('Showing 8 recent videos from 39 connected to immigration.')).toBeTruthy();
   });
 
+  it('shows an official TikTok player preview when a shared video has no poster image', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'community-42', content_origin: 'community', caption: 'TikTok video about Immigration', creator_label: 'Community member',
+      delivery: { mode: 'official_embed', provider: 'tiktok', provider_video_id: '7679228789091519757', canonical_url: 'https://www.tiktok.com/@civic.creator/video/7679228789091519757', source_label: 'TikTok', poster_url: null, development_only: false },
+      issue: { slug: 'immigration', title: 'Immigration' },
+    }] });
+    renderIssue();
+
+    const card = await screen.findByRole('button', { name: 'Watch and discuss: TikTok video about Immigration' });
+    const preview = card.querySelector('iframe');
+    expect(preview).toBeTruthy();
+    expect(preview?.getAttribute('src')).toBe('https://www.tiktok.com/player/v1/7679228789091519757?autoplay=0&controls=0&description=0&music_info=0&rel=0');
+    expect(card.querySelector('svg.lucide-play')).toBeNull();
+  });
+
   it('opens related videos and comments without losing the issue page', async () => {
     const relatedVideos = Array.from({ length: 6 }, (_, index) => ({
       video_id: `immigration-related-${index + 1}`, content_origin: 'reviewed', caption: `Immigration related ${index + 1}`, creator_label: 'Public broadcaster',
