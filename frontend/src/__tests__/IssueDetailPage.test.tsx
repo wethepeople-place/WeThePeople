@@ -234,6 +234,10 @@ describe('IssueDetailPage guided issue journey', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Federal jobs related to Immigration' })).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'Immigration Services Officer' })).toBeTruthy();
     expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
+    const jobList = screen.getByLabelText('Open federal job listings');
+    expect(jobList.className).toContain('space-y-4');
+    expect(jobList.className).not.toContain('overflow-x-auto');
+    expect(jobList.querySelector('article')?.className).toContain('w-full');
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/issues/immigration/federal-jobs'))).toBe(true);
   });
 
