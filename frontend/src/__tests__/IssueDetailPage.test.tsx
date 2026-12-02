@@ -234,6 +234,8 @@ describe('IssueDetailPage guided issue journey', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Federal jobs related to Immigration' })).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'Immigration Services Officer' })).toBeTruthy();
     expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
+    expect(screen.getByText(/turn immigration policy into day-to-day public service/)).toBeTruthy();
+    expect(screen.getByText(/does not mean every duty is solely about this topic/)).toBeTruthy();
     const jobList = screen.getByLabelText('Open federal job listings');
     expect(jobList.className).toContain('space-y-4');
     expect(jobList.className).not.toContain('overflow-x-auto');
