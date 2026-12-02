@@ -1,4 +1,4 @@
-import { BarChart3, Bookmark, Expand, Heart, MessageCircle, X, Zap } from 'lucide-react';
+import { BarChart3, Bookmark, Expand, Heart, MessageCircle, Play, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -15,15 +15,25 @@ function postedDate(value: string) {
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
 }
 
+function tiktokUrlFrom(item: PublicDiscussionPost) {
+  if (item.video_link?.provider === 'tiktok') return item.video_link.canonical_url;
+  const match = item.body.match(/https:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s<]+/i);
+  return match?.[0].replace(/[),.;!?]+$/, '') || '';
+}
+
 export default function CommunityFeedPost({ item, topics, onChange, onComments }: Props) {
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(false);
+  const [tiktokPosterFailed, setTiktokPosterFailed] = useState(false);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
   const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
   const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
+  const tiktokUrl = tiktokUrlFrom(item);
+  const visibleBody = tiktokUrl && item.body.trim() === tiktokUrl ? '' : item.body;
+  const tiktokPosterUrl = tiktokUrl ? `${getApiBaseUrl()}/videos/tiktok/poster?url=${encodeURIComponent(tiktokUrl)}` : '';
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
 
   const toggleLike = async () => {
@@ -59,7 +69,14 @@ export default function CommunityFeedPost({ item, topics, onChange, onComments }
           <div className="min-w-0"><p className="truncate text-sm font-bold">{item.author.display_name}</p><p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
         </div>
 
-        {item.body && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{item.body}</p>}
+        {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
+
+        {tiktokUrl && <a href={tiktokUrl} target="_blank" rel="noreferrer" aria-label="Open TikTok video" className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+          {!tiktokPosterFailed && <img src={tiktokPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setTiktokPosterFailed(true)} />}
+          <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
+          <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
+          <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on TikTok</span>
+        </a>}
 
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
           <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
