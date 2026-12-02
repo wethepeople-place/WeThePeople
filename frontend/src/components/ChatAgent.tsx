@@ -54,6 +54,7 @@ export default function CivicGuide() {
   const navigate = useNavigate();
   const location = useLocation();
   const suggestions = suggestedQuestions(location.pathname);
+  const hideFloatingTriggerOnMobile = /^\/(?:videos|watch)(?:\/|$)/.test(location.pathname);
 
   // Cleanup all pending timers on unmount
   useEffect(() => {
@@ -222,7 +223,7 @@ export default function CivicGuide() {
             exit={{ scale: 0, opacity: 0 }}
             transition={{ type: "spring", stiffness: 260, damping: 20 }}
             onClick={() => setOpen(true)}
-            className="fixed bottom-24 right-4 z-[60] flex h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-[#15171c]/95 text-white shadow-2xl shadow-black/35 backdrop-blur-xl transition-[border-color,background-color,transform] duration-200 hover:scale-[1.02] hover:border-white/25 hover:bg-[#1c1f26] md:bottom-24 md:right-6 md:h-14 md:w-auto md:gap-2 md:rounded-2xl md:px-4"
+            className={`${hideFloatingTriggerOnMobile ? "hidden md:flex" : "flex"} fixed bottom-24 right-4 z-[60] h-12 w-12 items-center justify-center rounded-full border border-white/15 bg-[#15171c]/95 text-white shadow-2xl shadow-black/35 backdrop-blur-xl transition-[border-color,background-color,transform] duration-200 hover:scale-[1.02] hover:border-white/25 hover:bg-[#1c1f26] md:bottom-24 md:right-6 md:h-14 md:w-auto md:gap-2 md:rounded-2xl md:px-4`}
             aria-label="Open Civic Guide"
           >
             <span className="grid h-8 w-8 place-items-center rounded-xl bg-gradient-to-br from-[#5a616c] to-[#30343a] shadow-lg shadow-black/20"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
