@@ -7,7 +7,7 @@ import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic'
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
-import PostComposerModal, { type ComposerAction } from '../components/PostComposerModal';
+import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
 import ShareButton from '../components/ShareButton';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
@@ -41,6 +41,10 @@ type CivicFallback = AgendaFallback | BillFallback;
 const VIDEO_PAGE_SIZE = 6;
 const CIVIC_PAGE_SIZE = 10;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
+
+export function publishedFeedPath(postId: number, kind: PublishedPostKind) {
+  return kind === 'video' ? `/videos/community-${postId}` : `/videos?post=${postId}`;
+}
 
 function postedDate(value: string) {
   const parsed = new Date(value);
@@ -351,6 +355,18 @@ export default function WatchVideoPage() {
     Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId)?.scrollIntoView?.({ block: 'start' });
   }, [loaded, videoId, videos]);
   useEffect(() => {
+    if (!loaded || !videoId || videos.some((item) => item.video_id === videoId)) return;
+    const controller = new AbortController();
+    void authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(videoId)}`, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Video unavailable')))
+      .then((item: Video) => {
+        setVideos((current) => appendUniqueVideoItems([], [item, ...current]));
+        setActiveId(item.video_id);
+      })
+      .catch((reason) => { if (reason?.name !== 'AbortError') setContinuationError('This civic video is temporarily unavailable.'); });
+    return () => controller.abort();
+  }, [authedFetch, loaded, videoId, videos]);
+  useEffect(() => {
     if (!loaded || !posts.length) return;
     const postId = Number(new URLSearchParams(location.search).get('post'));
     if (!Number.isInteger(postId) || postId <= 0) return;
@@ -384,6 +400,6 @@ export default function WatchVideoPage() {
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
-    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId) => { setFeedRevision((value) => value + 1); navigate(`/videos?post=${postId}`, { replace: true }); }} />
+    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => { if (kind === 'post') setFeedRevision((value) => value + 1); navigate(publishedFeedPath(postId, kind), { replace: true }); }} />
   </>;
 }
