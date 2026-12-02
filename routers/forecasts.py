@@ -116,6 +116,7 @@ def promise_forecasts_enabled() -> bool:
 
 
 def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> dict:
+    bill = db.get(Bill, market.subject_id) if market.market_type == "bill" else None
     rows = db.query(ForecastPrediction.option_key).filter_by(market_id=market.id).all()
     counts = {str(option["key"]): 0 for option in market.options_json}
     for (choice,) in rows:
@@ -132,6 +133,8 @@ def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> d
         "market_type": market.market_type,
         "subject_id": market.subject_id,
         "question": market.question,
+        "bill_title": bill.title if bill else None,
+        "bill_summary": bill.summary_text if bill else None,
         "options": [{**option, "responses": counts[option["key"]] if visible else None,
                      "share": round(counts[option["key"]] * 100 / total) if visible and total else None}
                     for option in market.options_json],
