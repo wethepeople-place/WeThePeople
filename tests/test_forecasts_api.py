@@ -34,7 +34,10 @@ def _seed(Session):
         users = [User(email=f"u{i}@example.test", hashed_password="test", display_name=f"User {i}") for i in range(6)]
         users[-1].role = "admin"
         users[-2].role = "admin"
-        bill = Bill(bill_id="hr42-119", congress=119, bill_type="hr", bill_number=42, title="Test Act")
+        bill = Bill(
+            bill_id="hr42-119", congress=119, bill_type="hr", bill_number=42, title="Test Act",
+            summary_text="This bill creates a test civic program. It also establishes public reporting requirements.",
+        )
         session.add_all([*users, bill]); session.commit()
         return [user.id for user in users]
 
@@ -58,6 +61,8 @@ def test_bill_forecast_requires_sign_in_and_has_no_money_contract():
     payload = response.json()
     assert payload["current_user_choice"] == "yes"
     assert payload["response_count"] is None
+    assert payload["bill_title"] == "Test Act"
+    assert payload["bill_summary"] == "This bill creates a test civic program. It also establishes public reporting requirements."
     assert "No money" in payload["rules"]
     assert {item["key"] for item in payload["options"]} == {"yes", "no"}
 
@@ -145,6 +150,8 @@ def test_open_forecast_discovery_is_privacy_safe_and_does_not_create_markets():
     market = payload["items"][0]
     assert market["market_type"] == "bill"
     assert market["subject_id"] == "hr42-119"
+    assert market["bill_title"] == "Test Act"
+    assert market["bill_summary"].startswith("This bill creates")
     assert market["current_user_choice"] is None
     assert market["response_count"] is None
     assert all(option["responses"] is None and option["share"] is None for option in market["options"])

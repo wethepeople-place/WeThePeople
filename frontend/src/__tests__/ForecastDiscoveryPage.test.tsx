@@ -9,6 +9,8 @@ afterEach(() => vi.unstubAllGlobals());
 it('uses a single-column forecast list with accessible green Yes and red No choices', async () => {
   const community = { privacy_threshold: 5, items: [{
     id: 1, market_type: 'bill', subject_id: 'hr2725-119', question: 'Will H.R. 2725 become law?',
+    bill_title: 'Civic Testing Act',
+    bill_summary: 'This bill creates a civic testing program. It establishes public reporting. It funds implementation. This fourth sentence should not appear.',
     options: [{ key: 'yes', label: 'Yes', responses: null, share: null }, { key: 'no', label: 'No', responses: null, share: null }],
     status: 'open', closes_at: '2027-01-03T00:00:00Z', source_url: 'https://www.congress.gov/bill/119th-congress/house-bill/2725',
     response_count: null, privacy_threshold: 5, current_user_choice: null, resolved_option: null, resolution_source_url: null, resolution_reason: null, resolved_at: null, rules: 'No money.',
@@ -33,6 +35,9 @@ it('uses a single-column forecast list with accessible green Yes and red No choi
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
+  expect(screen.getByText('What this bill does')).toBeTruthy();
+  expect(screen.getByText(/This bill creates a civic testing program.*It funds implementation/)).toBeTruthy();
+  expect(screen.queryByText(/This fourth sentence/)).toBeNull();
   expect(screen.getByText('Private until 5 responses')).toBeTruthy();
   expect(screen.queryByText(/1 response/)).toBeNull();
   expect(screen.getByRole('region', { name: 'Open forecasts' }).className).toContain('grid-cols-1');
