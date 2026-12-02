@@ -40,6 +40,7 @@ TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu
 TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
 TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\s*:\s*"([^"]+)"')
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -411,6 +412,12 @@ def _tiktok_thumbnail_url(raw_url: str) -> str:
         match = TIKTOK_META_CONTENT.search(tag)
         if match:
             return _validated_tiktok_image_url(unescape(match.group(1)))
+    for match in TIKTOK_JSON_COVER.finditer(page.text):
+        try:
+            candidate = json.loads(f'"{match.group(1)}"')
+            return _validated_tiktok_image_url(candidate)
+        except (json.JSONDecodeError, ValueError):
+            continue
     raise ValueError("TikTok thumbnail unavailable")
 
 
