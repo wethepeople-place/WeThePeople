@@ -11,7 +11,7 @@ def test_forecast_controls_are_present_on_bills_and_elections():
     assert "<ForecastCard billId={bill.bill_id}" in bill
     assert "contestToken={contest.forecast_token}" in elections
     assert "Community forecast" in component
-    assert "No money, purchases, prizes, payouts, transferable credits, or financial contracts." in component
+    assert "No money, purchases, prizes, payouts, transferable credits, or financial contracts are involved." in component
     assert "not polls, endorsements, official results, or voting advice" in component
     assert "Bet now" not in component
 
