@@ -8,7 +8,8 @@ import { useAuth } from '../contexts/AuthContext';
 
 export type ComposerAction = 'photo' | 'video' | 'link' | '';
 type Mode = 'text' | 'video-link' | 'image';
-type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number) => void; initialAction?: ComposerAction };
+export type PublishedPostKind = 'post' | 'video';
+type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number, kind: PublishedPostKind) => void; initialAction?: ComposerAction };
 
 const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : action === 'video' || action === 'link' ? 'video-link' : 'text';
 
@@ -69,8 +70,9 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
         : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? { video_url: videoUrl.trim() } : {}) });
-      onPublished?.(result.id);
+      const publishedKind: PublishedPostKind = mode === 'video-link' ? 'video' : 'post';
       resetAndClose();
+      onPublished?.(result.id, publishedKind);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The post could not be published.');
       setSubmitting(false);

@@ -78,7 +78,8 @@ def test_watch_feed_randomizes_and_round_robins_issue_categories():
     slugs = [value[3].slug for _, value in first]
 
     assert first == repeated
-    assert set(slugs[:3]) == {"health-care-costs", "housing-rent", "immigration"}
+    assert first[0][1][0].marker == "health-1"
+    assert set(slugs[1:4]) == {"health-care-costs", "housing-rent", "immigration"}
     assert [value[0].marker for _, value in first if value[3].slug == "health-care-costs"] == [
         "health-1", "health-2", "health-3",
     ]

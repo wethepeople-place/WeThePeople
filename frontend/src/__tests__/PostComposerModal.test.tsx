@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
+import { createDiscussion } from '../api/civic';
 import PostComposerModal from '../components/PostComposerModal';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
@@ -16,4 +17,17 @@ it('keeps Publish disabled until the required civic issue is explicitly confirme
   expect(screen.getByRole('button', { name: 'Confirm issue first' }).hasAttribute('disabled')).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
   expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
+});
+
+
+it('identifies a published video so the feed can open it directly', async () => {
+  const onPublished = vi.fn();
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 687, moderation_status: 'published', message: 'Posted' });
+  render(<MemoryRouter><PostComposerModal open initialAction="video" onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: 'https://www.youtube.com/watch?v=gbIKDIUkFZ4' } });
+  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video'));
 });
