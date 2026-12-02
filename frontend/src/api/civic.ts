@@ -115,6 +115,8 @@ export interface ForecastMarket {
   market_type: 'bill' | 'election';
   subject_id: string;
   question: string;
+  bill_title: string | null;
+  bill_summary: string | null;
   options: Array<{ key: string; label: string; party?: string | null; responses: number | null; share: number | null }>;
   status: 'open' | 'locked' | 'resolved' | 'void';
   closes_at: string;
