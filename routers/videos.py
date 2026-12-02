@@ -115,9 +115,14 @@ def _decode_cursor(value: str) -> tuple[int, str]:
 
 
 def _mix_issue_categories(items: list[tuple[str, object]], seed: str) -> list[tuple[str, object]]:
-    """Shuffle issue categories, then round-robin them without breaking pagination."""
+    """Pin the newest community share, then rotate the remaining issue categories."""
+    remaining = list(items)
+    featured: list[tuple[str, object]] = []
+    if remaining and remaining[0][0] == "community":
+        featured.append(remaining.pop(0))
+
     groups: dict[str, list[tuple[str, object]]] = {}
-    for origin, value in items:
+    for origin, value in remaining:
         issue_slug = value[3].slug if origin == "community" else value.issue_links[0].issue.slug
         groups.setdefault(issue_slug, []).append((origin, value))
     categories = sorted(groups)
@@ -131,7 +136,7 @@ def _mix_issue_categories(items: list[tuple[str, object]], seed: str) -> list[tu
             if group:
                 next_categories.append(issue_slug)
         categories = next_categories
-    return mixed
+    return [*featured, *mixed]
 
 
 def _share_preview(row: Video) -> dict:
