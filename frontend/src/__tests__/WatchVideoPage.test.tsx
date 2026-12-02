@@ -60,6 +60,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
+    const quickComposer = composer.closest('aside');
+    expect(quickComposer?.className).toContain('border-[#EF4444]');
+    expect(quickComposer?.className).not.toContain('border-[#263042]');
     const stickyComposer = composer.closest('.sticky');
     expect(stickyComposer).toBeTruthy();
     expect(stickyComposer?.className).toContain('top-[52px]');
