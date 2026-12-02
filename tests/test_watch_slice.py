@@ -447,3 +447,61 @@ def test_watch_share_preview_is_canonical_source_backed_and_missing_safe(tmp_pat
     assert '<meta property="og:title" content="Start with official housing evidence. | WeThePeople.place">' in html.text
     assert "Congress.gov" in html.text
     assert client.get("/videos/missing/preview").status_code == 404
+
+def test_tiktok_community_videos_auto_populate_validated_posters(tmp_path, monkeypatch):
+    client, Session = _client(tmp_path)
+    with Session() as session:
+        load_housing(housing_fixture(), session)
+        post = DiscussionPost(
+            author_label="Community member",
+            body="Shared a TikTok video.",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="tiktok",
+            provider_video_id="7679228789091519757",
+            canonical_url="https://www.tiktok.com/@lemonsnlyme/video/7679228789091519757",
+        )
+        post.attachments.append(DiscussionAttachment(
+            attachment_type="issue",
+            issue_slug="housing-rent",
+            label="Housing & Rent",
+        ))
+        session.add(post)
+        session.commit()
+        post_id = post.id
+
+    item = client.get("/videos").json()["videos"][0]
+    assert item["delivery"]["poster_url"] == f"/videos/community/{post_id}/poster"
+
+    canonical_url = "https://www.tiktok.com/@lemonsnlyme/video/7679228789091519757"
+    thumbnail_url = "https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/example.jpeg"
+
+    class TikTokMetadataResponse:
+        headers = {"content-length": "180"}
+        encoding = "utf-8"
+        content = json.dumps({"thumbnail_url": thumbnail_url}).encode()
+
+        def raise_for_status(self):
+            return None
+
+    calls = []
+
+    def metadata_get(url, **kwargs):
+        calls.append((url, kwargs))
+        return TikTokMetadataResponse()
+
+    monkeypatch.setattr("routers.videos.requests.get", metadata_get)
+    poster = client.get(f"/videos/community/{post_id}/poster", follow_redirects=False)
+    assert poster.status_code == 307
+    assert poster.headers["location"] == thumbnail_url
+    assert poster.headers["cache-control"] == "public, max-age=1800, stale-while-revalidate=21600"
+    assert calls[0][0] == "https://www.tiktok.com/oembed"
+    assert calls[0][1]["params"] == {"url": canonical_url}
+
+    TikTokMetadataResponse.content = json.dumps({
+        "thumbnail_url": "https://evil.example/pretend-thumbnail.jpg"
+    }).encode()
+    blocked = client.get(f"/videos/community/{post_id}/poster", follow_redirects=False)
+    assert blocked.status_code == 404
+
