@@ -322,6 +322,16 @@ export default function RepresentativeLookupPage() {
     [orderedReps, selectedPersonId],
   );
 
+  const selectAndRevealRepresentative = (personId: string) => {
+    setSelectedPersonId(personId);
+    window.requestAnimationFrame(() => {
+      document.getElementById('connected-records-heading')?.scrollIntoView?.({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    });
+  };
+
   useEffect(() => {
     if (!selectedRep) return;
     const personId = selectedRep.person_id;
@@ -842,7 +852,7 @@ export default function RepresentativeLookupPage() {
                     billContext={billContext}
                     openLinksInNewTab={isEmbedded}
                     selected={selectedRep?.person_id === rep.person_id}
-                    onSelect={() => setSelectedPersonId(rep.person_id)}
+                    onSelect={() => selectAndRevealRepresentative(rep.person_id)}
                   />
                 </motion.div>
               ))}
@@ -1198,7 +1208,7 @@ function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false
             cursor: 'pointer',
           }}
         >
-          {selected ? 'Selected - reviewing below' : `Review ${rep.display_name}`}
+          {selected ? 'Viewing below - jump to record' : `Review ${rep.display_name}`}
         </button>
 
         <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} />

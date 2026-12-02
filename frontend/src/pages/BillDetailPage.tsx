@@ -74,6 +74,29 @@ function formatDate(dateStr: string | null): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
+export function summaryBulletPoints(summary: string, title = ''): string[] {
+  let normalized = summary.replace(/\s+/g, ' ').trim();
+  const normalizedTitle = title.replace(/\s+/g, ' ').trim();
+
+  // Some CRS payloads repeat the bill title before the actual summary without
+  // punctuation. The page title already supplies that context, so omit it.
+  if (normalizedTitle && normalized.toLowerCase().startsWith(normalizedTitle.toLowerCase())) {
+    normalized = normalized.slice(normalizedTitle.length).trim();
+  }
+  if (!normalized) return [];
+
+  try {
+    return Array.from(new Intl.Segmenter('en-US', { granularity: 'sentence' }).segment(normalized))
+      .map(({ segment }) => segment.trim())
+      .filter(Boolean);
+  } catch {
+    return normalized
+      .split(/(?<=[.!?])\s+(?=[A-Z])/)
+      .map((sentence) => sentence.trim())
+      .filter(Boolean);
+  }
+}
+
 function getCongressOrdinal(n: number): string {
   const s = ['th', 'st', 'nd', 'rd'];
   const v = n % 100;
@@ -517,18 +540,47 @@ export default function BillDetailPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
             {/* Summary Card */}
             <div style={sectionCard}>
-              <h2 style={sectionHeading}>{bill.summary_source === 'crs' ? 'Official CRS Summary' : 'Summary'}</h2>
+              <h2 style={{ ...sectionHeading, marginBottom: 8 }}>{bill.summary_source === 'crs' ? 'Official CRS Summary' : 'Summary'}</h2>
               {bill.summary_text ? (
-                <p
-                  style={{
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 15,
-                    lineHeight: 1.65,
-                    color: 'var(--color-text-2)',
-                  }}
-                >
-                  {bill.summary_text}
-                </p>
+                <>
+                  <p
+                    style={{
+                      marginBottom: 16,
+                      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
+                      fontSize: 10,
+                      fontWeight: 700,
+                      letterSpacing: '0.12em',
+                      textTransform: 'uppercase',
+                      color: 'var(--color-accent-text)',
+                    }}
+                  >
+                    Key provisions
+                  </p>
+                  <ul
+                    aria-label="Bill summary key provisions"
+                    style={{
+                      display: 'grid',
+                      gap: 12,
+                      margin: 0,
+                      paddingLeft: 22,
+                    }}
+                  >
+                    {summaryBulletPoints(bill.summary_text, bill.title).map((point, index) => (
+                      <li
+                        key={`${index}-${point.slice(0, 32)}`}
+                        style={{
+                          paddingLeft: 4,
+                          fontFamily: "'Inter', sans-serif",
+                          fontSize: 15,
+                          lineHeight: 1.6,
+                          color: 'var(--color-text-2)',
+                        }}
+                      >
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                </>
               ) : (
                 <p
                   style={{
