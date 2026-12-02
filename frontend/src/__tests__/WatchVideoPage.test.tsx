@@ -89,6 +89,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     }));
 
     const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await screen.findByRole('button', { name: 'Play video' });
+    expect(container.querySelectorAll('iframe')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
@@ -195,4 +198,29 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByTestId('route-probe').textContent).toBe('/videos/community-42');
     expect(scrollSpy).not.toHaveBeenCalled();
   });
+  it('loads ten mixed records first and paginates videos and community posts together', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) {
+        const secondPage = url.includes('offset=1');
+        return Promise.resolve({ ok: true, json: async () => ({ total: 8, items: secondPage ? [{ ...post, id: 8, body: 'Second page community post.' }] : [post] }) });
+      }
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('cursor=next-page')) return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ video_id: 'community-43', delivery: { ...makeVideo().delivery, provider_video_id: 'next-video' } })], next_cursor: null, has_more: false }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: 'next-page', has_more: true }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await screen.findByText(post.body);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/videos?limit=6'))).toBe(true);
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=0') && String(input).includes('limit=4'))).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=next-page'))).toBe(true));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=1') && String(input).includes('limit=4'))).toBe(true));
+    expect(await screen.findByText('Second page community post.')).toBeTruthy();
+  });
+
 });
