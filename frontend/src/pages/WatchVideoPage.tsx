@@ -75,11 +75,11 @@ function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
 }
 
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="flex items-center gap-2 rounded-xl border border-[#EF4444] bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
+  return <aside className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_44px_44px] items-center gap-2 overflow-hidden rounded-xl border border-[#EF4444] bg-[#161C28] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:p-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
-    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
-    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
-    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 truncate rounded-lg border border-[#263042] bg-[#080E1A] px-3 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
+    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
 }
 
@@ -99,14 +99,18 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
     } finally { setBusy(''); }
   };
   const civicAction = item.bills.length === 1
-    ? { to: `/politics/bill/${item.bills[0].bill_id}`, label: `Act on ${item.bills[0].bill_id.toUpperCase()}` }
+    ? { to: `/politics/bill/${item.bills[0].bill_id}`, label: `Act on ${item.bills[0].bill_id.toUpperCase()}`, shortLabel: item.bills[0].bill_id.toUpperCase() }
     : item.bills.length > 1
-      ? { to: `/issues/${item.issue.slug}#legislation`, label: `Act on ${item.bills.length} bills` }
-      : { to: `/issues/${item.issue.slug}`, label: `View ${item.issue.title} agenda` };
+      ? { to: `/issues/${item.issue.slug}#legislation`, label: `Act on ${item.bills.length} bills`, shortLabel: 'Bills' }
+      : { to: `/issues/${item.issue.slug}`, label: `View ${item.issue.title} agenda`, shortLabel: 'Agenda' };
   const quiet = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
-  return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
-    <div className="flex flex-wrap gap-2"><Link to={civicAction.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{civicAction.label}</Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} className="inline-flex min-h-11 items-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-4 text-xs font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">View {item.issue.title} jobs</Link><Link to="/forecasts" aria-label={`Forecast ${item.issue.title}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#A78BFA]/55 bg-[#24163D] px-3 text-xs font-bold text-[#C4B5FD] outline-none hover:bg-[#31204F] focus-visible:ring-2 focus-visible:ring-[#A78BFA]"><BarChart3 className="h-4 w-4" />Forecast</Link></div>
-    <div className="ml-auto flex items-center gap-1" aria-label="Video actions">
+  return <div className="mt-4 border-t border-[#263042] pt-3">
+    <div role="group" aria-label={`Civic actions for ${item.issue.title}`} className="grid w-full grid-cols-3 gap-2">
+      <Link to={civicAction.to} aria-label={civicAction.label} className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg bg-[#F5B800] px-2 text-[11px] font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-3.5 w-3.5 shrink-0 fill-current" /><span className="truncate">{civicAction.shortLabel}</span></Link>
+      <Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-2 text-[11px] font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Jobs</Link>
+      <Link to="/forecasts" aria-label={`Forecast ${item.issue.title}`} className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#A78BFA]/55 bg-[#24163D] px-2 text-[11px] font-bold text-[#C4B5FD] outline-none hover:bg-[#31204F] focus-visible:ring-2 focus-visible:ring-[#A78BFA]"><BarChart3 className="h-3.5 w-3.5 shrink-0" />Forecast</Link>
+    </div>
+    <div className="mt-2 flex items-center justify-end gap-1 border-t border-[#263042]/70 pt-2" aria-label="Video actions">
       <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={quiet}><Heart className={`h-4 w-4 ${item.liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.like_count}</button>
       <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={quiet}><MessageCircle className="h-4 w-4" />{item.discussion_count}</button>
       <button type="button" disabled={busy === 'save'} onClick={() => void toggle('save')} aria-label={item.saved ? 'Remove video from saved' : 'Save video'} className={quiet}><Bookmark className={`h-4 w-4 ${item.saved ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
@@ -177,7 +181,7 @@ function CivicFallbackCard({ item }: { item: CivicFallback }) {
     <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
     {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
     {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
-    <div className="mt-4 flex flex-wrap gap-2"><Link className="inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-4 text-sm font-bold text-[#080E1A]" to={`/issues/${item.slug}`}>View {item.title} agenda</Link><Link className="inline-flex min-h-11 items-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-4 text-sm font-bold text-[#7DD3FC]" to={`/issues/${item.slug}#federal-jobs`}>View {item.title} jobs</Link><Link to="/forecasts" aria-label={`Forecast ${item.title}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#A78BFA]/55 bg-[#24163D] px-3 text-sm font-bold text-[#C4B5FD]"><BarChart3 className="h-4 w-4" />Forecast</Link></div>
+    <div role="group" aria-label={`Civic actions for ${item.title}`} className="mt-4 grid w-full grid-cols-3 gap-2"><Link aria-label={`View ${item.title} agenda`} className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg bg-[#F5B800] px-2 text-[11px] font-bold text-[#080E1A]" to={`/issues/${item.slug}`}>Agenda</Link><Link aria-label={`View ${item.title} jobs`} className="inline-flex min-h-11 min-w-0 items-center justify-center rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-2 text-[11px] font-bold text-[#7DD3FC]" to={`/issues/${item.slug}#federal-jobs`}>Jobs</Link><Link to="/forecasts" aria-label={`Forecast ${item.title}`} className="inline-flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#A78BFA]/55 bg-[#24163D] px-2 text-[11px] font-bold text-[#C4B5FD]"><BarChart3 className="h-3.5 w-3.5" />Forecast</Link></div>
   </article>;
   return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
     <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>
@@ -407,9 +411,9 @@ export default function WatchVideoPage() {
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
   const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
   return <>
-    <main className="min-h-screen bg-[#0D131F] px-3 py-4 text-[#F1F5F9] sm:px-5 sm:py-6" aria-label="Civic feed">
-      <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
-        <div className="sticky top-[52px] z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-4"><QuickComposer onOpen={openComposer} /></div>
+    <main className="min-h-screen overflow-x-clip bg-[#0D131F] px-3 pb-28 pt-3 text-[#F1F5F9] sm:px-5 sm:pb-24 sm:pt-5" aria-label="Civic feed">
+      <div className="mx-auto min-w-0 w-full max-w-[740px] space-y-4 sm:space-y-5">
+        <div data-feed-composer className="w-full min-w-0"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'post'
           ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
