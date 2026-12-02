@@ -324,11 +324,6 @@ export default function WatchVideoPage() {
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
-    const nearEnd = () => { if (document.documentElement.scrollHeight - window.scrollY - window.innerHeight < window.innerHeight * 2) void loadContinuation(); };
-    window.addEventListener('scroll', nearEnd, { passive: true });
-    return () => window.removeEventListener('scroll', nearEnd);
-  }, [loadContinuation]);
-  useEffect(() => {
     if (!videos.length && !posts.length) return;
     let frame = 0;
     const syncVisibleRoute = () => {
