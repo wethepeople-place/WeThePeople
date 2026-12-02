@@ -128,7 +128,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const first = render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Selected - reviewing below' });
+    await screen.findByRole('button', { name: 'Viewing below - jump to record' });
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(1));
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
 
@@ -139,7 +139,7 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     first.unmount();
     render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Selected - reviewing below' });
+    await screen.findByRole('button', { name: 'Viewing below - jump to record' });
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
   });
 });
