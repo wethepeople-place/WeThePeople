@@ -11,12 +11,13 @@ import secrets
 from datetime import datetime, timezone
 from html import escape
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, or_
 import requests
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from bs4 import BeautifulSoup
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models.database import get_db
@@ -35,6 +36,8 @@ CURSOR_SECRET = os.getenv("WTP_VIDEO_CURSOR_SECRET", "development-only-watch-cur
 WATCH_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "watch_housing_rent.json"
 COMMUNITY_VIDEO_ID = re.compile(r"^community-([1-9][0-9]*)$")
 PROVIDER_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
+TIKTOK_THUMBNAIL_HOST_SUFFIXES = (".tiktokcdn.com", ".tiktokcdn-us.com")
+TIKTOK_METADATA_MAX_BYTES = 1_000_000
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -235,7 +238,11 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
     video_id = f"community-{post.id}"
     reply_count = db.query(DiscussionReply).filter_by(post_id=post.id, moderation_status="published").count()
     delivery_mode = "official_embed" if video_link.provider in {"youtube", "tiktok", "facebook"} else "link_out"
-    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider == "youtube" else None
+    poster_url = (
+        f"/videos/community/{post.id}/poster"
+        if video_link.provider in {"youtube", "tiktok"}
+        else None
+    )
     return {
         "video_id": video_id,
         "content_origin": "community",
@@ -354,15 +361,90 @@ def get_video(video_id: str, user: User | None = Depends(get_optional_user), db:
     return _serialize(row, _interaction_state(db, row, user))
 
 
+def _trusted_tiktok_thumbnail_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = urlparse(value)
+        host = (parsed.hostname or "").lower()
+        if (
+            parsed.scheme != "https"
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 443)
+            or not any(host == suffix[1:] or host.endswith(suffix) for suffix in TIKTOK_THUMBNAIL_HOST_SUFFIXES)
+        ):
+            return None
+    except ValueError:
+        return None
+    return value
+
+
+def _bounded_metadata_body(response: requests.Response) -> bytes:
+    content_length = int(response.headers.get("content-length", "0") or 0)
+    if content_length > TIKTOK_METADATA_MAX_BYTES:
+        raise ValueError("TikTok metadata response is too large")
+    body = response.content
+    if len(body) > TIKTOK_METADATA_MAX_BYTES:
+        raise ValueError("TikTok metadata response is too large")
+    return body
+
+
+def _tiktok_thumbnail_url(video_link: DiscussionVideoLink) -> str:
+    request_options = {
+        "headers": {
+            "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)",
+            "Accept": "application/json,text/html;q=0.9",
+        },
+        "timeout": (2, 5),
+        "allow_redirects": False,
+    }
+    response = requests.get(
+        "https://www.tiktok.com/oembed",
+        params={"url": video_link.canonical_url},
+        **request_options,
+    )
+    response.raise_for_status()
+    payload = json.loads(_bounded_metadata_body(response).decode(response.encoding or "utf-8"))
+    thumbnail_url = _trusted_tiktok_thumbnail_url(
+        payload.get("thumbnail_url") or payload.get("cover_image_url")
+    )
+    if thumbnail_url:
+        return thumbnail_url
+
+    # TikTok's current oEmbed shape can omit its cover image. The canonical,
+    # already-validated TikTok page still publishes an Open Graph cover.
+    response = requests.get(video_link.canonical_url, **request_options)
+    response.raise_for_status()
+    soup = BeautifulSoup(_bounded_metadata_body(response), "html.parser")
+    for key in ("og:image", "twitter:image"):
+        node = soup.find("meta", attrs={"property": key}) or soup.find("meta", attrs={"name": key})
+        thumbnail_url = _trusted_tiktok_thumbnail_url(node.get("content") if node else None)
+        if thumbnail_url:
+            return thumbnail_url
+    raise ValueError("TikTok did not publish a trusted thumbnail")
+
+
 @router.get("/community/{post_id}/poster", include_in_schema=False)
 def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
     row = _community_row(db, post_id)
-    if row is None or row[1].provider != "youtube":
+    if row is None or row[1].provider not in {"youtube", "tiktok"}:
         raise HTTPException(status_code=404, detail="Video poster not found")
-    provider_video_id = row[1].provider_video_id
+    video_link = row[1]
+    if video_link.provider == "tiktok":
+        try:
+            thumbnail_url = _tiktok_thumbnail_url(video_link)
+        except (requests.RequestException, ValueError, UnicodeDecodeError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Video poster unavailable") from None
+        return RedirectResponse(
+            thumbnail_url,
+            status_code=307,
+            headers={"Cache-Control": "public, max-age=1800, stale-while-revalidate=21600"},
+        )
+
     try:
         response = requests.get(
-            f"https://i.ytimg.com/vi/{provider_video_id}/hqdefault.jpg",
+            f"https://i.ytimg.com/vi/{video_link.provider_video_id}/hqdefault.jpg",
             headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
             timeout=(2, 5),
             allow_redirects=False,
