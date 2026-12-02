@@ -39,6 +39,7 @@ type BillFallback = { kind: 'bill'; key: string; billId: string; title: string; 
 type CivicFallback = AgendaFallback | BillFallback;
 
 const VIDEO_PAGE_SIZE = 6;
+const COMMUNITY_PAGE_SIZE = 4;
 const CIVIC_PAGE_SIZE = 10;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
 
@@ -129,6 +130,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [playRequested, setPlayRequested] = useState(false);
   const delivery = item.delivery;
   const embedUrl = delivery?.mode === 'official_embed' ? getOfficialEmbedUrl(delivery) : null;
   const embedAllowed = Boolean(embedUrl && (!delivery?.development_only || DEVELOPMENT_EMBED_AUTHORIZED));
@@ -138,9 +140,9 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   useEffect(() => {
     const node = nativeVideo.current;
     if (!node) return;
-    if (active && !reducedMotion && !document.hidden) void node.play().catch(() => undefined);
+    if (playRequested && active && !reducedMotion && !document.hidden) void node.play().catch(() => undefined);
     else node.pause();
-  }, [active, reducedMotion]);
+  }, [active, playRequested, reducedMotion]);
 
   return <article data-video-id={item.video_id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
@@ -155,7 +157,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
 
       {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div data-video-autoplay-id={item.video_id} className="relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black">
-        {embedAllowed && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={onActive} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
+        {embedAllowed && playRequested && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
           {posterUrl && !posterFailed && <img src={posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
           <span className="absolute inset-0 bg-black/35" />
           <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl"><Play className="h-6 w-6 fill-current" /></span>
@@ -207,6 +209,7 @@ export default function WatchVideoPage() {
   const [continuationError, setContinuationError] = useState('');
   const [nextVideoCursor, setNextVideoCursor] = useState<string | null>(null);
   const [videoCatalogExhausted, setVideoCatalogExhausted] = useState(false);
+  const [communityCatalogExhausted, setCommunityCatalogExhausted] = useState(false);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [billOffset, setBillOffset] = useState(0);
   const [billCatalogExhausted, setBillCatalogExhausted] = useState(false);
@@ -240,11 +243,11 @@ export default function WatchVideoPage() {
     const loadFeed = async () => {
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
-      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false);
+      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
       const [feedResponse, community] = await Promise.all([
         authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }),
-        fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, 20, 'discussions').catch(() => ({ items: [] as PublicDiscussionPost[] })),
+        fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, 'discussions').catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })),
       ]);
       if (!feedResponse.ok) throw new Error('Feed could not load');
       const feed = await feedResponse.json() as Feed;
@@ -255,8 +258,10 @@ export default function WatchVideoPage() {
         if (!exactResponse.ok) throw new Error(exactResponse.status === 404 ? 'This civic video is unavailable.' : 'Feed could not load');
         items = [await exactResponse.json() as Video, ...items];
       }
-      setVideos(appendUniqueVideoItems([], items)); setPosts(Array.isArray(community?.items) ? community.items : []);
-      setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more);
+      const communityItems = Array.isArray(community?.items) ? community.items : [];
+      setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems);
+      setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
+      setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
       setActiveId(requestedId || items[0]?.video_id || ''); setLoaded(true);
     };
     void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
@@ -264,21 +269,39 @@ export default function WatchVideoPage() {
   }, [authedFetch, feedRevision, retryKey, selectedIssueSlug]);
 
   const appendUniqueVideos = useCallback((incoming: Video[]) => setVideos((current) => appendUniqueVideoItems(current, incoming)), []);
+  const appendUniquePosts = useCallback((incoming: PublicDiscussionPost[]) => setPosts((current) => {
+    const seen = new Set(current.map((item) => item.id));
+    return [...current, ...incoming.filter((item) => !seen.has(item.id))];
+  }), []);
   const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => setFallbacks((current) => { const seen = new Set(current.map((item) => item.key)); return [...current, ...incoming.filter((item) => !seen.has(item.key))]; }), []);
   const loadContinuation = useCallback(async () => {
-    if (continuationInFlight.current || loadingContinuation || billCatalogExhausted) return;
+    if (continuationInFlight.current || loadingContinuation) return;
     continuationInFlight.current = true;
     setLoadingContinuation(true); setContinuationError('');
     try {
+      const realContentRequests: Array<Promise<void>> = [];
       if (!videoCatalogExhausted && nextVideoCursor) {
-        const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-        const response = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`);
-        if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
-        const page = await response.json() as Feed;
-        appendUniqueVideos(page.videos);
-        const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
-        setNextVideoCursor(stalledCursor ? null : page.next_cursor);
-        setVideoCatalogExhausted(!page.has_more || stalledCursor);
+        realContentRequests.push((async () => {
+          const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
+          const response = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`);
+          if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
+          const page = await response.json() as Feed;
+          appendUniqueVideos(page.videos);
+          const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
+          setNextVideoCursor(stalledCursor ? null : page.next_cursor);
+          setVideoCatalogExhausted(!page.has_more || stalledCursor);
+        })());
+      }
+      if (!communityCatalogExhausted) {
+        realContentRequests.push((async () => {
+          const page = await fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, posts.length, COMMUNITY_PAGE_SIZE, 'discussions');
+          const items = Array.isArray(page.items) ? page.items : [];
+          appendUniquePosts(items);
+          setCommunityCatalogExhausted(items.length === 0 || posts.length + items.length >= page.total);
+        })());
+      }
+      if (realContentRequests.length) {
+        await Promise.all(realContentRequests);
         return;
       }
       if (!agendaLoaded) {
@@ -288,6 +311,7 @@ export default function WatchVideoPage() {
         appendUniqueFallbacks((agenda.items || []).map((item) => ({ kind: 'agenda', key: `agenda:${item.slug}`, slug: item.slug, title: item.title, summary: item.summary || null, evidenceNote: item.evidence_note || null, billCount: item.bill_count || 0 })));
         setAgendaLoaded(true); return;
       }
+      if (billCatalogExhausted) return;
       const response = await authedFetch(`${getApiBaseUrl()}/politics/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
       if (!response.ok) throw new Error('Legislation is temporarily unavailable.');
       const page = await response.json() as { total: number; bills?: Array<{ bill_id: string; title?: string | null; latest_action_text?: string | null; latest_action_date?: string | null }> };
@@ -296,9 +320,9 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, loadingContinuation, nextVideoCursor, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, loadingContinuation, nextVideoCursor, posts.length, selectedIssueSlug, videoCatalogExhausted]);
 
-  useEffect(() => { if (loaded && !error && !billCatalogExhausted && (!videos.length || (videoCatalogExhausted && fallbacks.length === 0))) void loadContinuation(); }, [billCatalogExhausted, error, fallbacks.length, loadContinuation, loaded, videoCatalogExhausted, videos.length]);
+  useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
     const nearEnd = () => { if (document.documentElement.scrollHeight - window.scrollY - window.innerHeight < window.innerHeight * 2) void loadContinuation(); };
     window.addEventListener('scroll', nearEnd, { passive: true });
@@ -380,6 +404,7 @@ export default function WatchVideoPage() {
     ...posts.map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
     ...videos.map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
   ].sort((a, b) => b.time - a.time), [posts, videos]);
+  const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
 
   if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#0D131F] p-8 text-center text-[#F1F5F9]" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></main>;
   if (!loaded) return <main className="min-h-screen bg-[#0D131F] p-12 text-center text-[#F1F5F9]">Loading Feed.</main>;
@@ -395,7 +420,7 @@ export default function WatchVideoPage() {
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
-        <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more civic material.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 rounded-lg border border-[#F5B800] px-4 py-2 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : billCatalogExhausted ? <p>You are caught up with the available feed.</p> : null}</section>
+        <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? <button type="button" className="min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800] hover:bg-[#F5B800]/10" onClick={() => void loadContinuation()}>Load more</button> : <p>You are caught up with the available feed.</p>}</section>
       </div>
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
