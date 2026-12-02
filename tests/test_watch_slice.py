@@ -231,7 +231,16 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
             return None
 
         def json(self):
-            return {"thumbnail_url": "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"}
+            return {}
+
+    class PageResponse:
+        url = "https://www.tiktok.com/@civic.creator/video/7512345678901234567"
+        text = '{"video":{"cover":"https:\\u002F\\u002Fp16-sign.tiktokcdn.com\\u002Ftiktok-cover.jpeg"}}'
+        content = text.encode()
+        headers = {"Content-Type": "text/html"}
+
+        def raise_for_status(self):
+            return None
 
     class ImageResponse:
         url = "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"
@@ -243,7 +252,11 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
             return None
 
     def fake_get(url, *args, **kwargs):
-        return OEmbedResponse() if url == "https://www.tiktok.com/oembed" else ImageResponse()
+        if url == "https://www.tiktok.com/oembed":
+            return OEmbedResponse()
+        if url.startswith("https://www.tiktok.com/"):
+            return PageResponse()
+        return ImageResponse()
 
     monkeypatch.setattr("routers.videos.requests.get", fake_get)
 
