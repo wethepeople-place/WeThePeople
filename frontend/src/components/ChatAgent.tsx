@@ -43,6 +43,7 @@ import { subscribeToChatOpen } from "./chatAgentBus";
 
 export default function CivicGuide() {
   const [open, setOpen] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -70,12 +71,43 @@ export default function CivicGuide() {
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
-        setOpen((prev) => !prev);
+        setOpen((prev) => {
+          if (prev) setFullScreen(false);
+          return !prev;
+        });
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  // Escape restores the compact panel first, then closes it on a second press.
+  useEffect(() => {
+    if (!open) return;
+
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      if (fullScreen) {
+        setFullScreen(false);
+      } else {
+        setOpen(false);
+      }
+    }
+
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [open, fullScreen]);
+
+  // A full-screen guide behaves like a modal and should not let the page
+  // continue scrolling underneath it.
+  useEffect(() => {
+    if (!open || !fullScreen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open, fullScreen]);
 
   // Auto-focus input when opened
   useEffect(() => {
@@ -112,6 +144,11 @@ export default function CivicGuide() {
     );
   }, []);
 
+  const closeGuide = useCallback(() => {
+    setFullScreen(false);
+    setOpen(false);
+  }, []);
+
   const handleAction = useCallback((action: GuideAction) => {
     if (action.type !== "navigate" || !action.path) return;
 
@@ -121,8 +158,8 @@ export default function CivicGuide() {
     } else {
       navigate(action.path);
     }
-    setOpen(false);
-  }, [navigate]);
+    closeGuide();
+  }, [navigate, closeGuide]);
 
   const sendMessage = useCallback(async (text: string) => {
     if (!text.trim() || sending) return;
@@ -172,9 +209,6 @@ export default function CivicGuide() {
       e.preventDefault();
       sendMessage(input);
     }
-    if (e.key === "Escape") {
-      setOpen(false);
-    }
   };
 
   return (
@@ -209,7 +243,13 @@ export default function CivicGuide() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.9, y: 20 }}
             transition={{ type: "spring", stiffness: 300, damping: 25 }}
-            className="fixed bottom-24 right-4 z-[90] flex h-[600px] w-[430px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-128px)] flex-col overflow-hidden rounded-[28px] border border-white/10 bg-[#101216]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl md:right-6 md:max-w-[calc(100vw-48px)]"
+            className={`fixed z-[90] flex flex-col overflow-hidden border border-white/10 bg-[#101216]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl ${fullScreen
+              ? "inset-0 h-[100dvh] w-screen max-h-none max-w-none rounded-none"
+              : "bottom-24 right-4 h-[600px] w-[430px] max-h-[calc(100vh-128px)] max-w-[calc(100vw-32px)] rounded-[28px] md:right-6 md:max-w-[calc(100vw-48px)]"
+            }`}
+            role={fullScreen ? "dialog" : undefined}
+            aria-modal={fullScreen ? "true" : undefined}
+            aria-label={fullScreen ? "Civic Guide" : undefined}
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] bg-white/[0.025] px-5 py-4">
@@ -220,16 +260,37 @@ export default function CivicGuide() {
                   {navigator.platform?.includes("Mac") ? "\u2318K" : "Ctrl+K"}
                 </kbd>
               </div>
-              <button
-                onClick={() => setOpen(false)}
-                className="rounded-xl p-2 text-white/40 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
-                aria-label="Close chat"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 6 6 18" />
-                  <path d="m6 6 12 12" />
-                </svg>
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setFullScreen((value) => !value)}
+                  className="rounded-xl p-2 text-white/50 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  aria-label={fullScreen ? "Exit full screen" : "Expand Civic Guide to full screen"}
+                  aria-pressed={fullScreen}
+                  title={fullScreen ? "Exit full screen" : "Expand to full screen"}
+                >
+                  {fullScreen ? (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 3v5H3" /><path d="M16 3v5h5" /><path d="M8 21v-5H3" /><path d="M16 21v-5h5" />
+                    </svg>
+                  ) : (
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M8 3H3v5" /><path d="M16 3h5v5" /><path d="M8 21H3v-5" /><path d="M16 21h5v-5" />
+                    </svg>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeGuide}
+                  className="rounded-xl p-2 text-white/40 transition-colors hover:bg-white/[0.07] hover:text-white cursor-pointer"
+                  aria-label="Close chat"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
 
             {/* Messages */}

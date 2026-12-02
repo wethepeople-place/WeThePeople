@@ -50,7 +50,11 @@ export default function ForecastCard({ billId, contestToken, question, options =
     <section className={`rounded-2xl border border-[#214f78]/25 bg-sky-50 ${compact ? 'p-4' : 'p-5 sm:p-6'}`} aria-label="Civic forecast">
       <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[.16em] text-[#214f78]"><BarChart3 className="h-4 w-4" />Community forecast</p>
       <h2 className={`${compact ? 'mt-2 text-base' : 'mt-3 text-xl'} font-black text-slate-950`}>{forecastQuestion}</h2>
-      <p className="mt-2 text-xs leading-5 text-slate-600">Make a prediction for civic learning. No money, purchases, prizes, payouts, transferable credits, or financial contracts.</p>
+      <div className="mt-2 space-y-1 text-xs leading-5 text-slate-600">
+        <p>This is a community prediction about what will happen next, not a vote on whether the bill is good or bad.</p>
+        <p>Choose <strong>Yes</strong> if you think the bill will become law before this Congress ends, or <strong>No</strong> if you think it will not. You can change your prediction until the forecast closes.</p>
+        <p>No money, purchases, prizes, payouts, transferable credits, or financial contracts are involved.</p>
+      </div>
       {contestToken && <p className="mt-2 text-xs leading-5 text-slate-600">Community forecasts are not polls, endorsements, official results, or voting advice.</p>}
       <div className="mt-4 grid gap-2 sm:grid-cols-2" role="group" aria-label={forecastQuestion} aria-busy={saving}>
         {visibleOptions.map((option) => {
