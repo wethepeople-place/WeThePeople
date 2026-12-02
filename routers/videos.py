@@ -37,9 +37,9 @@ COMMUNITY_VIDEO_ID = re.compile(r"^community-([1-9][0-9]*)$")
 PROVIDER_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
 TIKTOK_PAGE_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
 TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com", "byteimg.com", "ibytedtos.com")
-TIKTOK_META_TAG = re.compile(r"<meta\\b[^>]*>", re.IGNORECASE)
-TIKTOK_META_KIND = re.compile(r"(?:property|name)\\s*=\\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
-TIKTOK_META_CONTENT = re.compile(r"content\\s*=\\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
+TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
