@@ -56,6 +56,8 @@ IMAGE_MAX_PIXELS = 25_000_000
 IMAGE_MAX_EDGE = 4096
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TIKTOK_ID = re.compile(r"^[0-9]{10,25}$")
+TIKTOK_DIRECT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
+TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 FACEBOOK_ID = re.compile(r"^[A-Za-z0-9_-]{5,100}$")
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
@@ -327,7 +329,26 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             video_id = parts[1] if len(parts) == 2 else None
         if video_id and YOUTUBE_ID.fullmatch(video_id):
             return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
-    elif host in {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}:
+    elif host in TIKTOK_DIRECT_HOSTS | TIKTOK_SHORT_HOSTS:
+        is_short_link = host in TIKTOK_SHORT_HOSTS or (len(parts) == 2 and parts[0] == "t")
+        if is_short_link:
+            try:
+                response = requests.get(
+                    raw_url.strip(),
+                    headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://app.wethepeople.place)"},
+                    timeout=(2, 7),
+                    allow_redirects=True,
+                    stream=True,
+                )
+                response.raise_for_status()
+                resolved_url = response.url
+                response.close()
+                resolved = urlparse(resolved_url)
+            except requests.RequestException:
+                raise HTTPException(status_code=422, detail="TikTok share link could not be resolved") from None
+            if resolved.scheme != "https" or (resolved.hostname or "").lower() not in TIKTOK_DIRECT_HOSTS:
+                raise HTTPException(status_code=422, detail="TikTok share link redirected outside TikTok")
+            parts = [part for part in resolved.path.split("/") if part]
         if len(parts) == 3 and parts[0].startswith("@") and parts[1] == "video":
             video_id = parts[2]
         if video_id and TIKTOK_ID.fullmatch(video_id):

@@ -201,6 +201,66 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
     assert poster.content == b"jpeg-thumbnail"
 
 
+
+def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, monkeypatch):
+    client, Session = _client(tmp_path)
+    with Session() as session:
+        load_housing(housing_fixture(), session)
+        post = DiscussionPost(author_label="Community member", body="Shared a Tiktok video.", moderation_status="published")
+        session.add(post)
+        session.flush()
+        session.add_all((
+            DiscussionAttachment(post_id=post.id, attachment_type="issue", issue_slug="housing-rent", label="Housing & Rent"),
+            DiscussionVideoLink(
+                post_id=post.id,
+                provider="tiktok",
+                provider_video_id="7512345678901234567",
+                canonical_url="https://www.tiktok.com/@civic.creator/video/7512345678901234567",
+            ),
+        ))
+        session.commit()
+        post_id = post.id
+
+    class OEmbedResponse:
+        url = "https://www.tiktok.com/oembed"
+        content = b""
+        text = ""
+        headers = {"Content-Type": "application/json"}
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"thumbnail_url": "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"}
+
+    class ImageResponse:
+        url = "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"
+        content = b"tiktok-thumbnail"
+        text = ""
+        headers = {"Content-Type": "image/jpeg"}
+
+        def raise_for_status(self):
+            return None
+
+    def fake_get(url, *args, **kwargs):
+        return OEmbedResponse() if url == "https://www.tiktok.com/oembed" else ImageResponse()
+
+    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+
+    item = next(video for video in client.get("/videos").json()["videos"] if video["video_id"] == f"community-{post_id}")
+    assert item["delivery"]["poster_url"] == f"/videos/community/{post_id}/poster"
+
+    community_poster = client.get(f"/videos/community/{post_id}/poster")
+    assert community_poster.status_code == 200
+    assert community_poster.headers["content-type"] == "image/jpeg"
+    assert community_poster.content == b"tiktok-thumbnail"
+
+    plain_link_poster = client.get("/videos/tiktok/poster", params={"url": "https://www.tiktok.com/t/ZPNCsyELV/"})
+    assert plain_link_poster.status_code == 200
+    assert plain_link_poster.content == b"tiktok-thumbnail"
+
+
+
 def test_community_watch_like_and_save_use_canonical_discussion_state(tmp_path):
     client, Session = _client(tmp_path)
     with Session() as session:

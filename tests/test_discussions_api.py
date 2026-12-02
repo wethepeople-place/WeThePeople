@@ -351,6 +351,38 @@ def test_social_post_is_normalized_connected_to_an_agenda_and_published_immediat
             assert (link.provider, link.provider_video_id, link.canonical_url) == (provider, provider_id, canonical_url)
 
 
+
+def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    class ResolvedTikTok:
+        url = "https://www.tiktok.com/@civic.creator/video/7512345678901234567?lang=en"
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("routers.discussions.requests.get", lambda *args, **kwargs: ResolvedTikTok())
+    created = client.post("/discussions", json={
+        "body": "",
+        "video_url": "https://www.tiktok.com/t/ZPNCsyELV/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "tiktok",
+        "provider_video_id": "7512345678901234567",
+        "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
+    }
+
+
+
 def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)

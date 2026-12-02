@@ -9,9 +9,9 @@ import random
 import re
 import secrets
 from datetime import datetime, timezone
-from html import escape
+from html import escape, unescape
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, or_
@@ -35,6 +35,11 @@ CURSOR_SECRET = os.getenv("WTP_VIDEO_CURSOR_SECRET", "development-only-watch-cur
 WATCH_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "watch_housing_rent.json"
 COMMUNITY_VIDEO_ID = re.compile(r"^community-([1-9][0-9]*)$")
 PROVIDER_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
+TIKTOK_PAGE_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
+TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com", "byteimg.com", "ibytedtos.com")
+TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
+TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -240,7 +245,7 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
     video_id = f"community-{post.id}"
     reply_count = db.query(DiscussionReply).filter_by(post_id=post.id, moderation_status="published").count()
     delivery_mode = "official_embed" if video_link.provider in {"youtube", "tiktok", "facebook"} else "link_out"
-    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider == "youtube" else None
+    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider in {"youtube", "tiktok"} else None
     return {
         "video_id": video_id,
         "content_origin": "community",
@@ -345,6 +350,102 @@ def list_saved_videos(limit: int = Query(25, ge=1, le=25), user: User = Depends(
     }
 
 
+def _validated_tiktok_page_url(raw_url: str) -> str:
+    parsed = urlparse(raw_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+        or (parsed.hostname or "").lower() not in TIKTOK_PAGE_HOSTS
+    ):
+        raise ValueError("Untrusted TikTok URL")
+    return raw_url
+
+
+def _validated_tiktok_image_url(raw_url: str) -> str:
+    parsed = urlparse(raw_url)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+        or not any(host == suffix or host.endswith(f".{suffix}") for suffix in TIKTOK_IMAGE_HOST_SUFFIXES)
+    ):
+        raise ValueError("Untrusted TikTok image URL")
+    return raw_url
+
+
+def _tiktok_thumbnail_url(raw_url: str) -> str:
+    canonical_url = _validated_tiktok_page_url(raw_url)
+    headers = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"}
+    try:
+        response = requests.get(
+            "https://www.tiktok.com/oembed",
+            params={"url": canonical_url},
+            headers=headers,
+            timeout=(2, 6),
+            allow_redirects=False,
+        )
+        response.raise_for_status()
+        thumbnail_url = response.json().get("thumbnail_url")
+        if isinstance(thumbnail_url, str):
+            return _validated_tiktok_image_url(thumbnail_url)
+    except (requests.RequestException, AttributeError, TypeError, ValueError):
+        pass
+
+    page = requests.get(
+        canonical_url,
+        headers=headers,
+        timeout=(2, 7),
+        allow_redirects=True,
+    )
+    page.raise_for_status()
+    _validated_tiktok_page_url(page.url)
+    if len(page.content) > 2_000_000:
+        raise ValueError("TikTok page is too large")
+    for tag in TIKTOK_META_TAG.findall(page.text):
+        if not TIKTOK_META_KIND.search(tag):
+            continue
+        match = TIKTOK_META_CONTENT.search(tag)
+        if match:
+            return _validated_tiktok_image_url(unescape(match.group(1)))
+    raise ValueError("TikTok thumbnail unavailable")
+
+
+def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
+    thumbnail_url = _tiktok_thumbnail_url(raw_url)
+    response = requests.get(
+        thumbnail_url,
+        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+        timeout=(2, 7),
+        allow_redirects=True,
+    )
+    response.raise_for_status()
+    _validated_tiktok_image_url(response.url)
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+    if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
+        raise ValueError("Invalid TikTok thumbnail")
+    return response.content, media_type
+
+
+@router.get("/tiktok/poster", include_in_schema=False)
+def get_tiktok_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
+    try:
+        content, media_type = _fetch_tiktok_poster(url)
+    except (requests.RequestException, ValueError):
+        raise HTTPException(status_code=404, detail="TikTok poster unavailable") from None
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "public, max-age=1800, stale-while-revalidate=21600",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/{video_id}", response_model=VideoItem)
 def get_video(video_id: str, user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     community_match = COMMUNITY_VIDEO_ID.fullmatch(video_id)
@@ -362,25 +463,31 @@ def get_video(video_id: str, user: User | None = Depends(get_optional_user), db:
 @router.get("/community/{post_id}/poster", include_in_schema=False)
 def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
     row = _community_row(db, post_id)
-    if row is None or row[1].provider != "youtube":
+    if row is None or row[1].provider not in {"youtube", "tiktok"}:
         raise HTTPException(status_code=404, detail="Video poster not found")
-    provider_video_id = row[1].provider_video_id
+    provider = row[1].provider
     try:
-        response = requests.get(
-            f"https://i.ytimg.com/vi/{provider_video_id}/hqdefault.jpg",
-            headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
-            timeout=(2, 5),
-            allow_redirects=False,
-        )
-        response.raise_for_status()
-        if len(response.content) > 1_500_000:
-            raise ValueError
+        if provider == "tiktok":
+            content, media_type = _fetch_tiktok_poster(row[1].canonical_url)
+            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
+        else:
+            response = requests.get(
+                f"https://i.ytimg.com/vi/{row[1].provider_video_id}/hqdefault.jpg",
+                headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+                timeout=(2, 5),
+                allow_redirects=False,
+            )
+            response.raise_for_status()
+            if len(response.content) > 1_500_000:
+                raise ValueError
+            content, media_type = response.content, "image/jpeg"
+            cache_control = "public, max-age=86400, stale-while-revalidate=604800"
     except (requests.RequestException, ValueError):
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
     return Response(
-        content=response.content,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=86400, stale-while-revalidate=604800"},
+        content=content,
+        media_type=media_type,
+        headers={"Cache-Control": cache_control, "X-Content-Type-Options": "nosniff"},
     )
 
 
