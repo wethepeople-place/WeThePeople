@@ -36,17 +36,42 @@ const observedLabel = (value: string) => {
   }).format(date);
 };
 
-const billExcerpt = (summary: string | null, title: string | null) => {
-  const normalized = summary?.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  if (normalized) {
-    const sentences = normalized.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) ?? [normalized];
-    const excerpt = sentences.slice(0, 3).join(' ').trim();
-    return excerpt.length <= 620 ? excerpt : `${excerpt.slice(0, 617).trimEnd()}…`;
-  }
-  if (title?.trim()) {
-    return `This measure is titled “${title.trim()}.” A detailed nonpartisan summary is not available yet; open the tracked bill for its official text and latest actions.`;
-  }
-  return null;
+const compactBillPoint = (value: string) => {
+  const point = value.replace(/\s+/g, ' ').trim();
+  return point.length <= 320 ? point : `${point.slice(0, 317).trimEnd()}…`;
+};
+
+export const billBullets = (summary: string | null, title: string | null) => {
+  const normalized = summary
+    ?.replace(/<\/(?:li|p|div|h[1-6])\s*>/gi, '. ')
+    .replace(/<br\s*\/?>/gi, '. ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '“')
+    .replace(/&#39;|&apos;/gi, '’')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const points = (normalized
+    ? (normalized.match(/[^.!?]+[.!?]+(?=\s|$)|[^.!?]+$/g) ?? [normalized])
+    : [])
+    .map(compactBillPoint)
+    .filter(Boolean)
+    .slice(0, 10);
+
+  const addPoint = (point: string) => {
+    if (points.length >= 10) return;
+    const compact = compactBillPoint(point);
+    if (!points.some((existing) => existing.toLowerCase() === compact.toLowerCase())) points.push(compact);
+  };
+
+  if (points.length < 3 && title?.trim()) addPoint(`Official title: ${title.trim()}.`);
+  if (points.length < 3 && !normalized) addPoint('A detailed nonpartisan summary is not available yet.');
+  if (points.length < 3) addPoint('Open the tracked bill to review its official text, sponsors, status, and latest congressional actions.');
+  if (points.length < 3) addPoint('This forecast asks whether the measure will become law before the current Congress ends.');
+
+  return points.slice(0, 10);
 };
 
 const optionTone = (key: string) => {
@@ -213,16 +238,18 @@ export default function ForecastDiscoveryPage() {
           const visible = market.response_count !== null;
           const destination = market.market_type === 'bill' ? `/politics/bill/${encodeURIComponent(market.subject_id)}` : market.source_url;
           const notice = marketNotices[market.id];
-          const context = market.market_type === 'bill' ? billExcerpt(market.bill_summary, market.bill_title) : null;
+          const context = market.market_type === 'bill' ? billBullets(market.bill_summary, market.bill_title) : [];
           return <article key={market.id} className="rounded-2xl border border-[#2A3A52] bg-[#0D1626] p-5 sm:p-7">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="inline-flex items-center gap-2 font-mono text-xs font-bold uppercase tracking-[.14em] text-[#8FB3EA]">{market.market_type === 'bill' ? <Landmark aria-hidden="true" className="h-4 w-4" /> : <Vote aria-hidden="true" className="h-4 w-4" />}{market.market_type}</span>
               <span className="inline-flex items-center gap-1.5 font-mono text-xs text-[#A8B4C7]"><CalendarDays aria-hidden="true" className="h-4 w-4" />Closes {closeLabel(market.closes_at)}</span>
             </div>
             <h3 className="mt-5 text-2xl font-black leading-tight tracking-tight sm:text-3xl">{market.question}</h3>
-            {context && <div className="mt-4 max-w-4xl rounded-xl border border-[#263A57] bg-[#101B2D] px-4 py-3.5">
+            {context.length > 0 && <div className="mt-4 max-w-4xl rounded-xl border border-[#263A57] bg-[#101B2D] px-4 py-3.5">
               <p className="font-mono text-[11px] font-bold uppercase tracking-[.14em] text-[#8FB3EA]">What this bill does</p>
-              <p className="mt-2 text-sm leading-6 text-[#C2CCDB] sm:text-base sm:leading-7">{context}</p>
+              <ul aria-label={`Key points about ${market.bill_title || market.question}`} className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-[#C2CCDB] marker:text-[#F2B84B] sm:text-base sm:leading-7">
+                {context.map((point, index) => <li key={`${market.id}-bill-point-${index}`} className="pl-1">{point}</li>)}
+              </ul>
             </div>}
 
             <div className="mt-6 rounded-2xl border border-[#2A3A52] bg-[#121F33] p-4 sm:p-5">

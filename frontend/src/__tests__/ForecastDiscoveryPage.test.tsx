@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import ForecastDiscoveryPage from '../pages/ForecastDiscoveryPage';
+import ForecastDiscoveryPage, { billBullets } from '../pages/ForecastDiscoveryPage';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,8 +36,10 @@ it('uses a single-column forecast list with accessible green Yes and red No choi
 
   expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
   expect(screen.getByText('What this bill does')).toBeTruthy();
-  expect(screen.getByText(/This bill creates a civic testing program.*It funds implementation/)).toBeTruthy();
-  expect(screen.queryByText(/This fourth sentence/)).toBeNull();
+  const billPoints = screen.getByRole('list', { name: 'Key points about Civic Testing Act' });
+  expect(billPoints.querySelectorAll('li')).toHaveLength(4);
+  expect(screen.getByText('This bill creates a civic testing program.')).toBeTruthy();
+  expect(screen.getByText('This fourth sentence should not appear.')).toBeTruthy();
   expect(screen.getByText('Private until 5 responses')).toBeTruthy();
   expect(screen.queryByText(/1 response/)).toBeNull();
   expect(screen.getByRole('region', { name: 'Open forecasts' }).className).toContain('grid-cols-1');
@@ -55,5 +57,20 @@ it('uses a single-column forecast list with accessible green Yes and red No choi
 
   fireEvent.click(screen.getByRole('button', { name: 'Elections' }));
   await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/forecasts?market_type=election'), expect.anything()));
+});
+
+describe('billBullets', () => {
+  it('provides three useful points when no detailed summary is available', () => {
+    expect(billBullets(null, 'Back-to-School Supplies Affordability Act')).toEqual([
+      'Official title: Back-to-School Supplies Affordability Act.',
+      'A detailed nonpartisan summary is not available yet.',
+      'Open the tracked bill to review its official text, sponsors, status, and latest congressional actions.',
+    ]);
+  });
+
+  it('caps long official summaries at ten points', () => {
+    const summary = Array.from({ length: 12 }, (_, index) => `Official summary point ${index + 1}.`).join(' ');
+    expect(billBullets(summary, 'Long Bill')).toHaveLength(10);
+  });
 });
 
