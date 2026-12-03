@@ -871,6 +871,17 @@ def _fallback_guide(question: str, page: str) -> dict:
                     "path": f"/politics/find-rep?zip={zip_match.group(1)}",
                     "label": "Review representatives",
                 },
+                "links": _normalise_links([
+                    *[
+                        {
+                            "path": representative.get("profile_path"),
+                            "label": f"View {representative.get('name') or 'member'}",
+                        }
+                        for representative in representatives[:2]
+                        if representative.get("profile_path")
+                    ],
+                    {"path": "/politics/legislation", "label": "Explore legislation"},
+                ]),
                 "suggestions": [
                     "Show me more recent votes for my House representative.",
                     "What bills have these representatives sponsored?",
@@ -885,6 +896,7 @@ def _fallback_guide(question: str, page: str) -> dict:
         return {
             "answer": "What is your five-digit ZIP code? I need it to identify your current House member and senators without guessing.",
             "action": None,
+            "links": [{"path": "/politics/find-rep", "label": "Find your representatives"}],
             "suggestions": [],
             "sources": [],
         }
@@ -893,6 +905,10 @@ def _fallback_guide(question: str, page: str) -> dict:
         return {
             "answer": "Bicameral means a legislature has two chambers. In the U.S. Congress, those chambers are the House of Representatives and the Senate.",
             "action": None,
+            "links": [
+                {"path": "/politics/legislation", "label": "Explore legislation"},
+                {"path": "/politics/committees", "label": "Browse committees"},
+            ],
             "suggestions": [
                 "Why does a bill need both chambers?",
                 "How are House and Senate votes different?",
@@ -907,6 +923,11 @@ def _fallback_guide(question: str, page: str) -> dict:
             "Tell me the person, bill, issue, organization, or five-digit ZIP you want to examine."
         ),
         "action": None,
+        "links": [
+            {"path": "/politics/find-rep", "label": "Find your representatives"},
+            {"path": "/politics/legislation", "label": "Explore legislation"},
+            {"path": "/influence", "label": "Trace money and influence"},
+        ],
         "suggestions": [
             "Who represents my ZIP?",
             "Search for a member of Congress.",
@@ -954,6 +975,7 @@ def ask_guide(body: GuideRequest, request: Request):
     return GuideResponse(
         answer=result["answer"],
         action=GuideAction(**result["action"]) if result.get("action") else None,
+        links=[GuideLink(**link) for link in (result.get("links") or [])],
         suggestions=result.get("suggestions") or [],
         sources=[GuideSource(**source) for source in (result.get("sources") or [])],
     )
