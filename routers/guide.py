@@ -244,6 +244,12 @@ def _register_sources(value, registry: dict[str, str]) -> None:
             _register_sources(child, registry)
 
 
+def _matches_allowed_path(path: str, prefix: str) -> bool:
+    if prefix.endswith("/"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?")
+
+
 def _normalise_action(value) -> Optional[dict]:
     if not isinstance(value, dict) or value.get("type") != "navigate":
         return None
@@ -251,7 +257,7 @@ def _normalise_action(value) -> Optional[dict]:
     if (
         not path.startswith("/")
         or path.startswith("//")
-        or not any(path == prefix or path.startswith(prefix) for prefix in _ALLOWED_ACTION_PREFIXES)
+        or not any(_matches_allowed_path(path, prefix) for prefix in _ALLOWED_ACTION_PREFIXES)
     ):
         return None
     label = str(value.get("label") or "Open page").strip()[:60] or "Open page"
