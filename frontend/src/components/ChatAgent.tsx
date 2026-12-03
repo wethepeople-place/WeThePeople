@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { askGuide, getGuideRemaining, type GuideAction, type GuideSource } from "../api/guide";
+import { askGuide, getGuideRemaining, type GuideAction, type GuideLink, type GuideSource } from "../api/guide";
 // globalSearch / SearchResults import was unused — removing.
 
 // Free-form questions are intentionally sent to the backend. Civic Guide can
@@ -14,6 +14,7 @@ interface Message {
   role: "user" | "assistant";
   text: string;
   action?: GuideAction | null;
+  links?: GuideLink[];
   suggestions?: string[];
   sources?: GuideSource[];
   loading?: boolean;
@@ -189,6 +190,7 @@ export default function CivicGuide() {
       updateMessage(loadingId, {
         text: response.answer,
         action: response.action,
+        links: response.links,
         suggestions: response.suggestions,
         sources: response.sources,
         loading: false,
@@ -347,6 +349,22 @@ export default function CivicGuide() {
                             </svg>
                             {msg.action.label || "Open page"}
                           </button>
+                        )}
+                        {msg.links && msg.links.length > 0 && (
+                          <div className="mt-3 border-t border-white/[0.07] pt-2">
+                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on WeThePeople</span>
+                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                              {msg.links.map((link) => (
+                                <button
+                                  key={link.path}
+                                  onClick={() => handleAction({ type: "navigate", path: link.path, label: link.label })}
+                                  className="rounded-full border border-sky-400/20 bg-sky-400/[0.07] px-2.5 py-1.5 text-[11px] font-medium text-sky-200 transition hover:border-sky-300/40 hover:bg-sky-400/[0.12]"
+                                >
+                                  {link.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
                         {msg.sources && msg.sources.length > 0 && (
                           <div className="mt-3 border-t border-white/[0.07] pt-2">
