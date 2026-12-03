@@ -367,6 +367,97 @@ def test_repeated_object_object_uses_verified_vote_tool_result(monkeypatch):
 
 
 
+
+
+def test_related_links_are_internal_deduplicated_and_not_the_primary_action():
+    result = guide._parse_final_response(
+        json.dumps({
+            "answer": "Here is the answer.",
+            "follow_up_questions": [],
+            "action": {
+                "type": "navigate",
+                "path": "/politics/legislation",
+                "label": "Open legislation",
+            },
+            "related_links": [
+                {"path": "/politics/legislation", "label": "Duplicate action"},
+                {"path": "/politics/people/h001052", "label": "View Andy Harris"},
+                {"path": "https://malicious.example/leave", "label": "Leave"},
+                {"path": "/financeevil", "label": "Unsupported route"},
+                {"path": "/influence", "label": "Trace money and influence"},
+                {"path": "/issues/immigration", "label": "Immigration agenda"},
+            ],
+            "sources": [],
+        }),
+        {},
+    )
+
+    assert result["links"] == [
+        {"path": "/politics/people/h001052", "label": "View Andy Harris"},
+        {"path": "/influence", "label": "Trace money and influence"},
+        {"path": "/issues/immigration", "label": "Immigration agenda"},
+    ]
+
+
+def test_representative_answer_gets_links_from_verified_evidence():
+    result = guide._enrich_related_links(
+        {
+            "answer": "Your delegation and recent votes are shown here.",
+            "action": None,
+            "links": [],
+            "suggestions": [],
+            "sources": [],
+        },
+        "How did my representatives vote?",
+        [{
+            "zip_code": "21136",
+            "representatives": [
+                {
+                    "person_id": "h001052",
+                    "name": "Andy Harris",
+                    "profile_path": "/politics/people/h001052",
+                },
+                {
+                    "person_id": "v000128",
+                    "name": "Chris Van Hollen",
+                    "profile_path": "/politics/people/v000128",
+                },
+            ],
+        }],
+    )
+
+    assert result["links"] == [
+        {"path": "/politics/people/h001052", "label": "View Andy Harris"},
+        {"path": "/politics/people/v000128", "label": "View Chris Van Hollen"},
+        {"path": "/politics/find-rep", "label": "Review your representatives"},
+    ]
+
+
+def test_legislation_and_influence_answers_get_topic_specific_links():
+    legislation = guide._enrich_related_links(
+        {"answer": "I found related bills.", "action": None, "links": []},
+        "Show me immigration legislation.",
+        [{"bills": [{"bill_id": "hr123-119"}], "legislation_path": "/politics/legislation"}],
+    )
+    influence = guide._enrich_related_links(
+        {"answer": "Here is the documented influence summary.", "action": None, "links": []},
+        "Show Boeing lobbying, contracts, and donations.",
+        [{
+            "profile_path": "/defense/companies/boeing",
+            "profile": {"display_name": "Boeing"},
+        }],
+    )
+
+    assert legislation["links"][0] == {
+        "path": "/politics/legislation",
+        "label": "Explore related legislation",
+    }
+    assert influence["links"] == [
+        {"path": "/defense/companies/boeing", "label": "View Boeing"},
+        {"path": "/influence", "label": "Trace money and influence"},
+    ]
+
+
 def test_civic_guide_routes_are_mounted_on_public_api():
     from main import app
 

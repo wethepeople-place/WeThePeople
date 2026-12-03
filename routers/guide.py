@@ -41,7 +41,7 @@ Behavior:
 7. Distinguish federal representatives from state and local officials. A ZIP can cross House districts; never guess when the data says an address is required.
 8. Cite only source URLs returned by tools. Prefer Congress.gov and other primary government sources.
 9. Never say an action was completed unless it was. Never claim to have contacted an office, registered a voter, or submitted anything.
-10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one relevant button after answering, or when the user explicitly asks to open a page.
+10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one primary button and two or three directly relevant related_links to WeThePeople pages where the user can inspect the answer or take the next step. Never add filler links.
 11. For company or institution questions, call search_sector_entities first, then use the returned sector and entity_id with get_entity_influence.
 12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
 13. For market questions, resolve the ticker with search_sector_entities and use get_entity_influence. Cite the returned market_data source_url and snapshot_date. Treat null or absent fields as unavailable. Never estimate them, claim a live quote, or infer the upstream provider.
@@ -49,6 +49,7 @@ Behavior:
 Allowed navigation paths:
 - /politics/find-rep
 - /politics/legislation
+- /politics/people
 - /politics/people/<person_id>
 - /politics/trades
 - /politics/committees
@@ -61,6 +62,7 @@ Allowed navigation paths:
 - /finance
 - /health
 - /tech
+- /technology
 - /telecom
 - /transportation
 - /act
@@ -68,6 +70,7 @@ Allowed navigation paths:
 - /methodology
 - /videos
 - /forecasts
+- /issues/<issue_slug>
 
 When a user gives a ZIP and asks how their representative voted, call find_representatives first. Its result already includes recent recorded votes. Call get_member_voting_record when they ask for more votes or identify a specific member.
 
@@ -103,6 +106,19 @@ _RESPONSE_FORMAT = {
                         {"type": "null"},
                     ]
                 },
+                "related_links": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "label": {"type": "string"},
+                        },
+                        "required": ["path", "label"],
+                        "additionalProperties": False,
+                    },
+                    "maxItems": 3,
+                },
                 "sources": {
                     "type": "array",
                     "items": {
@@ -117,7 +133,7 @@ _RESPONSE_FORMAT = {
                     "maxItems": 5,
                 },
             },
-            "required": ["answer", "follow_up_questions", "action", "sources"],
+            "required": ["answer", "follow_up_questions", "action", "related_links", "sources"],
             "additionalProperties": False,
         },
     },
@@ -126,7 +142,7 @@ _RESPONSE_FORMAT = {
 _ALLOWED_ACTION_PREFIXES = (
     "/politics/find-rep",
     "/politics/legislation",
-    "/politics/people/",
+    "/politics/people",
     "/politics/trades",
     "/politics/committees",
     "/influence",
@@ -138,6 +154,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/finance",
     "/health",
     "/tech",
+    "/technology",
     "/telecom",
     "/transportation",
     "/act",
@@ -145,6 +162,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/methodology",
     "/videos",
     "/forecasts",
+    "/issues/",
 )
 
 
@@ -165,6 +183,11 @@ class GuideAction(BaseModel):
     label: str = "Open page"
 
 
+class GuideLink(BaseModel):
+    path: str
+    label: str
+
+
 class GuideSource(BaseModel):
     label: str
     url: str
@@ -173,6 +196,7 @@ class GuideSource(BaseModel):
 class GuideResponse(BaseModel):
     answer: str
     action: Optional[GuideAction] = None
+    links: list[GuideLink] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
     sources: list[GuideSource] = Field(default_factory=list)
     cached: bool = False
@@ -220,6 +244,12 @@ def _register_sources(value, registry: dict[str, str]) -> None:
             _register_sources(child, registry)
 
 
+def _matches_allowed_path(path: str, prefix: str) -> bool:
+    if prefix.endswith("/"):
+        return path.startswith(prefix)
+    return path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?")
+
+
 def _normalise_action(value) -> Optional[dict]:
     if not isinstance(value, dict) or value.get("type") != "navigate":
         return None
@@ -227,11 +257,116 @@ def _normalise_action(value) -> Optional[dict]:
     if (
         not path.startswith("/")
         or path.startswith("//")
-        or not any(path == prefix or path.startswith(prefix) for prefix in _ALLOWED_ACTION_PREFIXES)
+        or not any(_matches_allowed_path(path, prefix) for prefix in _ALLOWED_ACTION_PREFIXES)
     ):
         return None
     label = str(value.get("label") or "Open page").strip()[:60] or "Open page"
     return {"type": "navigate", "path": path[:200], "label": label}
+
+
+def _normalise_links(value, action=None) -> list[dict]:
+    """Keep a short, deduplicated set of safe internal WeThePeople links."""
+    action_path = action.get("path") if isinstance(action, dict) else None
+    links = []
+    seen_paths = set()
+
+    for item in value or []:
+        if not isinstance(item, dict):
+            continue
+        normalised = _normalise_action({
+            "type": "navigate",
+            "path": item.get("path"),
+            "label": item.get("label"),
+        })
+        if not normalised:
+            continue
+        path = normalised["path"]
+        if path == action_path or path in seen_paths:
+            continue
+        seen_paths.add(path)
+        links.append({"path": path, "label": normalised["label"]})
+        if len(links) == 3:
+            break
+    return links
+
+
+def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
+    """Derive useful site destinations from verified results, not model memory."""
+    candidates = []
+
+    def add(path, label):
+        if path:
+            candidates.append({"path": path, "label": label})
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+
+        representatives = result.get("representatives") or result.get("people") or []
+        for representative in representatives[:2]:
+            if not isinstance(representative, dict):
+                continue
+            path = representative.get("profile_path")
+            if not path and representative.get("person_id"):
+                path = f"/politics/people/{representative['person_id']}"
+            add(path, f"View {representative.get('name') or 'member'}")
+
+        profile_path = result.get("profile_path")
+        profile = result.get("profile") or {}
+        if profile_path:
+            add(
+                profile_path,
+                f"View {profile.get('display_name') or result.get('name') or 'profile'}",
+            )
+
+        if result.get("bills") or result.get("legislation_path"):
+            add(
+                result.get("legislation_path") or "/politics/legislation",
+                "Explore related legislation",
+            )
+
+        issue = result.get("issue") or {}
+        issue_slug = result.get("issue_slug") or (
+            issue.get("slug") if isinstance(issue, dict) else None
+        )
+        if issue_slug:
+            safe_slug = re.sub(r"[^a-z0-9-]", "", str(issue_slug).casefold())
+            add(f"/issues/{safe_slug}", "Open the issue agenda")
+
+    prompt = question.casefold()
+    if any(term in prompt for term in ("representative", "senator", "congress", "voted", "vote")):
+        add("/politics/find-rep", "Review your representatives")
+    if any(term in prompt for term in ("bill", "legislation", "law", "voted", "vote")):
+        add("/politics/legislation", "Explore legislation")
+    if any(term in prompt for term in ("lobby", "donation", "contract", "enforcement", "influence", "money")):
+        add("/influence", "Trace money and influence")
+    if any(term in prompt for term in ("election", "ballot", "polling place", "register to vote")):
+        add("/elections", "Open election information")
+        add("/act", "See ways to take action")
+    if any(term in prompt for term in ("methodology", "data source", "sources", "where does the data")):
+        add("/methodology", "Review the methodology")
+    if "forecast" in prompt:
+        add("/forecasts", "Explore civic forecasts")
+    if any(term in prompt for term in ("video", "watch", "feed")):
+        add("/videos", "Open the civic feed")
+
+    return _normalise_links(candidates)
+
+
+def _enrich_related_links(
+    payload: dict,
+    question: str,
+    tool_results: list[dict],
+) -> dict:
+    """Merge evidence-derived links with safe links selected by the model."""
+    enriched = dict(payload)
+    action = enriched.get("action")
+    candidates = [
+        *_evidence_links(question, tool_results),
+        *(enriched.get("links") or []),
+    ]
+    enriched["links"] = _normalise_links(candidates, action)
+    return enriched
 
 
 def _message_text(value) -> str:
@@ -278,7 +413,7 @@ def _parse_final_response(
         payload = None
 
     if raw.casefold() == "[object object]":
-        return {"answer": raw, "action": None, "suggestions": [], "sources": []}
+        return {"answer": raw, "action": None, "links": [], "suggestions": [], "sources": []}
 
     if not isinstance(payload, dict):
         # A provider can stop at its output limit in the middle of a
@@ -322,6 +457,7 @@ def _parse_final_response(
                 )
             ),
             "action": None,
+            "links": [],
             "suggestions": [],
             "sources": sources,
         }
@@ -363,6 +499,7 @@ def _parse_final_response(
     return {
         "answer": answer,
         "action": _normalise_action(payload.get("action")),
+        "links": _normalise_links(payload.get("related_links"), payload.get("action")),
         "suggestions": suggestions,
         "sources": sources,
     }
@@ -557,7 +694,7 @@ def _parse_message_with_retry(
     content = _message_text(message.get("content"))
     parsed = _parse_final_response(content, source_registry)
     if parsed["answer"].strip().casefold() != "[object object]":
-        return parsed
+        return _enrich_related_links(parsed, question, tool_results)
 
     retry_messages = [
         *messages,
@@ -577,14 +714,15 @@ def _parse_message_with_retry(
         source_registry,
     )
     if retried["answer"].strip().casefold() != "[object object]":
-        return retried
+        return _enrich_related_links(retried, question, tool_results)
 
     verified = _format_verified_tool_result(tool_results, source_registry)
     if verified:
-        return verified
+        return _enrich_related_links(verified, question, tool_results)
     return {
         "answer": "I found the relevant data, but could not format it just now. Please try again.",
         "action": None,
+        "links": [],
         "suggestions": [],
         "sources": [],
     }
@@ -741,6 +879,17 @@ def _fallback_guide(question: str, page: str) -> dict:
                     "path": f"/politics/find-rep?zip={zip_match.group(1)}",
                     "label": "Review representatives",
                 },
+                "links": _normalise_links([
+                    *[
+                        {
+                            "path": representative.get("profile_path"),
+                            "label": f"View {representative.get('name') or 'member'}",
+                        }
+                        for representative in representatives[:2]
+                        if representative.get("profile_path")
+                    ],
+                    {"path": "/politics/legislation", "label": "Explore legislation"},
+                ]),
                 "suggestions": [
                     "Show me more recent votes for my House representative.",
                     "What bills have these representatives sponsored?",
@@ -755,6 +904,7 @@ def _fallback_guide(question: str, page: str) -> dict:
         return {
             "answer": "What is your five-digit ZIP code? I need it to identify your current House member and senators without guessing.",
             "action": None,
+            "links": [{"path": "/politics/find-rep", "label": "Find your representatives"}],
             "suggestions": [],
             "sources": [],
         }
@@ -763,6 +913,10 @@ def _fallback_guide(question: str, page: str) -> dict:
         return {
             "answer": "Bicameral means a legislature has two chambers. In the U.S. Congress, those chambers are the House of Representatives and the Senate.",
             "action": None,
+            "links": [
+                {"path": "/politics/legislation", "label": "Explore legislation"},
+                {"path": "/politics/committees", "label": "Browse committees"},
+            ],
             "suggestions": [
                 "Why does a bill need both chambers?",
                 "How are House and Senate votes different?",
@@ -777,6 +931,11 @@ def _fallback_guide(question: str, page: str) -> dict:
             "Tell me the person, bill, issue, organization, or five-digit ZIP you want to examine."
         ),
         "action": None,
+        "links": [
+            {"path": "/politics/find-rep", "label": "Find your representatives"},
+            {"path": "/politics/legislation", "label": "Explore legislation"},
+            {"path": "/influence", "label": "Trace money and influence"},
+        ],
         "suggestions": [
             "Who represents my ZIP?",
             "Search for a member of Congress.",
@@ -824,6 +983,7 @@ def ask_guide(body: GuideRequest, request: Request):
     return GuideResponse(
         answer=result["answer"],
         action=GuideAction(**result["action"]) if result.get("action") else None,
+        links=[GuideLink(**link) for link in (result.get("links") or [])],
         suggestions=result.get("suggestions") or [],
         sources=[GuideSource(**source) for source in (result.get("sources") or [])],
     )
