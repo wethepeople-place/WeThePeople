@@ -168,7 +168,7 @@ _ALLOWED_ACTION_PREFIXES = (
 
 class GuideHistoryItem(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=2000)
+    content: str = Field(min_length=1, max_length=8000)
 
 
 class GuideRequest(BaseModel):
@@ -747,7 +747,7 @@ def _call_guide(
         "content": GUIDE_SYSTEM_PROMPT + f"\n\nCurrent WeThePeople page: {page}",
     }]
     for item in history[-8:]:
-        messages.append({"role": item.role, "content": item.content})
+        messages.append({"role": item.role, "content": item.content[:2000]})
     messages.append({"role": "user", "content": question})
 
     source_registry: dict[str, str] = {}

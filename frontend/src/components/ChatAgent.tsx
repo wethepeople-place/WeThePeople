@@ -168,7 +168,10 @@ export default function CivicGuide() {
     const conversationHistory = messages
       .filter((message) => !message.loading && message.text.trim())
       .slice(-8)
-      .map((message) => ({ role: message.role, content: message.text }));
+      .map((message) => ({
+        role: message.role,
+        content: message.text.slice(0, 2000),
+      }));
 
     setInput("");
     setSending(true);

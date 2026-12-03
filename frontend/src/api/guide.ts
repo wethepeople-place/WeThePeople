@@ -32,6 +32,25 @@ export interface GuideResponse {
   cached: boolean;
 }
 
+function guideErrorMessage(payload: unknown): string {
+  const fallback = 'Your guide is temporarily unavailable.';
+  if (!payload || typeof payload !== 'object') return fallback;
+
+  const detail = (payload as { detail?: unknown }).detail;
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => (
+        item && typeof item === 'object' && typeof (item as { msg?: unknown }).msg === 'string'
+          ? (item as { msg: string }).msg
+          : ''
+      ))
+      .filter(Boolean);
+    if (messages.length > 0) return messages.join('; ');
+  }
+  return fallback;
+}
+
 export async function askGuide(
   question: string,
   context: { page: string },
@@ -43,7 +62,7 @@ export async function askGuide(
     body: JSON.stringify({ question, context, history: history.slice(-8) }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.detail || 'Your guide is temporarily unavailable.');
+  if (!response.ok) throw new Error(guideErrorMessage(payload));
   return {
     ...payload,
     links: Array.isArray(payload.links) ? payload.links : [],

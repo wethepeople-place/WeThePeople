@@ -458,6 +458,42 @@ def test_legislation_and_influence_answers_get_topic_specific_links():
     ]
 
 
+def test_long_conversation_history_is_bounded_before_model(monkeypatch):
+    calls = []
+
+    def fake_request(messages, question, allow_tools):
+        calls.append({
+            "messages": messages,
+            "question": question,
+            "allow_tools": allow_tools,
+        })
+        return {
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "answer": "Here is a concise answer.",
+                        "follow_up_questions": [],
+                        "action": None,
+                        "related_links": [],
+                        "sources": [],
+                    }),
+                }
+            }]
+        }
+
+    monkeypatch.setattr("services.budget.check_budget", lambda estimated_cost: (True, 5.0))
+    monkeypatch.setattr(guide, "_openrouter_request", fake_request)
+
+    history = [
+        guide.GuideHistoryItem(role="assistant", content="x" * 5000),
+    ]
+    result = guide._call_guide("Explain this page.", "/videos", history)
+
+    assert result["answer"] == "Here is a concise answer."
+    assert len(calls[0]["messages"][1]["content"]) == 2000
+    assert calls[0]["messages"][1]["content"] == "x" * 2000
+
+
 def test_civic_guide_routes_are_mounted_on_public_api():
     from main import app
 
