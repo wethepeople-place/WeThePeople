@@ -256,6 +256,111 @@ def _normalise_action(value) -> Optional[dict]:
     return {"type": "navigate", "path": path[:200], "label": label}
 
 
+def _normalise_links(value, action=None) -> list[dict]:
+    """Keep a short, deduplicated set of safe internal WeThePeople links."""
+    action_path = action.get("path") if isinstance(action, dict) else None
+    links = []
+    seen_paths = set()
+
+    for item in value or []:
+        if not isinstance(item, dict):
+            continue
+        normalised = _normalise_action({
+            "type": "navigate",
+            "path": item.get("path"),
+            "label": item.get("label"),
+        })
+        if not normalised:
+            continue
+        path = normalised["path"]
+        if path == action_path or path in seen_paths:
+            continue
+        seen_paths.add(path)
+        links.append({"path": path, "label": normalised["label"]})
+        if len(links) == 3:
+            break
+    return links
+
+
+def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
+    """Derive useful site destinations from verified results, not model memory."""
+    candidates = []
+
+    def add(path, label):
+        if path:
+            candidates.append({"path": path, "label": label})
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+
+        representatives = result.get("representatives") or result.get("people") or []
+        for representative in representatives[:2]:
+            if not isinstance(representative, dict):
+                continue
+            path = representative.get("profile_path")
+            if not path and representative.get("person_id"):
+                path = f"/politics/people/{representative['person_id']}"
+            add(path, f"View {representative.get('name') or 'member'}")
+
+        profile_path = result.get("profile_path")
+        profile = result.get("profile") or {}
+        if profile_path:
+            add(
+                profile_path,
+                f"View {profile.get('display_name') or result.get('name') or 'profile'}",
+            )
+
+        if result.get("bills") or result.get("legislation_path"):
+            add(
+                result.get("legislation_path") or "/politics/legislation",
+                "Explore related legislation",
+            )
+
+        issue = result.get("issue") or {}
+        issue_slug = result.get("issue_slug") or (
+            issue.get("slug") if isinstance(issue, dict) else None
+        )
+        if issue_slug:
+            safe_slug = re.sub(r"[^a-z0-9-]", "", str(issue_slug).casefold())
+            add(f"/issues/{safe_slug}", "Open the issue agenda")
+
+    prompt = question.casefold()
+    if any(term in prompt for term in ("representative", "senator", "congress", "voted", "vote")):
+        add("/politics/find-rep", "Review your representatives")
+    if any(term in prompt for term in ("bill", "legislation", "law", "voted", "vote")):
+        add("/politics/legislation", "Explore legislation")
+    if any(term in prompt for term in ("lobby", "donation", "contract", "enforcement", "influence", "money")):
+        add("/influence", "Trace money and influence")
+    if any(term in prompt for term in ("election", "ballot", "polling place", "register to vote")):
+        add("/elections", "Open election information")
+        add("/act", "See ways to take action")
+    if any(term in prompt for term in ("methodology", "data source", "sources", "where does the data")):
+        add("/methodology", "Review the methodology")
+    if "forecast" in prompt:
+        add("/forecasts", "Explore civic forecasts")
+    if any(term in prompt for term in ("video", "watch", "feed")):
+        add("/videos", "Open the civic feed")
+
+    return _normalise_links(candidates)
+
+
+def _enrich_related_links(
+    payload: dict,
+    question: str,
+    tool_results: list[dict],
+) -> dict:
+    """Merge evidence-derived links with safe links selected by the model."""
+    enriched = dict(payload)
+    action = enriched.get("action")
+    candidates = [
+        *_evidence_links(question, tool_results),
+        *(enriched.get("links") or []),
+    ]
+    enriched["links"] = _normalise_links(candidates, action)
+    return enriched
+
+
 def _message_text(value) -> str:
     """Normalize OpenAI-compatible message content into JSON/text."""
     if isinstance(value, str):
@@ -300,7 +405,7 @@ def _parse_final_response(
         payload = None
 
     if raw.casefold() == "[object object]":
-        return {"answer": raw, "action": None, "suggestions": [], "sources": []}
+        return {"answer": raw, "action": None, "links": [], "suggestions": [], "sources": []}
 
     if not isinstance(payload, dict):
         # A provider can stop at its output limit in the middle of a
@@ -344,6 +449,7 @@ def _parse_final_response(
                 )
             ),
             "action": None,
+            "links": [],
             "suggestions": [],
             "sources": sources,
         }
@@ -385,6 +491,7 @@ def _parse_final_response(
     return {
         "answer": answer,
         "action": _normalise_action(payload.get("action")),
+        "links": _normalise_links(payload.get("related_links"), payload.get("action")),
         "suggestions": suggestions,
         "sources": sources,
     }
@@ -579,7 +686,7 @@ def _parse_message_with_retry(
     content = _message_text(message.get("content"))
     parsed = _parse_final_response(content, source_registry)
     if parsed["answer"].strip().casefold() != "[object object]":
-        return parsed
+        return _enrich_related_links(parsed, question, tool_results)
 
     retry_messages = [
         *messages,
@@ -599,14 +706,15 @@ def _parse_message_with_retry(
         source_registry,
     )
     if retried["answer"].strip().casefold() != "[object object]":
-        return retried
+        return _enrich_related_links(retried, question, tool_results)
 
     verified = _format_verified_tool_result(tool_results, source_registry)
     if verified:
-        return verified
+        return _enrich_related_links(verified, question, tool_results)
     return {
         "answer": "I found the relevant data, but could not format it just now. Please try again.",
         "action": None,
+        "links": [],
         "suggestions": [],
         "sources": [],
     }
