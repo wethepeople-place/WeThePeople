@@ -41,7 +41,7 @@ Behavior:
 7. Distinguish federal representatives from state and local officials. A ZIP can cross House districts; never guess when the data says an address is required.
 8. Cite only source URLs returned by tools. Prefer Congress.gov and other primary government sources.
 9. Never say an action was completed unless it was. Never claim to have contacted an office, registered a voter, or submitted anything.
-10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one relevant button after answering, or when the user explicitly asks to open a page.
+10. Navigation is optional and user-controlled. Never instruct the interface to navigate automatically. Offer at most one primary button and two or three directly relevant related_links to WeThePeople pages where the user can inspect the answer or take the next step. Never add filler links.
 11. For company or institution questions, call search_sector_entities first, then use the returned sector and entity_id with get_entity_influence.
 12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
 13. For market questions, resolve the ticker with search_sector_entities and use get_entity_influence. Cite the returned market_data source_url and snapshot_date. Treat null or absent fields as unavailable. Never estimate them, claim a live quote, or infer the upstream provider.
@@ -49,6 +49,7 @@ Behavior:
 Allowed navigation paths:
 - /politics/find-rep
 - /politics/legislation
+- /politics/people
 - /politics/people/<person_id>
 - /politics/trades
 - /politics/committees
@@ -68,6 +69,7 @@ Allowed navigation paths:
 - /methodology
 - /videos
 - /forecasts
+- /issues/<issue_slug>
 
 When a user gives a ZIP and asks how their representative voted, call find_representatives first. Its result already includes recent recorded votes. Call get_member_voting_record when they ask for more votes or identify a specific member.
 
@@ -103,6 +105,19 @@ _RESPONSE_FORMAT = {
                         {"type": "null"},
                     ]
                 },
+                "related_links": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string"},
+                            "label": {"type": "string"},
+                        },
+                        "required": ["path", "label"],
+                        "additionalProperties": False,
+                    },
+                    "maxItems": 3,
+                },
                 "sources": {
                     "type": "array",
                     "items": {
@@ -117,7 +132,7 @@ _RESPONSE_FORMAT = {
                     "maxItems": 5,
                 },
             },
-            "required": ["answer", "follow_up_questions", "action", "sources"],
+            "required": ["answer", "follow_up_questions", "action", "related_links", "sources"],
             "additionalProperties": False,
         },
     },
@@ -126,7 +141,7 @@ _RESPONSE_FORMAT = {
 _ALLOWED_ACTION_PREFIXES = (
     "/politics/find-rep",
     "/politics/legislation",
-    "/politics/people/",
+    "/politics/people",
     "/politics/trades",
     "/politics/committees",
     "/influence",
@@ -145,6 +160,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/methodology",
     "/videos",
     "/forecasts",
+    "/issues/",
 )
 
 
@@ -165,6 +181,11 @@ class GuideAction(BaseModel):
     label: str = "Open page"
 
 
+class GuideLink(BaseModel):
+    path: str
+    label: str
+
+
 class GuideSource(BaseModel):
     label: str
     url: str
@@ -173,6 +194,7 @@ class GuideSource(BaseModel):
 class GuideResponse(BaseModel):
     answer: str
     action: Optional[GuideAction] = None
+    links: list[GuideLink] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
     sources: list[GuideSource] = Field(default_factory=list)
     cached: bool = False
