@@ -15,3 +15,5 @@ def test_civic_guide_renders_related_internal_links():
     assert "handleAction({ type: \"navigate\", path: link.path" in component
     assert "export interface GuideLink" in api
     assert "links: GuideLink[]" in api
+    assert "message.text.slice(0, 2000)" in component
+    assert "guideErrorMessage(payload)" in api
