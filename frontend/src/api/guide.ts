@@ -8,6 +8,11 @@ export interface GuideAction {
   label?: string;
 }
 
+export interface GuideLink {
+  path: string;
+  label: string;
+}
+
 export interface GuideSource {
   label: string;
   url: string;
@@ -21,6 +26,7 @@ export interface GuideHistoryMessage {
 export interface GuideResponse {
   answer: string;
   action?: GuideAction | null;
+  links: GuideLink[];
   suggestions: string[];
   sources: GuideSource[];
   cached: boolean;
@@ -40,6 +46,7 @@ export async function askGuide(
   if (!response.ok) throw new Error(payload.detail || 'Your guide is temporarily unavailable.');
   return {
     ...payload,
+    links: Array.isArray(payload.links) ? payload.links : [],
     suggestions: Array.isArray(payload.suggestions) ? payload.suggestions : [],
     sources: Array.isArray(payload.sources) ? payload.sources : [],
   };
