@@ -62,6 +62,7 @@ Allowed navigation paths:
 - /finance
 - /health
 - /tech
+- /technology
 - /telecom
 - /transportation
 - /act
@@ -153,6 +154,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/finance",
     "/health",
     "/tech",
+    "/technology",
     "/telecom",
     "/transportation",
     "/act",
