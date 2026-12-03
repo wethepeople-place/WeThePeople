@@ -383,6 +383,7 @@ def test_related_links_are_internal_deduplicated_and_not_the_primary_action():
                 {"path": "/politics/legislation", "label": "Duplicate action"},
                 {"path": "/politics/people/h001052", "label": "View Andy Harris"},
                 {"path": "https://malicious.example/leave", "label": "Leave"},
+                {"path": "/financeevil", "label": "Unsupported route"},
                 {"path": "/influence", "label": "Trace money and influence"},
                 {"path": "/issues/immigration", "label": "Immigration agenda"},
             ],
