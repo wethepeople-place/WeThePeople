@@ -1,7 +1,7 @@
 """Add verified official message and meeting-request actions.
 
 Revision ID: canonical_act_contact_actions_002
-Revises: canonical_external_forecasts_003
+Revises: canonical_video_dislikes_009
 """
 
 from alembic import op
@@ -9,7 +9,7 @@ import sqlalchemy as sa
 
 
 revision = "canonical_act_contact_actions_002"
-down_revision = "canonical_external_forecasts_003"
+down_revision = "canonical_video_dislikes_009"
 branch_labels = None
 depends_on = None
 
