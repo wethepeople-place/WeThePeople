@@ -20,7 +20,7 @@ from models.database import SessionLocal, TrackedMember
 
 PHONE = re.compile(r"^\d{3}-\d{3}-\d{4}$")
 OFFICIAL_HOSTS = ("house.gov", "senate.gov", "congress.gov")
-OFFICE_TYPES = {"washington", "district", "state", "contact_form"}
+OFFICE_TYPES = {"washington", "district", "state", "contact_form", "meeting_request"}
 
 
 class ContactFixtureError(ValueError):

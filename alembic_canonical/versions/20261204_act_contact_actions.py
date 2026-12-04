@@ -1,0 +1,160 @@
+"""Add verified official message and meeting-request actions.
+
+Revision ID: canonical_act_contact_actions_002
+Revises: canonical_external_forecasts_003
+"""
+
+from alembic import op
+import sqlalchemy as sa
+
+
+revision = "canonical_act_contact_actions_002"
+down_revision = "canonical_external_forecasts_003"
+branch_labels = None
+depends_on = None
+
+
+CONTACTS = (
+    {
+        "bioguide_id": "H001052",
+        "office_type": "washington",
+        "label": "Washington, D.C. office",
+        "phone": "202-225-5311",
+        "contact_url": None,
+        "source_url": "https://harris.house.gov/contact/offices",
+        "source_publisher": "Office of Congressman Andy Harris",
+    },
+    {
+        "bioguide_id": "H001052",
+        "office_type": "contact_form",
+        "label": "Official contact form",
+        "phone": None,
+        "contact_url": "https://harris.house.gov/contact",
+        "source_url": "https://harris.house.gov/contact",
+        "source_publisher": "Office of Congressman Andy Harris",
+    },
+    {
+        "bioguide_id": "V000128",
+        "office_type": "washington",
+        "label": "Washington, D.C. office",
+        "phone": "202-224-4654",
+        "contact_url": None,
+        "source_url": "https://www.vanhollen.senate.gov/contact",
+        "source_publisher": "Office of Senator Chris Van Hollen",
+    },
+    {
+        "bioguide_id": "V000128",
+        "office_type": "contact_form",
+        "label": "Official contact form",
+        "phone": None,
+        "contact_url": "https://www.vanhollen.senate.gov/contact/email",
+        "source_url": "https://www.vanhollen.senate.gov/contact/email",
+        "source_publisher": "Office of Senator Chris Van Hollen",
+    },
+    {
+        "bioguide_id": "V000128",
+        "office_type": "meeting_request",
+        "label": "Official meeting request",
+        "phone": None,
+        "contact_url": "https://www.vanhollen.senate.gov/contact/schedule-requests",
+        "source_url": "https://www.vanhollen.senate.gov/contact/schedule-requests",
+        "source_publisher": "Office of Senator Chris Van Hollen",
+    },
+    {
+        "bioguide_id": "A000382",
+        "office_type": "washington",
+        "label": "Washington, D.C. office",
+        "phone": "202-224-4524",
+        "contact_url": None,
+        "source_url": "https://www.alsobrooks.senate.gov/contact/",
+        "source_publisher": "Office of Senator Angela Alsobrooks",
+    },
+    {
+        "bioguide_id": "A000382",
+        "office_type": "contact_form",
+        "label": "Official contact form",
+        "phone": None,
+        "contact_url": "https://www.alsobrooks.senate.gov/contact/get-in-touch/",
+        "source_url": "https://www.alsobrooks.senate.gov/contact/get-in-touch/",
+        "source_publisher": "Office of Senator Angela Alsobrooks",
+    },
+    {
+        "bioguide_id": "A000382",
+        "office_type": "meeting_request",
+        "label": "Official meeting request",
+        "phone": None,
+        "contact_url": "https://www.alsobrooks.senate.gov/services/scheduling-requests/schedule-a-meeting/",
+        "source_url": "https://www.alsobrooks.senate.gov/services/scheduling-requests/schedule-a-meeting/",
+        "source_publisher": "Office of Senator Angela Alsobrooks",
+    },
+)
+
+
+def _insert_contact(bind, contact: dict) -> None:
+    bind.execute(
+        sa.text(
+            """
+            INSERT INTO official_office_contacts (
+                person_id, office_type, label, phone, contact_url, address,
+                source_url, source_publisher, verification_status,
+                retrieved_at, verified_at, created_at, updated_at
+            )
+            SELECT
+                tm.person_id, :office_type, :label, :phone, :contact_url, NULL,
+                :source_url, :source_publisher, 'verified',
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            FROM tracked_members AS tm
+            WHERE tm.bioguide_id = :bioguide_id
+              AND tm.is_active = 1
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM official_office_contacts AS existing
+                  WHERE existing.person_id = tm.person_id
+                    AND existing.office_type = :office_type
+                    AND COALESCE(existing.phone, '') = COALESCE(:phone, '')
+                    AND COALESCE(existing.contact_url, '') = COALESCE(:contact_url, '')
+              )
+            """
+        ),
+        contact,
+    )
+
+
+def upgrade() -> None:
+    with op.batch_alter_table("official_office_contacts") as batch_op:
+        batch_op.drop_constraint("ck_official_contact_type", type_="check")
+        batch_op.create_check_constraint(
+            "ck_official_contact_type",
+            "office_type IN ('washington','district','state','contact_form','meeting_request')",
+        )
+
+    bind = op.get_bind()
+    for contact in CONTACTS:
+        _insert_contact(bind, contact)
+
+
+def downgrade() -> None:
+    bind = op.get_bind()
+    for contact in CONTACTS:
+        bind.execute(
+            sa.text(
+                """
+                DELETE FROM official_office_contacts
+                WHERE person_id IN (
+                    SELECT person_id FROM tracked_members WHERE bioguide_id = :bioguide_id
+                )
+                  AND office_type = :office_type
+                  AND COALESCE(phone, '') = COALESCE(:phone, '')
+                  AND COALESCE(contact_url, '') = COALESCE(:contact_url, '')
+                """
+            ),
+            contact,
+        )
+
+    with op.batch_alter_table("official_office_contacts") as batch_op:
+        batch_op.drop_constraint("ck_official_contact_type", type_="check")
+        batch_op.create_check_constraint(
+            "ck_official_contact_type",
+            "office_type IN ('washington','district','state','contact_form')",
+        )
+

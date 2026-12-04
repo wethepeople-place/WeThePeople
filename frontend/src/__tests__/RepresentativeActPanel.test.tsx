@@ -12,7 +12,7 @@ describe('RepresentativeActPanel', () => {
       ok: true,
       json: async () => ({
         representative: { person_id: 'rep-example', display_name: 'Representative Example', chamber: 'house', state: 'MD', party: 'I' },
-        contacts: [{ id: 1, office_type: 'district', label: 'District office', phone: '301-555-0100', contact_url: null, address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }, { id: 2, office_type: 'contact_form', label: 'Official contact form', phone: null, contact_url: 'https://example.house.gov/contact', address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }],
+        contacts: [{ id: 1, office_type: 'district', label: 'District office', phone: '301-555-0100', contact_url: null, address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }, { id: 2, office_type: 'contact_form', label: 'Official contact form', phone: null, contact_url: 'https://example.house.gov/contact', address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }, { id: 3, office_type: 'meeting_request', label: 'Official meeting request', phone: null, contact_url: 'https://example.house.gov/schedule', address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/schedule' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }],
         fallback: { label: 'U.S. Capitol Switchboard', phone: '202-224-3121', source: { publisher: 'U.S. Senate', url: 'https://www.senate.gov/senators/senators-contact.htm' } },
         message_policy: { auto_send: false, delivery_claimed: false, instructions: 'Review and submit it yourself.' },
       }),
@@ -25,7 +25,14 @@ describe('RepresentativeActPanel', () => {
     expect(await screen.findByRole('dialog', { name: 'Contact Representative Example' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /District office/ }).getAttribute('href')).toBe('tel:301-555-0100')
     expect(screen.getByRole('link', { name: /U.S. Capitol Switchboard/ }).getAttribute('href')).toBe('tel:202-224-3121')
-    expect(screen.getByRole('link', { name: 'Open Official contact form' }).getAttribute('href')).toBe('https://example.house.gov/contact')
+    const messageLink = screen.getByRole('link', { name: /Send official message/ })
+    expect(messageLink.getAttribute('href')).toBe('https://example.house.gov/contact')
+    expect(messageLink.getAttribute('target')).toBe('_blank')
+    expect(messageLink.getAttribute('rel')).toContain('noreferrer')
+    const meetingLink = screen.getByRole('link', { name: /Request a meeting/ })
+    expect(meetingLink.getAttribute('href')).toBe('https://example.house.gov/schedule')
+    expect(meetingLink.getAttribute('target')).toBe('_blank')
+    expect(meetingLink.getAttribute('rel')).toContain('noreferrer')
     expect(screen.getByDisplayValue(/housing rent/)).toBeTruthy()
     expect(screen.getByText(/never sends messages or places calls/i)).toBeTruthy()
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))

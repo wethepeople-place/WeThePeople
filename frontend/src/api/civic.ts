@@ -429,7 +429,7 @@ export async function createDiscussionReply(postId: number, body: string, parent
 export interface RepresentativeActOptions {
   representative: { person_id: string; display_name: string; chamber: string; state: string; party: string };
   contacts: Array<{
-    id: number; office_type: 'washington' | 'district' | 'state' | 'contact_form'; label: string;
+    id: number; office_type: 'washington' | 'district' | 'state' | 'contact_form' | 'meeting_request'; label: string;
     phone: string | null; contact_url: string | null; address: string | null;
     source: { publisher: string; url: string }; verification_status: 'verified';
     retrieved_at: string; verified_at: string;

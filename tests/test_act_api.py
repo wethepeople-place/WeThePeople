@@ -183,16 +183,25 @@ def test_activities_are_moderated_capacity_bounded_and_legal_actions_stay_disabl
 def test_reviewed_contact_loader_is_idempotent_and_rejects_nonofficial_sources():
     _, _, Session = _environment(); _seed(Session)
     now = datetime.now(timezone.utc).isoformat()
-    payload = {"schema_version": 1, "contacts": [{
-        "person_id": "rep-example", "office_type": "district", "label": "District office",
-        "phone": "301-555-0100", "contact_url": "https://example.house.gov/contact",
-        "source_url": "https://example.house.gov/contact", "source_publisher": "U.S. House of Representatives",
-        "retrieved_at": now, "verified_at": now,
-    }]}
+    payload = {"schema_version": 1, "contacts": [
+        {
+            "person_id": "rep-example", "office_type": "district", "label": "District office",
+            "phone": "301-555-0100", "contact_url": "https://example.house.gov/contact",
+            "source_url": "https://example.house.gov/contact", "source_publisher": "U.S. House of Representatives",
+            "retrieved_at": now, "verified_at": now,
+        },
+        {
+            "person_id": "rep-example", "office_type": "meeting_request", "label": "Request a meeting",
+            "phone": None, "contact_url": "https://example.house.gov/schedule",
+            "source_url": "https://example.house.gov/schedule", "source_publisher": "U.S. House of Representatives",
+            "retrieved_at": now, "verified_at": now,
+        },
+    ]}
     with Session() as session:
-        assert load_fixture(payload, session) == {"verified_contacts": 1, "members": 1}
-        assert load_fixture(payload, session) == {"verified_contacts": 1, "members": 1}
+        assert load_fixture(payload, session) == {"verified_contacts": 2, "members": 1}
+        assert load_fixture(payload, session) == {"verified_contacts": 2, "members": 1}
         assert session.query(OfficialOfficeContact).filter_by(person_id="rep-example", office_type="district").count() == 1
+        assert session.query(OfficialOfficeContact).filter_by(person_id="rep-example", office_type="meeting_request").count() == 1
         hostile = {"schema_version": 1, "contacts": [{**payload["contacts"][0], "source_url": "https://not-official.example/contact"}]}
         try:
             load_fixture(hostile, session)

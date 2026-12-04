@@ -23,7 +23,9 @@ def test_act_contact_is_deliberate_private_and_never_auto_sends():
     for anchor in (
         "never sends messages or places calls for you",
         "Copy message",
-        "Open {item.label}",
+        "Send official message",
+        "Request a meeting",
+        'target="_blank"',
         "I submitted it myself",
         "Receipts are private by default",
     ):
