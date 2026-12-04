@@ -45,10 +45,12 @@ Behavior:
 11. For company or institution questions, call search_sector_entities first, then use the returned sector and entity_id with get_entity_influence.
 12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
 13. For market questions, resolve the ticker with search_sector_entities and use get_entity_influence. Cite the returned market_data source_url and snapshot_date. Treat null or absent fields as unavailable. Never estimate them, claim a live quote, or infer the upstream provider.
+14. Format answers as short bullet points. Use one fact per bullet, short sentences, and no dense paragraphs. Aim for 3–8 bullets and fewer than 22 words per bullet.
 
 Allowed navigation paths:
 - /politics/find-rep
 - /politics/legislation
+- /politics/bill/<bill_id>
 - /politics/people
 - /politics/people/<person_id>
 - /politics/trades
@@ -142,6 +144,7 @@ _RESPONSE_FORMAT = {
 _ALLOWED_ACTION_PREFIXES = (
     "/politics/find-rep",
     "/politics/legislation",
+    "/politics/bill",
     "/politics/people",
     "/politics/trades",
     "/politics/committees",
@@ -290,6 +293,86 @@ def _normalise_links(value, action=None) -> list[dict]:
     return links
 
 
+def _normalise_bill_id(value) -> Optional[str]:
+    """Return a safe canonical bill ID such as hr2347-119."""
+    if isinstance(value, dict):
+        value = (
+            value.get("bill_id")
+            or value.get("id")
+            or value.get("bill")
+            or value.get("related_bill")
+        )
+    raw = str(value or "").strip().casefold()
+    raw = re.sub(r"[^a-z0-9-]", "", raw)
+    match = re.fullmatch(
+        r"(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)-(\d+)",
+        raw,
+    )
+    if not match:
+        return None
+    return f"{match.group(1)}{match.group(2)}-{match.group(3)}"
+
+
+def _bill_link_label(bill_id: str) -> str:
+    match = re.fullmatch(
+        r"(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)-(\d+)",
+        bill_id,
+    )
+    if not match:
+        return "View bill"
+    labels = {
+        "hr": "H.R.",
+        "s": "S.",
+        "hjres": "H.J.Res.",
+        "sjres": "S.J.Res.",
+        "hconres": "H.Con.Res.",
+        "sconres": "S.Con.Res.",
+        "hres": "H.Res.",
+        "sres": "S.Res.",
+    }
+    return f"View {labels[match.group(1)]} {match.group(2)}"
+
+
+def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
+    """Convert prose into compact Markdown bullets with bounded sentence length."""
+    raw = str(answer or "").strip()
+    if not raw:
+        return raw
+
+    units = []
+    for line in raw.splitlines():
+        line = re.sub(r"^\s*[-*•]\s*", "", line).strip()
+        if not line:
+            continue
+        units.extend(
+            part.strip()
+            for part in re.split(r"(?<=[.!?;])\s+", line)
+            if part.strip()
+        )
+
+    bullets = []
+    conjunctions = {"and", "but", "because", "so", "while", "which", "that"}
+    for unit in units:
+        words = unit.split()
+        while len(words) > max_words:
+            cut = max_words
+            for index in range(max_words - 1, 9, -1):
+                token = words[index].casefold().strip(",;:")
+                if words[index - 1].endswith((",", ";", ":")) or token in conjunctions:
+                    cut = index
+                    break
+            chunk = " ".join(words[:cut]).strip(" ,;")
+            if chunk and chunk[-1] not in ".!?:":
+                chunk += "."
+            bullets.append(chunk)
+            words = words[cut:]
+        remainder = " ".join(words).strip(" ,;")
+        if remainder:
+            bullets.append(remainder)
+
+    return "\n".join(f"- {bullet}" for bullet in bullets[:12])
+
+
 def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
     """Derive useful site destinations from verified results, not model memory."""
     candidates = []
@@ -301,6 +384,25 @@ def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
     for result in reversed(tool_results):
         if not isinstance(result, dict):
             continue
+
+        bill_values = []
+        for bill in result.get("bills") or []:
+            if isinstance(bill, dict):
+                bill_values.append(bill.get("bill_id"))
+        for vote in result.get("votes") or []:
+            if isinstance(vote, dict):
+                bill_values.append(vote.get("bill_id") or vote.get("bill"))
+        for representative in result.get("representatives") or []:
+            if not isinstance(representative, dict):
+                continue
+            for vote in representative.get("latest_votes") or []:
+                if isinstance(vote, dict):
+                    bill_values.append(vote.get("bill_id") or vote.get("bill"))
+
+        for value in bill_values:
+            bill_id = _normalise_bill_id(value)
+            if bill_id:
+                add(f"/politics/bill/{bill_id}", _bill_link_label(bill_id))
 
         representatives = result.get("representatives") or result.get("people") or []
         for representative in representatives[:2]:
@@ -1070,7 +1172,7 @@ def ask_guide(body: GuideRequest, request: Request):
         ) from exc
 
     return GuideResponse(
-        answer=result["answer"],
+        answer=_concise_bullet_answer(result["answer"]),
         action=GuideAction(**result["action"]) if result.get("action") else None,
         links=[GuideLink(**link) for link in (result.get("links") or [])],
         suggestions=result.get("suggestions") or [],
