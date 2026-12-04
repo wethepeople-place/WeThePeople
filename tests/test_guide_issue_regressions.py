@@ -1,5 +1,8 @@
 """Regression coverage for Civic Guide vote and drug-price answers."""
 
+from datetime import date
+from types import SimpleNamespace
+
 from routers import guide
 from services import guide_tools
 
@@ -83,7 +86,7 @@ def test_drug_price_question_returns_concrete_verified_bills(monkeypatch):
 
     def fake_tool(name, arguments):
         assert name == "search_legislation"
-        assert arguments["limit"] == 8
+        assert arguments["limit"] == 2
         return {
             "query": arguments["query"],
             "legislation_path": "/politics/legislation",
@@ -127,7 +130,7 @@ def test_drug_price_question_returns_concrete_verified_bills(monkeypatch):
     )
 
     result = guide._call_guide(
-        "Show me current prescription drug price bills with dates and summaries.",
+        "Show me two current prescription drug price bills with dates and summaries.",
         "/videos",
         [],
     )
@@ -141,8 +144,10 @@ def test_drug_price_question_returns_concrete_verified_bills(monkeypatch):
 
 
 class _FakeQuery:
-    def __init__(self):
+    def __init__(self, rows=None):
         self.filters = []
+        self.rows = list(rows or [])
+        self.limit_value = None
 
     def filter(self, *criteria):
         self.filters.extend(criteria)
@@ -152,15 +157,18 @@ class _FakeQuery:
         return self
 
     def limit(self, value):
+        self.limit_value = value
         return self
 
     def all(self):
-        return []
+        if self.limit_value is None:
+            return self.rows
+        return self.rows[:self.limit_value]
 
 
 class _FakeSession:
-    def __init__(self):
-        self.query_object = _FakeQuery()
+    def __init__(self, rows=None):
+        self.query_object = _FakeQuery(rows)
 
     def query(self, model):
         return self.query_object
@@ -189,3 +197,45 @@ def test_drug_price_search_expands_natural_language_across_bill_text(monkeypatch
     assert "%negotia%" in compiled
     assert "summary" in compiled
     assert "latest_action" in compiled
+
+
+def test_drug_price_search_ranks_specific_bills_above_broad_health_bills(monkeypatch):
+    broad = SimpleNamespace(
+        bill_id="hr10924-119",
+        title="Medicare for America Act of 2026",
+        summary_text=(
+            "Establishes national health coverage including prescription drugs "
+            "and modifies health care costs."
+        ),
+        policy_area="Health",
+        status_bucket="in_committee",
+        latest_action_text="Referred to committee",
+        latest_action_date=date(2026, 10, 29),
+        congress=119,
+        bill_type="hr",
+        bill_number=10924,
+    )
+    specific = SimpleNamespace(
+        bill_id="s5000-119",
+        title="Lower Prescription Drug Costs Act",
+        summary_text="Lowers negotiated prescription drug prices for patients.",
+        policy_area="Health",
+        status_bucket="in_committee",
+        latest_action_text="Referred to committee",
+        latest_action_date=date(2026, 8, 1),
+        congress=119,
+        bill_type="s",
+        bill_number=5000,
+    )
+    session = _FakeSession([broad, specific])
+    monkeypatch.setattr(guide_tools, "SessionLocal", lambda: session)
+
+    result = guide_tools.search_legislation(
+        "Show me prescription drug price bills",
+        limit=2,
+    )
+
+    assert [bill["bill_id"] for bill in result["bills"]] == [
+        "s5000-119",
+        "hr10924-119",
+    ]
