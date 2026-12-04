@@ -1,0 +1,525 @@
+"""Official-site promise extraction pilot.
+
+This module intentionally stops at a review artifact.  It never inserts or
+updates rows in the public ``promises`` table.  A later, explicit approval
+step can consume the reviewed artifact.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterable, Sequence
+from urllib.parse import urljoin, urlparse, urldefrag
+from urllib.robotparser import RobotFileParser
+
+import requests
+from bs4 import BeautifulSoup
+
+
+CONGRESS_LEGISLATORS_URL = (
+    "https://unitedstates.github.io/congress-legislators/legislators-current.json"
+)
+OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+USER_AGENT = "WeThePeople Promise Research/1.0 (+https://wethepeople.place)"
+
+SUPPORTED_TYPES = {"official_policy_commitment", "specific_promise"}
+DEFAULT_CATEGORIES = {
+    "agriculture",
+    "budget",
+    "civil_rights",
+    "criminal_justice",
+    "defense",
+    "economy",
+    "education",
+    "energy",
+    "environment",
+    "ethics",
+    "foreign_policy",
+    "government_reform",
+    "healthcare",
+    "housing",
+    "immigration",
+    "infrastructure",
+    "labor",
+    "national_security",
+    "public_safety",
+    "rural_development",
+    "social_security",
+    "technology",
+    "transportation",
+    "veterans",
+    "other",
+}
+
+
+@dataclass(frozen=True)
+class PilotCandidate:
+    bioguide_id: str
+    display_name: str
+    person_id: str | None = None
+
+
+@dataclass(frozen=True)
+class SourceDocument:
+    url: str
+    title: str
+    text: str
+    content_hash: str
+
+    @property
+    def word_count(self) -> int:
+        return len(self.text.split())
+
+
+PILOT_CANDIDATES: tuple[PilotCandidate, ...] = (
+    PilotCandidate("S001150", "Adam B. Schiff", "adam_b_schiff"),
+    PilotCandidate("C001035", "Susan M. Collins", "susan_m_collins"),
+    PilotCandidate("W000790", "Raphael G. Warnock", "raphael_g_warnock"),
+    PilotCandidate("L000599", "Michael Lawler", "michael_lawler"),
+    PilotCandidate("R000606", "Jamie Raskin", "jamie_raskin"),
+)
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def normalize_space(value: str) -> str:
+    return re.sub(r"\s+", " ", value or "").strip()
+
+
+def normalize_for_match(value: str) -> str:
+    value = normalize_space(value).lower()
+    return re.sub(r"[^a-z0-9 ]+", "", value)
+
+
+def content_hash(text: str) -> str:
+    return hashlib.sha256(normalize_space(text).encode("utf-8")).hexdigest()
+
+
+def _member_name(member: dict) -> str:
+    name = member.get("name") or {}
+    if name.get("official_full"):
+        return normalize_space(name["official_full"])
+    return normalize_space(
+        " ".join(
+            str(name.get(key) or "")
+            for key in ("first", "middle", "last", "suffix")
+        )
+    )
+
+
+def load_current_members(session: requests.Session) -> dict[str, dict]:
+    response = session.get(CONGRESS_LEGISLATORS_URL, timeout=45)
+    response.raise_for_status()
+    members = response.json()
+    return {
+        str(member.get("id", {}).get("bioguide") or "").upper(): member
+        for member in members
+        if member.get("id", {}).get("bioguide")
+    }
+
+
+def official_url_for(member: dict) -> str | None:
+    terms = member.get("terms") or []
+    for term in reversed(terms):
+        if term.get("url"):
+            return str(term["url"]).strip()
+    return None
+
+
+def _same_official_host(candidate_url: str, official_url: str) -> bool:
+    candidate = (urlparse(candidate_url).hostname or "").lower()
+    official = (urlparse(official_url).hostname or "").lower()
+    if not candidate or not official:
+        return False
+    return candidate == official or candidate.endswith("." + official) or official.endswith("." + candidate)
+
+
+def _candidate_link_score(label: str, url: str) -> int:
+    haystack = f"{label} {urlparse(url).path}".lower().replace("-", " ").replace("_", " ")
+    if any(word in haystack for word in ("contact", "privacy", "subscribe", "newsletter", "event", "internship")):
+        return -100
+    weights = (
+        ("issues", 100),
+        ("priorities", 95),
+        ("policy", 90),
+        ("what i believe", 90),
+        ("legislative agenda", 85),
+        ("key issues", 85),
+        ("legislation", 65),
+    )
+    return max((score for keyword, score in weights if keyword in haystack), default=0)
+
+
+def _extract_links(html: str, page_url: str, official_url: str) -> list[tuple[int, str]]:
+    soup = BeautifulSoup(html, "html.parser")
+    scored: dict[str, int] = {}
+    for anchor in soup.find_all("a", href=True):
+        href = str(anchor.get("href") or "").strip()
+        if not href or href.startswith(("mailto:", "tel:", "javascript:")):
+            continue
+        absolute = urldefrag(urljoin(page_url, href))[0]
+        if not absolute.startswith(("http://", "https://")):
+            continue
+        if not _same_official_host(absolute, official_url):
+            continue
+        score = _candidate_link_score(anchor.get_text(" ", strip=True), absolute)
+        if score > 0:
+            scored[absolute] = max(score, scored.get(absolute, 0))
+    return sorted(((score, url) for url, score in scored.items()), key=lambda item: (-item[0], item[1]))
+
+
+def _clean_document(html: str, url: str) -> SourceDocument | None:
+    soup = BeautifulSoup(html, "html.parser")
+    title = normalize_space(soup.title.get_text(" ", strip=True) if soup.title else "")
+    for element in soup.select("script, style, noscript, svg, form, nav, header, footer, aside"):
+        element.decompose()
+    root = soup.find("main") or soup.find("article") or soup.body or soup
+    text = normalize_space(root.get_text(" ", strip=True))
+    if len(text.split()) < 80:
+        return None
+    text = text[:30_000]
+    return SourceDocument(url=url, title=title, text=text, content_hash=content_hash(text))
+
+
+class OfficialSiteCrawler:
+    def __init__(
+        self,
+        session: requests.Session | None = None,
+        *,
+        delay_seconds: float = 1.0,
+        fetcher: Callable[[str], str] | None = None,
+    ) -> None:
+        self.session = session or requests.Session()
+        self.session.headers.update({"User-Agent": USER_AGENT})
+        self.delay_seconds = max(0.0, delay_seconds)
+        self.fetcher = fetcher
+        self._robots: dict[str, RobotFileParser] = {}
+
+    def _allowed(self, url: str) -> bool:
+        if self.fetcher:
+            return True
+        parsed = urlparse(url)
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        if origin not in self._robots:
+            parser = RobotFileParser(urljoin(origin, "/robots.txt"))
+            try:
+                parser.read()
+            except Exception:
+                # A missing or unreachable robots file is treated as no rule,
+                # while crawl scope and request rate remain deliberately small.
+                pass
+            self._robots[origin] = parser
+        try:
+            return self._robots[origin].can_fetch(USER_AGENT, url)
+        except Exception:
+            return True
+
+    def _fetch(self, url: str) -> str:
+        if not self._allowed(url):
+            raise PermissionError(f"robots.txt disallows {url}")
+        if self.fetcher:
+            return self.fetcher(url)
+        response = self.session.get(url, timeout=30, allow_redirects=True)
+        response.raise_for_status()
+        content_type = response.headers.get("content-type", "")
+        if "html" not in content_type.lower():
+            raise ValueError(f"not an HTML page: {url}")
+        if self.delay_seconds:
+            time.sleep(self.delay_seconds)
+        return response.text
+
+    def crawl(self, official_url: str, *, max_pages: int = 6) -> tuple[list[SourceDocument], list[dict]]:
+        documents: list[SourceDocument] = []
+        failures: list[dict] = []
+        visited: set[str] = set()
+
+        try:
+            home_html = self._fetch(official_url)
+        except Exception as exc:
+            return [], [{"url": official_url, "error": str(exc)[:300]}]
+
+        queue = [url for _, url in _extract_links(home_html, official_url, official_url)]
+        # Do not extract commitments from a general homepage unless it is itself
+        # labelled as an issues/priorities page.
+        if _candidate_link_score("", official_url) > 0:
+            queue.insert(0, official_url)
+
+        while queue and len(documents) < max_pages:
+            url = queue.pop(0)
+            if url in visited:
+                continue
+            visited.add(url)
+            try:
+                html = home_html if url == official_url else self._fetch(url)
+                document = _clean_document(html, url)
+                if document:
+                    documents.append(document)
+                # Issue index pages often link to the useful topic pages.
+                for _, child in _extract_links(html, url, official_url):
+                    if child not in visited and child not in queue:
+                        queue.append(child)
+            except Exception as exc:
+                failures.append({"url": url, "error": str(exc)[:300]})
+
+        return documents, failures
+
+
+def _source_bundle(candidate: PilotCandidate, documents: Sequence[SourceDocument]) -> str:
+    chunks = []
+    for index, document in enumerate(documents, start=1):
+        chunks.append(
+            f"SOURCE {index}\nURL: {document.url}\nTITLE: {document.title}\nTEXT:\n{document.text}"
+        )
+    return (
+        f"PERSON: {candidate.display_name}\n"
+        "Extract no more than 8 distinct current commitments from the official sources below.\n\n"
+        + "\n\n---\n\n".join(chunks)
+    )
+
+
+PROMPT = """You are extracting public policy commitments for a nonpartisan civic record.
+
+Rules:
+- Use only statements supported directly by the supplied official website text.
+- Do not infer a commitment from biography, past accomplishments, criticism, news, votes, or bill sponsorship.
+- A broad support/oppose statement is an official_policy_commitment.
+- A future action or outcome with a concrete verb is a specific_promise.
+- Copy a short supporting_quote exactly from the source text. Never paraphrase the quote.
+- Set measurable true only when an observable action or outcome could determine follow-through.
+- Do not decide whether anything is kept or broken.
+- Prefer 3-8 substantive, non-duplicative commitments. Return fewer when the evidence is weak.
+"""
+
+
+def extract_with_openrouter(
+    candidate: PilotCandidate,
+    documents: Sequence[SourceDocument],
+    *,
+    api_key: str,
+    model: str = "openai/gpt-4.1-mini",
+    session: requests.Session | None = None,
+) -> list[dict]:
+    if not api_key.strip():
+        raise ValueError("OPENROUTER_API_KEY is required")
+    client = session or requests.Session()
+    schema = {
+        "name": "promise_commitments",
+        "strict": True,
+        "schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "commitments": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {
+                            "title": {"type": "string"},
+                            "summary": {"type": "string"},
+                            "category": {"type": "string"},
+                            "commitment_type": {"type": "string", "enum": sorted(SUPPORTED_TYPES)},
+                            "measurable": {"type": "boolean"},
+                            "source_url": {"type": "string"},
+                            "supporting_quote": {"type": "string"},
+                            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+                        },
+                        "required": [
+                            "title", "summary", "category", "commitment_type", "measurable",
+                            "source_url", "supporting_quote", "confidence",
+                        ],
+                    },
+                }
+            },
+            "required": ["commitments"],
+        },
+    }
+    response = client.post(
+        OPENROUTER_URL,
+        timeout=90,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://wethepeople.place",
+            "X-Title": "WeThePeople Promise Research",
+        },
+        json={
+            "model": model,
+            "temperature": 0,
+            "max_completion_tokens": 3500,
+            "response_format": {"type": "json_schema", "json_schema": schema},
+            "messages": [
+                {"role": "system", "content": PROMPT},
+                {"role": "user", "content": _source_bundle(candidate, documents)},
+            ],
+        },
+    )
+    response.raise_for_status()
+    payload = response.json()
+    raw = payload["choices"][0]["message"]["content"]
+    if isinstance(raw, list):
+        raw = "".join(part.get("text", "") for part in raw if isinstance(part, dict))
+    raw = str(raw).strip()
+    if raw.startswith("```"):
+        raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.IGNORECASE)
+    parsed = json.loads(raw)
+    return list(parsed.get("commitments") or [])
+
+
+def _title_tokens(title: str) -> set[str]:
+    return {
+        token
+        for token in normalize_for_match(title).split()
+        if len(token) > 2 and token not in {"and", "the", "for", "with", "from"}
+    }
+
+
+def _is_duplicate(candidate: dict, accepted: Sequence[dict]) -> bool:
+    tokens = _title_tokens(candidate.get("title", ""))
+    if not tokens:
+        return True
+    for existing in accepted:
+        other = _title_tokens(existing.get("title", ""))
+        union = tokens | other
+        if union and len(tokens & other) / len(union) >= 0.72:
+            return True
+    return False
+
+
+def validate_commitments(raw: Iterable[dict], documents: Sequence[SourceDocument]) -> tuple[list[dict], list[dict]]:
+    by_url = {document.url: document for document in documents}
+    accepted: list[dict] = []
+    rejected: list[dict] = []
+
+    for item in raw:
+        reason = None
+        if not isinstance(item, dict):
+            reason = "not_an_object"
+        else:
+            title = normalize_space(str(item.get("title") or ""))
+            summary = normalize_space(str(item.get("summary") or ""))
+            quote = normalize_space(str(item.get("supporting_quote") or ""))
+            source_url = str(item.get("source_url") or "").strip()
+            commitment_type = str(item.get("commitment_type") or "")
+            try:
+                confidence = float(item.get("confidence"))
+            except (TypeError, ValueError):
+                confidence = 0.0
+
+            document = by_url.get(source_url)
+            if not title or len(title) > 180:
+                reason = "invalid_title"
+            elif not summary or len(summary) > 700:
+                reason = "invalid_summary"
+            elif commitment_type not in SUPPORTED_TYPES:
+                reason = "invalid_commitment_type"
+            elif confidence < 0.70:
+                reason = "low_confidence"
+            elif document is None:
+                reason = "unknown_source_url"
+            elif not quote or normalize_for_match(quote) not in normalize_for_match(document.text):
+                reason = "supporting_quote_not_found"
+            elif _is_duplicate({"title": title}, accepted):
+                reason = "duplicate"
+
+            if reason:
+                rejected.append({"reason": reason, "item": item})
+                continue
+
+            category = normalize_for_match(str(item.get("category") or "other")).replace(" ", "_")
+            if category not in DEFAULT_CATEGORIES:
+                category = "other"
+            accepted.append(
+                {
+                    "title": title,
+                    "summary": summary,
+                    "category": category,
+                    "commitment_type": commitment_type,
+                    "measurable": bool(item.get("measurable")),
+                    "source_url": source_url,
+                    "supporting_quote": quote[:500],
+                    "confidence": round(confidence, 3),
+                    "review_status": "needs_review",
+                }
+            )
+
+    return accepted, rejected
+
+
+def build_review_artifact(
+    candidates: Sequence[PilotCandidate],
+    *,
+    current_members: dict[str, dict],
+    crawler: OfficialSiteCrawler,
+    extractor: Callable[[PilotCandidate, Sequence[SourceDocument]], list[dict]],
+    model: str,
+    max_pages: int = 6,
+) -> dict:
+    results = []
+    for candidate in candidates:
+        member = current_members.get(candidate.bioguide_id.upper())
+        official_url = official_url_for(member or {})
+        if not member or not official_url:
+            results.append(
+                {
+                    **asdict(candidate),
+                    "status": "source_not_found",
+                    "official_url": official_url,
+                    "pages": [],
+                    "commitments": [],
+                    "rejected": [],
+                    "failures": [],
+                }
+            )
+            continue
+
+        documents, failures = crawler.crawl(official_url, max_pages=max_pages)
+        raw = extractor(candidate, documents) if documents else []
+        accepted, rejected = validate_commitments(raw, documents)
+        results.append(
+            {
+                **asdict(candidate),
+                "directory_name": _member_name(member),
+                "status": "needs_review" if accepted else "no_supported_commitments",
+                "official_url": official_url,
+                "pages": [
+                    {
+                        "url": document.url,
+                        "title": document.title,
+                        "content_hash": document.content_hash,
+                        "word_count": document.word_count,
+                    }
+                    for document in documents
+                ],
+                "commitments": accepted,
+                "rejected": rejected,
+                "failures": failures,
+            }
+        )
+
+    return {
+        "schema_version": 1,
+        "mode": "review_only",
+        "generated_at": utc_now(),
+        "model": model,
+        "candidate_count": len(candidates),
+        "commitment_count": sum(len(result["commitments"]) for result in results),
+        "candidates": results,
+    }
+
+
+def write_review_artifact(artifact: dict, path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(artifact, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path
+
+
