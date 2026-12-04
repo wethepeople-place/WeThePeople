@@ -11,11 +11,11 @@ type Mode = 'text' | 'video-link' | 'image';
 export type PublishedPostKind = 'post' | 'video';
 type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number, kind: PublishedPostKind) => void; initialAction?: ComposerAction };
 
-const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : action === 'video' || action === 'link' ? 'video-link' : 'text';
+const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : 'video-link';
 
 export default function PostComposerModal({ open, onClose, onPublished, initialAction = '' }: Props) {
   const { isAuthenticated } = useAuth();
-  const [mode, setMode] = useState<Mode>('text');
+  const [mode, setMode] = useState<Mode>('video-link');
   const [body, setBody] = useState('');
   const [videoUrl, setVideoUrl] = useState('');
   const [issueSlug, setIssueSlug] = useState('');
@@ -43,7 +43,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
   const resetAndClose = () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setMode('text'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssueConfirmed(false); setImage(null);
+    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssueConfirmed(false); setImage(null);
     setImagePreview(''); setAltText(''); setError(''); setSubmitting(false); onClose();
   };
 
