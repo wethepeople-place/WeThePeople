@@ -151,7 +151,7 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' })).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'View Immigration agenda' }).getAttribute('href')).toBe('/issues/immigration');
-    expect(within(dialog).getByRole('link', { name: 'View Immigration jobs' }).getAttribute('href')).toBe('/issues/immigration#federal-jobs');
+    expect(within(dialog).getByRole('link', { name: 'View Immigration jobs' }).getAttribute('href')).toBe('/jobs?topic=immigration');
     expect(within(dialog).getByRole('link', { name: 'Forecast Immigration' }).getAttribute('href')).toBe('/forecasts');
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));

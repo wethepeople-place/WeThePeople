@@ -5,7 +5,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 const desktop = [
   { label: 'Feed', to: '/videos' },
   { label: 'Agenda', to: '/agenda' },
-  { label: 'Jobs', to: '/issues/jobs-unemployment#federal-jobs' },
+  { label: 'Jobs', to: '/jobs' },
   { label: 'ACT', to: '/act' },
   { label: 'Reps', to: '/politics/find-rep' },
   { label: 'Laws', to: '/politics/legislation' },

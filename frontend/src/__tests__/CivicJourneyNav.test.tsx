@@ -25,7 +25,7 @@ it('keeps the approved seven-item dark mobile navigation', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
   for (const label of ['Feed', 'Agenda', 'Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
-  expect(within(mobile).getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/issues/jobs-unemployment#federal-jobs');
+  expect(within(mobile).getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/jobs');
   expect(within(mobile).queryByText('More')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Create a civic post' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();

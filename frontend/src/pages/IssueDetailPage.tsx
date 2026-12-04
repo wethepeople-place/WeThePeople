@@ -500,7 +500,7 @@ export default function IssueDetailPage() {
       </section>
 
       <section id="federal-jobs" className="scroll-mt-24">
-        <div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div><Link className="font-bold text-[#164d78] underline underline-offset-4" to={slug === 'jobs-unemployment' ? '/jobs' : `/jobs?topic=${encodeURIComponent(slug)}`}>Browse and sort all jobs</Link></div>
         {!data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
         {data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
         {data.availability.federalJobs && data.federalJobs.length > 0 && <>

@@ -32,6 +32,7 @@ import RouteScrollManager from "./components/RouteScrollManager";
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
+const JobsPage = React.lazy(() => import("./pages/JobsPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
 const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
 const DiscussionsPage = React.lazy(() => import("./pages/DiscussionsPage"));
@@ -231,6 +232,7 @@ const App: React.FC = () => (
           <Route path="/" element={<Navigate to="/videos" replace />} />
           <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/issues/:slug" element={<IssueDetailPage />} />
+          <Route path="/jobs" element={<JobsPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
           <Route path="/discuss" element={<DiscussionsPage />} />
