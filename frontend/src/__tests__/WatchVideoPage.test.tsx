@@ -116,13 +116,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     document.body.scrollTop = 240;
     const scrollSpy = HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
     const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    await screen.findByRole('button', { name: 'Play video' });
+    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
     expect(document.documentElement.scrollTop).toBe(0);
     expect(document.body.scrollTop).toBe(0);
     expect(scrollSpy).not.toHaveBeenCalled();
-    expect(container.querySelectorAll('iframe')).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
-    await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: 'Play video' })).toBeNull();
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     const agendaLink = screen.getByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLink.getAttribute('href')).toBe('/issues/housing-rent');
