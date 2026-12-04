@@ -256,6 +256,7 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
     db = SessionLocal()
     try:
         q = db.query(Bill).filter(Bill.title.isnot(None))
+        asks_about_drug_prices = False
         if term:
             normalized = re.sub(r"[^a-z0-9]+", " ", term.casefold()).strip()
             searchable_fields = (
@@ -278,7 +279,6 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                 "medication",
                 "pharmaceutical",
                 "pharmacy",
-                "medicare",
             )
             affordability_terms = (
                 "price",
@@ -305,6 +305,7 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                 # across title, summary, policy area, or latest action.
                 q = q.filter(
                     and_(
+                        func.lower(Bill.bill_type).in_(("hr", "s")),
                         contains_any(drug_terms),
                         contains_any(affordability_terms),
                     )
@@ -329,11 +330,71 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                             contains_any(search_terms),
                         )
                     )
+        query_limit = max(80, limit * 12) if asks_about_drug_prices else limit
         rows = (
             q.order_by(desc(Bill.latest_action_date), desc(Bill.congress), desc(Bill.bill_number))
-            .limit(limit)
+            .limit(query_limit)
             .all()
         )
+
+        if asks_about_drug_prices:
+            core_drug_terms = (
+                "prescription drug",
+                "drug",
+                "medication",
+                "pharmaceutical",
+                "pharmacy",
+            )
+            cost_terms = (
+                "price",
+                "cost",
+                "afford",
+                "lower",
+                "reduce",
+                "cap",
+                "negotia",
+                "out-of-pocket",
+                "rebate",
+                "discount",
+            )
+
+            def relevance(bill: Bill):
+                title = str(bill.title or "").casefold()
+                summary = str(bill.summary_text or "").casefold()
+                title_has_drug = any(term in title for term in core_drug_terms)
+                title_has_cost = any(term in title for term in cost_terms)
+                summary_has_drug = any(term in summary for term in core_drug_terms)
+                summary_has_cost = any(term in summary for term in cost_terms)
+
+                score = 0
+                if title_has_drug and title_has_cost:
+                    score += 50
+                elif title_has_drug:
+                    score += 22
+                elif title_has_cost:
+                    score += 12
+                if "prescription drug" in title:
+                    score += 20
+                if summary_has_drug and summary_has_cost:
+                    score += 18
+                elif summary_has_drug:
+                    score += 6
+                if "prescription drug" in summary:
+                    score += 8
+
+                date_key = (
+                    bill.latest_action_date.isoformat()
+                    if bill.latest_action_date
+                    else ""
+                )
+                return (
+                    score,
+                    date_key,
+                    int(bill.congress or 0),
+                    int(bill.bill_number or 0),
+                )
+
+            rows = sorted(rows, key=relevance, reverse=True)[:limit]
         bills = []
         sources = []
         for bill in rows:
