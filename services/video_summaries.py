@@ -11,7 +11,6 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 
 import requests
 from sqlalchemy.exc import IntegrityError
@@ -31,6 +30,18 @@ Return JSON only: {"points":["...","...","..."]}.
 Write 3 to 7 factual main points, each one short sentence under 180 characters.
 Use only claims actually present in the transcript. Do not add an introduction,
 opinion, recommendation, or unsupported context. Preserve important numbers."""
+
+# This verified transcript backfill lives in code because production mounts /data
+# as a persistent volume, hiding image-bundled files at that path.
+_CURATED_BACKFILL = {
+    686: [
+        "The national debt exceeded $38 trillion in 2025 after decades of accumulated federal deficits and interest costs.",
+        "In fiscal 2024, the government collected $4.9 trillion and spent $6.8 trillion, creating a $1.8 trillion deficit.",
+        "At the end of 2024, debt included $7.36 trillion owed within government and $28.86 trillion held by the public.",
+        "About 70% of publicly held debt was owned by U.S. investors and institutions, while roughly 30% was held abroad.",
+        "Federal interest costs reached $880 billion in 2024, and public debt equaled about 95.9% of GDP.",
+    ],
+}
 
 
 def _transcript_excerpt(transcript: str) -> str:
@@ -148,13 +159,8 @@ def summarize_discussion_video(post_id: int) -> None:
 
 def _apply_curated_backfill(db) -> None:
     """Load transcript-derived editorial bullets for videos blocked server-side by YouTube."""
-    path = Path(__file__).resolve().parents[1] / "data" / "community_video_summary_backfill.json"
-    try:
-        records = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
     changed = False
-    for raw_post_id, raw_points in records.items():
+    for raw_post_id, raw_points in _CURATED_BACKFILL.items():
         try:
             post_id = int(raw_post_id)
         except (TypeError, ValueError):
