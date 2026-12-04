@@ -71,11 +71,28 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(stickyComposer?.className).not.toContain('/95');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
-    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
-    expect(screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })).toHaveLength(2);
-    for (const link of screen.getAllByRole('link', { name: 'View Housing & Rent jobs' })) expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })).toHaveLength(2);
-    for (const link of screen.getAllByRole('link', { name: 'Forecast Housing & Rent' })) expect(link.getAttribute('href')).toBe('/forecasts');
+    const agendaLinks = screen.getAllByRole('link', { name: 'View Housing & Rent agenda' });
+    expect(agendaLinks).toHaveLength(2);
+    for (const link of agendaLinks) {
+      expect(link.getAttribute('href')).toBe('/issues/housing-rent');
+      expect(link.textContent).toBe('Agenda');
+      expect(link.className).toContain('min-h-12');
+      expect(link.parentElement?.className).toContain('grid-cols-3');
+    }
+    const jobsLinks = screen.getAllByRole('link', { name: 'View Housing & Rent jobs' });
+    expect(jobsLinks).toHaveLength(2);
+    for (const link of jobsLinks) {
+      expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+      expect(link.textContent).toBe('Jobs');
+      expect(link.className).toContain('min-h-12');
+    }
+    const forecastLinks = screen.getAllByRole('link', { name: 'Forecast Housing & Rent' });
+    expect(forecastLinks).toHaveLength(2);
+    for (const link of forecastLinks) {
+      expect(link.getAttribute('href')).toBe('/forecasts');
+      expect(link.textContent).toBe('Forecast');
+      expect(link.className).toContain('min-h-12');
+    }
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
@@ -94,7 +111,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Act on HR2041' }).getAttribute('href')).toBe('/politics/bill/hr2041');
+    const agendaLink = screen.getByRole('link', { name: 'View Housing & Rent agenda' });
+    expect(agendaLink.getAttribute('href')).toBe('/issues/housing-rent');
+    expect(agendaLink.textContent).toBe('Agenda');
+    expect(agendaLink.className).toContain('min-h-12');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
