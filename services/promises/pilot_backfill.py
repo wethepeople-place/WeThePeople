@@ -423,10 +423,10 @@ def _is_duplicate(candidate: dict, accepted: Sequence[dict]) -> bool:
 
 COMMITMENT_SIGNAL = re.compile(
     r"\b(?:will|would|commit(?:ted|ment)?|priorit(?:y|ies|ize|izing)|"
-    r"support(?:s|ed|ing)?|oppose(?:s|d|ing)?|fight(?:s|ing)?|"
-    r"work(?:s|ing)?\s+to|continue(?:s|d|ing)?\s+to|advocat(?:e|es|ed|ing)|"
-    r"ensure(?:s|d|ing)?|must|need(?:s|ed)?\s+to|should|plan(?:s|ned|ning)?\s+to|"
-    r"goal|believe(?:s|d)?)\b",
+    r"support(?:s|ing)?|oppose(?:s|ing)?|fight(?:s|ing)?|"
+    r"work(?:s|ing)?\s+to|continue(?:s|d|ing)?\s+to|advocat(?:e|es|ing)|"
+    r"ensure(?:s|ing)?|must|need(?:s)?\s+to|should|plan(?:s|ning)?\s+to|"
+    r"goal|believe(?:s)?)\b",
     re.IGNORECASE,
 )
 
