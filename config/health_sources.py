@@ -59,6 +59,117 @@ HEALTH_SOURCE_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "DePuy Synthes",
         ),
     },
+    "astrazeneca": {
+        "contracts": ("ASTRAZENECA PHARMACEUTICALS LP", "ASTRAZENECA LP"),
+        "lobbying": ("ASTRAZENECA PHARMACEUTICALS LP",),
+    },
+    "baxter": {
+        "contracts": ("BAXTER HEALTHCARE CORPORATION",),
+        "lobbying": ("BAXTER HEALTHCARE CORPORATION",),
+    },
+    "bayer": {
+        "contracts": ("BAYER HEALTHCARE LLC", "BAYER US LLC"),
+        "lobbying": ("BAYER HEALTHCARE LLC", "BAYER US LLC"),
+    },
+    "boehringer-ingelheim": {
+        "contracts": ("BOEHRINGER INGELHEIM PHARMACEUTICALS INC",),
+        "lobbying": ("BOEHRINGER INGELHEIM PHARMACEUTICALS INC",),
+    },
+    "gsk": {
+        "contracts": ("GLAXOSMITHKLINE LLC", "GLAXOSMITHKLINE"),
+        "lobbying": ("GLAXOSMITHKLINE LLC", "GLAXOSMITHKLINE"),
+    },
+    "medtronic": {
+        "contracts": ("MEDTRONIC USA INC", "MEDTRONIC INC"),
+        "lobbying": ("MEDTRONIC USA INC", "MEDTRONIC INC"),
+    },
+    "merck": {
+        "contracts": ("MERCK SHARP & DOHME LLC",),
+        "lobbying": ("MERCK SHARP & DOHME LLC",),
+    },
+    "novartis": {
+        "contracts": ("NOVARTIS PHARMACEUTICALS CORPORATION",),
+        "lobbying": ("NOVARTIS PHARMACEUTICALS CORPORATION",),
+    },
+    "roche": {
+        "contracts": (
+            "HOFFMANN-LA ROCHE INC",
+            "ROCHE DIAGNOSTICS CORPORATION",
+            "GENENTECH INC",
+        ),
+        "lobbying": ("HOFFMANN-LA ROCHE INC", "GENENTECH INC"),
+    },
+    "sanofi": {
+        "contracts": (
+            "SANOFI PASTEUR INC",
+            "SANOFI US SERVICES INC",
+            "SANOFI-AVENTIS US LLC",
+        ),
+        "lobbying": ("SANOFI US SERVICES INC", "SANOFI-AVENTIS US LLC"),
+    },
+    "takeda": {
+        "contracts": ("TAKEDA PHARMACEUTICALS USA INC",),
+        "lobbying": ("TAKEDA PHARMACEUTICALS USA INC",),
+    },
+    "teva": {
+        "contracts": ("TEVA PHARMACEUTICALS USA INC",),
+        "lobbying": ("TEVA PHARMACEUTICALS USA INC",),
+    },
+    "viatris": {
+        "contracts": ("VIATRIS INC", "MYLAN PHARMACEUTICALS INC"),
+        "lobbying": ("VIATRIS INC", "MYLAN PHARMACEUTICALS INC"),
+    },
+    "ge-healthcare": {
+        "contracts": (
+            "GE HEALTHCARE",
+            "GE MEDICAL SYSTEMS INFORMATION TECHNOLOGIES INC",
+        ),
+        "lobbying": ("GE HEALTHCARE",),
+    },
+    "philips": {
+        "contracts": ("PHILIPS NORTH AMERICA LLC",),
+        "lobbying": ("PHILIPS NORTH AMERICA LLC",),
+    },
+    "siemens-healthineers": {
+        "contracts": ("SIEMENS MEDICAL SOLUTIONS USA INC",),
+        "lobbying": ("SIEMENS MEDICAL SOLUTIONS USA INC",),
+    },
+    "thermo-fisher": {
+        "contracts": ("FISHER SCIENTIFIC COMPANY LLC",),
+        "lobbying": ("FISHER SCIENTIFIC COMPANY LLC",),
+    },
+    "zimmer-biomet": {
+        "contracts": ("ZIMMER INC",),
+        "lobbying": ("ZIMMER INC",),
+    },
+    "aetna": {
+        "contracts": ("AETNA INC",),
+        "lobbying": ("AETNA INC",),
+    },
+    "cigna": {
+        "contracts": ("CIGNA CORPORATION", "CIGNA HEALTH AND LIFE INSURANCE COMPANY"),
+        "lobbying": ("CIGNA CORPORATION",),
+    },
+    "elevance": {
+        "contracts": ("ELEVANCE HEALTH INC", "ANTHEM INC"),
+        "lobbying": ("ELEVANCE HEALTH INC", "ANTHEM INC"),
+    },
+    "unitedhealth": {
+        "contracts": ("UNITEDHEALTH GROUP INCORPORATED", "OPTUM SERVICES INC", "OPTUMRX INC"),
+        "lobbying": ("UNITEDHEALTH GROUP INCORPORATED", "OPTUM INC"),
+    },
+    "walgreens": {
+        "contracts": ("WALGREEN CO",),
+        "lobbying": ("WALGREEN CO",),
+    },
+    "amerisourcebergen": {
+        "contracts": ("CENCORA INC", "AMERISOURCEBERGEN CORPORATION"),
+        "lobbying": ("CENCORA INC", "AMERISOURCEBERGEN CORPORATION"),
+    },
+    "cardinal-health": {
+        "contracts": ("CARDINAL HEALTH 200 LLC",),
+        "lobbying": ("CARDINAL HEALTH 200 LLC",),
+    },
 }
 
 
