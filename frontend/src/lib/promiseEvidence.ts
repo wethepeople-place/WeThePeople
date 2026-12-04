@@ -120,12 +120,13 @@ export function matchPromiseEvidence(
     const summaryMatches = matchedSets(`${entry.summary || ''} ${entry.latest_action || ''}`, sets);
     const allMatches = [...titleMatches, ...summaryMatches];
     const explicit = explicitlyLinked.has(entry.bill_id.toLowerCase());
+    const curatedIndex = curated.indexOf(entry.bill_id.toLowerCase());
     if (!explicit && titleMatches.length === 0 && summaryMatches.length === 0) return [];
 
     const strength: EvidenceStrength = explicit || titleMatches.length > 0 || allMatches.length > 1
       ? 'Direct'
       : 'Supporting';
-    const relevance = (explicit ? 100 : 0)
+    const relevance = (curatedIndex >= 0 ? 1000 - curatedIndex * 20 : explicit ? 900 : 0)
       + titleMatches.length * 12
       + summaryMatches.length * 4
       + (entry.role === 'sponsor' ? 3 : 0);
@@ -146,6 +147,7 @@ export function matchPromiseEvidence(
     const allMatches = [...titleMatches, ...summaryMatches];
     const billId = billIdForVote(vote);
     const explicit = Boolean(billId && explicitlyLinked.has(billId.toLowerCase()));
+    const curatedIndex = billId ? curated.indexOf(billId.toLowerCase()) : -1;
     if (!explicit && titleMatches.length === 0 && summaryMatches.length === 0) return [];
 
     const strength: EvidenceStrength = explicit || titleMatches.length > 0 || allMatches.length > 1
@@ -156,7 +158,9 @@ export function matchPromiseEvidence(
       bill_id: billId,
       evidence_strength: strength,
       evidence_reason: reason('Recorded vote on legislation addressing', allMatches),
-      relevance_score: (explicit ? 100 : 0) + titleMatches.length * 12 + summaryMatches.length * 4,
+      relevance_score: (curatedIndex >= 0 ? 1000 - curatedIndex * 20 : explicit ? 900 : 0)
+        + titleMatches.length * 12
+        + summaryMatches.length * 4,
     }];
   }).sort((a, b) => b.relevance_score - a.relevance_score || (b.vote_date || '').localeCompare(a.vote_date || ''));
 
