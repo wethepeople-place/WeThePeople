@@ -15,7 +15,7 @@ describe('BillSummaryPoints', () => {
     const list = screen.getByRole('list', { name: 'What this bill does bullet points' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(4);
     expect(screen.queryByText(/creates a study/i)).toBeNull();
-    expect(list).toHaveStyle({ listStyleType: 'disc' });
+    expect(list.style.listStyleType).toBe('disc');
     within(list).getAllByRole('listitem').forEach((item) => {
       expect(item.textContent!.length).toBeLessThanOrEqual(110);
     });
