@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from models.database import Base
 from models.health_models import TrackedCompany, HealthEnforcement
+from config.health_sources import CURATED_HEALTH_ENFORCEMENT, get_source_aliases
 from sqlalchemy import create_engine, event as sa_event
 from sqlalchemy.orm import sessionmaker
 from utils.db_compat import is_sqlite, set_pragmas_if_sqlite
@@ -177,11 +178,11 @@ def fetch_enforcement_from_fr(company_name: str, agency_slug: str, source_label:
     return all_results
 
 
-def sync_company_enforcement(session, company: TrackedCompany) -> int:
+def sync_company_enforcement(session, company: TrackedCompany, replace_existing: bool = False) -> int:
     """Sync enforcement actions for a single health company."""
-    search_names = [company.display_name]
+    generated_names = [company.display_name]
     if "," in company.display_name:
-        search_names.append(company.display_name.split(",")[0].strip())
+        generated_names.append(company.display_name.split(",")[0].strip())
     short = (company.display_name
              .replace(" Corporation", "").replace(" Inc.", "").replace(" Inc", "")
              .replace(" Co.", "").replace(" plc", "").replace(" LP", "")
@@ -189,36 +190,53 @@ def sync_company_enforcement(session, company: TrackedCompany) -> int:
              .replace(" Pharmaceuticals", "").replace(" Biotech", "")
              .strip())
     if short != company.display_name:
-        search_names.append(short)
+        generated_names.append(short)
+
+    search_names = get_source_aliases(company.company_id, "enforcement", generated_names[0])
+    for generated_name in generated_names[1:]:
+        if generated_name not in search_names:
+            search_names.append(generated_name)
 
     count = 0
     seen_hashes = set()
+    fetched_results = []
+
+    for record in CURATED_HEALTH_ENFORCEMENT.get(company.company_id, ()):
+        fetched_results.append(dict(record))
 
     for search_name in search_names:
         for source_label, agency_slug in AGENCY_SLUGS.items():
             results = fetch_enforcement_from_fr(search_name, agency_slug, source_label, limit=100)
+            fetched_results.extend(results)
 
-            for r in results:
-                dedupe = md5(f"{company.company_id}:{r['source']}:{r['doc_number']}")
-                if dedupe in seen_hashes:
-                    continue
-                seen_hashes.add(dedupe)
+    if replace_existing and fetched_results:
+        session.query(HealthEnforcement).filter_by(company_id=company.company_id).delete(
+            synchronize_session=False
+        )
+        session.flush()
 
-                if session.query(HealthEnforcement).filter_by(dedupe_hash=dedupe).first():
-                    continue
+    for record in fetched_results:
+        source_id = record.get("source_id") or record.get("doc_number") or record.get("case_url")
+        dedupe = md5(f"{company.company_id}:{record['source']}:{source_id}")
+        if dedupe in seen_hashes:
+            continue
+        seen_hashes.add(dedupe)
 
-                session.add(HealthEnforcement(
-                    company_id=company.company_id,
-                    case_title=r["case_title"],
-                    case_date=r["case_date"],
-                    case_url=r["case_url"],
-                    enforcement_type=r["enforcement_type"],
-                    penalty_amount=r["penalty_amount"],
-                    description=r["description"],
-                    source=r["source"],
-                    dedupe_hash=dedupe,
-                ))
-                count += 1
+        if session.query(HealthEnforcement).filter_by(dedupe_hash=dedupe).first():
+            continue
+
+        session.add(HealthEnforcement(
+            company_id=company.company_id,
+            case_title=record["case_title"],
+            case_date=parse_date(record["case_date"]),
+            case_url=record["case_url"],
+            enforcement_type=record["enforcement_type"],
+            penalty_amount=record["penalty_amount"],
+            description=record["description"],
+            source=record["source"],
+            dedupe_hash=dedupe,
+        ))
+        count += 1
 
     if count:
         session.commit()
@@ -229,7 +247,14 @@ def sync_company_enforcement(session, company: TrackedCompany) -> int:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--company", type=str, help="Sync a specific company")
+    parser.add_argument(
+        "--replace-existing",
+        action="store_true",
+        help="Replace stored enforcement rows after sources return records (requires --company)",
+    )
     args = parser.parse_args()
+    if args.replace_existing and not args.company:
+        parser.error("--replace-existing requires --company")
 
     engine = create_engine(DATABASE_URL)
 
@@ -262,7 +287,7 @@ def main():
     for company in companies:
         log.info(f"\n{'='*60}")
         log.info(f"Processing: {company.display_name} ({company.company_id})")
-        total += sync_company_enforcement(session, company)
+        total += sync_company_enforcement(session, company, replace_existing=args.replace_existing)
 
     log.info(f"\nDone! Total new enforcement actions: {total}")
     session.close()
