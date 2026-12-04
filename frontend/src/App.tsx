@@ -143,6 +143,7 @@ const AnomaliesPage = React.lazy(() => import("./pages/AnomaliesPage"));
 // Verify pages removed — verification moved to verify.wethepeople.place
 const CivicHubPage = React.lazy(() => import("./pages/CivicHubPage"));
 const AgendaPage = React.lazy(() => import("./pages/AgendaPage"));
+const PromisesPage = React.lazy(() => import("./pages/PromisesPage"));
 const PromiseDetailPage = React.lazy(() => import("./pages/PromiseDetailPage"));
 const BadgesPage = React.lazy(() => import("./pages/BadgesPage"));
 const CivicVerifyPage = React.lazy(() => import("./pages/CivicVerifyPage"));
@@ -414,7 +415,10 @@ const App: React.FC = () => (
           <Route path="/agenda" element={<AgendaPage />} />
           <Route path="/civic" element={<Navigate to="/agenda" replace />} />
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
-          <Route path="/civic/promises" element={<CivicHubPage />} />
+          <Route path="/promises" element={<PromisesPage />} />
+          <Route path="/promises/:personId" element={<PromisesPage />} />
+          <Route path="/promises/:personId/:promiseId" element={<PromiseDetailPage />} />
+          <Route path="/civic/promises" element={<Navigate to="/promises" replace />} />
           <Route path="/civic/promises/:promiseId" element={<PromiseDetailPage />} />
           <Route path="/civic/proposals" element={<CivicHubPage />} />
           <Route path="/civic/annotations" element={<CivicHubPage />} />

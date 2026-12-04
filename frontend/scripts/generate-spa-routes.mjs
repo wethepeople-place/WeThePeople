@@ -51,6 +51,11 @@ await writeRoute(['forecasts'], withSocialMetadata(indexHtml, {
   title: 'Community Forecasts | WeThePeople.place',
   description: 'Private, non-monetary civic forecasts grounded in official election and legislative sources.',
 }))
+await writeRoute(['promises'], withSocialMetadata(indexHtml, {
+  canonicalUrl: 'https://app.wethepeople.place/promises',
+  title: 'Candidate Promises & Commitments | WeThePeople.place',
+  description: 'Search candidates and follow sourced promises, policy commitments, evidence, and public outcomes.',
+}))
 
 for (const issue of agenda.items ?? []) {
   if (!/^[a-z0-9-]{1,100}$/.test(issue.slug)) throw new Error(`Unsafe Issue route identity: ${issue.slug}`)

@@ -71,7 +71,19 @@ PROMISES = [
         "status": "pending",
         "progress": 0,
     },
-    # NOTE: Executive-branch figures (Trump, Biden, Harris, Vance) are not
+
+    {
+        "person_id": "chris_van_hollen",
+        "bioguide_id": "V000128",
+        "person_name": "Chris Van Hollen",
+        "title": "Support Maryland agriculture, seafood, rural infrastructure, and research",
+        "description": "Commits to supporting Maryland farmers, producers, and watermen; rural infrastructure and broadband; conservation; and continued investment in agricultural research institutions.",
+        "source_url": "https://www.vanhollen.senate.gov/about/issues/agriculture",
+        "promise_date": None,
+        "category": "agriculture",
+        "status": "pending",
+        "progress": 0,
+    },    # NOTE: Executive-branch figures (Trump, Biden, Harris, Vance) are not
     # in the `tracked_members` table — that table only holds members of
     # Congress. Their promises were dropped from this seed. A separate
     # `tracked_executive` table or a relaxed person_id constraint would

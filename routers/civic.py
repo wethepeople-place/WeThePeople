@@ -23,7 +23,7 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func, text
 
-from models.database import get_db, Bill, Person
+from models.database import get_db, Bill, Person, TrackedMember
 from models.auth_models import User
 from models.civic_models import (
     Promise, Milestone, CivicVote, Proposal, BillAnnotation,
@@ -260,6 +260,126 @@ def list_promises(
 
     items = q.offset(offset).limit(limit).all()
     return {"total": total, "items": [_serialize_promise(p) for p in items]}
+
+
+def _promise_status_counts(db: Session, person_ids: List[str]) -> dict:
+    if not person_ids:
+        return {}
+    rows = (
+        db.query(Promise.person_id, Promise.status, func.count(Promise.id))
+        .filter(Promise.person_id.in_(person_ids))
+        .group_by(Promise.person_id, Promise.status)
+        .all()
+    )
+    counts = {}
+    for person_id, promise_status, count in rows:
+        summary = counts.setdefault(person_id, {
+            "total": 0,
+            "pending": 0,
+            "in_progress": 0,
+            "partially_fulfilled": 0,
+            "fulfilled": 0,
+            "broken": 0,
+            "retired": 0,
+        })
+        summary["total"] += count
+        if promise_status in summary:
+            summary[promise_status] = count
+    return counts
+
+
+@router.get("/promises/candidates")
+def list_promise_candidates(
+    search: Optional[str] = Query(None, max_length=100),
+    state: Optional[str] = Query(None, min_length=2, max_length=2),
+    party: Optional[str] = Query(None, max_length=20),
+    chamber: Optional[str] = Query(None, max_length=20),
+    limit: int = Query(100, ge=1, le=600),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """List active candidates with promise-status summaries.
+
+    Candidates with no documented commitments are intentionally included so a
+    link from ACT, Elections, or a public record always opens a real candidate
+    page instead of falling back to a generic empty screen.
+    """
+    q = db.query(TrackedMember).filter(TrackedMember.is_active == 1)
+    if search:
+        q = q.filter(TrackedMember.display_name.ilike(f"%{search.strip()}%"))
+    if state:
+        q = q.filter(func.upper(TrackedMember.state) == state.strip().upper())
+    if party:
+        q = q.filter(func.upper(TrackedMember.party) == party.strip().upper())
+    if chamber:
+        q = q.filter(func.lower(TrackedMember.chamber) == chamber.strip().lower())
+
+    total = q.count()
+    members = q.order_by(TrackedMember.display_name.asc()).offset(offset).limit(limit).all()
+    summaries = _promise_status_counts(db, [member.person_id for member in members])
+    empty = {
+        "total": 0,
+        "pending": 0,
+        "in_progress": 0,
+        "partially_fulfilled": 0,
+        "fulfilled": 0,
+        "broken": 0,
+        "retired": 0,
+    }
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "items": [
+            {
+                "person_id": member.person_id,
+                "bioguide_id": member.bioguide_id,
+                "display_name": member.display_name,
+                "chamber": member.chamber,
+                "state": member.state,
+                "party": member.party,
+                "photo_url": member.photo_url,
+                "promise_counts": summaries.get(member.person_id, empty.copy()),
+            }
+            for member in members
+        ],
+    }
+
+
+@router.get("/promises/candidates/{person_id}")
+def get_candidate_promises(person_id: str, db: Session = Depends(get_db)):
+    """Return one candidate and every sourced promise or policy commitment."""
+    member = db.query(TrackedMember).filter(TrackedMember.person_id == person_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+    promises = (
+        db.query(Promise)
+        .filter(Promise.person_id == person_id)
+        .order_by(desc(Promise.promise_date), desc(Promise.created_at))
+        .all()
+    )
+    summary = _promise_status_counts(db, [person_id]).get(person_id, {
+        "total": 0,
+        "pending": 0,
+        "in_progress": 0,
+        "partially_fulfilled": 0,
+        "fulfilled": 0,
+        "broken": 0,
+        "retired": 0,
+    })
+    return {
+        "candidate": {
+            "person_id": member.person_id,
+            "bioguide_id": member.bioguide_id,
+            "display_name": member.display_name,
+            "chamber": member.chamber,
+            "state": member.state,
+            "party": member.party,
+            "photo_url": member.photo_url,
+            "promise_counts": summary,
+        },
+        "items": [_serialize_promise(promise) for promise in promises],
+    }
 
 
 @router.get("/promises/{promise_id}")

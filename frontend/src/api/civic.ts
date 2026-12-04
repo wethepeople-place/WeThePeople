@@ -64,12 +64,46 @@ export interface MilestoneItem {
   achieved_date: string | null;
 }
 
+export interface PromiseCounts {
+  total: number;
+  pending: number;
+  in_progress: number;
+  partially_fulfilled: number;
+  fulfilled: number;
+  broken: number;
+  retired: number;
+}
+
+export interface PromiseCandidate {
+  person_id: string;
+  bioguide_id: string;
+  display_name: string;
+  chamber: string;
+  state: string | null;
+  party: string | null;
+  photo_url: string | null;
+  promise_counts: PromiseCounts;
+}
+
 export function fetchPromises(params: Record<string, string | number> = {}) {
   return apiFetch<{ total: number; items: PromiseItem[] }>('/civic/promises', { params });
 }
 
 export function fetchPromise(id: number) {
   return apiFetch<PromiseItem>(`/civic/promises/${id}`);
+}
+
+export function fetchPromiseCandidates(params: Record<string, string | number> = {}) {
+  return apiFetch<{ total: number; limit: number; offset: number; items: PromiseCandidate[] }>(
+    '/civic/promises/candidates',
+    { params },
+  );
+}
+
+export function fetchCandidatePromises(personId: string) {
+  return apiFetch<{ candidate: PromiseCandidate; items: PromiseItem[] }>(
+    `/civic/promises/candidates/${encodeURIComponent(personId)}`,
+  );
 }
 
 export function createPromise(data: {
