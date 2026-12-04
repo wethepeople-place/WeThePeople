@@ -8,6 +8,7 @@ bounded projection of existing WeThePeople data with primary-source links.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any
 
 from fastapi import HTTPException
@@ -256,14 +257,78 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
     try:
         q = db.query(Bill).filter(Bill.title.isnot(None))
         if term:
-            needle = f"%{term.lower()}%"
-            q = q.filter(
-                or_(
-                    func.lower(Bill.title).like(needle),
-                    func.lower(Bill.bill_id).like(needle),
-                    func.lower(Bill.policy_area).like(needle),
-                )
+            normalized = re.sub(r"[^a-z0-9]+", " ", term.casefold()).strip()
+            searchable_fields = (
+                Bill.title,
+                Bill.summary_text,
+                Bill.policy_area,
+                Bill.latest_action_text,
             )
+
+            def contains_any(terms: tuple[str, ...]):
+                return or_(*[
+                    func.lower(field).like(f"%{search_term}%")
+                    for field in searchable_fields
+                    for search_term in terms
+                ])
+
+            drug_terms = (
+                "prescription drug",
+                "drug",
+                "medication",
+                "pharmaceutical",
+                "pharmacy",
+                "medicare",
+            )
+            affordability_terms = (
+                "price",
+                "cost",
+                "afford",
+                "lower",
+                "reduce",
+                "cap",
+                "negotia",
+                "out-of-pocket",
+                "rebate",
+                "discount",
+                "spending",
+                "expense",
+            )
+            asks_about_drug_prices = (
+                any(word in normalized for word in drug_terms)
+                and any(word in normalized for word in affordability_terms)
+            )
+
+            if asks_about_drug_prices:
+                # Natural-language questions rarely match a bill title verbatim.
+                # Require both a medicine concept and an affordability concept
+                # across title, summary, policy area, or latest action.
+                q = q.filter(
+                    and_(
+                        contains_any(drug_terms),
+                        contains_any(affordability_terms),
+                    )
+                )
+            else:
+                stop_words = {
+                    "about", "address", "bill", "bills", "current", "federal",
+                    "find", "latest", "law", "laws", "legislation", "most",
+                    "newest", "recent", "show", "that", "the", "what", "which",
+                    "with",
+                }
+                tokens = tuple(
+                    token
+                    for token in normalized.split()
+                    if len(token) >= 3 and token not in stop_words
+                )[:8]
+                search_terms = tokens or ((normalized,) if normalized else ())
+                if search_terms:
+                    q = q.filter(
+                        or_(
+                            func.lower(Bill.bill_id).like(f"%{normalized}%"),
+                            contains_any(search_terms),
+                        )
+                    )
         rows = (
             q.order_by(desc(Bill.latest_action_date), desc(Bill.congress), desc(Bill.bill_number))
             .limit(limit)
