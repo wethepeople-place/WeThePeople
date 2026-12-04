@@ -3,10 +3,13 @@ import { Link } from 'react-router-dom';
 
 import { SECTORS } from '../data/sectors';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 export default function SectorsPage() {
   return (
-    <main className="min-h-screen bg-[#070b0c] px-5 py-14 text-[#ebe5d5] sm:px-8 lg:px-16">
+    <div className="min-h-screen bg-[#070b0c] text-[#ebe5d5]">
+      <PoliticsSectorHeader />
+      <main className="px-5 py-14 sm:px-8 lg:px-16">
       <section className="mx-auto max-w-[1400px]">
         <p className="mb-4 font-mono text-xs uppercase tracking-[0.24em] text-[#d4ae35]">
           Sector directory
@@ -56,6 +59,7 @@ export default function SectorsPage() {
           })}
         </div>
       </section>
-    </main>
+      </main>
+    </div>
   );
 }
