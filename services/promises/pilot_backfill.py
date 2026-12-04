@@ -422,13 +422,13 @@ def _is_duplicate(candidate: dict, accepted: Sequence[dict]) -> bool:
 
 
 COMMITMENT_SIGNAL = re.compile(
-    r"\\b(?:will|would|continue(?:s|d|ing)?\\s+to|"
-    r"(?:top|highest|key)\\s+priorit(?:y|ies)|prioritiz(?:e|es|ing)|"
-    r"remain(?:s|ed|ing)?\\s+committed|committed\\s+to|"
-    r"(?:i|we)\\s+(?:strongly\\s+)?(?:support|oppose|believe|advocate)|"
-    r"(?:i|we)\\s+(?:am|are)\\s+(?:fighting|working|planning)\\s+to|"
-    r"fight(?:s|ing)?\\s+to|work(?:s|ing)?\\s+to|"
-    r"must|need(?:s)?\\s+to|should|plan(?:s|ning)?\\s+to|goal\\s+is)\\b",
+    r"\b(?:will|would|continue(?:s|d|ing)?\s+to|"
+    r"(?:top|highest|key)\s+priorit(?:y|ies)|prioritiz(?:e|es|ing)|"
+    r"remain(?:s|ed|ing)?\s+committed|committed\s+to|"
+    r"(?:i|we)\s+(?:strongly\s+)?(?:support|oppose|believe|advocate)|"
+    r"(?:i|we)\s+(?:am|are)\s+(?:fighting|working|planning)\s+to|"
+    r"fight(?:s|ing)?\s+to|work(?:s|ing)?\s+to|"
+    r"must|need(?:s)?\s+to|should|plan(?:s|ning)?\s+to|goal\s+is)\b",
     re.IGNORECASE,
 )
 
