@@ -6,6 +6,8 @@ import type { BillResponse, ActionSearchResult } from '../api/types';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import FollowButton from '../components/FollowButton';
 import ForecastCard from '../components/ForecastCard';
+import BillSummaryPoints from '../components/BillSummaryPoints';
+import { billSummaryToPoints } from '../utils/summaryPoints';
 
 // ── Status token map (design system aligned) ──
 
@@ -75,26 +77,7 @@ function formatDate(dateStr: string | null): string {
 }
 
 export function summaryBulletPoints(summary: string, title = ''): string[] {
-  let normalized = summary.replace(/\s+/g, ' ').trim();
-  const normalizedTitle = title.replace(/\s+/g, ' ').trim();
-
-  // Some CRS payloads repeat the bill title before the actual summary without
-  // punctuation. The page title already supplies that context, so omit it.
-  if (normalizedTitle && normalized.toLowerCase().startsWith(normalizedTitle.toLowerCase())) {
-    normalized = normalized.slice(normalizedTitle.length).trim();
-  }
-  if (!normalized) return [];
-
-  try {
-    return Array.from(new Intl.Segmenter('en-US', { granularity: 'sentence' }).segment(normalized))
-      .map(({ segment }) => segment.trim())
-      .filter(Boolean);
-  } catch {
-    return normalized
-      .split(/(?<=[.!?])\s+(?=[A-Z])/)
-      .map((sentence) => sentence.trim())
-      .filter(Boolean);
-  }
+  return billSummaryToPoints(summary, title);
 }
 
 function getCongressOrdinal(n: number): string {
@@ -543,54 +526,38 @@ export default function BillDetailPage() {
               <h2 style={{ ...sectionHeading, marginBottom: 8 }}>{bill.summary_source === 'crs' ? 'Official CRS Summary' : 'Summary'}</h2>
               {bill.summary_text ? (
                 <>
-                  <p
-                    style={{
-                      marginBottom: 16,
-                      fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-                      fontSize: 10,
-                      fontWeight: 700,
-                      letterSpacing: '0.12em',
-                      textTransform: 'uppercase',
-                      color: 'var(--color-accent-text)',
-                    }}
-                  >
-                    Key provisions
-                  </p>
-                  <ul
-                    aria-label="Bill summary key provisions"
-                    style={{
-                      display: 'grid',
-                      gap: 12,
-                      margin: 0,
-                      paddingLeft: 22,
-                    }}
-                  >
-                    {summaryBulletPoints(bill.summary_text, bill.title).map((point, index) => (
-                      <li
-                        key={`${index}-${point.slice(0, 32)}`}
-                        style={{
-                          paddingLeft: 4,
-                          fontFamily: "'Inter', sans-serif",
-                          fontSize: 15,
-                          lineHeight: 1.6,
-                          color: 'var(--color-text-2)',
-                        }}
-                      >
-                        {point}
-                      </li>
-                    ))}
-                  </ul>
+                  <BillSummaryPoints
+                    summary={bill.summary_text}
+                    title={bill.title}
+                    subjects={bill.subjects_json || []}
+                    label="Key provisions"
+                    containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
+                    labelStyle={{ marginBottom: 12 }}
+                    listStyle={{ gap: 12, paddingLeft: 22 }}
+                    itemStyle={{ fontSize: 15, lineHeight: 1.6, paddingLeft: 4 }}
+                  />
+                  <details style={{ marginTop: 16, borderTop: '1px solid var(--color-border)', paddingTop: 12 }}>
+                    <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--color-accent-text)' }}>
+                      Read full official summary
+                    </summary>
+                    <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: 1.65, color: 'var(--color-text-2)', whiteSpace: 'pre-wrap' }}>
+                      {bill.summary_text}
+                    </p>
+                  </details>
                 </>
               ) : (
-                <p
-                  style={{
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 13,
-                    color: 'var(--color-text-3)',
-                  }}
-                >
-                  Congress.gov has not published a CRS summary for this bill yet.
-                </p>
+                <BillSummaryPoints
+                  summary={null}
+                  title={bill.title}
+                  subjects={bill.subjects_json || []}
+                  label="Main subjects"
+                  empty={(
+                    <p style={{ fontFamily: "'Inter', sans-serif", fontSize: 13, color: 'var(--color-text-3)' }}>
+                      Congress.gov has not published a CRS summary for this bill yet.
+                    </p>
+                  )}
+                  containerStyle={{ margin: 0 }}
+                />
               )}
 
               {/* Subjects */}

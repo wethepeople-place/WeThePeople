@@ -5,6 +5,7 @@ import { apiClient } from "../api/client";
 import type { LedgerClaimResponse } from "../api/types";
 import BackButton from "../components/BackButton";
 import { PoliticsSectorHeader } from "../components/SectorHeader";
+import BillSummaryPoints from "../components/BillSummaryPoints";
 import {
   researchContainerVariants,
   researchItemVariants,
@@ -577,7 +578,15 @@ const ClaimDetailPage: React.FC = () => {
                 </p>
               )}
 
-              {action.summary && (
+              {action.summary && (claim.matched_bill_id || action.bill_type ? (
+                <BillSummaryPoints
+                  summary={action.summary}
+                  title={action.title}
+                  label="What this legislation did"
+                  maxPoints={5}
+                  containerStyle={{ margin: 0 }}
+                />
+              ) : (
                 <p
                   style={{
                     fontFamily: "var(--font-body)",
@@ -593,7 +602,7 @@ const ClaimDetailPage: React.FC = () => {
                 >
                   {action.summary}
                 </p>
-              )}
+              ))}
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", marginTop: "6px" }}>
                 {claim.matched_bill_id && (

@@ -1,6 +1,7 @@
 import { FileText, Scale, Vote } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { PromiseEvidenceMatch } from '../lib/promiseEvidence';
+import { summaryToPoints } from '../utils/summaryPoints';
 
 type Props = {
   evidence: PromiseEvidenceMatch | null;
@@ -12,22 +13,6 @@ function dateLabel(value: string | null) {
   if (!value) return '';
   const date = new Date(`${value.slice(0, 10)}T12:00:00`);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
-}
-
-function sentenceBullets(value: string | null | undefined, limit: number) {
-  const cleaned = (value || '').replace(/\s+/g, ' ').trim();
-  if (!cleaned) return [];
-  const sentences = cleaned
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9])|;\s+/)
-    .map((item) => item.trim())
-    .filter((item) => item.length >= 18);
-  const source = sentences.length ? sentences : [cleaned];
-  return source.slice(0, limit).map((item) => {
-    if (item.length <= 190) return item.replace(/[.;,\s]+$/, '') + '.';
-    const clipped = item.slice(0, 187);
-    const lastSpace = clipped.lastIndexOf(' ');
-    return `${clipped.slice(0, lastSpace > 130 ? lastSpace : 187).replace(/[.;,\s]+$/, '')}...`;
-  });
 }
 
 function statusLabel(value: string | null) {
@@ -45,7 +30,7 @@ function connectionPoint(reason: string) {
 }
 
 function billKeyPoints(bill: PromiseEvidenceMatch['bills'][number], compact: boolean) {
-  const points = sentenceBullets(bill.summary, compact ? 2 : 3);
+  const points = summaryToPoints(bill.summary, compact ? 2 : 3);
   const connection = connectionPoint(bill.evidence_reason);
   if (connection) points.push(connection);
   const status = statusLabel(bill.status);
@@ -55,15 +40,15 @@ function billKeyPoints(bill: PromiseEvidenceMatch['bills'][number], compact: boo
   } else if (status) {
     points.push(`Current status: ${status}.`);
   }
-  return points.slice(0, compact ? 3 : 4);
+  return points.slice(0, compact ? 4 : 5);
 }
 
 function voteKeyPoints(vote: PromiseEvidenceMatch['votes'][number], compact: boolean) {
-  const points = sentenceBullets(vote.ai_summary || vote.bill_summary, compact ? 1 : 2);
+  const points = summaryToPoints(vote.ai_summary || vote.bill_summary, compact ? 1 : 2);
   const connection = connectionPoint(vote.evidence_reason);
   if (connection) points.push(connection);
   points.push(`Van Hollen voted ${vote.position}; the official result was ${vote.result}.`);
-  return points.slice(0, compact ? 3 : 4);
+  return points.slice(0, compact ? 4 : 5);
 }
 
 function KeyPoints({ label, points }: { label: string; points: string[] }) {

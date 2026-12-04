@@ -21,7 +21,7 @@ const TrendChart = React.lazy(() => import('../components/TrendChart'));
 import WatchlistButton from '../components/WatchlistButton';
 import ShareButton from '../components/ShareButton';
 import type { TradeMarker } from '../api/influence';
-import { summaryToPoints } from '../utils/summaryPoints';
+import BillSummaryPoints from '../components/BillSummaryPoints';
 import type {
   Person,
   PersonProfile,
@@ -1205,59 +1205,6 @@ function LoadMoreButton({ loading, onClick }: { loading: boolean; onClick: () =>
 //  LEGISLATION TAB
 // ══════════════════════════════════════════════
 
-function SummaryPoints({
-  summary,
-  label,
-}: {
-  summary: string | null | undefined;
-  label: string;
-}) {
-  const points = summaryToPoints(summary);
-  if (points.length === 0) return null;
-
-  return (
-    <div
-      style={{
-        margin: '10px 0 9px',
-        padding: '9px 11px',
-        borderLeft: '2px solid var(--color-accent)',
-        borderRadius: '0 7px 7px 0',
-        background: 'rgba(197, 160, 40, 0.06)',
-      }}
-    >
-      <div
-        style={{
-          fontFamily: "'Inter', sans-serif",
-          fontSize: 10,
-          fontWeight: 700,
-          color: 'var(--color-accent-text)',
-          letterSpacing: '0.06em',
-          textTransform: 'uppercase',
-          marginBottom: 5,
-        }}
-      >
-        {label}
-      </div>
-      <ul style={{ margin: 0, paddingLeft: 17, display: 'grid', gap: 3 }}>
-        {points.map((point, index) => (
-          <li
-            key={`${index}-${point}`}
-            style={{
-              fontFamily: "'Inter', sans-serif",
-              fontSize: 12,
-              lineHeight: 1.45,
-              color: 'var(--color-text-2)',
-              paddingLeft: 2,
-            }}
-          >
-            {point}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function LegislationTab({
   loading,
   activity,
@@ -1410,7 +1357,7 @@ function BillCard({ entry }: { entry: PersonActivityEntry }) {
           {entry.title}
         </div>
 
-        <SummaryPoints summary={contextSummary} label={contextLabel} />
+        <BillSummaryPoints summary={contextSummary} label={contextLabel} />
 
         {/* Meta */}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1678,7 +1625,7 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
           </p>
         )}
 
-        <SummaryPoints summary={contextSummary} label={contextLabel} />
+        <BillSummaryPoints summary={contextSummary} label={contextLabel} />
 
         {/* Badges */}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { getApiBaseUrl } from '../api/client';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import BillPipeline from '../components/BillPipeline';
+import BillSummaryPoints from '../components/BillSummaryPoints';
 
 // ���������������������������������������������������������������������
 // Types
@@ -22,6 +23,8 @@ interface BillEntry {
   latest_action_text: string | null;
   latest_action_date: string | null;
   introduced_date: string | null;
+  summary_text: string | null;
+  subjects_json: string[];
   sponsors: Array<{
     bioguide_id: string;
     role: string;
@@ -967,6 +970,14 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
             >
               {bill.title}
             </div>
+
+            <BillSummaryPoints
+              summary={bill.summary_text}
+              title={bill.title}
+              subjects={bill.subjects_json || []}
+              label={bill.summary_text ? 'What this bill does' : 'Main subjects'}
+              maxPoints={5}
+            />
 
             {/* Meta row */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>

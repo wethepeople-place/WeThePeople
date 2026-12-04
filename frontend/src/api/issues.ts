@@ -35,7 +35,7 @@ export type IssueBill = {
   phase: 'past' | 'current' | 'upcoming' | 'enacted'; status_bucket: string | null;
   status_reason: string | null; latest_action_text: string | null;
   latest_action_date: string | null; relevance_note: string | null;
-  summary_text?: string | null; summary_source?: 'crs' | 'ai' | 'unavailable' | null; source: IssueSource;
+  summary_text?: string | null; subjects_json?: string[]; summary_source?: 'crs' | 'ai' | 'unavailable' | null; source: IssueSource;
 };
 export type IssueVideo = {
   video_id: string; content_origin: 'reviewed' | 'community'; caption: string; creator_label: string;
