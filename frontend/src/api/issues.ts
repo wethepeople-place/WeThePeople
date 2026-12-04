@@ -66,6 +66,13 @@ export type FederalJob = {
   how_to_apply: string; what_to_expect_next: string; other_information: string;
   video_url: string; apply_url: string; url: string;
 };
+export type FederalJobsDirectory = {
+  topic: { slug: string; title: string } | null;
+  total: number;
+  jobs: FederalJob[];
+  selection: 'all-current-public' | 'topic-relevance';
+  source: IssueSource;
+};
 
 async function read<T>(path: string): Promise<T> {
   const response = await fetch(`${getApiBaseUrl()}${path}`);
@@ -75,6 +82,11 @@ async function read<T>(path: string): Promise<T> {
 
 export function fetchIssueAgenda() {
   return read<IssueAgenda>('/issues');
+}
+
+export function fetchFederalJobsDirectory(topic?: string) {
+  const query = topic ? `?topic=${encodeURIComponent(topic)}&limit=100` : '?limit=100';
+  return read<FederalJobsDirectory>(`/issues/federal-jobs/directory${query}`);
 }
 
 export async function fetchIssueDetail(slug: string) {
@@ -101,5 +113,7 @@ export async function fetchIssueDetail(slug: string) {
     availability: { evidence: evidence.available, money: money.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
   };
 }
+
+
 
 
