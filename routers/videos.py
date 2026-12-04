@@ -213,6 +213,7 @@ def _serialize(row: Video, interaction: dict | None = None) -> dict:
         "source": _source(row.source),
         "issue": {"slug": issue.slug, "title": issue.title},
         "bills": [{"bill_id": bill.bill_id, "title": bill.title} for bill in bills],
+        "viewer_is_author": False,
         **(interaction or {"discussion_post_id": None, "discussion_count": 0, "like_count": 0, "liked": False, "saved": False}),
     }
 
@@ -280,6 +281,7 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
         "like_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="like").count(),
         "liked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="like").first()),
         "saved": bool(user and db.query(DiscussionBookmark.id).filter_by(user_id=user.id, post_id=post.id).first()),
+        "viewer_is_author": bool(user and post.author_id == user.id),
     }
 
 

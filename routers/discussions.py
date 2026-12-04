@@ -97,6 +97,19 @@ class DiscussionCreate(BaseModel):
         return value
 
 
+class DiscussionUpdate(BaseModel):
+    body: str = Field(min_length=1, max_length=10000)
+    issue_slug: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("body")
+    @classmethod
+    def body_must_have_text(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Post text must contain text")
+        return value
+
+
 class ImageDiscussionCreate(BaseModel):
     body: str = Field(default="", max_length=10000)
     issue_slug: str = Field(min_length=1, max_length=100)
@@ -182,6 +195,7 @@ class DiscussionPostItem(BaseModel):
     reactions: dict[str, int]
     viewer_reactions: list[Literal["like", "insightful", "disagree"]]
     viewer_bookmarked: bool
+    viewer_is_author: bool
 
 
 class DiscussionFeedResponse(BaseModel):
@@ -306,6 +320,7 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "width": row.image.width,
             "height": row.image.height,
         } if row.image else None),
+        "viewer_is_author": bool(user and row.author_id == user.id),
         **_engagement(row, db, user),
     }
 
@@ -747,6 +762,63 @@ def get_discussion(
         "reply_offset": reply_offset,
         "reply_total": total,
     }
+
+
+def _owned_post(post_id: int, user: User, db: Session) -> DiscussionPost:
+    post = db.query(DiscussionPost).filter_by(id=post_id, moderation_status="published").first()
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found")
+    if post.author_id != user.id:
+        raise HTTPException(status_code=403, detail="Only the post author can change this post")
+    return post
+
+
+@router.patch("/{post_id}", response_model=DiscussionPostItem)
+def update_discussion(
+    post_id: int,
+    body: DiscussionUpdate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:update", POST_LIMIT, db)
+    post = _owned_post(post_id, user, db)
+    post.body = body.body
+    if body.issue_slug:
+        issue = db.get(Issue, body.issue_slug)
+        if issue is None:
+            raise HTTPException(status_code=422, detail="Choose a reviewed WTP issue")
+        issue_attachment = next(
+            (item for item in post.attachments if item.attachment_type == "issue"),
+            None,
+        )
+        if issue_attachment is None:
+            post.attachments.append(DiscussionAttachment(
+                attachment_type="issue", issue_slug=issue.slug, label=issue.title
+            ))
+        else:
+            issue_attachment.issue_slug = issue.slug
+            issue_attachment.label = issue.title
+    db.commit()
+    db.refresh(post)
+    reply_count = db.query(DiscussionReply).filter_by(
+        post_id=post.id, moderation_status="published"
+    ).count()
+    return _post(post, reply_count, db, user)
+
+
+@router.delete("/{post_id}", response_model=StatusResponse)
+def delete_discussion(
+    post_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:delete", POST_LIMIT, db)
+    post = _owned_post(post_id, user, db)
+    post.moderation_status = "removed"
+    db.commit()
+    return {"status": "deleted"}
 
 
 @router.post("/{post_id}/replies", status_code=status.HTTP_201_CREATED, response_model=ReplyCreatedResponse)

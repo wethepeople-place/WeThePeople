@@ -576,6 +576,7 @@ class VideoItem(BaseModel):
     discussion_count: int = 0
     liked: bool = False
     saved: bool = False
+    viewer_is_author: bool = False
 
 class VideoInteractionState(BaseModel):
     video_id: str
