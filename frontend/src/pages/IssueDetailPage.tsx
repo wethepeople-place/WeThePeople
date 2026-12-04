@@ -84,14 +84,14 @@ function jobSalary(job: FederalJob) {
   const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
   if (!Number.isFinite(minimum) && !Number.isFinite(maximum)) return 'See USAJOBS';
   const range = Number.isFinite(minimum) && Number.isFinite(maximum) && minimum !== maximum
-    ? `${currency.format(minimum)}–${currency.format(maximum)}`
+    ? `${currency.format(minimum)}-${currency.format(maximum)}`
     : currency.format(Number.isFinite(minimum) ? minimum : maximum);
-  return job.salary_frequency ? `${range} · ${job.salary_frequency}` : range;
+  return job.salary_frequency ? `${range} � ${job.salary_frequency}` : range;
 }
 
 function jobGrade(job: FederalJob) {
   const grade = job.grade_low && job.grade_high && job.grade_low !== job.grade_high
-    ? `${job.grade_low}–${job.grade_high}`
+    ? `${job.grade_low}-${job.grade_high}`
     : job.grade_low || job.grade_high;
   return [job.pay_plan, grade].filter(Boolean).join(' ') || 'Not listed';
 }
@@ -105,12 +105,12 @@ function JobFact({ label, value, important = false }: { label: string; value: st
 
 function shortJobSentence(value: string) {
   const clean = value
-    .replace(/^[\s•*-]+/, '')
+    .replace(/^[\s*-]+/, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!clean) return '';
   const words = clean.split(' ');
-  if (words.length > 24) return `${words.slice(0, 24).join(' ')}…`;
+  if (words.length > 24) return `${words.slice(0, 24).join(' ')}.`;
   return /[.!?]$/.test(clean) ? clean : `${clean}.`;
 }
 
@@ -444,7 +444,7 @@ export default function IssueDetailPage() {
   }, [selectedVideoId]);
 
   if (error) return <main className="min-h-screen bg-[#edede9] px-6 py-16 text-slate-950"><div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-8"><h1 className="text-3xl font-black">Issue guide</h1><p className="mt-3 text-slate-600">We could not load this issue right now. Please try again. Your other pages are still available.</p></div></main>;
-  if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data…</main>;
+  if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data.</main>;
 
   const leadSeries = ISSUE_TRENDS[slug] || data.evidence.find((series) => series.observations.length > 1) || data.evidence[0];
   const moneySeries = data.moneySeries;
@@ -474,14 +474,14 @@ export default function IssueDetailPage() {
 
     <div className="mx-auto max-w-4xl space-y-14 px-4 py-7 sm:px-6 md:py-11">
       <section id="evidence" aria-labelledby="facts-heading" className="scroll-mt-24 rounded-[1.75rem] border border-white/90 bg-white/80 p-5 shadow-[0_20px_65px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-2xl sm:p-7">
-        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
+        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 � Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
         {!data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
         {data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
         {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p>{!data.availability.money && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Federal-dollar context is temporarily unavailable.</p>}<div className="mt-4"><EvidenceVisual series={leadSeries} moneySeries={moneySeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{moneySeries && <SourceLink source={moneySeries.source} />}</div></article>}
       </section>
 
       <section id="watch" aria-labelledby="watch-heading" className="scroll-mt-24">
-        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Play className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 2 · Learn and discuss</p><h2 id="watch-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">Watch and discuss {issueLower}</h2><p className="mt-2 text-sm leading-6 text-slate-600">Use each video to understand a perspective, examine its claims, and join the conversation attached to that video.</p></div></div>
+        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Play className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 2 � Learn and discuss</p><h2 id="watch-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">Watch and discuss {issueLower}</h2><p className="mt-2 text-sm leading-6 text-slate-600">Use each video to understand a perspective, examine its claims, and join the conversation attached to that video.</p></div></div>
         <div aria-label="How to use these videos" className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           <GuidanceStep number={1} icon={Play} label="Watch" text="Hear the argument and note its sources." />
           <GuidanceStep number={2} icon={Search} label="Think" text="Ask what is supported, missing, or disputed." />
@@ -500,7 +500,7 @@ export default function IssueDetailPage() {
       </section>
 
       <section id="federal-jobs" className="scroll-mt-24">
-        <div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div>
+        <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div><Link className="font-bold text-[#164d78] underline underline-offset-4" to={slug === 'jobs-unemployment' ? '/jobs' : `/jobs?topic=${encodeURIComponent(slug)}`}>Browse and sort all jobs</Link></div>
         {!data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
         {data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
         {data.availability.federalJobs && data.federalJobs.length > 0 && <>
@@ -531,13 +531,13 @@ export default function IssueDetailPage() {
       </section>
 
       <section id="legislation" aria-labelledby="legislation-heading" className="scroll-mt-24">
-        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Landmark className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 3 · Follow the decisions</p><h2 id="legislation-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} legislation</h2><p className="mt-2 text-sm leading-6 text-slate-600">See what each bill addresses, where it stands, and its latest official action before deciding what you think.</p></div></div>
+        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Landmark className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 3 � Follow the decisions</p><h2 id="legislation-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} legislation</h2><p className="mt-2 text-sm leading-6 text-slate-600">See what each bill addresses, where it stands, and its latest official action before deciding what you think.</p></div></div>
         {!data.availability.bills && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Legislation is temporarily unavailable. You can still contact representatives or prepare to vote below.</p>}
         {data.availability.bills && data.bills.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No official bills are connected yet. You can still contact representatives or prepare to vote below.</p>}
         <div className="mt-5 space-y-4">{data.bills.slice(0, showAllBills ? data.bills.length : 3).map((bill) => <article key={bill.bill_id} className="rounded-[1.4rem] border border-white/90 bg-white/82 p-5 shadow-[0_16px_45px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-xl sm:p-6">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} · {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
-          <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4"><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">What this bill would do</p>{bill.summary_text ? <p className="mt-2 line-clamp-4 text-sm leading-6 text-slate-800">{bill.summary_text.replace(/^AI-generated summary \(no CRS summary published yet\):\s*/i, '')}</p> : <p className="mt-2 text-sm leading-6 text-slate-600">A trustworthy plain-language summary is not available yet. Open the bill to review its official text and details.</p>}<p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs' ? 'Official Congressional Research Service summary' : 'No summary added—WeThePeople will not guess'}</p></div>
-          <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><summary className="cursor-pointer text-sm font-black text-[#164d78]">Status and official details</summary>{bill.relevance_note && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Why it appears here</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.relevance_note}</p></div>}{bill.latest_action_text && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Latest official action{bill.latest_action_date ? ` · ${date(bill.latest_action_date)}` : ''}</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.latest_action_text}</p></div>}</details>
+          <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} � {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
+          <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4"><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">What this bill would do</p>{bill.summary_text ? <p className="mt-2 line-clamp-4 text-sm leading-6 text-slate-800">{bill.summary_text.replace(/^AI-generated summary \(no CRS summary published yet\):\s*/i, '')}</p> : <p className="mt-2 text-sm leading-6 text-slate-600">A trustworthy plain-language summary is not available yet. Open the bill to review its official text and details.</p>}<p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs' ? 'Official Congressional Research Service summary' : 'No summary added-WeThePeople will not guess'}</p></div>
+          <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><summary className="cursor-pointer text-sm font-black text-[#164d78]">Status and official details</summary>{bill.relevance_note && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Why it appears here</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.relevance_note}</p></div>}{bill.latest_action_text && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Latest official action{bill.latest_action_date ? ` � ${date(bill.latest_action_date)}` : ''}</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.latest_action_text}</p></div>}</details>
           <BillRepresentativeAction bill={bill} issueSlug={slug} />
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><SourceLink source={bill.source} /><Link className="inline-flex min-h-10 items-center gap-1 rounded-lg bg-[#245b87] px-4 text-sm font-black text-white outline-none hover:bg-[#164d78] focus-visible:ring-4 focus-visible:ring-sky-200" to={`/politics/bill/${bill.bill_id}`}>View bill <FileText className="h-4 w-4" /></Link></div>
         </article>)}</div>
@@ -546,12 +546,14 @@ export default function IssueDetailPage() {
       </section>
 
       <section aria-labelledby="action-heading" className="rounded-[1.75rem] border border-white/90 bg-white/[.62] p-5 shadow-[0_20px_60px_rgba(15,23,42,.07)] ring-1 ring-slate-200/70 backdrop-blur-2xl sm:p-7">
-        <p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 4 · Choose an action</p><h2 id="action-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">Take action on {issueLower}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Choose one specific task. Each option opens the tool you selected and keeps this issue in context.</p>
+        <p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 4 � Choose an action</p><h2 id="action-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">Take action on {issueLower}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">Choose one specific task. Each option opens the tool you selected and keeps this issue in context.</p>
         <div className="mt-5 grid gap-3 md:grid-cols-3"><ActionCard icon={Users} title="Contact your representatives" text={`Find your officials and decide how to contact them about ${issueLower}.`} to={`/politics/find-rep?issue=${encodeURIComponent(slug)}`} accent /><ActionCard icon={Landmark} title="Review the legislation" text="Return to the bills above and choose one to examine in detail." to={`/issues/${slug}#legislation`} /><ActionCard icon={Vote} title="Prepare to vote" text="Check your ballot and polling information before the next election." to={`/act?target_type=issue&target_id=${encodeURIComponent(slug)}#act-option-vote`} /></div>
       </section>
     </div>
     {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}${location.search}${location.hash}`} onClose={closeVideo} onChange={updateVideo} />}
   </main>;
 }
+
+
 
 
