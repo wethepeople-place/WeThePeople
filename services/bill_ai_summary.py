@@ -224,13 +224,13 @@ def generate_and_cache_summary(bill, db_session) -> Optional[str]:
     official_text, official_text_url = _fetch_official_text(bill)
     payload = {
         "model": DEFAULT_MODEL,
-        "temperature": 0.1,
-        "max_tokens": 500,
-        "response_format": {"type": "json_object"},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": _build_user_prompt(bill, official_text)},
         ],
+        "max_completion_tokens": 500,
+        "reasoning": {"effort": "minimal"},
+        "usage": {"include": True},
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -248,8 +248,16 @@ def generate_and_cache_summary(bill, db_session) -> Optional[str]:
         )
         response.raise_for_status()
         data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        points = _parse_model_points(content)
+        choices = data.get("choices") or []
+        message = choices[0].get("message", {}) if choices else {}
+        content = message.get("content")
+        if isinstance(content, list):
+            content = "".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type") == "text"
+            )
+        points = _parse_model_points(content if isinstance(content, str) else "")
     except Exception as exc:
         logger.warning(
             "bill_ai_summary: OpenRouter generation failed for %s: %s",
