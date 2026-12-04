@@ -343,3 +343,15 @@ def test_exact_bill_search_uses_canonical_bill_id_filter(monkeypatch):
 
     assert "hr2347-119" in compiled
     assert "%senate%" not in compiled
+
+
+def test_wrapped_clauses_become_complete_capitalized_bullets():
+    formatted = guide._concise_bullet_answer(
+        "The bill was sent to the House\n"
+        "next steps depend on whether the House accepts the Senate amendment"
+    )
+
+    assert formatted.splitlines() == [
+        "- The bill was sent to the House.",
+        "- Next steps depend on whether the House accepts the Senate amendment.",
+    ]
