@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
 import Breadcrumbs from '../components/Breadcrumbs';
-import { ExternalLink, Heart, Share2 } from 'lucide-react';
+import { ExternalLink, Heart, Share2, Target } from 'lucide-react';
 import CsvExportButton from '../components/CsvExportButton';
 import ReportErrorButton from '../components/ReportErrorButton';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
@@ -951,6 +951,27 @@ export default function PersonProfilePage() {
                 Contribute to Campaign
               </a>
             )}
+            <Link
+              to={`/promises/${encodeURIComponent(person_id || '')}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: '9px',
+                borderRadius: 8,
+                border: '1px solid rgba(242,184,75,0.32)',
+                background: 'rgba(242,184,75,0.1)',
+                color: '#F2B84B',
+                fontFamily: "'Inter', sans-serif",
+                fontSize: 12,
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              <Target size={13} />
+              Promises &amp; Commitments
+            </Link>
             <Link
               to={`/influence/network/person/${person_id}`}
               style={{
