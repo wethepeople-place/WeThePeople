@@ -1,10 +1,12 @@
 const BULLET_PREFIX = /^\s*(?:[-*\u2022\u25CF\u25E6]|\d{1,2}[.)])\s+/;
 const SENTENCE_BOUNDARY = /(?<=[.!?])\s+(?=[A-Z0-9"'\u201C\u2018(])/;
+const SUMMARY_PREFIX = /^AI-generated summary \(no CRS summary published yet\):\s*/i;
 
 function cleanPoint(value: string): string {
   return value
     .replace(/<[^>]*>/g, ' ')
     .replace(BULLET_PREFIX, '')
+    .replace(SUMMARY_PREFIX, '')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -25,8 +27,8 @@ function shortenPoint(value: string, maxCharacters: number): string {
  */
 export function summaryToPoints(
   summary: string | null | undefined,
-  maxPoints = 4,
-  maxCharacters = 190,
+  maxPoints = 5,
+  maxCharacters = 180,
 ): string[] {
   if (!summary?.trim()) return [];
 
@@ -34,6 +36,7 @@ export function summaryToPoints(
     .replace(/\r/g, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n')
+    .replace(SUMMARY_PREFIX, '')
     .trim();
 
   let candidates = normalized
@@ -50,6 +53,15 @@ export function summaryToPoints(
       .filter(Boolean);
   }
 
+  // A few official summaries are one very long sentence containing clauses.
+  // Semicolon splitting keeps the wording intact while avoiding a text wall.
+  if (candidates.length <= 1 && candidates[0]?.length > maxCharacters) {
+    candidates = candidates[0]
+      .split(/;\s+(?=[A-Z0-9])/)
+      .map(cleanPoint)
+      .filter(Boolean);
+  }
+
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const candidate of candidates) {
@@ -62,4 +74,20 @@ export function summaryToPoints(
   }
 
   return unique;
+}
+
+export function billSummaryToPoints(
+  summary: string | null | undefined,
+  title = '',
+  maxPoints = 5,
+  maxCharacters = 180,
+): string[] {
+  let normalized = summary?.replace(/\s+/g, ' ').trim() || '';
+  const normalizedTitle = title.replace(/\s+/g, ' ').trim();
+
+  if (normalizedTitle && normalized.toLowerCase().startsWith(normalizedTitle.toLowerCase())) {
+    normalized = normalized.slice(normalizedTitle.length).trim();
+  }
+
+  return summaryToPoints(normalized, maxPoints, maxCharacters);
 }

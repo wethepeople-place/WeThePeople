@@ -219,6 +219,8 @@ def list_bills(
                 "latest_action_text": b.latest_action_text,
                 "latest_action_date": b.latest_action_date.isoformat() if b.latest_action_date else None,
                 "introduced_date": b.introduced_date.isoformat() if b.introduced_date else None,
+                "summary_text": b.summary_text[:1200] if b.summary_text else None,
+                "subjects_json": list(b.subjects_json or [])[:5],
                 "source_retrieved_at": provenance.get("retrieved_at"),
                 "sponsors": sponsors_by_bill.get(b.bill_id, []),
             })

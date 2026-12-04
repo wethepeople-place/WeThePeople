@@ -5,6 +5,7 @@ import { motion, useInView } from 'framer-motion';
 import { apiClient } from '../api/client';
 import type { RecentAction, Vote as VoteType } from '../api/types';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
+import BillSummaryPoints from '../components/BillSummaryPoints';
 
 // ── Helpers ──
 
@@ -348,7 +349,14 @@ export default function ActivityFeedPage() {
                           >
                             {action.title}
                           </div>
-                          {action.summary && (
+                          {action.summary && (action.bill_type && action.bill_number ? (
+                            <BillSummaryPoints
+                              summary={action.summary}
+                              title={action.bill_title || action.title}
+                              label="What this legislation did"
+                              maxPoints={5}
+                            />
+                          ) : (
                             <div
                               style={{
                                 marginTop: 4,
@@ -364,7 +372,7 @@ export default function ActivityFeedPage() {
                             >
                               {action.summary}
                             </div>
-                          )}
+                          ))}
                         </div>
                         <div style={{ flexShrink: 0, textAlign: 'right' }}>
                           <div

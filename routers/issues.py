@@ -267,6 +267,7 @@ def get_issue_bills(slug: str, db: Session = Depends(get_db)):
             ),
             "relevance_note": row.relevance_note,
             "summary_text": row.bill.summary_text,
+            "subjects_json": list(row.bill.subjects_json or [])[:5],
             "summary_source": "crs" if row.bill.summary_text else "unavailable",
             "source": _source(row.source),
         }
@@ -304,6 +305,7 @@ def get_issue_bills(slug: str, db: Session = Depends(get_db)):
             "latest_action_date": bill.latest_action_date.isoformat() if bill.latest_action_date else None,
             "relevance_note": bill_match_note(slug, bill),
             "summary_text": bill.summary_text,
+            "subjects_json": list(bill.subjects_json or [])[:5],
             "summary_source": "crs" if bill.summary_text else "unavailable",
             "source": {
                 "url": source_url,
