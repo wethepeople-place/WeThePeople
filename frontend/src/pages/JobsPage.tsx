@@ -29,7 +29,7 @@ function salary(job: FederalJob) {
   const range = Number.isFinite(minimum) && Number.isFinite(maximum)
     ? `${money.format(minimum)}-${money.format(maximum)}`
     : money.format(Number.isFinite(minimum) ? minimum : maximum);
-  return job.salary_frequency ? `${range} � ${job.salary_frequency}` : range;
+  return job.salary_frequency ? `${range} · ${job.salary_frequency}` : range;
 }
 
 function JobCard({ job, topicLabel }: { job: FederalJob; topicLabel: string }) {
@@ -144,4 +144,3 @@ export default function JobsPage() {
     </div>
   </main>;
 }
-
