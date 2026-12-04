@@ -63,4 +63,3 @@ it('loads topic-specific jobs when the topic filter changes', async () => {
   fireEvent.change(screen.getByRole('combobox', { name: 'Filter jobs by topic' }), { target: { value: 'immigration' } });
   await waitFor(() => expect(fetchFederalJobsDirectory).toHaveBeenLastCalledWith('immigration'));
 });
-
