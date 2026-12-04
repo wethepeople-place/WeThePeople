@@ -222,7 +222,7 @@ export function reviseSolution(solutionId: number, data: { title: string; summar
 export interface PublicDiscussionDetail {
   id: number; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string;
   reply_count: number; reply_total: number;
-  replies: Array<{ id: number; parent_reply_id: number | null; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string; image?: DiscussionImage | null }>;
+  replies: Array<{ id: number; parent_reply_id: number | null; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string; image?: { url: string; alt_text: string | null; width: number; height: number } | null }>;
   attachments: Array<{
     type: 'video' | 'issue' | 'bill' | 'politician' | 'solution' | 'source';
     reference_id: string;
