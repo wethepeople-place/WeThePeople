@@ -577,6 +577,8 @@ class VideoItem(BaseModel):
     liked: bool = False
     saved: bool = False
     viewer_is_author: bool = False
+    summary_points: List[str] = Field(default_factory=list)
+    summary_status: Literal["pending", "processing", "ready", "unavailable"] = "unavailable"
 
 class VideoInteractionState(BaseModel):
     video_id: str
