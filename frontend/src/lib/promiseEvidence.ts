@@ -57,6 +57,18 @@ const CATEGORY_PHRASES: Record<string, PhraseSet[]> = {
   ],
 };
 
+// Manually reviewed starting records for the first published candidate.
+// These improve ordering only; they do not decide whether a promise was kept.
+const CURATED_BILL_IDS: Record<string, string[]> = {
+  'chris_van_hollen:healthcare': [
+    's2057-119', 's2556-119', 's2756-119', 's4886-119',
+    'sjres84-119', 'sjres141-119', 'sjres197-119', 'sjres198-119',
+  ],
+  'chris_van_hollen:agriculture': [
+    's971-119', 's1408-119', 's2500-119', 's3939-119', 's5273-119', 'hr2347-119',
+  ],
+};
+
 const STOP_WORDS = new Set([
   'about', 'affordable', 'and', 'care', 'commitment', 'costs', 'expand', 'for', 'improve',
   'infrastructure', 'lower', 'maryland', 'policy', 'research', 'support', 'the', 'to', 'with',
@@ -99,7 +111,9 @@ export function matchPromiseEvidence(
   votes: PersonVoteEntry[],
 ): PromiseEvidenceMatch {
   const sets = phraseSetsFor(promise);
-  const explicitlyLinked = new Set(promise.linked_bill_ids.map((id) => id.toLowerCase()));
+  const category = normalized(promise.category).replace(/ /g, '_');
+  const curated = CURATED_BILL_IDS[`${promise.person_id}:${category}`] || [];
+  const explicitlyLinked = new Set([...promise.linked_bill_ids, ...curated].map((id) => id.toLowerCase()));
 
   const bills = activity.flatMap<PromiseBillEvidence>((entry) => {
     const titleMatches = matchedSets(entry.title, sets);
