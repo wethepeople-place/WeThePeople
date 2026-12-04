@@ -34,7 +34,7 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   return res.json();
 }
 
-// �� Promises ��
+// Promises
 
 export interface PromiseItem {
   id: number;
@@ -133,7 +133,7 @@ export function createPromise(data: {
   return apiFetch<PromiseItem>('/civic/promises', { method: 'POST', body: data });
 }
 
-// �� Proposals ��
+// Proposals
 
 export interface ProposalItem {
   id: number;
@@ -158,13 +158,13 @@ export function createProposal(data: { title: string; body: string; category?: s
   return apiFetch<{ id: number }>('/civic/proposals', { method: 'POST', body: data });
 }
 
-// �� Voting ��
+// Voting
 
 export function castVote(targetType: string, targetId: number, value: 1 | -1) {
   return apiFetch<{ action: string; value?: number }>('/civic/vote', { method: 'POST', body: { target_type: targetType, target_id: targetId, value } });
 }
 
-// �� Civic forecasts (non-monetary) ��
+// ?? Civic forecasts (non-monetary) ??
 
 export interface ForecastMarket {
   id: number;
@@ -180,6 +180,9 @@ export interface ForecastMarket {
   response_count: number | null;
   privacy_threshold: number;
   current_user_choice: string | null;
+  context_title?: string | null;
+  context_bullets?: string[];
+  context_source?: string | null;
   resolved_option: string | null;
   resolution_source_url: string | null;
   resolution_reason: string | null;
@@ -198,6 +201,7 @@ export interface ExternalForecastMarket {
   volume: number; liquidity: number; closes_at: string; source_url: string;
   observed_at: string; quality_score: number; matched_market_id: number | null; label: string;
   response_count: number | null; privacy_threshold: number; current_user_choice: string | null; rules: string;
+  context_title?: string | null; context_bullets?: string[]; context_source?: string | null;
 }
 
 export function fetchExternalForecasts(limit = 50) {
@@ -602,7 +606,7 @@ export function reportDiscussionPost(postId: number, reason: string, details?: s
   return apiFetch<{ status: 'received' }>('/discussions/reports', { method: 'POST', body: { target_type: 'post', target_id: postId, reason, ...(details ? { details } : {}) } });
 }
 
-// �� Badges ��
+// Badges
 
 export interface BadgeItem {
   slug: string;
@@ -631,7 +635,7 @@ export function fetchMyBadges() {
   return apiFetch<{ total: number; items: UserBadgeItem[] }>('/civic/badges/mine');
 }
 
-// �� Verification ��
+// Verification
 
 export function fetchVerificationStatus() {
   return apiFetch<{ level: number; level_label: string; verified_zip: string | null; verified_state: string | null }>('/civic/verification');
@@ -640,6 +644,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 

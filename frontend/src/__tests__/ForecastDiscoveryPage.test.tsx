@@ -6,54 +6,78 @@ import ForecastDiscoveryPage from '../pages/ForecastDiscoveryPage';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('uses a single-column forecast list with accessible green Yes and red No choices', async () => {
-  const community = { privacy_threshold: 5, items: [{
-    id: 1, market_type: 'bill', subject_id: 'hr2725-119', question: 'Will H.R. 2725 become law?',
-    bill_title: 'Civic Testing Act',
-    bill_summary: 'This bill creates a civic testing program. It establishes public reporting. It funds implementation. This fourth sentence should not appear.',
-    options: [{ key: 'yes', label: 'Yes', responses: null, share: null }, { key: 'no', label: 'No', responses: null, share: null }],
-    status: 'open', closes_at: '2027-01-03T00:00:00Z', source_url: 'https://www.congress.gov/bill/119th-congress/house-bill/2725',
-    response_count: null, privacy_threshold: 5, current_user_choice: null, resolved_option: null, resolution_source_url: null, resolution_reason: null, resolved_at: null, rules: 'No money.',
-  }] };
-  const external = { provider: 'polymarket', total: 1, items: [{
-    id: 2, provider_market_id: 'pm-2', question: 'Will Candidate A win?',
-    outcomes: [{ key: 'yes', label: 'Yes', probability: 61, responses: null, share: null }, { key: 'no', label: 'No', probability: 39, responses: null, share: null }],
-    volume: 5000, liquidity: 2000, closes_at: '2027-01-03T00:00:00Z',
-    source_url: 'https://polymarket.com/event/candidate-a', observed_at: '2026-08-30T11:00:00Z',
-    quality_score: 100, matched_market_id: null, label: 'Polymarket market-implied probability',
-    response_count: null, privacy_threshold: 5, current_user_choice: null, rules: 'No money.',
-  }] };
-  const savedExternal = { ...external.items[0], current_user_choice: 'yes' };
-  const fetchMock = vi.fn((url: string, init?: RequestInit) => Promise.resolve({
-    ok: true,
-    json: async () => url.includes('/forecasts/external/2') && init?.method === 'PUT'
-      ? savedExternal
-      : url.includes('/forecasts/external') ? external : community,
-  }));
-  vi.stubGlobal('fetch', fetchMock);
+const communityMarket = {
+  id: 1, market_type: 'bill', subject_id: 'hr2725-119', question: 'Will H.R. 2725 become law?',
+  options: [{ key: 'yes', label: 'Yes', responses: null, share: null }, { key: 'no', label: 'No', responses: null, share: null }],
+  status: 'open', closes_at: '2027-01-03T00:00:00Z', source_url: 'https://www.congress.gov/bill/119th-congress/house-bill/2725',
+  response_count: null, privacy_threshold: 5, current_user_choice: null, resolved_option: null, resolution_source_url: null, resolution_reason: null, resolved_at: null, rules: 'No money.',
+  context_title: 'Affordable Housing Credit Improvement Act',
+  context_bullets: ['Expands the number of affordable rental homes supported by the federal housing tax credit.', 'Changes financing rules intended to make affordable housing projects easier to build.'],
+  context_source: 'Congress.gov / CRS',
+};
 
+const relatedExternal = {
+  id: 2, provider_market_id: 'pm-2', question: 'Will H.R. 2725 become law?',
+  outcomes: [{ key: 'yes', label: 'Yes', probability: 61, responses: null, share: null }, { key: 'no', label: 'No', probability: 39, responses: null, share: null }],
+  volume: 5000, liquidity: 2000, closes_at: '2027-01-03T00:00:00Z',
+  source_url: 'https://polymarket.com/event/hr-2725', observed_at: '2026-12-04T06:51:00Z',
+  quality_score: 100, matched_market_id: 1, label: 'Polymarket market-implied probability',
+  response_count: null, privacy_threshold: 5, current_user_choice: null, rules: 'No money.',
+};
+
+function forecastFetch() {
+  return vi.fn((urlValue: string, init?: RequestInit) => {
+    const url = String(urlValue);
+    if (url.includes('/forecasts/bills/hr2725-119') && init?.method === 'PUT') {
+      return Promise.resolve({ ok: true, json: async () => ({ ...communityMarket, current_user_choice: 'yes' }) });
+    }
+    if (url.includes('/forecasts/external/2') && init?.method === 'PUT') {
+      return Promise.resolve({ ok: true, json: async () => ({ ...relatedExternal, current_user_choice: 'yes' }) });
+    }
+    if (url.includes('/forecasts/external')) {
+      return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 1, items: [relatedExternal] }) });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({ privacy_threshold: 5, items: [communityMarket] }) });
+  });
+}
+
+it('lets a person forecast first and then reveals community and related Polymarket context', async () => {
+  const fetchMock = forecastFetch();
+  vi.stubGlobal('fetch', fetchMock);
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
-  expect(screen.getByText('What this bill does')).toBeTruthy();
-  expect(screen.getByText(/This bill creates a civic testing program.*It funds implementation/)).toBeTruthy();
-  expect(screen.queryByText(/This fourth sentence/)).toBeNull();
-  expect(screen.getByText('Private until 5 responses')).toBeTruthy();
-  expect(screen.queryByText(/1 response/)).toBeNull();
-  expect(screen.getByRole('region', { name: 'Open forecasts' }).className).toContain('grid-cols-1');
-  expect(screen.getByRole('button', { name: 'Predict Yes' }).className).toContain('bg-[#0F291E]');
-  expect(screen.getByRole('button', { name: 'Predict No' }).className).toContain('bg-[#2B1418]');
-  expect(screen.getByRole('link', { name: 'Open tracked bill' }).getAttribute('href')).toBe('/politics/bill/hr2725-119');
-  expect(await screen.findByRole('heading', { name: 'Will Candidate A win?' })).toBeTruthy();
-  const externalYes = screen.getByRole('button', { name: 'Predict Yes: Will Candidate A win?' });
-  expect(externalYes.className).toContain('bg-[#0F291E]');
-  expect(screen.getByRole('button', { name: 'Predict No: Will Candidate A win?' }).className).toContain('bg-[#2B1418]');
-  fireEvent.click(externalYes);
-  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/forecasts/external/2'), expect.objectContaining({ method: 'PUT' })));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Predict Yes: Will Candidate A win?' }).getAttribute('aria-pressed')).toBe('true'));
-  expect(screen.getByText(/Your private choice is saved/)).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Open forecasts' }).className).not.toContain('grid-cols-2');
+  expect(screen.queryByText(/61%/)).toBeNull();
+  expect(screen.getByRole('region', { name: 'Expert quick read' })).toBeTruthy();
+  expect(screen.getByText(/Expands the number of affordable rental homes/)).toBeTruthy();
+  expect(screen.getByText('Related Polymarket odds are ready after your forecast.')).toBeTruthy();
 
-  fireEvent.click(screen.getByRole('button', { name: 'Elections' }));
-  await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringContaining('/forecasts?market_type=election'), expect.anything()));
+  fireEvent.click(screen.getByRole('button', { name: 'Predict Yes' }));
+  expect(await screen.findByText('You forecast Yes')).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Forecast comparison' })).toBeTruthy();
+  expect(screen.getByText(/61%/)).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/forecasts/bills/hr2725-119'), expect.objectContaining({ method: 'PUT' }));
 });
+
+it('offers a dedicated Polymarket forecast feed and reveals odds only after the user chooses', async () => {
+  vi.stubGlobal('fetch', forecastFetch());
+  render(<MemoryRouter initialEntries={['/forecasts?source=polymarket']}><ForecastDiscoveryPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Forecast first. Then reveal the odds.' })).toBeTruthy();
+  expect(screen.queryByText(/61%/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Predict Yes: Will H.R. 2725 become law?' }));
+  expect(await screen.findByRole('region', { name: 'Polymarket comparison' })).toBeTruthy();
+  expect(screen.getByText(/61%/)).toBeTruthy();
+});
+
+it('does not pretend unrelated forecasts match a representative URL', async () => {
+  vi.stubGlobal('fetch', forecastFetch());
+  render(<MemoryRouter initialEntries={['/forecasts?person_id=chris_van_hollen']}><ForecastDiscoveryPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Forecasts involving Chris Van Hollen' })).toBeTruthy();
+  await waitFor(() => expect(screen.getByText(/No open forecast currently names Chris Van Hollen/)).toBeTruthy());
+  expect(screen.getByRole('button', { name: 'View all open forecasts' })).toBeTruthy();
+});
+
 
