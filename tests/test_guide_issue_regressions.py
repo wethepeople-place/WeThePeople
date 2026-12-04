@@ -239,3 +239,60 @@ def test_drug_price_search_ranks_specific_bills_above_broad_health_bills(monkeyp
         "s5000-119",
         "hr10924-119",
     ]
+
+
+def test_specific_bill_evidence_adds_the_exact_internal_bill_link():
+    payload = {
+        "answer": "The Senate amended the bill.",
+        "action": None,
+        "links": [],
+        "suggestions": [],
+        "sources": [],
+    }
+
+    result = guide._enrich_related_links(
+        payload,
+        "What happens next for H.R. 2347?",
+        [{
+            "name": "Example member",
+            "votes": [{"bill_id": "hr2347-119"}],
+        }],
+    )
+
+    assert result["links"][0] == {
+        "path": "/politics/bill/hr2347-119",
+        "label": "View H.R. 2347",
+    }
+    assert any(
+        link["path"] == "/politics/legislation"
+        for link in result["links"]
+    )
+
+
+def test_exact_bill_path_is_allowed_for_navigation():
+    assert guide._normalise_action({
+        "type": "navigate",
+        "path": "/politics/bill/hr2347-119",
+        "label": "View H.R. 2347",
+    }) == {
+        "type": "navigate",
+        "path": "/politics/bill/hr2347-119",
+        "label": "View H.R. 2347",
+    }
+
+
+def test_long_prose_is_rendered_as_short_bullet_points():
+    answer = (
+        "The Senate passed the bill with an amendment, so the House must "
+        "consider the changed text before it can go to the President. "
+        "Only identical text passed by both chambers can become law after "
+        "the President signs it or Congress overrides a veto."
+    )
+
+    formatted = guide._concise_bullet_answer(answer)
+    lines = formatted.splitlines()
+
+    assert len(lines) >= 2
+    assert all(line.startswith("- ") for line in lines)
+    assert all(len(line[2:].split()) <= 22 for line in lines)
+    assert "dense" not in formatted
