@@ -729,7 +729,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         if bucket is not None:
             bucket.append(a)
 
-    # ── 6. Batch: latest recorded votes (up to 5 per member) ──
+    # ── 6. Batch: latest recorded votes (up to 12 per member) ──
     # Use bioguide_id for filtering — it's the canonical Congress.gov identifier
     # and more reliably populated than person_id on MemberVote rows.
     bioguide_to_pid = {m.bioguide_id: m.person_id for m in members if m.bioguide_id}
@@ -759,7 +759,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     for vote, position, bid, bill_title in vote_rows:
         pid = bioguide_to_pid.get(bid)
         bucket = votes_by_pid.get(pid) if pid else None
-        if bucket is not None and len(bucket) < 5:
+        if bucket is not None and len(bucket) < 12:
             bucket.append({
                 "question": vote.question,
                 "bill_title": bill_title,
