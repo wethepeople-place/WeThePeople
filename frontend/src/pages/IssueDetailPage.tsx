@@ -103,16 +103,86 @@ function JobFact({ label, value, important = false }: { label: string; value: st
   </div>;
 }
 
-function JobTextSection({ title, text }: { title: string; text?: string }) {
-  if (!text) return null;
-  return <section className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
-    <h4 className="text-sm font-black text-slate-950">{title}</h4>
-    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{text}</p>
+function shortJobSentence(value: string) {
+  const clean = value
+    .replace(/^[\s•*-]+/, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  const words = clean.split(' ');
+  if (words.length > 24) return `${words.slice(0, 24).join(' ')}…`;
+  return /[.!?]$/.test(clean) ? clean : `${clean}.`;
+}
+
+function jobSentences(value?: string) {
+  if (!value) return [];
+  return value
+    .replace(/\r/g, '\n')
+    .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9])/)
+    .map(shortJobSentence)
+    .filter((sentence) => sentence.length >= 18)
+    .filter((sentence) => !/^(the responsibilities described|the qualifications for this position must be met|please read the following)/i.test(sentence));
+}
+
+function jobHighlights(job: FederalJob) {
+  const candidates = [
+    ...jobSentences(job.job_summary).slice(0, 1),
+    ...jobSentences(job.major_duties).slice(0, 3),
+    ...(job.key_requirements || []).flatMap((item) => jobSentences(item)).slice(0, 2),
+    ...jobSentences(job.qualifications).slice(0, 2),
+    ...jobSentences(job.requirements).slice(0, 2),
+  ];
+  const seen = new Set<string>();
+  return candidates.filter((sentence) => {
+    const key = sentence.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
+}
+
+function JobTextSection({
+  title,
+  text,
+  expanded,
+  onToggle,
+}: {
+  title: string;
+  text: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  return <section className="border-t border-slate-200 first:border-t-0">
+    <button
+      type="button"
+      aria-expanded={expanded}
+      className="flex min-h-12 w-full items-center justify-between gap-3 py-3 text-left text-sm font-black text-[#164d78] outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-sky-200"
+      onClick={onToggle}
+    >
+      <span>{title}</span>
+      {expanded ? <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />}
+    </button>
+    {expanded && <p className="pb-4 whitespace-pre-line text-sm leading-6 text-slate-700">{text}</p>}
   </section>;
 }
 
-function FederalJobCard({ job }: { job: FederalJob }) {
+function FederalJobCard({
+  job,
+  expanded,
+  onToggle,
+}: {
+  job: FederalJob;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  useEffect(() => {
+    if (!expanded) setOpenSection(null);
+  }, [expanded]);
+
   const fullSections = [
+    ['Locations', job.locations?.length > 1 ? job.locations.join('\n') : ''],
+    ['Key requirements', job.key_requirements?.join('\n')],
     ['Job summary', job.job_summary],
     ['Major duties', job.major_duties],
     ['Qualifications and experience', job.qualifications],
@@ -124,8 +194,9 @@ function FederalJobCard({ job }: { job: FederalJob }) {
     ['How to apply', job.how_to_apply],
     ['What happens next', job.what_to_expect_next],
     ['Other information', job.other_information],
-  ] as const;
-  const hasFullText = fullSections.some(([, text]) => Boolean(text)) || Boolean(job.key_requirements?.length);
+  ]
+    .filter((section): section is [string, string] => Boolean(section[1]));
+  const highlights = jobHighlights(job);
   const extraFacts = [
     job.remote ? 'Remote position' : '',
     job.telework_eligible === true ? 'Telework eligible' : job.telework_eligible === false ? 'Not telework eligible' : '',
@@ -153,24 +224,47 @@ function FederalJobCard({ job }: { job: FederalJob }) {
 
     {extraFacts.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{extraFacts.map((fact) => <span key={fact} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">{fact}</span>)}</div>}
 
-    <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 open:bg-white">
-      <summary className="cursor-pointer list-none px-4 py-3.5 text-sm font-black text-[#164d78] outline-none marker:content-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-sky-200">View full job details</summary>
-      <div className="space-y-4 border-t border-slate-200 px-4 py-4">
-        <div className="grid gap-2 text-sm sm:grid-cols-2">
-          {job.announcement_number && <p><span className="font-black text-slate-950">Announcement:</span> <span className="text-slate-700">{job.announcement_number}</span></p>}
-          {job.job_series?.length > 0 && <p><span className="font-black text-slate-950">Job series:</span> <span className="text-slate-700">{job.job_series.join(', ')}</span></p>}
-          {job.service_type && <p><span className="font-black text-slate-950">Federal service:</span> <span className="text-slate-700">{job.service_type}</span></p>}
-          {job.position_status && <p><span className="font-black text-slate-950">Hiring status:</span> <span className="text-slate-700">{job.position_status}</span></p>}
-          {job.supervisory !== null && job.supervisory !== undefined && <p><span className="font-black text-slate-950">Supervisory:</span> <span className="text-slate-700">{job.supervisory ? 'Yes' : 'No'}</span></p>}
-          {job.drug_test_required !== null && job.drug_test_required !== undefined && <p><span className="font-black text-slate-950">Drug test:</span> <span className="text-slate-700">{job.drug_test_required ? 'Required' : 'Not required'}</span></p>}
-          {job.relocation_reimbursed !== null && job.relocation_reimbursed !== undefined && <p><span className="font-black text-slate-950">Relocation expenses:</span> <span className="text-slate-700">{job.relocation_reimbursed ? 'May be reimbursed' : 'Not reimbursed'}</span></p>}
-        </div>
-        {job.locations?.length > 1 && <JobTextSection title="Locations" text={job.locations.join('\n')} />}
-        {job.key_requirements?.length > 0 && <JobTextSection title="Key requirements" text={job.key_requirements.join('\n')} />}
-        {hasFullText ? fullSections.map(([title, text]) => <JobTextSection key={title} title={title} text={text} />) : <p className="text-sm leading-6 text-slate-600">Additional official details are available on USAJOBS.</p>}
-        {job.benefits_url && <a className="inline-flex min-h-10 items-center text-sm font-bold text-[#164d78] underline" href={job.benefits_url} target="_blank" rel="noreferrer">Official federal benefits information <ExternalLink className="ml-1 h-4 w-4" /></a>}
+    <button
+      type="button"
+      aria-expanded={expanded}
+      className="mt-4 flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-left text-sm font-black text-[#164d78] outline-none hover:bg-slate-100 focus-visible:ring-4 focus-visible:ring-sky-200"
+      onClick={onToggle}
+    >
+      <span>{expanded ? 'Hide job details' : 'View full job details'}</span>
+      {expanded ? <ChevronUp className="h-5 w-5 shrink-0" aria-hidden="true" /> : <ChevronDown className="h-5 w-5 shrink-0" aria-hidden="true" />}
+    </button>
+
+    {expanded && <div className="mt-2 rounded-xl border border-slate-200 bg-white px-4 py-4">
+      {highlights.length > 0 && <section className="rounded-xl border border-sky-100 bg-sky-50 p-4">
+        <h4 className="text-sm font-black text-slate-950">Quick plain-language highlights</h4>
+        <ul className="mt-2 space-y-2 pl-5 text-sm leading-5 text-slate-700">
+          {highlights.map((highlight) => <li key={highlight} className="list-disc">{highlight}</li>)}
+        </ul>
+        <p className="mt-3 text-xs font-semibold text-slate-500">Condensed from the official announcement. Open a section below for the complete wording.</p>
+      </section>}
+
+      <div className="mt-4 grid gap-2 text-sm sm:grid-cols-2">
+        {job.announcement_number && <p><span className="font-black text-slate-950">Announcement:</span> <span className="text-slate-700">{job.announcement_number}</span></p>}
+        {job.job_series?.length > 0 && <p><span className="font-black text-slate-950">Job series:</span> <span className="text-slate-700">{job.job_series.join(', ')}</span></p>}
+        {job.service_type && <p><span className="font-black text-slate-950">Federal service:</span> <span className="text-slate-700">{job.service_type}</span></p>}
+        {job.position_status && <p><span className="font-black text-slate-950">Hiring status:</span> <span className="text-slate-700">{job.position_status}</span></p>}
+        {job.supervisory !== null && job.supervisory !== undefined && <p><span className="font-black text-slate-950">Supervisory:</span> <span className="text-slate-700">{job.supervisory ? 'Yes' : 'No'}</span></p>}
+        {job.drug_test_required !== null && job.drug_test_required !== undefined && <p><span className="font-black text-slate-950">Drug test:</span> <span className="text-slate-700">{job.drug_test_required ? 'Required' : 'Not required'}</span></p>}
+        {job.relocation_reimbursed !== null && job.relocation_reimbursed !== undefined && <p><span className="font-black text-slate-950">Relocation expenses:</span> <span className="text-slate-700">{job.relocation_reimbursed ? 'May be reimbursed' : 'Not reimbursed'}</span></p>}
       </div>
-    </details>
+
+      <div className="mt-4 border-y border-slate-200" aria-label="Official job detail sections">
+        {fullSections.length > 0 ? fullSections.map(([title, text]) => <JobTextSection
+          key={title}
+          title={title}
+          text={text}
+          expanded={openSection === title}
+          onToggle={() => setOpenSection((current) => current === title ? null : title)}
+        />) : <p className="py-4 text-sm leading-6 text-slate-600">Additional official details are available on USAJOBS.</p>}
+      </div>
+
+      {job.benefits_url && <a className="mt-4 inline-flex min-h-10 items-center text-sm font-bold text-[#164d78] underline" href={job.benefits_url} target="_blank" rel="noreferrer">Official federal benefits information <ExternalLink className="ml-1 h-4 w-4" /></a>}
+    </div>}
 
     <div className="mt-4 flex flex-wrap gap-3">
       <a className="inline-flex min-h-11 items-center rounded-lg bg-[#245b87] px-4 text-sm font-black text-white hover:bg-[#164d78]" href={job.url} target="_blank" rel="noreferrer">View official listing <ExternalLink className="ml-1 h-4 w-4" /></a>
@@ -282,6 +376,8 @@ export default function IssueDetailPage() {
   const [data, setData] = useState<State | null>(null);
   const [showAllVideos, setShowAllVideos] = useState(false);
   const [showAllBills, setShowAllBills] = useState(false);
+  const [visibleJobCount, setVisibleJobCount] = useState(3);
+  const [openJobKey, setOpenJobKey] = useState<string | null>(null);
   const [error, setError] = useState('');
   const videoTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVideoFocusRef = useRef(false);
@@ -293,6 +389,8 @@ export default function IssueDetailPage() {
     setError('');
     setShowAllVideos(false);
     setShowAllBills(false);
+    setVisibleJobCount(3);
+    setOpenJobKey(null);
     fetchIssueDetail(slug).then((result) => active && setData(result)).catch((reason) => active && setError(reason.message));
     return () => { active = false; };
   }, [slug]);
@@ -370,9 +468,28 @@ export default function IssueDetailPage() {
         {!data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
         {data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
         {data.availability.federalJobs && data.federalJobs.length > 0 && <>
-          <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment' ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${data.federalJobs.length} official listings.` : `Showing ${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency.`}</p>
+          <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment'
+            ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} of ${data.federalJobs.length} loaded official listings.`
+            : `${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} at a time.`}</p>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700"><span className="font-bold text-slate-950">How to read these listings:</span> These roles show how federal agencies turn {issueLower} policy into day-to-day public service. Depending on the agency, the work may include research, program administration, inspections, compliance, grants, or direct services. A match means the job title or hiring agency is relevant; it does not mean every duty is solely about this topic. Review the official qualifications, location, pay, security requirements, and closing date on USAJOBS before applying.</p>
-          <div className="mt-5 space-y-4" aria-label="Open federal job listings">{data.federalJobs.map((job) => <FederalJobCard key={`${job.url}-${job.position_title}`} job={job} />)}</div>
+          <div className="mt-5 space-y-4" aria-label="Open federal job listings">{data.federalJobs.slice(0, visibleJobCount).map((job, index) => {
+            const jobKey = `${job.url || job.position_title}-${index}`;
+            return <FederalJobCard
+              key={jobKey}
+              job={job}
+              expanded={openJobKey === jobKey}
+              onToggle={() => setOpenJobKey((current) => current === jobKey ? null : jobKey)}
+            />;
+          })}</div>
+          {visibleJobCount < data.federalJobs.length && <button
+            type="button"
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 font-bold text-[#164d78] outline-none hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-sky-200"
+            onClick={() => setVisibleJobCount((current) => Math.min(current + 3, data.federalJobs.length))}
+          >
+            <ChevronDown className="h-5 w-5" aria-hidden="true" />
+            Show {Math.min(3, data.federalJobs.length - visibleJobCount)} more {data.federalJobs.length - visibleJobCount === 1 ? 'job' : 'jobs'}
+            <span className="text-sm font-semibold text-slate-500">({data.federalJobs.length - visibleJobCount} remaining)</span>
+          </button>}
           {data.federalJobsSource && <div className="mt-3"><SourceLink source={data.federalJobsSource} /></div>}
         </>}
       </section>
