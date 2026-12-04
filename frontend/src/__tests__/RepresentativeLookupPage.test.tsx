@@ -100,6 +100,8 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getAllByRole('article', { name: /Candidate \d of 2:/ })).toHaveLength(2);
     expect(screen.getByText('Candidate 01 of 02')).toBeTruthy();
     expect(screen.getByText('Candidate 02 of 02')).toBeTruthy();
+    expect(screen.getAllByText('U.S. Senate · MD')).toHaveLength(2);
+    expect(screen.getAllByText('Active member')).toHaveLength(2);
     expect(screen.getAllByRole('link', { name: 'Full public record' })[0].getAttribute('target')).toBe('_blank');
     expect(screen.getAllByRole('link', { name: /What happens next/ })[0].getAttribute('target')).toBe('_blank');
     expect(screen.getByRole('link', { name: 'Open Bets' }).getAttribute('target')).toBe('_blank');
@@ -108,8 +110,10 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
     expect(screen.getByText('House address needed')).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
-    expect(screen.getByText('What was decided: On Passage.')).toBeTruthy();
-    expect(screen.getByText(/Why it matters: Angela D\. Alsobrooks supported/)).toBeTruthy();
+    expect(screen.getByText('This passage vote decided whether the chamber would approve the measure.')).toBeTruthy();
+    expect(screen.getByText(/Angela D\. Alsobrooks voted Yea, supporting/)).toBeTruthy();
+    expect(screen.getByText('Congress.gov source')).toBeTruthy();
+    expect(screen.getAllByText('Connected records')).toHaveLength(2);
     await waitFor(() => expect(screen.getByText('A sourced test bill')).toBeTruthy());
     expect(screen.getByText('Who will win?')).toBeTruthy();
     expect(screen.getByText(/No sourced forecast is published for Chris Van Hollen/)).toBeTruthy();
