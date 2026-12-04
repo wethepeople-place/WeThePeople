@@ -159,7 +159,7 @@ def summarize_pending_videos(limit: int = 50) -> int:
                     DiscussionPost.moderation_status == "published",
                     DiscussionVideoSummary.post_id.is_(None),
                 )
-                .order_by(DiscussionVideoLink.id.asc())
+                .order_by(DiscussionVideoLink.id.desc())
                 .limit(limit)
                 .all()
             )
@@ -178,7 +178,7 @@ def summarize_pending_videos(limit: int = 50) -> int:
                     DiscussionVideoSummary.status == "pending",
                     DiscussionPost.moderation_status == "published",
                 )
-                .order_by(DiscussionVideoSummary.post_id.asc())
+                .order_by(DiscussionVideoSummary.post_id.desc())
                 .limit(limit)
                 .all()
             )
