@@ -166,19 +166,29 @@ def get_person_votes(
         if bill_keys:
             bills = db.query(Bill).filter(Bill.bill_id.in_(bill_keys)).all()
             for b in bills:
-                bill_info[b.bill_id] = {"title": b.title, "summary": b.summary_text}
+                bill_info[b.bill_id] = {
+                    "title": b.title,
+                    "summary": b.summary_text,
+                    "subjects": (
+                        [str(subject) for subject in b.subjects_json[:4] if subject]
+                        if isinstance(b.subjects_json, list)
+                        else []
+                    ),
+                }
 
         votes_out = []
         for mv, v in rows:
             bill_id = None
             bill_title = None
             bill_summary = None
+            bill_subjects = []
             if v.related_bill_congress and v.related_bill_type and v.related_bill_number:
                 bill_id = f"{v.related_bill_type.lower()}{v.related_bill_number}-{v.related_bill_congress}"
                 info = bill_info.get(bill_id)
                 if info:
                     bill_title = info["title"]
                     bill_summary = info["summary"]
+                    bill_subjects = info["subjects"]
             votes_out.append({
                 "vote_id": v.id,
                 "congress": v.congress,
@@ -193,6 +203,7 @@ def get_person_votes(
                 "related_bill_number": v.related_bill_number,
                 "bill_title": bill_title,
                 "bill_summary": bill_summary,
+                "bill_subjects": bill_subjects,
                 "ai_summary": v.ai_summary,
             })
 

@@ -21,6 +21,7 @@ const TrendChart = React.lazy(() => import('../components/TrendChart'));
 import WatchlistButton from '../components/WatchlistButton';
 import ShareButton from '../components/ShareButton';
 import type { TradeMarker } from '../api/influence';
+import { summaryToPoints } from '../utils/summaryPoints';
 import type {
   Person,
   PersonProfile,
@@ -1185,6 +1186,59 @@ function LoadMoreButton({ loading, onClick }: { loading: boolean; onClick: () =>
 //  LEGISLATION TAB
 // ══════════════════════════════════════════════
 
+function SummaryPoints({
+  summary,
+  label,
+}: {
+  summary: string | null | undefined;
+  label: string;
+}) {
+  const points = summaryToPoints(summary);
+  if (points.length === 0) return null;
+
+  return (
+    <div
+      style={{
+        margin: '10px 0 9px',
+        padding: '9px 11px',
+        borderLeft: '2px solid var(--color-accent)',
+        borderRadius: '0 7px 7px 0',
+        background: 'rgba(197, 160, 40, 0.06)',
+      }}
+    >
+      <div
+        style={{
+          fontFamily: "'Inter', sans-serif",
+          fontSize: 10,
+          fontWeight: 700,
+          color: 'var(--color-accent-text)',
+          letterSpacing: '0.06em',
+          textTransform: 'uppercase',
+          marginBottom: 5,
+        }}
+      >
+        {label}
+      </div>
+      <ul style={{ margin: 0, paddingLeft: 17, display: 'grid', gap: 3 }}>
+        {points.map((point, index) => (
+          <li
+            key={`${index}-${point}`}
+            style={{
+              fontFamily: "'Inter', sans-serif",
+              fontSize: 12,
+              lineHeight: 1.45,
+              color: 'var(--color-text-2)',
+              paddingLeft: 2,
+            }}
+          >
+            {point}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function LegislationTab({
   loading,
   activity,
@@ -1250,6 +1304,9 @@ function LegislationTab({
 
 function BillCard({ entry }: { entry: PersonActivityEntry }) {
   const st = statusTokenFor(entry.status);
+  const subjectSummary = entry.subjects?.join('\n');
+  const contextSummary = entry.summary || subjectSummary;
+  const contextLabel = entry.summary ? 'What this bill does' : 'Main subjects';
 
   return (
     <Link to={`/politics/bill/${entry.bill_id}`} style={{ textDecoration: 'none' }}>
@@ -1333,6 +1390,8 @@ function BillCard({ entry }: { entry: PersonActivityEntry }) {
         >
           {entry.title}
         </div>
+
+        <SummaryPoints summary={contextSummary} label={contextLabel} />
 
         {/* Meta */}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1511,6 +1570,26 @@ function resultTokenFor(result: string): { token: string; hex: string } {
   return { token: 'var(--color-text-3)', hex: '#B4ADA0' };
 }
 
+function voteFallbackSummary(vote: PersonVoteEntry): string | null {
+  const question = (vote.question || '').toLowerCase();
+  if (question.includes('cloture') && question.includes('pn')) {
+    return (
+      'This was a procedural vote on a presidential nomination, not a bill. ' +
+      'It decided whether the Senate would end debate and move toward a final confirmation vote.'
+    );
+  }
+  if (question.includes('nomination') || /\bpn\d/i.test(vote.question || '')) {
+    return (
+      'This was a confirmation vote on a presidential nomination, not a bill. ' +
+      `The recorded result was ${vote.result || 'not provided'}.`
+    );
+  }
+  if (!vote.related_bill_congress) {
+    return 'This was a procedural or non-bill vote. No related legislation was identified in the official record.';
+  }
+  return null;
+}
+
 function VoteCard({ vote }: { vote: PersonVoteEntry }) {
   const ps = positionTokenFor(vote.position);
   const rs = resultTokenFor(vote.result);
@@ -1519,6 +1598,13 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
     vote.related_bill_congress && vote.related_bill_type && vote.related_bill_number
       ? `${vote.related_bill_congress}-${vote.related_bill_type}-${vote.related_bill_number}`
       : null;
+  const subjectSummary = vote.bill_subjects?.join('\n');
+  const contextSummary = vote.bill_summary || subjectSummary || vote.ai_summary || voteFallbackSummary(vote);
+  const contextLabel = vote.bill_summary
+    ? 'What this bill does'
+    : subjectSummary
+      ? 'Main bill subjects'
+      : 'What this vote did';
 
   return (
     <Link to={`/politics/vote/${vote.vote_id}`} style={{ textDecoration: 'none' }}>
@@ -1555,23 +1641,25 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
           {vote.question}
         </div>
 
-        {(vote as { ai_summary?: string }).ai_summary && (
+        {vote.bill_title && (
           <p
             style={{
               fontFamily: "'Inter', sans-serif",
-              fontSize: 12,
+              fontSize: 13,
+              fontWeight: 600,
               color: 'var(--color-text-2)',
-              margin: '0 0 8px 0',
-              lineHeight: 1.5,
+              margin: '0 0 6px 0',
               display: '-webkit-box',
               WebkitLineClamp: 2,
               WebkitBoxOrient: 'vertical',
               overflow: 'hidden',
             }}
           >
-            {(vote as { ai_summary?: string }).ai_summary}
+            {vote.bill_title}
           </p>
         )}
+
+        <SummaryPoints summary={contextSummary} label={contextLabel} />
 
         {/* Badges */}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1613,24 +1701,6 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
             {vote.vote_date && ` · ${formatDate(vote.vote_date)}`}
           </span>
         </div>
-
-        {/* Bill context */}
-        {vote.bill_title && (
-          <p
-            style={{
-              fontFamily: "'Inter', sans-serif",
-              fontSize: 13,
-              color: 'var(--color-text-2)',
-              margin: '8px 0 0 0',
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-            }}
-          >
-            {vote.bill_title}
-          </p>
-        )}
 
         {billId && (
           <div style={{ marginTop: 8 }}>
