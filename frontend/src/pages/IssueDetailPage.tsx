@@ -141,6 +141,34 @@ function jobHighlights(job: FederalJob) {
   }).slice(0, 6);
 }
 
+type JobDetailBlock = { kind: 'heading' | 'bullet'; text: string };
+
+const JOB_DETAIL_LABEL = /^(GS-\d{1,2}|typical assignments include|salary|duty locations|note|experience|specialized experience|education|conditions of employment|requirements|required documents|how you will be evaluated|how to apply|what to expect next)$/i;
+const JOB_DUTY_START = /\s+(?=(?:Analyzing|Completing|Conducting|Detecting|Developing|Ensuring|Evaluating|Exercising|Identifying|Interpreting|Maintaining|Patrolling|Performing|Planning|Preparing|Preventing|Providing|Researching|Reviewing|Serving|Upholding|Using|Writing)\b)/g;
+
+function jobDetailBlocks(text: string): JobDetailBlock[] {
+  const prepared = text
+    .replace(/\r/g, '\n')
+    .replace(/\s+(?=(?:GS-\d{1,2}|Typical assignments include|Salary|Duty Locations|NOTE|Conditions of Employment|Required Documents|How You Will Be Evaluated|How to Apply|What to Expect Next):)/g, '\n')
+    .replace(JOB_DUTY_START, '\n');
+  const pieces = prepared
+    .split(/\n+|(?<=[.!?])\s+(?=[A-Z0-9*$])|(?<=;)\s+(?=[A-Za-z])/)
+    .map((piece) => piece.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const blocks: JobDetailBlock[] = [];
+
+  for (const piece of pieces) {
+    const labeled = piece.match(/^([^.!?]{2,70}):\s*(.*)$/);
+    if (labeled && (JOB_DETAIL_LABEL.test(labeled[1].trim()) || labeled[1].trim().split(/\s+/).length <= 7)) {
+      blocks.push({ kind: 'heading', text: labeled[1].trim() });
+      if (labeled[2].trim()) blocks.push({ kind: 'bullet', text: labeled[2].trim() });
+      continue;
+    }
+    blocks.push({ kind: 'bullet', text: piece });
+  }
+  return blocks;
+}
+
 function JobTextSection({
   title,
   text,
@@ -152,6 +180,7 @@ function JobTextSection({
   expanded: boolean;
   onToggle: () => void;
 }) {
+  const blocks = jobDetailBlocks(text);
   return <section className="border-t border-slate-200 first:border-t-0">
     <button
       type="button"
@@ -162,7 +191,14 @@ function JobTextSection({
       <span>{title}</span>
       {expanded ? <ChevronUp className="h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" />}
     </button>
-    {expanded && <p className="pb-4 whitespace-pre-line text-sm leading-6 text-slate-700">{text}</p>}
+    {expanded && <div className="space-y-2 pb-4" aria-label={`${title} official text`}>
+      {blocks.map((block, index) => block.kind === 'heading'
+        ? <h5 key={`${block.text}-${index}`} className="pt-2 text-sm font-black text-slate-950 first:pt-0">{block.text}</h5>
+        : <div key={`${block.text}-${index}`} className="flex items-start gap-2.5 text-sm leading-6 text-slate-700">
+          <span className="mt-[.65rem] h-1.5 w-1.5 shrink-0 rounded-full bg-[#245b87]" aria-hidden="true" />
+          <p>{block.text}</p>
+        </div>)}
+    </div>}
   </section>;
 }
 
