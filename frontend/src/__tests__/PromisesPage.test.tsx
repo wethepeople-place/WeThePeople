@@ -38,6 +38,7 @@ describe('PromisesPage', () => {
     render(<MemoryRouter initialEntries={['/promises']}><Routes><Route path="/promises" element={<PromisesPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
     expect(screen.getByRole('link', { name: /Chris Van Hollen/i }).getAttribute('href')).toBe('/promises/chris_van_hollen');
     expect(screen.getByText('1 sourced commitment')).toBeTruthy();
   });
@@ -83,6 +84,7 @@ describe('PromisesPage', () => {
     render(<MemoryRouter initialEntries={['/promises/chris_van_hollen']}><Routes><Route path="/promises/:personId" element={<PromisesPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
     expect(screen.getByText('Official policy commitment')).toBeTruthy();
     expect(screen.getByText(/Not scored yet/)).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Related public record' })).toBeTruthy();
