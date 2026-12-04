@@ -357,7 +357,7 @@ export interface PersonActivityEntry {
   latest_action: string | null;
   latest_action_date: string | null;
   summary: string | null;
-  subjects: string[];
+  subjects?: string[];
   congress_url: string | null;
 }
 
@@ -388,7 +388,7 @@ export interface PersonVoteEntry {
   related_bill_number: number | null;
   bill_title: string | null;
   bill_summary: string | null;
-  bill_subjects: string[];
+  bill_subjects?: string[];
   ai_summary: string | null;
 }
 
