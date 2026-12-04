@@ -1,0 +1,66 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+
+import type { FederalJob } from '../api/issues';
+import JobsPage from '../pages/JobsPage';
+
+const { fetchIssueAgenda, fetchFederalJobsDirectory } = vi.hoisted(() => ({
+  fetchIssueAgenda: vi.fn(),
+  fetchFederalJobsDirectory: vi.fn(),
+}));
+
+vi.mock('../api/issues', async () => {
+  const actual = await vi.importActual('../api/issues');
+  return { ...actual, fetchIssueAgenda, fetchFederalJobsDirectory };
+});
+
+function job(title: string, posted: string): FederalJob {
+  return {
+    control_number: title, announcement_number: title, position_title: title,
+    organization_name: 'Example Agency', department_name: 'Example Department',
+    salary_min: '80000', salary_max: '100000', salary_frequency: 'Per Year',
+    location: 'Washington, District of Columbia', locations: [], remote: false,
+    pay_plan: 'GS', grade_low: '9', grade_high: '11', promotion_potential: '12',
+    schedule_type: 'Full-time', appointment_type: 'Permanent', service_type: 'Competitive',
+    start_date: posted, end_date: '2027-01-31', closing_type: '', position_status: 'Open',
+    who_may_apply: 'Open to the public', hiring_paths: [], openings: '1',
+    job_categories: [], job_series: [], travel_required: '', telework_eligible: null,
+    security_clearance: '', supervisory: false, drug_test_required: false,
+    relocation_reimbursed: false, job_summary: '', major_duties: '', qualifications: '',
+    education: '', requirements: '', key_requirements: [], evaluations: '',
+    required_documents: '', benefits: '', benefits_url: '', how_to_apply: '',
+    what_to_expect_next: '', other_information: '', video_url: '', apply_url: '',
+    url: `https://www.usajobs.gov/job/${title}`,
+  };
+}
+
+beforeEach(() => {
+  fetchIssueAgenda.mockReset().mockResolvedValue({ items: [{ slug: 'immigration', title: 'Immigration' }] });
+  fetchFederalJobsDirectory.mockReset().mockResolvedValue({
+    topic: null, total: 10000, selection: 'all-current-public',
+    source: { url: 'https://www.usajobs.gov/', publisher: 'USAJOBS', retrieved_at: '2026-12-04T00:00:00Z' },
+    jobs: [job('Older role', '2026-11-01'), job('Newer role', '2026-12-01')],
+  });
+});
+
+it('opens a dedicated jobs directory and sorts loaded listings by date posted', async () => {
+  render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Find federal jobs' })).toBeTruthy();
+  const headings = await screen.findAllByRole('heading', { level: 2 });
+  expect(headings.findIndex((node) => node.textContent === 'Newer role')).toBeLessThan(headings.findIndex((node) => node.textContent === 'Older role'));
+
+  fireEvent.change(screen.getByRole('combobox', { name: 'Sort jobs' }), { target: { value: 'oldest' } });
+  const reordered = screen.getAllByRole('heading', { level: 2 });
+  expect(reordered.findIndex((node) => node.textContent === 'Older role')).toBeLessThan(reordered.findIndex((node) => node.textContent === 'Newer role'));
+  expect(screen.getByText('10,000 current public listings. 2 loaded for browsing.')).toBeTruthy();
+});
+
+it('loads topic-specific jobs when the topic filter changes', async () => {
+  render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
+  await screen.findByText('Newer role');
+  fireEvent.change(screen.getByRole('combobox', { name: 'Filter jobs by topic' }), { target: { value: 'immigration' } });
+  await waitFor(() => expect(fetchFederalJobsDirectory).toHaveBeenLastCalledWith('immigration'));
+});
+
