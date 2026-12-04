@@ -109,6 +109,13 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(6);
     expect(within(watch).getByText('Shared by a community member')).toBeTruthy();
     expect(within(watch).getAllByText('Reviewed source')).toHaveLength(5);
+    const firstVideoCard = within(watch).getByRole('button', { name: 'Watch and discuss: Immigration video 1' });
+    const firstVideoTitle = within(firstVideoCard).getByText('Immigration video 1');
+    const firstVideoPreview = firstVideoCard.querySelector('img');
+    const firstVideoAction = within(firstVideoCard).getByText('Watch and comment');
+    expect(firstVideoPreview).toBeTruthy();
+    expect(firstVideoTitle.compareDocumentPosition(firstVideoPreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstVideoPreview!.compareDocumentPosition(firstVideoAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(watch).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(8);
     expect(within(watch).getByText('Showing 8 recent videos from 39 connected to immigration.')).toBeTruthy();
