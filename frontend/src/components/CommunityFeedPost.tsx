@@ -7,8 +7,9 @@ import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import ShareButton from './ShareButton';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
+import PostOptionsMenu from './PostOptionsMenu';
 
-type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onComments: () => void };
+type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
 
 function postedDate(value: string) {
   const parsed = new Date(value);
@@ -34,7 +35,7 @@ function socialVideoFrom(item: PublicDiscussionPost): SocialVideoPreview | null 
   return youtube ? { url: youtube.replace(/[),.;!?]+$/, ''), provider: 'YouTube', posterPath: 'youtube' } : null;
 }
 
-export default function CommunityFeedPost({ item, topics, onChange, onComments }: Props) {
+export default function CommunityFeedPost({ item, topics, onChange, onDeleted, onComments }: Props) {
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -75,6 +76,17 @@ export default function CommunityFeedPost({ item, topics, onChange, onComments }
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
+          <PostOptionsMenu
+            postId={item.id}
+            body={item.body}
+            currentTopic={issue ? { slug: issue.reference_id, title: issue.label || issue.reference_id } : null}
+            topics={topics}
+            shareUrl={shareUrl}
+            isOwner={Boolean(item.viewer_is_author)}
+            hasMedia={Boolean(item.image || item.video_link)}
+            onChanged={(updated) => onChange(updated)}
+            onDeleted={onDeleted}
+          />
         </div>
 
         <div className="mt-2 flex items-center gap-3">
