@@ -72,6 +72,113 @@ function moneyLabel(value: number) {
   return `$${number(value)}B`;
 }
 
+function jobDate(value?: string) {
+  if (!value) return 'Not listed';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : date(value);
+}
+
+function jobSalary(job: FederalJob) {
+  const minimum = job.salary_min ? Number(job.salary_min) : Number.NaN;
+  const maximum = job.salary_max ? Number(job.salary_max) : Number.NaN;
+  const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  if (!Number.isFinite(minimum) && !Number.isFinite(maximum)) return 'See USAJOBS';
+  const range = Number.isFinite(minimum) && Number.isFinite(maximum) && minimum !== maximum
+    ? `${currency.format(minimum)}–${currency.format(maximum)}`
+    : currency.format(Number.isFinite(minimum) ? minimum : maximum);
+  return job.salary_frequency ? `${range} · ${job.salary_frequency}` : range;
+}
+
+function jobGrade(job: FederalJob) {
+  const grade = job.grade_low && job.grade_high && job.grade_low !== job.grade_high
+    ? `${job.grade_low}–${job.grade_high}`
+    : job.grade_low || job.grade_high;
+  return [job.pay_plan, grade].filter(Boolean).join(' ') || 'Not listed';
+}
+
+function JobFact({ label, value, important = false }: { label: string; value: string; important?: boolean }) {
+  return <div className={`rounded-xl border p-3 ${important ? 'border-sky-200 bg-sky-50' : 'border-slate-200 bg-slate-50'}`}>
+    <p className="text-xs font-black uppercase tracking-[.1em] text-slate-500">{label}</p>
+    <p className={`mt-1 text-sm font-bold leading-5 ${important ? 'text-[#075b9b]' : 'text-slate-900'}`}>{value}</p>
+  </div>;
+}
+
+function JobTextSection({ title, text }: { title: string; text?: string }) {
+  if (!text) return null;
+  return <section className="border-t border-slate-200 pt-4 first:border-t-0 first:pt-0">
+    <h4 className="text-sm font-black text-slate-950">{title}</h4>
+    <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-700">{text}</p>
+  </section>;
+}
+
+function FederalJobCard({ job }: { job: FederalJob }) {
+  const fullSections = [
+    ['Job summary', job.job_summary],
+    ['Major duties', job.major_duties],
+    ['Qualifications and experience', job.qualifications],
+    ['Education', job.education],
+    ['Conditions of employment', job.requirements],
+    ['Required documents', job.required_documents],
+    ['How candidates are evaluated', job.evaluations],
+    ['Benefits', job.benefits],
+    ['How to apply', job.how_to_apply],
+    ['What happens next', job.what_to_expect_next],
+    ['Other information', job.other_information],
+  ] as const;
+  const hasFullText = fullSections.some(([, text]) => Boolean(text)) || Boolean(job.key_requirements?.length);
+  const extraFacts = [
+    job.remote ? 'Remote position' : '',
+    job.telework_eligible === true ? 'Telework eligible' : job.telework_eligible === false ? 'Not telework eligible' : '',
+    job.openings ? `${job.openings} opening${job.openings === '1' ? '' : 's'}` : '',
+    job.travel_required ? `Travel: ${job.travel_required}` : '',
+    job.security_clearance ? `Clearance: ${job.security_clearance}` : '',
+    job.promotion_potential ? `Promotion potential: ${job.promotion_potential}` : '',
+    job.drug_test_required === true ? 'Drug test required' : '',
+    job.relocation_reimbursed === true ? 'Relocation reimbursed' : '',
+  ].filter(Boolean);
+
+  return <article className="w-full rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_12px_32px_rgba(15,23,42,.06)] sm:p-6">
+    <p className="text-xs font-bold uppercase tracking-wider text-[#245b87]">{job.organization_name || job.department_name}</p>
+    <h3 className="mt-2 text-xl font-black leading-7 text-slate-950">{job.position_title}</h3>
+    <p className="mt-2 text-sm leading-6 text-slate-600">{job.location || 'Location listed on USAJOBS'}</p>
+
+    <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+      <JobFact label="Pay" value={jobSalary(job)} important />
+      <JobFact label="Apply by" value={jobDate(job.end_date)} important />
+      <JobFact label="Work schedule" value={job.schedule_type || 'Not listed'} />
+      <JobFact label="Appointment" value={job.appointment_type || 'Not listed'} />
+      <JobFact label="Who may apply" value={job.who_may_apply || job.hiring_paths?.join(', ') || 'Open to the public'} />
+      <JobFact label="Pay plan / grade" value={jobGrade(job)} />
+    </div>
+
+    {extraFacts.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{extraFacts.map((fact) => <span key={fact} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">{fact}</span>)}</div>}
+
+    <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 open:bg-white">
+      <summary className="cursor-pointer list-none px-4 py-3.5 text-sm font-black text-[#164d78] outline-none marker:content-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-sky-200">View full job details</summary>
+      <div className="space-y-4 border-t border-slate-200 px-4 py-4">
+        <div className="grid gap-2 text-sm sm:grid-cols-2">
+          {job.announcement_number && <p><span className="font-black text-slate-950">Announcement:</span> <span className="text-slate-700">{job.announcement_number}</span></p>}
+          {job.job_series?.length > 0 && <p><span className="font-black text-slate-950">Job series:</span> <span className="text-slate-700">{job.job_series.join(', ')}</span></p>}
+          {job.service_type && <p><span className="font-black text-slate-950">Federal service:</span> <span className="text-slate-700">{job.service_type}</span></p>}
+          {job.position_status && <p><span className="font-black text-slate-950">Hiring status:</span> <span className="text-slate-700">{job.position_status}</span></p>}
+          {job.supervisory !== null && job.supervisory !== undefined && <p><span className="font-black text-slate-950">Supervisory:</span> <span className="text-slate-700">{job.supervisory ? 'Yes' : 'No'}</span></p>}
+          {job.drug_test_required !== null && job.drug_test_required !== undefined && <p><span className="font-black text-slate-950">Drug test:</span> <span className="text-slate-700">{job.drug_test_required ? 'Required' : 'Not required'}</span></p>}
+          {job.relocation_reimbursed !== null && job.relocation_reimbursed !== undefined && <p><span className="font-black text-slate-950">Relocation expenses:</span> <span className="text-slate-700">{job.relocation_reimbursed ? 'May be reimbursed' : 'Not reimbursed'}</span></p>}
+        </div>
+        {job.locations?.length > 1 && <JobTextSection title="Locations" text={job.locations.join('\n')} />}
+        {job.key_requirements?.length > 0 && <JobTextSection title="Key requirements" text={job.key_requirements.join('\n')} />}
+        {hasFullText ? fullSections.map(([title, text]) => <JobTextSection key={title} title={title} text={text} />) : <p className="text-sm leading-6 text-slate-600">Additional official details are available on USAJOBS.</p>}
+        {job.benefits_url && <a className="inline-flex min-h-10 items-center text-sm font-bold text-[#164d78] underline" href={job.benefits_url} target="_blank" rel="noreferrer">Official federal benefits information <ExternalLink className="ml-1 h-4 w-4" /></a>}
+      </div>
+    </details>
+
+    <div className="mt-4 flex flex-wrap gap-3">
+      <a className="inline-flex min-h-11 items-center rounded-lg bg-[#245b87] px-4 text-sm font-black text-white hover:bg-[#164d78]" href={job.url} target="_blank" rel="noreferrer">View official listing <ExternalLink className="ml-1 h-4 w-4" /></a>
+      {job.apply_url && job.apply_url !== job.url && <a className="inline-flex min-h-11 items-center rounded-lg border border-[#245b87] bg-white px-4 text-sm font-black text-[#164d78] hover:bg-sky-50" href={job.apply_url} target="_blank" rel="noreferrer">Apply on USAJOBS <ExternalLink className="ml-1 h-4 w-4" /></a>}
+    </div>
+  </article>;
+}
+
 function EvidenceVisual({ series, moneySeries }: { series: EvidenceSeries; moneySeries: EvidenceSeries | null }) {
   const observations = series.observations.slice(-6);
   const money = moneySeries?.observations.slice(-6) || [];
@@ -264,7 +371,7 @@ export default function IssueDetailPage() {
         {data.availability.federalJobs && data.federalJobs.length > 0 && <>
           <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment' ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${data.federalJobs.length} official listings.` : `Showing ${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency.`}</p>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700"><span className="font-bold text-slate-950">How to read these listings:</span> These roles show how federal agencies turn {issueLower} policy into day-to-day public service. Depending on the agency, the work may include research, program administration, inspections, compliance, grants, or direct services. A match means the job title or hiring agency is relevant; it does not mean every duty is solely about this topic. Review the official qualifications, location, pay, security requirements, and closing date on USAJOBS before applying.</p>
-          <div className="mt-5 space-y-4" aria-label="Open federal job listings">{data.federalJobs.map((job) => <article key={`${job.url}-${job.position_title}`} className="w-full rounded-2xl border border-slate-200 bg-white p-5"><p className="text-xs font-bold uppercase tracking-wider text-[#245b87]">{job.organization_name || job.department_name}</p><h3 className="mt-2 text-lg font-black">{job.position_title}</h3><p className="mt-2 text-sm text-slate-600">{job.location || 'Location listed on USAJOBS'}{job.schedule_type ? ` · ${job.schedule_type}` : ''}</p><a className="mt-4 inline-flex min-h-11 items-center text-sm font-bold text-[#164d78] hover:underline" href={job.url} target="_blank" rel="noreferrer">View official listing <ExternalLink className="ml-1 h-4 w-4" /></a></article>)}</div>
+          <div className="mt-5 space-y-4" aria-label="Open federal job listings">{data.federalJobs.map((job) => <FederalJobCard key={`${job.url}-${job.position_title}`} job={job} />)}</div>
           {data.federalJobsSource && <div className="mt-3"><SourceLink source={data.federalJobsSource} /></div>}
         </>}
       </section>
@@ -292,3 +399,5 @@ export default function IssueDetailPage() {
     {selectedVideo && <IssueVideoDialog video={selectedVideo} videos={data.videos} onSelect={openVideo} returnPath={`${location.pathname}${location.search}${location.hash}`} onClose={closeVideo} onChange={updateVideo} />}
   </main>;
 }
+
+
