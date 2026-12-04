@@ -226,7 +226,44 @@ describe('IssueDetailPage guided issue journey', () => {
       organization_name: 'U.S. Citizenship and Immigration Services',
       department_name: 'Department of Homeland Security',
       location: 'Multiple locations',
+      locations: ['Los Angeles, California', 'New York, New York'],
+      salary_min: '88520',
+      salary_max: '137000',
+      salary_frequency: 'Per Year',
       schedule_type: 'Full-time',
+      appointment_type: 'Permanent',
+      who_may_apply: 'The public',
+      pay_plan: 'GS',
+      grade_low: '12',
+      grade_high: '13',
+      promotion_potential: '13',
+      end_date: '2026-12-18T00:00:00Z',
+      telework_eligible: true,
+      remote: false,
+      openings: '4',
+      travel_required: 'Occasional travel',
+      security_clearance: 'Secret',
+      drug_test_required: true,
+      relocation_reimbursed: false,
+      announcement_number: 'USCIS-2026-123',
+      job_series: ['1801'],
+      service_type: 'Competitive',
+      position_status: 'Accepting applications',
+      supervisory: false,
+      job_summary: 'Help administer lawful immigration services.',
+      major_duties: 'Review immigration benefit applications.\nInterview applicants.',
+      qualifications: 'One year of specialized experience.',
+      education: 'Education may not be substituted.',
+      requirements: 'You must be a U.S. citizen.',
+      key_requirements: ['Background investigation required.'],
+      evaluations: 'Applicants are evaluated from their resume.',
+      required_documents: 'Resume and supporting documents.',
+      benefits: 'Federal employee benefits are available.',
+      benefits_url: 'https://www.usajobs.gov/Help/working-in-government/benefits/',
+      how_to_apply: 'Apply through USAJOBS.',
+      what_to_expect_next: 'The agency will review your application.',
+      other_information: '',
+      apply_url: 'https://www.usajobs.gov/apply/immigration',
       url: 'https://www.usajobs.gov/job/immigration',
     }], federalJobTotal: 7 });
     renderIssue('/issues/immigration');
@@ -236,6 +273,18 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
     expect(screen.getByText(/turn immigration policy into day-to-day public service/)).toBeTruthy();
     expect(screen.getByText(/does not mean every duty is solely about this topic/)).toBeTruthy();
+    expect(screen.getByText('$88,520–$137,000 · Per Year')).toBeTruthy();
+    expect(screen.getByText('Dec 18, 2026')).toBeTruthy();
+    expect(screen.getByText('Permanent')).toBeTruthy();
+    expect(screen.getByText('The public')).toBeTruthy();
+    expect(screen.getByText('GS 12–13')).toBeTruthy();
+    expect(screen.getByText('Telework eligible')).toBeTruthy();
+    expect(screen.getByText('4 openings')).toBeTruthy();
+    expect(screen.getByText('View full job details')).toBeTruthy();
+    fireEvent.click(screen.getByText('View full job details'));
+    expect(screen.getByText(/Review immigration benefit applications/)).toBeTruthy();
+    expect(screen.getByText('Resume and supporting documents.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Apply on USAJOBS/ }).getAttribute('href')).toBe('https://www.usajobs.gov/apply/immigration');
     const jobList = screen.getByLabelText('Open federal job listings');
     expect(jobList.className).toContain('space-y-4');
     expect(jobList.className).not.toContain('overflow-x-auto');
@@ -258,3 +307,5 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /View official listing/ }).getAttribute('href')).toBe('https://www.usajobs.gov/job/123');
   });
 });
+
+
