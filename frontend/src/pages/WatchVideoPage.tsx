@@ -242,6 +242,7 @@ export default function WatchVideoPage() {
   const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
   const [composerAction, setComposerAction] = useState<ComposerAction>('');
   const continuationInFlight = useRef(false);
+  const continuationSentinel = useRef<HTMLDivElement>(null);
 
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
   const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
@@ -347,6 +348,23 @@ export default function WatchVideoPage() {
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
+    const sentinel = continuationSentinel.current;
+    const exhausted = videoCatalogExhausted && communityCatalogExhausted && agendaLoaded && billCatalogExhausted;
+    if (!sentinel || !loaded || error || exhausted) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      const nearEnd = () => {
+        if (document.documentElement.scrollHeight - window.scrollY - window.innerHeight < window.innerHeight * 2) void loadContinuation();
+      };
+      window.addEventListener('scroll', nearEnd, { passive: true });
+      return () => window.removeEventListener('scroll', nearEnd);
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadContinuation();
+    }, { rootMargin: '800px 0px' });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [agendaLoaded, billCatalogExhausted, communityCatalogExhausted, error, loadContinuation, loaded, videoCatalogExhausted]);
+  useEffect(() => {
     if (!videos.length && !posts.length) return;
     let frame = 0;
     const syncVisibleRoute = () => {
@@ -438,7 +456,7 @@ export default function WatchVideoPage() {
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
-        <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? <button type="button" className="min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800] hover:bg-[#F5B800]/10" onClick={() => void loadContinuation()}>Load more</button> : <p>You are caught up with the available feed.</p>}</section>
+        <section ref={continuationSentinel} className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
       </div>
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
