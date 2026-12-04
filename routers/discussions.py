@@ -30,6 +30,7 @@ from models.social_models import (
     DiscussionReply,
     DiscussionReport,
     DiscussionVideoLink,
+    DiscussionVideoSummary,
 )
 from models.issue_models import Issue, Video, VideoIssue
 from routers.issues import _source
@@ -42,6 +43,7 @@ from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.social_link_classifier import confidence_for, fetch_social_metadata, rank_agenda_issues
 from services.content_moderation import moderate_discussion_record
+from services.video_summaries import summarize_discussion_video
 
 router = APIRouter(prefix="/discussions", tags=["discussions"])
 
@@ -471,9 +473,14 @@ def create_discussion(
             attachment_type="issue", issue_slug=issue_slug, label=issue_record.title
         ))
     db.add(post)
+    db.flush()
+    if video_link:
+        db.add(DiscussionVideoSummary(post_id=post.id, points=[], status="pending"))
     db.commit()
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
+    if video_link:
+        background_tasks.add_task(summarize_discussion_video, post.id)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 
 
