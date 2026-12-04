@@ -397,6 +397,49 @@ def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
         assert post.video_link is None
 
 
+def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media():
+    app, client, Session = _environment()
+    alice_id, bob_id = _seed(Session)
+    with Session() as session:
+        session.add(Issue(slug="immigration", title="Immigration"))
+        session.commit()
+
+    _as_user(app, Session, alice_id)
+    created = client.post("/discussions", json={
+        "body": "Original take",
+        "video_url": "https://www.youtube.com/watch?v=maODCSHgPww",
+        "issue_slug": "housing-rent",
+    })
+    assert created.status_code == 201
+    post_id = created.json()["id"]
+    owner_view = client.get(f"/discussions/{post_id}").json()
+    assert owner_view["viewer_is_author"] is True
+
+    _as_user(app, Session, bob_id)
+    assert client.patch(f"/discussions/{post_id}", json={"body": "Hijacked"}).status_code == 403
+    assert client.delete(f"/discussions/{post_id}").status_code == 403
+    assert client.get(f"/discussions/{post_id}").json()["viewer_is_author"] is False
+
+    _as_user(app, Session, alice_id)
+    updated = client.patch(f"/discussions/{post_id}", json={
+        "body": "Updated take",
+        "issue_slug": "immigration",
+    })
+    assert updated.status_code == 200
+    assert updated.json()["body"] == "Updated take"
+    assert updated.json()["viewer_is_author"] is True
+    assert updated.json()["attachments"][0]["reference_id"] == "immigration"
+    assert updated.json()["video_link"]["canonical_url"] == "https://www.youtube.com/watch?v=maODCSHgPww"
+
+    deleted = client.delete(f"/discussions/{post_id}")
+    assert deleted.status_code == 200 and deleted.json() == {"status": "deleted"}
+    assert client.get(f"/discussions/{post_id}").status_code == 404
+    with Session() as session:
+        post = session.get(DiscussionPost, post_id)
+        assert post.moderation_status == "removed"
+        assert post.video_link.canonical_url == "https://www.youtube.com/watch?v=maODCSHgPww"
+
+
 def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
