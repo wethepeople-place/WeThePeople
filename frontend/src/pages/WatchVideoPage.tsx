@@ -218,6 +218,8 @@ export default function WatchVideoPage() {
   const initialIssueSlug = useRef(selectedIssueSlug);
   const initialVideoIds = useRef(new Set<string>());
   const initialPostIds = useRef(new Set<number>());
+  const continuationBatchByKey = useRef(new Map<string, number>());
+  const continuationBatchCounter = useRef(0);
   const observerRouteId = useRef('');
   const visibleRouteId = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
@@ -286,6 +288,8 @@ export default function WatchVideoPage() {
       const communityItems = Array.isArray(community?.items) ? community.items : [];
       initialVideoIds.current = new Set(items.map((item) => item.video_id));
       initialPostIds.current = new Set(communityItems.map((item) => item.id));
+      continuationBatchByKey.current.clear();
+      continuationBatchCounter.current = 0;
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems);
       setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
@@ -295,9 +299,18 @@ export default function WatchVideoPage() {
     return () => controller.abort();
   }, [authedFetch, feedRevision, retryKey, selectedIssueSlug]);
 
-  const appendUniqueVideos = useCallback((incoming: Video[]) => setVideos((current) => appendUniqueVideoItems(current, incoming)), []);
-  const appendUniquePosts = useCallback((incoming: PublicDiscussionPost[]) => setPosts((current) => {
+  const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
+    const seen = new Set(current.map((item) => item.video_id));
+    incoming.forEach((item) => {
+      if (!seen.has(item.video_id)) continuationBatchByKey.current.set(`video:${item.video_id}`, batch);
+    });
+    return appendUniqueVideoItems(current, incoming);
+  }), []);
+  const appendUniquePosts = useCallback((incoming: PublicDiscussionPost[], batch: number) => setPosts((current) => {
     const seen = new Set(current.map((item) => item.id));
+    incoming.forEach((item) => {
+      if (!seen.has(item.id)) continuationBatchByKey.current.set(`post:${item.id}`, batch);
+    });
     return [...current, ...incoming.filter((item) => !seen.has(item.id))];
   }), []);
   const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => setFallbacks((current) => { const seen = new Set(current.map((item) => item.key)); return [...current, ...incoming.filter((item) => !seen.has(item.key))]; }), []);
@@ -305,6 +318,7 @@ export default function WatchVideoPage() {
     if (continuationInFlight.current || loadingContinuation) return;
     continuationInFlight.current = true;
     setLoadingContinuation(true); setContinuationError('');
+    const continuationBatch = ++continuationBatchCounter.current;
     try {
       const realContentRequests: Array<Promise<void>> = [];
       if (!videoCatalogExhausted && nextVideoCursor) {
@@ -313,7 +327,7 @@ export default function WatchVideoPage() {
           const response = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`);
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
-          appendUniqueVideos(page.videos);
+          appendUniqueVideos(page.videos, continuationBatch);
           const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
           setNextVideoCursor(stalledCursor ? null : page.next_cursor);
           setVideoCatalogExhausted(!page.has_more || stalledCursor);
@@ -323,7 +337,7 @@ export default function WatchVideoPage() {
         realContentRequests.push((async () => {
           const page = await fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, posts.length, COMMUNITY_PAGE_SIZE, 'discussions');
           const items = Array.isArray(page.items) ? page.items : [];
-          appendUniquePosts(items);
+          appendUniquePosts(items, continuationBatch);
           setCommunityCatalogExhausted(items.length === 0 || posts.length + items.length >= page.total);
         })());
       }
@@ -463,13 +477,13 @@ export default function WatchVideoPage() {
     const appendedItems = [
       ...posts
         .filter((item) => !initialPostIds.current.has(item.id))
-        .map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
+        .map((item) => ({ kind: 'post' as const, batch: continuationBatchByKey.current.get(`post:${item.id}`) ?? Number.MAX_SAFE_INTEGER, time: new Date(item.created_at).getTime() || 0, item })),
       ...videos
         .filter((item) => !initialVideoIds.current.has(item.video_id))
-        .map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
-    ];
-    // Keep continuation records below the reader. Re-sorting them into the
-    // existing feed changes the height above the viewport and causes jumping.
+        .map((item) => ({ kind: 'video' as const, batch: continuationBatchByKey.current.get(`video:${item.video_id}`) ?? Number.MAX_SAFE_INTEGER, time: new Date(item.published_at).getTime() || 0, item })),
+    ].sort((a, b) => a.batch - b.batch || b.time - a.time);
+    // Preserve the order of every completed continuation batch. Newer API
+    // records must never be inserted above content the reader already passed.
     return [...initialItems, ...appendedItems];
   }, [posts, videos]);
   const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
@@ -496,3 +510,5 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => { if (kind === 'post') setFeedRevision((value) => value + 1); navigate(publishedFeedPath(postId, kind), { replace: true }); }} />
   </>;
 }
+
+
