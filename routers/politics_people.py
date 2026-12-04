@@ -682,7 +682,15 @@ def get_person_activity(
                 "status": bill.status_bucket if bill else None,
                 "latest_action": bill.latest_action_text if bill else None,
                 "latest_action_date": bill.latest_action_date.isoformat() if bill and bill.latest_action_date else None,
-                "summary": bill.summary_text[:300] if bill and bill.summary_text else None,
+                # Four compact frontend bullets need more than the previous
+                # 300-character teaser, which often ended mid-sentence.
+                # Keep this bounded so the 50-card profile payload stays lean.
+                "summary": bill.summary_text[:1200] if bill and bill.summary_text else None,
+                "subjects": (
+                    [str(subject) for subject in bill.subjects_json[:4] if subject]
+                    if bill and isinstance(bill.subjects_json, list)
+                    else []
+                ),
                 "congress_url": f"https://www.congress.gov/bill/{_ordinal(bill.congress)}-congress/{_bill_type_label(bill.bill_type)}/{bill.bill_number}" if bill else None,
             })
 
