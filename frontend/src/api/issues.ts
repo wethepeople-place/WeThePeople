@@ -84,9 +84,15 @@ export function fetchIssueAgenda() {
   return read<IssueAgenda>('/issues');
 }
 
-export function fetchFederalJobsDirectory(topic?: string) {
+export async function fetchFederalJobsDirectory(topic?: string) {
   const query = topic ? `?topic=${encodeURIComponent(topic)}&limit=100` : '?limit=100';
-  return read<FederalJobsDirectory>(`/issues/federal-jobs/directory${query}`);
+  const path = `/issues/federal-jobs/directory${query}`;
+  if (typeof window === 'undefined' || window.location.hostname !== 'app.wethepeople.place') {
+    return read<FederalJobsDirectory>(path);
+  }
+  const response = await fetch(`https://api.wethepeople.place${path}`);
+  if (!response.ok) throw new Error('Federal jobs are temporarily unavailable');
+  return response.json() as Promise<FederalJobsDirectory>;
 }
 
 export async function fetchIssueDetail(slug: string) {
