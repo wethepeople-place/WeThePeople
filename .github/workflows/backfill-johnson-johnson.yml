@@ -2,6 +2,12 @@ name: Backfill Johnson & Johnson health data
 
 on:
   workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: Refresh FDA and CMS again (normally leave off)
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: sync-sector-source-production
@@ -60,14 +66,18 @@ jobs:
           print("J&J repair build is active")
           PY
 
-          docker exec "$api_container" sh -c '
-            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
-            export DATABASE_URL
-            exec python -m jobs.sync_health_data \
-              --company-id "$1" \
-              --skip-trials --skip-sec --skip-stocks \
-              --replace-existing
-          ' sh "$company_id"
+          if [ "${{ inputs.full_refresh }}" = "true" ]; then
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m jobs.sync_health_data \
+                --company-id "$1" \
+                --skip-trials --skip-sec --skip-stocks \
+                --replace-existing
+            ' sh "$company_id"
+          else
+            echo "Preserving the verified FDA and CMS rows from the completed refresh."
+          fi
 
           docker exec "$api_container" sh -c '
             DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
