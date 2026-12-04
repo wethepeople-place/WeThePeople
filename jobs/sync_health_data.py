@@ -34,6 +34,7 @@ from connectors.clinicaltrials import fetch_trials
 from connectors.cms_payments import CMS_COMPANY_PROFILE_IDS, fetch_payments
 from connectors.sec_edgar import fetch_company_submissions, extract_filings
 from connectors.alpha_vantage import fetch_company_overview
+from config.health_sources import get_source_aliases
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -66,30 +67,53 @@ def _parse_date(val) -> date | None:
     return None
 
 
-def sync_fda_adverse_events(company: TrackedCompany, db) -> int:
+def sync_fda_adverse_events(
+    company: TrackedCompany,
+    db,
+    replace_existing: bool = False,
+) -> int:
     """Sync FDA adverse event reports for a company."""
     if not company.fda_manufacturer_name:
         logger.info("Skipping FDA events for %s (no manufacturer name)", company.company_id)
         return 0
 
-    events = fetch_adverse_events(company.fda_manufacturer_name)
+    aliases = get_source_aliases(
+        company.company_id,
+        "fda",
+        company.fda_manufacturer_name,
+    )
+    events_by_id = {}
+    for alias in aliases:
+        for event in fetch_adverse_events(alias, raise_on_error=replace_existing):
+            if event.get("report_id"):
+                events_by_id[event["report_id"]] = event
+    events = list(events_by_id.values())
+
+    if replace_existing:
+        existing_count = db.query(FDAAdverseEvent).filter_by(
+            company_id=company.company_id
+        ).count()
+        if existing_count and not events:
+            raise RuntimeError(
+                f"Refusing to replace {existing_count} FDA events for "
+                f"{company.company_id}: no verified records were fetched"
+            )
+        db.query(FDAAdverseEvent).filter_by(company_id=company.company_id).delete(
+            synchronize_session=False
+        )
+        db.flush()
+
     inserted = 0
     seen_report_ids: set[str] = set()
     for ev in events:
         report_id = ev["report_id"]
-        # A single openFDA response can contain the same report more than once.
-        # SessionLocal disables autoflush, so pending inserts are not visible to
-        # the query below until commit; track response-local IDs explicitly.
         if report_id in seen_report_ids:
             continue
         seen_report_ids.add(report_id)
-
-        # Dedupe against rows already committed by earlier companies or runs.
         exists = db.query(FDAAdverseEvent).filter_by(report_id=report_id).first()
         if exists:
             continue
-
-        record = FDAAdverseEvent(
+        db.add(FDAAdverseEvent(
             company_id=company.company_id,
             report_id=report_id,
             receive_date=_parse_date(ev.get("receive_date")),
@@ -99,23 +123,56 @@ def sync_fda_adverse_events(company: TrackedCompany, db) -> int:
             outcome=ev.get("outcome"),
             raw_json=ev.get("raw_json"),
             dedupe_hash=ev["dedupe_hash"],
-        )
-        db.add(record)
+        ))
         inserted += 1
 
-    if inserted:
+    if inserted or replace_existing:
         db.commit()
-    logger.info("FDA events for %s: %d new of %d total", company.company_id, inserted, len(events))
+    logger.info(
+        "FDA events for %s: %d saved of %d fetched from %d aliases",
+        company.company_id,
+        inserted,
+        len(events),
+        len(aliases),
+    )
     return inserted
 
 
-def sync_fda_recalls(company: TrackedCompany, db) -> int:
-    """Sync FDA recall/enforcement actions for a company."""
+def sync_fda_recalls(
+    company: TrackedCompany,
+    db,
+    replace_existing: bool = False,
+) -> int:
+    """Sync FDA drug and device recall actions for a company."""
     if not company.fda_manufacturer_name:
         logger.info("Skipping FDA recalls for %s (no manufacturer name)", company.company_id)
         return 0
 
-    recalls = fetch_recalls(company.fda_manufacturer_name)
+    aliases = get_source_aliases(
+        company.company_id,
+        "fda",
+        company.fda_manufacturer_name,
+    )
+    recalls_by_hash = {}
+    for alias in aliases:
+        for recall in fetch_recalls(alias, raise_on_error=replace_existing):
+            recalls_by_hash[recall["dedupe_hash"]] = recall
+    recalls = list(recalls_by_hash.values())
+
+    if replace_existing:
+        existing_count = db.query(FDARecall).filter_by(
+            company_id=company.company_id
+        ).count()
+        if existing_count and not recalls:
+            raise RuntimeError(
+                f"Refusing to replace {existing_count} FDA recalls for "
+                f"{company.company_id}: no verified records were fetched"
+            )
+        db.query(FDARecall).filter_by(company_id=company.company_id).delete(
+            synchronize_session=False
+        )
+        db.flush()
+
     inserted = 0
     seen_hashes: set[str] = set()
     for rc in recalls:
@@ -123,13 +180,9 @@ def sync_fda_recalls(company: TrackedCompany, db) -> int:
         if dedupe_hash in seen_hashes:
             continue
         seen_hashes.add(dedupe_hash)
-
-        # Dedupe check
-        exists = db.query(FDARecall).filter_by(dedupe_hash=dedupe_hash).first()
-        if exists:
+        if db.query(FDARecall).filter_by(dedupe_hash=dedupe_hash).first():
             continue
-
-        record = FDARecall(
+        db.add(FDARecall(
             company_id=company.company_id,
             recall_number=rc.get("recall_number"),
             classification=rc.get("classification"),
@@ -139,13 +192,18 @@ def sync_fda_recalls(company: TrackedCompany, db) -> int:
             status=rc.get("status"),
             raw_json=rc.get("raw_json"),
             dedupe_hash=dedupe_hash,
-        )
-        db.add(record)
+        ))
         inserted += 1
 
-    if inserted:
+    if inserted or replace_existing:
         db.commit()
-    logger.info("FDA recalls for %s: %d new of %d total", company.company_id, inserted, len(recalls))
+    logger.info(
+        "FDA recalls for %s: %d saved of %d fetched from %d aliases",
+        company.company_id,
+        inserted,
+        len(recalls),
+        len(aliases),
+    )
     return inserted
 
 
@@ -190,8 +248,12 @@ def sync_clinical_trials(company: TrackedCompany, db) -> int:
     return inserted
 
 
-def sync_cms_payments(company: TrackedCompany, db) -> int:
-    """Sync CMS Open Payments records for a company."""
+def sync_cms_payments(
+    company: TrackedCompany,
+    db,
+    replace_existing: bool = False,
+) -> int:
+    """Sync the full supported CMS Open Payments year window."""
     profile_ids = CMS_COMPANY_PROFILE_IDS.get(company.company_id, ())
     if not profile_ids:
         logger.info(
@@ -201,16 +263,26 @@ def sync_cms_payments(company: TrackedCompany, db) -> int:
         return 0
 
     payments = fetch_payments(company.company_id)
-    lookup_name = f"{len(profile_ids)} verified CMS profile(s)"
-
     payments_by_id = {
         str(pay["record_id"]): pay
         for pay in payments
         if str(pay.get("record_id") or "").strip()
     }
 
-    # Avoid one SELECT per payment. CMS caps this sync at 5,000 records, so
-    # bounded chunks keep the query portable across SQLite and PostgreSQL.
+    if replace_existing:
+        existing_count = db.query(CMSPayment).filter_by(
+            company_id=company.company_id
+        ).count()
+        if existing_count and not payments_by_id:
+            raise RuntimeError(
+                f"Refusing to replace {existing_count} CMS payments for "
+                f"{company.company_id}: no verified records were fetched"
+            )
+        db.query(CMSPayment).filter_by(company_id=company.company_id).delete(
+            synchronize_session=False
+        )
+        db.flush()
+
     existing_record_ids: set[str] = set()
     record_ids = list(payments_by_id)
     for start in range(0, len(record_ids), 500):
@@ -226,8 +298,7 @@ def sync_cms_payments(company: TrackedCompany, db) -> int:
     for record_id, pay in payments_by_id.items():
         if record_id in existing_record_ids:
             continue
-
-        record = CMSPayment(
+        db.add(CMSPayment(
             company_id=company.company_id,
             record_id=record_id,
             payment_date=_parse_date(pay.get("payment_date")),
@@ -237,16 +308,15 @@ def sync_cms_payments(company: TrackedCompany, db) -> int:
             physician_specialty=pay.get("physician_specialty"),
             state=pay.get("state"),
             dedupe_hash=pay["dedupe_hash"],
-        )
-        db.add(record)
+        ))
         inserted += 1
 
-    if inserted:
+    if inserted or replace_existing:
         db.commit()
     logger.info(
-        "CMS payments for %s via '%s': %d new of %d total",
+        "CMS payments for %s via %d verified profile(s): %d saved of %d fetched",
         company.company_id,
-        lookup_name,
+        len(profile_ids),
         inserted,
         len(payments_by_id),
     )
@@ -354,6 +424,7 @@ def sync_all(
     skip_cms: bool = False,
     skip_sec: bool = False,
     skip_stocks: bool = False,
+    replace_existing: bool = False,
 ):
     """Run full sync for all (or one) tracked companies."""
     db = SessionLocal()
@@ -372,14 +443,20 @@ def sync_all(
             logger.info("--- %s (%s) ---", company.display_name, cid)
             try:
                 if not skip_fda:
-                    totals["fda_events"] += sync_fda_adverse_events(company, db)
-                    totals["fda_recalls"] += sync_fda_recalls(company, db)
+                    totals["fda_events"] += sync_fda_adverse_events(
+                        company, db, replace_existing=replace_existing
+                    )
+                    totals["fda_recalls"] += sync_fda_recalls(
+                        company, db, replace_existing=replace_existing
+                    )
 
                 if not skip_trials:
                     totals["trials"] += sync_clinical_trials(company, db)
 
                 if not skip_cms:
-                    totals["cms_payments"] += sync_cms_payments(company, db)
+                    totals["cms_payments"] += sync_cms_payments(
+                        company, db, replace_existing=replace_existing
+                    )
 
                 if not skip_sec:
                     totals["sec_filings"] += sync_sec_filings(company, db)
@@ -415,7 +492,14 @@ if __name__ == "__main__":
     parser.add_argument("--skip-cms", action="store_true", help="Skip CMS Open Payments")
     parser.add_argument("--skip-sec", action="store_true", help="Skip SEC EDGAR filings")
     parser.add_argument("--skip-stocks", action="store_true", help="Skip Alpha Vantage stock fundamentals")
+    parser.add_argument(
+        "--replace-existing",
+        action="store_true",
+        help="Replace FDA/CMS rows after successful fetches (requires --company-id)",
+    )
     args = parser.parse_args()
+    if args.replace_existing and not args.company_id:
+        parser.error("--replace-existing requires --company-id")
 
     sync_all(
         company_id=args.company_id,
@@ -424,4 +508,5 @@ if __name__ == "__main__":
         skip_cms=args.skip_cms,
         skip_sec=args.skip_sec,
         skip_stocks=args.skip_stocks,
+        replace_existing=args.replace_existing,
     )
