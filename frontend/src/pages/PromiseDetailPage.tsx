@@ -130,7 +130,7 @@ export default function PromiseDetailPage() {
             {error || 'Promise not found'}
           </p>
           <Link
-            to="/agenda"
+            to="/promises"
             style={{
               fontFamily: 'var(--font-body)',
               fontSize: '14px',
@@ -151,8 +151,7 @@ export default function PromiseDetailPage() {
     <main id="main-content" style={pageShell}>
       <div style={contentWrap}>
         <Link
-          to="/agenda"
-          style={backLink}
+          to={`/promises/${encodeURIComponent(promise.person_id)}`}\n          style={backLink}
           onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-text)'; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
         >
