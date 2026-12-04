@@ -93,7 +93,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
       <button ref={closeButtonRef} type="button" onClick={onClose} title={`Close and return to ${video.issue.title} agenda`} aria-label={`Close video and return to ${video.issue.title} agenda`} className="absolute right-3 top-3 z-20 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-slate-900/90 text-white shadow-lg outline-none transition hover:bg-slate-700 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:right-4 sm:top-4"><X className="h-7 w-7" aria-hidden="true" /></button>
       <div className="flex min-h-0 flex-col">
         <header className="flex items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
-          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue � {video.issue.title}</p><h2 id="issue-video-title" className="truncate text-base font-black sm:text-lg">{video.caption}</h2></div>
+          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue · {video.issue.title}</p><h2 id="issue-video-title" className="truncate text-base font-black sm:text-lg">{video.caption}</h2></div>
         </header>
         <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="relative grid min-h-[250px] flex-1 place-content-center overflow-hidden bg-black sm:min-h-[360px]">
@@ -101,7 +101,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
               : normalizedDelivery?.mode === 'hosted_video' && video.media_url ? <video className="absolute inset-0 h-full w-full object-contain" src={video.media_url} controls playsInline />
                 : <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">{posterUrl(video) && <img src={posterUrl(video)!} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />}<div className="absolute inset-0 bg-black/50" /><div className="relative"><p className="font-bold text-slate-200">Playback opens at the original source.</p>{canonicalUrl && <a className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 font-black text-slate-950" href={canonicalUrl} target="_blank" rel="noreferrer">Open video <ExternalLink className="h-4 w-4" /></a>}</div></div>}
           </div>
-          <div className="p-4 sm:p-6"><p className="text-sm font-bold uppercase tracking-wider text-amber-300">{video.creator_label}</p><h3 className="mt-2 text-xl font-black sm:text-2xl">{video.caption}</h3><p className="mt-2 text-sm text-slate-400">Topic: {video.issue.title} � Posted {postedDate(video.published_at)}</p>
+          <div className="p-4 sm:p-6"><p className="text-sm font-bold uppercase tracking-wider text-amber-300">{video.creator_label}</p><h3 className="mt-2 text-xl font-black sm:text-2xl">{video.caption}</h3><p className="mt-2 text-sm text-slate-400">Topic: {video.issue.title} · Posted {postedDate(video.published_at)}</p>
             <div className="mt-5 flex flex-wrap gap-2">
               <button type="button" disabled={busy === 'like'} aria-pressed={Boolean(video.liked)} onClick={() => void toggle('like')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Heart className={`h-5 w-5 ${video.liked ? 'fill-rose-500 text-rose-500' : ''}`} />{video.like_count || 0}</button>
               <button type="button" disabled={busy === 'save'} aria-pressed={Boolean(video.saved)} onClick={() => void toggle('save')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Bookmark className={`h-5 w-5 ${video.saved ? 'fill-white' : ''}`} />Save</button>
@@ -125,7 +125,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
                 const thumbnail = posterUrl(item);
                 return <button key={item.video_id} type="button" aria-label={`Watch and discuss: ${item.caption}`} onClick={() => { if (contentRef.current) contentRef.current.scrollTop = 0; onSelect(item); }} className="group grid min-h-24 w-full grid-cols-[7rem_minmax(0,1fr)] overflow-hidden rounded-2xl border border-white/10 bg-white/[.04] text-left outline-none transition hover:border-amber-300/40 hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70">
                   <span className="relative min-h-24 overflow-hidden bg-slate-900">{thumbnail ? <img src={thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" /> : <span className="absolute inset-0 bg-gradient-to-br from-slate-700 to-slate-950" />}<span className="absolute inset-0 bg-black/20" /><span className="absolute left-1/2 top-1/2 grid h-9 w-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-slate-950 shadow-lg"><Play className="ml-0.5 h-4 w-4 fill-current" aria-hidden="true" /></span></span>
-                  <span className="flex min-w-0 flex-col justify-center px-4 py-3"><span className="line-clamp-2 font-bold leading-5">{item.caption}</span><span className="mt-2 text-xs text-slate-400">{item.creator_label} � Posted {postedDate(item.published_at)}</span><span className="mt-2 text-xs font-black text-amber-300">Play in this viewer</span></span>
+                  <span className="flex min-w-0 flex-col justify-center px-4 py-3"><span className="line-clamp-2 font-bold leading-5">{item.caption}</span><span className="mt-2 text-xs text-slate-400">{item.creator_label} · Posted {postedDate(item.published_at)}</span><span className="mt-2 text-xs font-black text-amber-300">Play in this viewer</span></span>
                 </button>;
               })}</div>
               {relatedVideos.length > 5 && <button type="button" aria-expanded={showAllRelated} onClick={() => setShowAllRelated((current) => !current)} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-white/15 bg-white/5 px-4 font-bold text-amber-300 outline-none hover:bg-white/10 focus-visible:ring-4 focus-visible:ring-amber-300/70">{showAllRelated ? 'Show fewer videos' : `Show ${relatedVideos.length - 5} more videos`}</button>}
@@ -137,5 +137,3 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
     </section>
   </div>;
 }
-
-
