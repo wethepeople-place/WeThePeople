@@ -49,10 +49,10 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy());
-    expect(screen.getByText('Step 1 � Understand the data')).toBeTruthy();
-    expect(screen.getByText('Step 2 � Learn and discuss')).toBeTruthy();
-    expect(screen.getByText('Step 3 � Follow the decisions')).toBeTruthy();
-    expect(screen.getByText('Step 4 � Choose an action')).toBeTruthy();
+    expect(screen.getByText('Step 1 · Understand the data')).toBeTruthy();
+    expect(screen.getByText('Step 2 · Learn and discuss')).toBeTruthy();
+    expect(screen.getByText('Step 3 · Follow the decisions')).toBeTruthy();
+    expect(screen.getByText('Step 4 · Choose an action')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Watch and discuss immigration' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Immigration legislation' })).toBeTruthy();
     expect(screen.queryByText('Join this community')).toBeNull();
@@ -284,11 +284,11 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
     expect(screen.getByText(/turn immigration policy into day-to-day public service/)).toBeTruthy();
     expect(screen.getByText(/does not mean every duty is solely about this topic/)).toBeTruthy();
-    expect(screen.getByText('$88,520-$137,000 � Per Year')).toBeTruthy();
+    expect(screen.getByText('$88,520–$137,000 · Per Year')).toBeTruthy();
     expect(screen.getByText('Dec 18, 2026')).toBeTruthy();
     expect(screen.getByText('Permanent')).toBeTruthy();
     expect(screen.getByText('The public')).toBeTruthy();
-    expect(screen.getByText('GS 12-13')).toBeTruthy();
+    expect(screen.getByText('GS 12–13')).toBeTruthy();
     expect(screen.getByText('Telework eligible')).toBeTruthy();
     expect(screen.getByText('4 openings')).toBeTruthy();
     expect(screen.getByText('View full job details')).toBeTruthy();
@@ -356,7 +356,5 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /View official listing/ }).getAttribute('href')).toBe('https://www.usajobs.gov/job/123');
   });
 });
-
-
 
 
