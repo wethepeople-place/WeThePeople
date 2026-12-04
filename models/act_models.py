@@ -23,7 +23,10 @@ class OfficialOfficeContact(Base):
     __tablename__ = "official_office_contacts"
     __table_args__ = (
         UniqueConstraint("person_id", "office_type", "phone", name="uq_official_contact_phone"),
-        CheckConstraint("office_type IN ('washington','district','state','contact_form')", name="ck_official_contact_type"),
+        CheckConstraint(
+            "office_type IN ('washington','district','state','contact_form','meeting_request')",
+            name="ck_official_contact_type",
+        ),
         CheckConstraint("verification_status IN ('verified','stale','withdrawn')", name="ck_official_contact_verification"),
     )
 
