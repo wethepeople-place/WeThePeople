@@ -1016,7 +1016,7 @@ export default function PersonProfilePage() {
         <div className="flex-1 flex flex-col min-h-0">
           {/* Tab Navigation */}
           <div
-            className="flex shrink-0"
+            className="scrollbar-hide flex shrink-0 overflow-x-auto"
             style={{
               borderBottom: '1px solid var(--color-border)',
               padding: '0 24px',
@@ -1029,6 +1029,7 @@ export default function PersonProfilePage() {
                 onClick={() => setTab(t.key)}
                 style={{
                   position: 'relative',
+                  flexShrink: 0,
                   padding: '12px 0',
                   border: 'none',
                   background: 'transparent',
@@ -1056,6 +1057,24 @@ export default function PersonProfilePage() {
                 )}
               </button>
             ))}
+            <Link
+              to={`/promises/${encodeURIComponent(person_id || '')}`}
+              style={{
+                position: 'relative',
+                flexShrink: 0,
+                display: 'flex',
+                alignItems: 'center',
+                padding: '12px 0',
+                color: 'var(--color-text-3)',
+                fontFamily: "'Inter', sans-serif",
+                fontSize: 13,
+                fontWeight: 400,
+                textDecoration: 'none',
+                transition: 'color 0.15s',
+              }}
+            >
+              Promises
+            </Link>
           </div>
 
           {/* Tab Content */}
