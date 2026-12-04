@@ -11,6 +11,7 @@ describe('RepresentativeLookupPage coverage state', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     window.sessionStorage.clear();
+    window.localStorage.clear();
   });
 
   it('does not call a valid ZIP invalid when tracked state data is absent', async () => {
@@ -121,7 +122,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
   });
 
-  it('uses a private session cache and loads connected promises for every stacked representative', async () => {
+  it('uses a private device cache and loads connected promises for every stacked representative', async () => {
     const lookupPayload = {
       zip_code: '21136',
       state: 'MD',
@@ -147,5 +148,55 @@ describe('RepresentativeLookupPage coverage state', () => {
     await screen.findByRole('heading', { name: 'What do you think happens next for House Representative?' });
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
   });
+
+  it('loads additional recent votes and links directly to the full vote record', async () => {
+    const votes = Array.from({ length: 6 }, (_, index) => ({
+      question: `Vote question ${index + 1}`,
+      vote_date: `2026-11-${String(19 - index).padStart(2, '0')}`,
+      result: 'Passed',
+      position: index % 2 === 0 ? 'Yea' : 'Nay',
+      related_bill: `HR${4400 + index}`,
+      source_url: `https://www.congress.gov/vote/test-${index + 1}`,
+      source_name: 'Congress.gov',
+    }));
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      if (String(input).includes('/civic/promises')) {
+        return Promise.resolve({ ok: true, json: async () => ({ total: 0, items: [] }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          zip_code: '21136',
+          state: 'MD',
+          representatives: [{
+            person_id: 't000001',
+            name: 'Test Representative',
+            party: 'R',
+            chamber: 'house',
+            state: 'MD',
+            district: '1',
+            votes,
+            bills: [],
+          }],
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+
+    expect(await screen.findByText('Vote question 1')).toBeTruthy();
+    expect(screen.getByText('3 of 6 recent roll calls')).toBeTruthy();
+    expect(screen.queryByText('Vote question 4')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load 3 more votes' }));
+
+    expect(await screen.findByText('Vote question 4')).toBeTruthy();
+    expect(screen.getByText('6 of 6 recent roll calls')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load 3 more votes' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'View all votes for Test Representative' }).getAttribute('href')).toBe('/politics/people/t000001?tab=votes');
+  });
+
 });
 
