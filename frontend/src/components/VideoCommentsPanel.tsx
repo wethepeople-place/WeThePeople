@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
+
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ChevronDown, ChevronUp, Heart, ImagePlus, MessageCircle, Send, ThumbsDown, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -25,7 +26,7 @@ type Props = {
 
 const publicImageUrl = (value?: string) => value?.startsWith('/') ? `${getApiBaseUrl()}${value}` : value;
 
-function ReplyThread({ post, videoId, onReplyCreated, autoExpand = false }: { post: PublicDiscussionPost; videoId: string; onReplyCreated: () => void; autoExpand?: boolean }) {
+function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refreshRevision, autoExpand = false }: { post: PublicDiscussionPost; videoId: string; onReplyCreated: () => void; onReplyCountChange: (postId: number, count: number) => void; refreshRevision: number; autoExpand?: boolean }) {
   const { isAuthenticated } = useAuth();
   const [expanded, setExpanded] = useState(false);
   const [detail, setDetail] = useState<PublicDiscussionDetail | null>(null);
@@ -44,8 +45,14 @@ function ReplyThread({ post, videoId, onReplyCreated, autoExpand = false }: { po
   useEffect(() => {
     if (!autoExpand) return;
     setExpanded(true);
-    void fetchPublicDiscussion(post.id).then(setDetail).catch((reason) => setError(reason instanceof Error ? reason.message : 'Comments could not load.'));
-  }, [autoExpand, post.id, post.reply_count]);
+    let cancelled = false;
+    void fetchPublicDiscussion(post.id).then((next) => {
+      if (cancelled) return;
+      setDetail(next);
+      onReplyCountChange(post.id, next.reply_total);
+    }).catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Comments could not load.'); });
+    return () => { cancelled = true; };
+  }, [autoExpand, onReplyCountChange, post.id, post.reply_count, refreshRevision]);
 
   const chooseImage = (file?: File) => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
@@ -68,7 +75,11 @@ function ReplyThread({ post, videoId, onReplyCreated, autoExpand = false }: { po
     if (expanded) { setExpanded(false); return; }
     setExpanded(true);
     if (detail || post.reply_count === 0) return;
-    try { setDetail(await fetchPublicDiscussion(post.id)); }
+    try {
+      const next = await fetchPublicDiscussion(post.id);
+      setDetail(next);
+      onReplyCountChange(post.id, next.reply_total);
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Replies could not load.'); }
   };
 
@@ -79,7 +90,9 @@ function ReplyThread({ post, videoId, onReplyCreated, autoExpand = false }: { po
       await createDiscussionReply(post.id, body, undefined, image ? { file: image, altText: imageAlt } : undefined);
       setBody('');
       chooseImage(); setImageAlt('');
-      setDetail(await fetchPublicDiscussion(post.id));
+      const next = await fetchPublicDiscussion(post.id);
+      setDetail(next);
+      onReplyCountChange(post.id, next.reply_total);
       onReplyCreated();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Reply could not be posted.'); }
     finally { setSubmitting(false); }
@@ -107,11 +120,11 @@ function ReplyThread({ post, videoId, onReplyCreated, autoExpand = false }: { po
       {post.reply_count > 0 && !detail && !error && <p className="text-sm text-slate-400">Loading replies.</p>}
       {imagePreview && <div className="relative max-w-40"><img src={imagePreview} alt="Selected comment attachment" className="max-h-32 rounded-xl object-cover" /><button type="button" onClick={() => chooseImage()} aria-label="Remove selected image" className="absolute -right-2 -top-2 grid h-8 w-8 place-content-center rounded-full bg-slate-800"><X className="h-4 w-4" /></button></div>}
       {image && <input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-black/30 px-3 text-sm text-white" />}
-      {isAuthenticated ? <form className="flex items-end gap-2" onSubmit={submit}>
+      {isAuthenticated ? <form className="flex items-center gap-2" onSubmit={submit}>
         <label className="sr-only" htmlFor={`reply-${post.id}`}>Reply to {post.author.display_name}</label>
         <textarea id={`reply-${post.id}`} maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-black/30 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Write a reply." />
-        <label className="grid min-h-12 min-w-12 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
-        <button disabled={submitting || (!body.trim() && !image)} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post reply"><Send className="h-5 w-5" /></button>
+        <label className="grid h-12 w-12 shrink-0 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
+        <button disabled={submitting || (!body.trim() && !image)} className="grid h-12 w-12 shrink-0 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post reply"><Send className="h-5 w-5" /></button>
       </form> : <Link className="inline-block py-2 text-sm font-semibold text-amber-300 underline" to={`/login?next=${encodeURIComponent(`/discuss/${post.id}`)}`}>Sign in to reply</Link>}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
     </div>}
@@ -129,6 +142,7 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   const [imagePreview, setImagePreview] = useState('');
   const [imageAlt, setImageAlt] = useState('');
   const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [threadRevision, setThreadRevision] = useState(0);
   const commentCount = videoId.startsWith('community-')
     ? items.reduce((sum, item) => sum + item.reply_count, 0)
     : items.reduce((sum, item) => sum + 1 + item.reply_count, 0);
@@ -161,12 +175,25 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
     setImagePreview(file ? URL.createObjectURL(file) : '');
   };
 
+  const syncReplyCount = useCallback((postId: number, count: number) => {
+    setItems((current) => {
+      let changed = false;
+      const next = current.map((item) => {
+        if (item.id !== postId || item.reply_count === count) return item;
+        changed = true;
+        return { ...item, reply_count: count };
+      });
+      return changed ? next : current;
+    });
+  }, []);
+
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setSubmitting(true); setError('');
     try {
       await createVideoComment(videoId, body, image ? { file: image, altText: imageAlt } : undefined);
       setBody('');
       chooseImage(); setImageAlt('');
+      setThreadRevision((value) => value + 1);
       await load(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Comment could not be submitted.'); }
     finally { setSubmitting(false); }
@@ -182,15 +209,15 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
         {error && <p role="alert" className="m-5 rounded-2xl border border-rose-400/30 bg-rose-400/10 p-4 text-rose-200">{error}</p>}
         {!loading && !error && items.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond.</p></div>}
-        {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} autoExpand={videoId.startsWith('community-')} onReplyCreated={() => void load(false)} />)}
+        {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} refreshRevision={threadRevision} autoExpand={videoId.startsWith('community-')} onReplyCreated={() => { setThreadRevision((value) => value + 1); void load(false); }} onReplyCountChange={syncReplyCount} />)}
       </div>
       <footer className="border-t border-white/10 bg-[#090d16] p-4">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}
-        {isAuthenticated ? <form onSubmit={submit} className="flex items-end gap-2">
+        {isAuthenticated ? <form onSubmit={submit} className="flex items-center gap-2">
           <label className="sr-only" htmlFor={`video-comment-${videoId}`}>Add a comment</label>
           <textarea id={`video-comment-${videoId}`} maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Add a comment." />
-          <label className="grid min-h-12 min-w-12 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
-          <button disabled={submitting || (!body.trim() && !image)} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post comment"><Send className="h-5 w-5" /></button>
+          <label className="grid h-12 w-12 shrink-0 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
+          <button disabled={submitting || (!body.trim() && !image)} className="grid h-12 w-12 shrink-0 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post comment"><Send className="h-5 w-5" /></button>
         </form> : <Link className="block rounded-full bg-amber-300 px-5 py-3 text-center font-bold text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70" to={`/login?next=${encodeURIComponent(`/videos/${videoId}?comments=1`)}`}>Sign in to comment</Link>}
       </footer>
     </aside>;
