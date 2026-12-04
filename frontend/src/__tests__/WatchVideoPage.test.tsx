@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
@@ -199,6 +199,12 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(scrollSpy).not.toHaveBeenCalled();
   });
   it('loads ten mixed records first and paginates videos and community posts together', async () => {
+    let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
+      observe() {}
+      disconnect() {}
+    });
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) {
@@ -217,7 +223,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/videos?limit=6'))).toBe(true);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=0') && String(input).includes('limit=4'))).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(screen.queryByRole('button', { name: /load more/i })).toBeNull();
+    await act(async () => { intersect?.([{ isIntersecting: true }]); });
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=next-page'))).toBe(true));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=1') && String(input).includes('limit=4'))).toBe(true));
     expect(await screen.findByText('Second page community post.')).toBeTruthy();
