@@ -1,4 +1,6 @@
-"""Tests for the current CMS Open Payments connector."""
+"""Tests for the multi-year CMS Open Payments connector."""
+
+import pytest
 
 from connectors import cms_payments as cms
 
@@ -14,6 +16,17 @@ class DummyResponse:
         return self._payload
 
 
+def _row(record_id: str, payment_date: str):
+    return {
+        "record_id": record_id,
+        "date_of_payment": payment_date,
+        "total_amount_of_payment_usdollars": "2000.00",
+        "nature_of_payment_or_transfer_of_value": "Charitable Contribution",
+        "teaching_hospital_name": "Beth Israel Deaconess Medical Center",
+        "recipient_state": "MA",
+    }
+
+
 def test_profile_map_contains_verified_affiliates_and_excludes_false_matches():
     assert cms.CMS_COMPANY_PROFILE_IDS["pfizer"][0] == "100000000286"
     assert "100000000329" in cms.CMS_COMPANY_PROFILE_IDS["johnson-johnson"]
@@ -23,7 +36,7 @@ def test_profile_map_contains_verified_affiliates_and_excludes_false_matches():
     assert "zoetis" not in cms.CMS_COMPANY_PROFILE_IDS
 
 
-def test_fetch_payments_uses_indexed_profile_id_and_current_distribution(monkeypatch):
+def test_fetch_payments_queries_each_requested_year_by_profile_id(monkeypatch):
     monkeypatch.setattr(cms.time, "sleep", lambda _seconds: None)
     monkeypatch.setitem(
         cms.CMS_COMPANY_PROFILE_IDS,
@@ -34,48 +47,25 @@ def test_fetch_payments_uses_indexed_profile_id_and_current_distribution(monkeyp
 
     def fake_post(url, json, headers, timeout):
         calls.append((url, json, headers, timeout))
-        return DummyResponse(
-            payload={
-                "results": [
-                    {
-                        "record_id": "1230173971",
-                        "date_of_payment": "05/12/2025",
-                        "total_amount_of_payment_usdollars": "2000.00",
-                        "nature_of_payment_or_transfer_of_value": "Charitable Contribution",
-                        "teaching_hospital_name": "Beth Israel Deaconess Medical Center",
-                        "recipient_state": "MA",
-                    }
-                ]
-            }
-        )
+        year = 2025 if cms.GENERAL_PAYMENT_DATASETS[2025] in url else 2024
+        return DummyResponse(payload={"results": [_row(str(year), f"05/12/{year}")]})
 
     monkeypatch.setattr(cms.requests, "post", fake_post)
-    payments = cms.fetch_payments("test-company", limit=3)
+    payments = cms.fetch_payments(
+        "test-company",
+        limit_per_year=3,
+        program_years=(2025, 2024),
+    )
 
-    assert len(calls) == 1
-    url, payload, _headers, timeout = calls[0]
-    assert url == f"{cms.CMS_QUERY_BASE}/{cms.DISTRIBUTION_ID}"
-    assert timeout == 60
-    assert payload["conditions"] == [
-        {
-            "resource": "t",
-            "property": "applicable_manufacturer_or_applicable_gpo_making_payment_id",
-            "value": "100000000286",
-            "operator": "=",
-        }
-    ]
-    assert payments == [
-        {
-            "record_id": "1230173971",
-            "payment_date": "2025-05-12",
-            "amount": 2000.0,
-            "payment_nature": "Charitable Contribution",
-            "physician_name": "Beth Israel Deaconess Medical Center",
-            "physician_specialty": None,
-            "state": "MA",
-            "dedupe_hash": cms._compute_hash("1230173971"),
-        }
-    ]
+    assert len(calls) == 2
+    assert calls[0][0] == (
+        f"{cms.CMS_QUERY_BASE}/{cms.GENERAL_PAYMENT_DATASETS[2025]}/0"
+    )
+    assert calls[1][0] == (
+        f"{cms.CMS_QUERY_BASE}/{cms.GENERAL_PAYMENT_DATASETS[2024]}/0"
+    )
+    assert calls[0][1]["conditions"][0]["value"] == "100000000286"
+    assert {payment["record_id"] for payment in payments} == {"2024", "2025"}
 
 
 def test_fetch_payments_balances_profiles_and_returns_newest(monkeypatch):
@@ -86,21 +76,23 @@ def test_fetch_payments_balances_profiles_and_returns_newest(monkeypatch):
     )
     requested = []
 
-    def fake_fetch(profile_id, limit):
-        requested.append((profile_id, limit))
+    def fake_fetch(profile_id, program_year, limit):
+        requested.append((profile_id, program_year, limit))
         dates = {"1001": "2025-01-01", "1002": "2025-12-31"}
-        return [
-            {
-                "record_id": profile_id,
-                "payment_date": dates[profile_id],
-                "dedupe_hash": cms._compute_hash(profile_id),
-            }
-        ]
+        return [{
+            "record_id": profile_id,
+            "payment_date": dates[profile_id],
+            "dedupe_hash": cms._compute_hash(profile_id),
+        }]
 
     monkeypatch.setattr(cms, "_fetch_profile_payments", fake_fetch)
-    payments = cms.fetch_payments("multi-company", limit=3)
+    payments = cms.fetch_payments(
+        "multi-company",
+        limit_per_year=3,
+        program_years=(2025,),
+    )
 
-    assert requested == [("1001", 2), ("1002", 2)]
+    assert requested == [("1001", 2025, 2), ("1002", 2025, 2)]
     assert [payment["record_id"] for payment in payments] == ["1002", "1001"]
 
 
@@ -113,6 +105,23 @@ def test_fetch_payments_skips_unmapped_company(monkeypatch):
         ),
     )
     assert cms.fetch_payments("no-such-company") == []
+
+
+def test_rejects_unknown_program_year():
+    with pytest.raises(ValueError):
+        cms.fetch_payments("johnson-johnson", program_years=(2018,))
+
+
+def test_source_failure_raises_instead_of_returning_partial_data(monkeypatch):
+    monkeypatch.setattr(cms.time, "sleep", lambda _seconds: None)
+    monkeypatch.setitem(cms.CMS_COMPANY_PROFILE_IDS, "test-company", ("1001",))
+
+    def fail(*_args, **_kwargs):
+        raise TimeoutError("upstream timeout")
+
+    monkeypatch.setattr(cms.requests, "post", fail)
+    with pytest.raises(RuntimeError):
+        cms.fetch_payments("test-company", program_years=(2025,))
 
 
 def test_normalise_payment_date_accepts_cms_format():

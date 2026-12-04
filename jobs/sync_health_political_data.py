@@ -17,7 +17,7 @@ Usage:
 
 import os
 from connectors.senate_lda import LDA_BASE, POLITE_DELAY, lda_request_headers
-from connectors.usaspending import USASPENDING_BASE, filter_contracts_by_recipient
+from connectors.usaspending import fetch_contracts as fetch_usaspending_contracts
 import sys
 import hashlib
 import argparse
@@ -37,6 +37,7 @@ from models.health_models import (
     HealthLobbyingRecord,
     HealthGovernmentContract,
 )
+from config.health_sources import client_matches_alias, get_source_aliases
 from utils.db_compat import is_sqlite, set_pragmas_if_sqlite
 
 load_dotenv()
@@ -90,159 +91,207 @@ def _safe_float(val):
         return None
 
 
-def fetch_lobbying(session, company: TrackedCompany):
-    """Fetch lobbying disclosures from Senate LDA API with full pagination."""
+def fetch_lobbying(
+    session,
+    company: TrackedCompany,
+    replace_existing: bool = False,
+):
+    """Fetch LDA filings for verified company-family aliases only."""
     import time
-    search_name = company.display_name
+
+    search_names = get_source_aliases(
+        company.company_id,
+        "lobbying",
+        company.display_name,
+    )
     current_year = datetime.now().year
     start_year = int(os.getenv("LDA_SYNC_START_YEAR", "2020"))
     years = list(range(current_year, start_year - 1, -1))
 
+    fetched: dict[str, dict] = {}
+    successful_requests = 0
+    request_failed = False
+    for search_name in search_names:
+        for year in years:
+            page_url = LDA_BASE
+            page_num = 0
+            while page_url:
+                params = {
+                    "client_name": search_name,
+                    "filing_year": year,
+                    "page_size": 25,
+                }
+                try:
+                    time.sleep(POLITE_DELAY)
+                    if page_num == 0:
+                        resp = requests.get(
+                            page_url,
+                            params=params,
+                            headers=lda_request_headers(),
+                            timeout=30,
+                        )
+                    else:
+                        resp = requests.get(
+                            page_url,
+                            headers=lda_request_headers(),
+                            timeout=30,
+                        )
+                    resp.raise_for_status()
+                    payload = resp.json()
+                    successful_requests += 1
+                except Exception as exc:
+                    request_failed = True
+                    log.warning(
+                        "  [%s] Senate LDA error for '%s' (%s, page %s): %s",
+                        company.company_id,
+                        search_name,
+                        year,
+                        page_num,
+                        exc,
+                    )
+                    break
+
+                for row in payload.get("results", []):
+                    client_name = (row.get("client") or {}).get("name")
+                    if not client_matches_alias(client_name, search_names):
+                        continue
+                    filing_uuid = row.get("filing_uuid", "")
+                    if filing_uuid:
+                        fetched[filing_uuid] = row
+
+                page_url = payload.get("next")
+                page_num += 1
+
+    if replace_existing:
+        if request_failed or successful_requests == 0 or not fetched:
+            raise RuntimeError(
+                f"Refusing to replace lobbying data for {company.company_id}: "
+                "the source did not return a complete verified result"
+            )
+        session.query(HealthLobbyingRecord).filter_by(
+            company_id=company.company_id
+        ).delete(synchronize_session=False)
+        session.flush()
+
     count = 0
-    for year in years:
-        page_url = LDA_BASE
-        page_num = 0
+    for filing_uuid, row in fetched.items():
+        dedupe = md5(f"{company.company_id}:lda:{filing_uuid}")
+        if session.query(HealthLobbyingRecord).filter_by(dedupe_hash=dedupe).first():
+            continue
 
-        while page_url:
-            params = {
-                "client_name": search_name,
-                "filing_year": year,
-                "page_size": 25,  # API max
-            }
-            try:
-                time.sleep(POLITE_DELAY)  # LDA.gov anonymous limit: 15 requests/minute
-                if page_num == 0:
-                    resp = requests.get(page_url, params=params,
-                                        headers=lda_request_headers(), timeout=30)
-                else:
-                    resp = requests.get(page_url,
-                                        headers=lda_request_headers(), timeout=30)
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception as e:
-                log.warning(f"  [{company.company_id}] Senate LDA error ({year}, page {page_num}): {e}")
-                break
+        issues = []
+        government_entities = set()
+        descriptions = []
+        for activity in row.get("lobbying_activities") or []:
+            issue_code = activity.get("general_issue_code_display")
+            if issue_code:
+                issues.append(issue_code)
+            description = (activity.get("description") or "").strip()
+            if description:
+                descriptions.append(description)
+            for entity in activity.get("government_entities") or []:
+                name = entity.get("name") if isinstance(entity, dict) else str(entity)
+                if name:
+                    government_entities.add(name)
 
-            for r in data.get("results", []):
-                filing_uuid = r.get("filing_uuid", "")
-                dedupe = md5(f"{company.company_id}:lda:{filing_uuid}")
-                if session.query(HealthLobbyingRecord).filter_by(dedupe_hash=dedupe).first():
-                    continue
+        session.add(HealthLobbyingRecord(
+            company_id=company.company_id,
+            filing_uuid=filing_uuid,
+            filing_year=row.get("filing_year", 0),
+            filing_period=row.get("filing_period_display"),
+            income=_safe_float(row.get("income")),
+            expenses=_safe_float(row.get("expenses")),
+            registrant_name=(row.get("registrant") or {}).get("name"),
+            client_name=(row.get("client") or {}).get("name"),
+            lobbying_issues=", ".join(sorted(set(issues))) if issues else None,
+            government_entities=", ".join(sorted(government_entities)) if government_entities else None,
+            specific_issues=" || ".join(descriptions) if descriptions else None,
+            dedupe_hash=dedupe,
+        ))
+        count += 1
 
-                issues = []
-                gov_entities = set()
-                descriptions = []
-                for activity in (r.get("lobbying_activities") or []):
-                    issue_code = activity.get("general_issue_code_display")
-                    if issue_code:
-                        issues.append(issue_code)
-                    desc = activity.get("description") or ""
-                    if desc.strip():
-                        descriptions.append(desc.strip())
-                    for entity in (activity.get("government_entities") or []):
-                        name = entity.get("name") if isinstance(entity, dict) else str(entity)
-                        if name:
-                            gov_entities.add(name)
-
-                session.add(HealthLobbyingRecord(
-                    company_id=company.company_id,
-                    filing_uuid=filing_uuid,
-                    filing_year=r.get("filing_year", 0),
-                    filing_period=r.get("filing_period_display"),
-                    income=_safe_float(r.get("income")),
-                    expenses=_safe_float(r.get("expenses")),
-                    registrant_name=(r.get("registrant") or {}).get("name"),
-                    client_name=(r.get("client") or {}).get("name"),
-                    lobbying_issues=", ".join(sorted(set(issues))) if issues else None,
-                    government_entities=", ".join(sorted(gov_entities)) if gov_entities else None,
-                    specific_issues=" || ".join(descriptions) if descriptions else None,
-                    dedupe_hash=dedupe,
-                ))
-                count += 1
-
-            # Commit after each page to avoid large transactions
-            if count > 0:
-                session.commit()
-
-            page_url = data.get("next")
-            page_num += 1
-
-    session.commit()
-    log.info(f"  [{company.company_id}] {count} new lobbying filings")
+    if count or replace_existing:
+        session.commit()
+    log.info(
+        "  [%s] %d lobbying filings saved from %d strict aliases",
+        company.company_id,
+        count,
+        len(search_names),
+    )
     return count
 
 
 # ─── USASpending Contracts ────────────────────────────────────
 
-def fetch_contracts(session, company: TrackedCompany):
-    """Fetch government contracts from USASpending.gov with pagination."""
-    import time
-    search_name = company.display_name
-    url = f"{USASPENDING_BASE}/search/spending_by_award/"
-    page_size = 100  # API max per page
-    page = 1
+def fetch_contracts(
+    session,
+    company: TrackedCompany,
+    replace_existing: bool = False,
+):
+    """Fetch verified parent and subsidiary awards through the shared connector."""
+    search_names = get_source_aliases(
+        company.company_id,
+        "contracts",
+        company.usaspending_recipient_name or company.display_name,
+    )
+    fetched: dict[str, dict] = {}
+    for search_name in search_names:
+        rows = fetch_usaspending_contracts(
+            search_name,
+            start_date="2015-01-01",
+            end_date=datetime.now().strftime("%Y-%m-%d"),
+            strict_match=True,
+        )
+        for row in rows:
+            award_id = row.get("award_id") or row.get("dedupe_hash")
+            previous = fetched.get(award_id)
+            if previous is None or (row.get("award_amount") or 0) > (
+                previous.get("award_amount") or 0
+            ):
+                fetched[award_id] = row
+
+    if replace_existing:
+        existing_count = session.query(HealthGovernmentContract).filter_by(
+            company_id=company.company_id
+        ).count()
+        if existing_count and not fetched:
+            raise RuntimeError(
+                f"Refusing to replace {existing_count} contracts for "
+                f"{company.company_id}: the source returned no verified awards"
+            )
+        session.query(HealthGovernmentContract).filter_by(
+            company_id=company.company_id
+        ).delete(synchronize_session=False)
+        session.flush()
+
     count = 0
+    for row in fetched.values():
+        award_id = row.get("award_id", "")
+        dedupe = md5(f"{company.company_id}:usa:{award_id}")
+        if session.query(HealthGovernmentContract).filter_by(dedupe_hash=dedupe).first():
+            continue
 
-    while True:
-        payload = {
-            "filters": {
-                "recipient_search_text": [search_name],
-                "award_type_codes": ["A", "B", "C", "D"],
-                "time_period": [{"start_date": "2015-01-01", "end_date": datetime.now().strftime("%Y-%m-%d")}],
-            },
-            "fields": ["Award ID", "Award Amount", "Awarding Agency", "Description", "Start Date", "End Date", "Award Type", "Recipient Name"],
-            "limit": page_size,
-            "page": page,
-            "sort": "Award Amount",
-            "order": "desc",
-        }
+        session.add(HealthGovernmentContract(
+            company_id=company.company_id,
+            award_id=award_id,
+            award_amount=row.get("award_amount"),
+            awarding_agency=row.get("awarding_agency"),
+            description=row.get("description"),
+            start_date=parse_date(row.get("start_date")),
+            end_date=parse_date(row.get("end_date")),
+            contract_type=row.get("contract_type"),
+            dedupe_hash=dedupe,
+        ))
+        count += 1
 
-        try:
-            resp = requests.post(url, json=payload, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            log.warning(f"  [{company.company_id}] USASpending error (page {page}): {e}")
-            break
-
-        results = data.get("results", [])
-        if not results:
-            break
-
-        # Drop unrelated vendors — USASpending's recipient_search_text is a
-        # substring match. See connectors/usaspending.py.
-        results = filter_contracts_by_recipient(results, search_name)
-
-        for r in results:
-            award_id = r.get("Award ID") or r.get("generated_internal_id", "")
-            dedupe = md5(f"{company.company_id}:usa:{award_id}")
-            if session.query(HealthGovernmentContract).filter_by(dedupe_hash=dedupe).first():
-                continue
-
-            session.add(HealthGovernmentContract(
-                company_id=company.company_id,
-                award_id=award_id,
-                award_amount=r.get("Award Amount"),
-                awarding_agency=r.get("Awarding Agency"),
-                description=r.get("Description"),
-                start_date=parse_date(r.get("Start Date")),
-                end_date=parse_date(r.get("End Date")),
-                contract_type=r.get("Award Type"),
-                dedupe_hash=dedupe,
-            ))
-            count += 1
-
-        # Commit after each page to avoid large transactions
-        if count > 0:
-            session.commit()
-
-        if len(results) < page_size:
-            break
-        page += 1
-        time.sleep(1)
-
-    session.commit()
-    log.info(f"  [{company.company_id}] {count} new contracts")
+    if count or replace_existing:
+        session.commit()
+    log.info(
+        "  [%s] %d contracts saved from %d legal-name aliases",
+        company.company_id,
+        count,
+        len(search_names),
+    )
     return count
 
 
@@ -253,7 +302,14 @@ def main():
     parser.add_argument("--company", type=str, help="Sync only this company_id")
     parser.add_argument("--skip-lobbying", action="store_true")
     parser.add_argument("--skip-contracts", action="store_true")
+    parser.add_argument(
+        "--replace-existing",
+        action="store_true",
+        help="Replace this company's lobbying/contracts after complete source fetches",
+    )
     args = parser.parse_args()
+    if args.replace_existing and not args.company:
+        parser.error("--replace-existing requires --company")
 
     Base.metadata.create_all(engine)
     session = Session()
@@ -274,10 +330,14 @@ def main():
 
             try:
                 if not args.skip_lobbying:
-                    totals["lobbying"] += fetch_lobbying(session, co)
+                    totals["lobbying"] += fetch_lobbying(
+                        session, co, replace_existing=args.replace_existing
+                    )
 
                 if not args.skip_contracts:
-                    totals["contracts"] += fetch_contracts(session, co)
+                    totals["contracts"] += fetch_contracts(
+                        session, co, replace_existing=args.replace_existing
+                    )
             except Exception as e:
                 log.error(f"FAILED {co_id}: {e}", exc_info=True)
                 # NOTE: totals may be slightly inaccurate if lobbying succeeded but contracts failed

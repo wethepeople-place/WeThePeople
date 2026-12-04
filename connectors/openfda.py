@@ -168,6 +168,7 @@ def search_enforcement(
 def fetch_adverse_events(
     manufacturer_name: str,
     limit: int = 100,
+    raise_on_error: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Fetch drug adverse event reports for a manufacturer from openFDA.
@@ -203,9 +204,13 @@ def fetch_adverse_events(
                 logger.info("OpenFDA adverse events for '%s': no results (skip=%d)", manufacturer_name, skip)
                 break
             logger.error("OpenFDA adverse events fetch failed for '%s': %s", manufacturer_name, e)
+            if raise_on_error:
+                raise RuntimeError(f"OpenFDA adverse-event request failed for '{manufacturer_name}'") from e
             break
         except Exception as e:
             logger.error("OpenFDA adverse events fetch failed for '%s': %s", manufacturer_name, e)
+            if raise_on_error:
+                raise RuntimeError(f"OpenFDA adverse-event request failed for '{manufacturer_name}'") from e
             break
 
         results_raw = data.get("results", [])
@@ -232,9 +237,11 @@ def fetch_adverse_events(
 def fetch_recalls(
     firm_name: str,
     limit: int = 100,
+    product_types: tuple[str, ...] = ("drug", "device"),
+    raise_on_error: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Fetch FDA enforcement/recall actions for a firm from openFDA.
+    Fetch FDA drug and device recall actions for a firm from openFDA.
     Paginates using the skip parameter up to 25000 (OpenFDA max).
 
     Args:
@@ -246,64 +253,91 @@ def fetch_recalls(
         recall_initiation_date, product_description, reason_for_recall,
         status, raw_json, dedupe_hash
     """
+    invalid_types = set(product_types) - {"drug", "device", "food"}
+    if invalid_types:
+        raise ValueError(f"Invalid openFDA product types: {sorted(invalid_types)}")
+
     search = f'recalling_firm:"{firm_name}"'
-    url = f"{OPENFDA_BASE}/drug/enforcement.json"
     page_size = min(limit, 100)
     results = []
-    skip = 0
     max_skip = 25000  # OpenFDA maximum skip value
+    seen: set[str] = set()
 
-    while skip <= max_skip:
-        params = _build_params(page_size)
-        params["search"] = search
-        params["skip"] = skip
+    for product_type in product_types:
+        url = f"{OPENFDA_BASE}/{product_type}/enforcement.json"
+        skip = 0
+        while skip <= max_skip:
+            params = _build_params(page_size)
+            params["search"] = search
+            params["skip"] = skip
 
-        try:
-            time.sleep(POLITE_DELAY)
-            resp = requests.get(url, params=params, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
-        except requests.exceptions.HTTPError as e:
-            if e.response is not None and e.response.status_code == 404:
-                logger.info("OpenFDA recalls for '%s': no results (skip=%d)", firm_name, skip)
+            try:
+                time.sleep(POLITE_DELAY)
+                resp = requests.get(url, params=params, timeout=30)
+                resp.raise_for_status()
+                data = resp.json()
+            except requests.exceptions.HTTPError as e:
+                if e.response is not None and e.response.status_code == 404:
+                    logger.info(
+                        "OpenFDA %s recalls for '%s': no results (skip=%d)",
+                        product_type,
+                        firm_name,
+                        skip,
+                    )
+                    break
+                logger.error("OpenFDA %s recalls fetch failed for '%s': %s", product_type, firm_name, e)
+                if raise_on_error:
+                    raise RuntimeError(
+                        f"OpenFDA {product_type} recall request failed for '{firm_name}'"
+                    ) from e
                 break
-            logger.error("OpenFDA recalls fetch failed for '%s': %s", firm_name, e)
-            break
-        except Exception as e:
-            logger.error("OpenFDA recalls fetch failed for '%s': %s", firm_name, e)
-            break
+            except Exception as e:
+                logger.error("OpenFDA %s recalls fetch failed for '%s': %s", product_type, firm_name, e)
+                if raise_on_error:
+                    raise RuntimeError(
+                        f"OpenFDA {product_type} recall request failed for '{firm_name}'"
+                    ) from e
+                break
 
-        results_raw = data.get("results", [])
-        if not results_raw:
-            break
+            results_raw = data.get("results", [])
+            if not results_raw:
+                break
 
-        for recall in results_raw:
-            recall_number = recall.get("recall_number", "")
-            classification = recall.get("classification")
-            initiation_date = recall.get("recall_initiation_date")  # YYYYMMDD
-            product_desc = recall.get("product_description", "")[:500]
-            reason = recall.get("reason_for_recall", "")[:500]
-            status = recall.get("status")
+            for recall in results_raw:
+                recall_number = recall.get("recall_number", "")
+                classification = recall.get("classification")
+                initiation_date = recall.get("recall_initiation_date")  # YYYYMMDD
+                product_desc = recall.get("product_description", "")[:500]
+                reason = recall.get("reason_for_recall", "")[:500]
+                status = recall.get("status")
+                dedupe_hash = _compute_hash(f"{recall_number or ''}{product_desc[:80]}")
+                if dedupe_hash in seen:
+                    continue
+                seen.add(dedupe_hash)
 
-            results.append({
-                "recall_number": recall_number,
-                "classification": classification,
-                "recall_initiation_date": initiation_date,
-                "product_description": product_desc,
-                "reason_for_recall": reason,
-                "status": status,
-                "raw_json": json.dumps(recall)[:2000],
-                "dedupe_hash": _compute_hash(f"{recall_number or ''}{product_desc[:80]}"),
-            })
+                raw = dict(recall)
+                raw["_wtp_product_type"] = product_type
+                results.append({
+                    "recall_number": recall_number,
+                    "classification": classification,
+                    "recall_initiation_date": initiation_date,
+                    "product_description": product_desc,
+                    "reason_for_recall": reason,
+                    "status": status,
+                    "raw_json": json.dumps(raw)[:2000],
+                    "dedupe_hash": dedupe_hash,
+                })
 
-        total = data.get("meta", {}).get("results", {}).get("total", 0)
-        skip += page_size
+            total = data.get("meta", {}).get("results", {}).get("total", 0)
+            skip += page_size
 
-        if skip >= total or len(results_raw) < page_size:
-            break
+            if skip >= total or len(results_raw) < page_size:
+                break
 
     logger.info(
-        "OpenFDA recalls '%s': %d recalls",
-        firm_name, len(results),
+        "OpenFDA recalls '%s' (%s): %d recalls",
+        firm_name,
+        ", ".join(product_types),
+        len(results),
     )
     return results

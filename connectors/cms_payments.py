@@ -4,10 +4,10 @@ CMS Open Payments Connector
 Fetch public payments from pharmaceutical and device companies to covered
 healthcare recipients.
 
-The current Program Year 2025 General Payments distribution was published in
-June 2026. Payment queries use CMS's indexed manufacturer-ID field. Tracked
-companies are mapped to stable profile IDs verified against the official CMS
-company search, avoiding the site's client-rendered search interface at runtime.
+CMS publishes one General Payments dataset per program year. This connector
+queries the complete 2019-2025 public window using CMS's indexed manufacturer-ID
+field. Tracked companies are mapped to stable profile IDs verified against the
+official CMS company search, avoiding fuzzy company-name matches at runtime.
 
 API docs: https://openpaymentsdata.cms.gov/about/api
 Dataset: https://openpaymentsdata.cms.gov/dataset/fb0b1734-1410-429d-92f6-3f4b35218e5e
@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import time
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, Iterable, List
 
 import requests
 from utils.logging import get_logger
@@ -28,10 +28,20 @@ logger = get_logger(__name__)
 
 CMS_QUERY_BASE = "https://openpaymentsdata.cms.gov/api/1/datastore/query"
 
-# Program Year 2025 General Payments, published June 2026.
-DATASET_ID = "fb0b1734-1410-429d-92f6-3f4b35218e5e"
+# CMS General Payments datasets currently exposed by Dataset Explorer.
+GENERAL_PAYMENT_DATASETS: Dict[int, str] = {
+    2019: "4e54dd6c-30f8-4f86-86a7-3c109a89528e",
+    2020: "a08c4b30-5cf3-4948-ad40-36f404619019",
+    2021: "0380bbeb-aea1-58b6-b708-829f92a48202",
+    2022: "df01c2f8-dc1f-4e79-96cb-8208beaf143c",
+    2023: "fb3a65aa-c901-4a38-a813-b04b00dfa2a9",
+    2024: "e6b17c6a-2534-4207-a4a1-6746a14911ff",
+    2025: "fb0b1734-1410-429d-92f6-3f4b35218e5e",
+}
+PROGRAM_YEAR = max(GENERAL_PAYMENT_DATASETS)
+DATASET_ID = GENERAL_PAYMENT_DATASETS[PROGRAM_YEAR]
+# Kept for compatibility with callers/tests that identify the latest release.
 DISTRIBUTION_ID = "a25e7a31-503f-5a02-b0fc-b8c52275d1d8"
-PROGRAM_YEAR = 2025
 
 POLITE_DELAY = 1.0
 PAGE_SIZE = 500
@@ -165,10 +175,12 @@ def _parse_payment_record(record: Dict[str, Any]) -> Dict[str, Any]:
 
 def _fetch_profile_payments(
     profile_id: str,
+    program_year: int,
     limit: int,
 ) -> List[Dict[str, Any]]:
-    """Fetch the newest payments for one indexed CMS company profile ID."""
-    url = f"{CMS_QUERY_BASE}/{DISTRIBUTION_ID}"
+    """Fetch payments for one indexed CMS profile and one program year."""
+    dataset_id = GENERAL_PAYMENT_DATASETS[program_year]
+    url = f"{CMS_QUERY_BASE}/{dataset_id}/0"
     results: List[Dict[str, Any]] = []
     offset = 0
 
@@ -200,11 +212,15 @@ def _fetch_profile_payments(
             data = response.json()
         except Exception as exc:
             logger.error(
-                "CMS payment fetch failed for profile '%s': %s",
+                "CMS payment fetch failed for profile '%s' (%d): %s",
                 profile_id,
+                program_year,
                 exc,
             )
-            break
+            raise RuntimeError(
+                f"CMS Open Payments request failed for profile '{profile_id}' "
+                f"({program_year})"
+            ) from exc
 
         rows = data.get("results", [])
         if not rows:
@@ -220,17 +236,26 @@ def _fetch_profile_payments(
 
 def fetch_payments(
     company_id: str,
-    limit: int = 5000,
+    limit_per_year: int = 5000,
+    program_years: Iterable[int] | None = None,
 ) -> List[Dict[str, Any]]:
-    """
-    Fetch recent CMS General Payments for a tracked company.
+    """Fetch CMS General Payments across the complete supported year window.
 
-    Verified profile IDs are queried independently so large affiliates cannot
-    crowd one another out. The combined records are deduplicated and the newest
-    limit payments are returned.
+    Verified profile IDs are queried independently for every requested year.
+    A source error raises instead of returning a partial result, which makes
+    targeted replacement backfills safe.
     """
-    if limit <= 0:
+    if limit_per_year <= 0:
         return []
+
+    years = tuple(program_years) if program_years is not None else tuple(
+        sorted(GENERAL_PAYMENT_DATASETS, reverse=True)
+    )
+    unknown_years = set(years) - set(GENERAL_PAYMENT_DATASETS)
+    if unknown_years:
+        raise ValueError(
+            f"Unsupported CMS Open Payments program years: {sorted(unknown_years)}"
+        )
 
     profile_ids = CMS_COMPANY_PROFILE_IDS.get(company_id, ())
     if not profile_ids:
@@ -242,27 +267,31 @@ def fetch_payments(
 
     per_profile_limit = max(
         1,
-        (limit + len(profile_ids) - 1) // len(profile_ids),
+        (limit_per_year + len(profile_ids) - 1) // len(profile_ids),
     )
     results: List[Dict[str, Any]] = []
     seen_record_ids: set[str] = set()
 
-    for profile_id in profile_ids:
-        for payment in _fetch_profile_payments(profile_id, per_profile_limit):
-            record_id = payment["record_id"]
-            if not record_id or record_id in seen_record_ids:
-                continue
-            seen_record_ids.add(record_id)
-            results.append(payment)
+    for program_year in years:
+        for profile_id in profile_ids:
+            for payment in _fetch_profile_payments(
+                profile_id,
+                program_year,
+                per_profile_limit,
+            ):
+                record_id = payment["record_id"]
+                if not record_id or record_id in seen_record_ids:
+                    continue
+                seen_record_ids.add(record_id)
+                results.append(payment)
 
     results.sort(key=lambda item: item.get("payment_date") or "", reverse=True)
-    selected = results[:limit]
     logger.info(
-        "CMS Open Payments '%s' via %d verified profile(s) "
-        "(Program Year %d): %d records",
+        "CMS Open Payments '%s' via %d verified profile(s), %d-%d: %d records",
         company_id,
         len(profile_ids),
-        PROGRAM_YEAR,
-        len(selected),
+        min(years) if years else PROGRAM_YEAR,
+        max(years) if years else PROGRAM_YEAR,
+        len(results),
     )
-    return selected
+    return results
