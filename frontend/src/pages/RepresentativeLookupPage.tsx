@@ -75,31 +75,53 @@ interface RepLookupResponse {
 
 type LookupPayload = Record<string, any> & { representatives?: any[] };
 
-const LOOKUP_CACHE_TTL_MS = 10 * 60 * 1000;
-const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v1:';
+const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v2:';
+
+function privateLookupCacheStores(): Storage[] {
+  const stores: Storage[] = [];
+  try {
+    stores.push(window.localStorage);
+  } catch {
+    // Persistent storage can be disabled by the visitor's browser.
+  }
+  try {
+    stores.push(window.sessionStorage);
+  } catch {
+    // Session storage is only a fallback; lookups still work without it.
+  }
+  return stores;
+}
 
 function readCachedLookup(zipCode: string): LookupPayload | null {
+  const key = `${LOOKUP_CACHE_PREFIX}${zipCode}`;
   const now = Date.now();
-  try {
-    const raw = window.sessionStorage.getItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { expiresAt?: number; data?: LookupPayload };
-    if (!parsed.expiresAt || parsed.expiresAt <= now || !parsed.data) {
-      window.sessionStorage.removeItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`);
-      return null;
+  for (const storage of privateLookupCacheStores()) {
+    try {
+      const raw = storage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { expiresAt?: number; data?: LookupPayload };
+      if (!parsed.expiresAt || parsed.expiresAt <= now || !parsed.data) {
+        storage.removeItem(key);
+        continue;
+      }
+      return parsed.data;
+    } catch {
+      // Try the next private browser store before falling back to the API.
     }
-    return parsed.data;
-  } catch {
-    return null;
   }
+  return null;
 }
 
 function writeCachedLookup(zipCode: string, data: LookupPayload) {
-  const entry = { expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS, data };
-  try {
-    window.sessionStorage.setItem(`${LOOKUP_CACHE_PREFIX}${zipCode}`, JSON.stringify(entry));
-  } catch {
-    // A failed private cache write must never block the lookup result.
+  const key = `${LOOKUP_CACHE_PREFIX}${zipCode}`;
+  const entry = JSON.stringify({ expiresAt: Date.now() + LOOKUP_CACHE_TTL_MS, data });
+  for (const storage of privateLookupCacheStores()) {
+    try {
+      storage.setItem(key, entry);
+    } catch {
+      // A failed private cache write must never block the lookup result.
+    }
   }
 }
 
@@ -939,6 +961,14 @@ function sentence(value: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
+function compactRecordText(value: string, maxLength = 110): string {
+  const cleaned = value.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxLength) return cleaned;
+  const shortened = cleaned.slice(0, maxLength + 1);
+  const lastWordBreak = shortened.lastIndexOf(' ');
+  return `${shortened.slice(0, Math.max(lastWordBreak, Math.floor(maxLength * 0.72))).trim()}…`;
+}
+
 function humanizeRecordValue(value: string | null | undefined): string {
   const cleaned = String(value || '').trim().replace(/[_-]+/g, ' ');
   if (!cleaned) return '';
@@ -1008,13 +1038,13 @@ function voteContextBullets(rep: Representative, vote: RepresentativeVote): stri
 
 function billContextLines(bill: RepresentativeBill): string[] {
   const lines: string[] = [];
-  if (bill.policy_area) lines.push(`Policy area: ${sentence(bill.policy_area)}`);
+  if (bill.policy_area) lines.push(`Policy area: ${compactRecordText(bill.policy_area, 68)}`);
+  if (bill.status) lines.push(`Status: ${compactRecordText(humanizeRecordValue(bill.status), 68)}`);
   if (bill.latest_action) {
-    lines.push(`Latest action: ${humanizeRecordValue(bill.latest_action)}${bill.latest_action_date ? ` on ${shortDate(bill.latest_action_date)}` : ''}.`);
-  } else if (bill.status) {
-    lines.push(`Current status: ${sentence(humanizeRecordValue(bill.status))}`);
+    const action = compactRecordText(humanizeRecordValue(bill.latest_action), 105);
+    lines.push(`Latest: ${action}${bill.latest_action_date ? ` · ${shortDate(bill.latest_action_date)}` : ''}`);
   }
-  return lines;
+  return lines.slice(0, 3);
 }
 
 function statusTone(value: string | null | undefined): { background: string; color: string } {
@@ -1039,6 +1069,7 @@ function ConnectedRepresentativeRecord({
   billContext?: BillActionContext | null;
   openLinksInNewTab?: boolean;
 }) {
+  const [visibleVoteCount, setVisibleVoteCount] = useState(3);
   const recordText = { body: '#e1e7ef', muted: '#b5bfcc', label: '#c8d1dd', link: '#c6d9f2' };
   const panels = {
     shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 18 } as React.CSSProperties,
@@ -1140,13 +1171,13 @@ function ConnectedRepresentativeRecord({
             </p>
           </div>
           <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.08em', color: '#9aa8c0', textTransform: 'uppercase' }}>
-            {rep.votes.length ? `${Math.min(rep.votes.length, 3)} recent roll calls` : 'Awaiting records'}
+            {rep.votes.length ? `${Math.min(rep.votes.length, visibleVoteCount)} of ${rep.votes.length} recent roll calls` : 'Awaiting records'}
           </span>
         </div>
 
         {rep.votes.length ? (
           <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
-            {rep.votes.slice(0, 3).map((vote, index) => {
+            {rep.votes.slice(0, visibleVoteCount).map((vote, index) => {
               const isOpposed = vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no';
               const isSupported = vote.position.toLowerCase().includes('yea') || vote.position.toLowerCase().includes('aye') || vote.position.toLowerCase() === 'yes';
               const voteTone = isOpposed
@@ -1181,6 +1212,23 @@ function ConnectedRepresentativeRecord({
             })}
           </div>
         ) : <p style={{ marginTop: 14, fontSize: 15, lineHeight: 1.65, color: recordText.muted }}>No roll-call votes are available in the connected source yet.</p>}
+        <div style={{ marginTop: 16, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {visibleVoteCount < rep.votes.length && <button
+            type="button"
+            onClick={() => setVisibleVoteCount((count) => Math.min(count + 3, rep.votes.length))}
+            style={{ minHeight: 42, borderRadius: 9, border: '1px solid #52617a', background: '#263149', color: '#f4f7fb', padding: '0 14px', fontSize: 13, fontWeight: 800, cursor: 'pointer' }}
+          >
+            Load 3 more votes
+          </button>}
+          <Link
+            to={`/politics/people/${rep.person_id}?tab=votes`}
+            target={openLinksInNewTab ? '_blank' : undefined}
+            rel={openLinksInNewTab ? 'noreferrer' : undefined}
+            style={{ display: 'inline-flex', minHeight: 42, alignItems: 'center', gap: 6, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}
+          >
+            View all votes for {rep.display_name} <ExternalLink size={12} />
+          </Link>
+        </div>
       </section>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
@@ -1198,8 +1246,18 @@ function ConnectedRepresentativeRecord({
                   <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 850, letterSpacing: '.06em', color: '#f4cf3f', textTransform: 'uppercase' }}>{bill.bill_id}</span>
                   <span style={{ borderRadius: 6, background: tone.background, color: tone.color, padding: '4px 7px', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 800, letterSpacing: '.04em', textTransform: 'uppercase' }}>{humanizeRecordValue(bill.status || bill.latest_action || bill.role)}</span>
                 </div>
-                <a href={bill.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 8, display: 'block', color: '#f5f7fb', fontSize: 15, fontWeight: 750, lineHeight: 1.45, textDecoration: 'none' }}>{bill.title}</a>
-                {billContextLines(bill).map((line) => <p key={line} style={{ marginTop: 6, fontSize: 13, lineHeight: 1.5, color: '#b7c2d7' }}>{line}</p>)}
+                <a
+                  href={bill.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={bill.title}
+                  style={{ marginTop: 8, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 3, overflow: 'hidden', color: '#f5f7fb', fontSize: 15, fontWeight: 750, lineHeight: 1.45, textDecoration: 'none' }}
+                >
+                  {bill.title}
+                </a>
+                <ul style={{ margin: '9px 0 0', paddingLeft: 18, color: '#b7c2d7' }}>
+                  {billContextLines(bill).map((line) => <li key={line} style={{ marginTop: 5, fontSize: 13, lineHeight: 1.45 }}>{line}</li>)}
+                </ul>
               </div>;
             })}
           </div> : <p style={{ marginTop: 14, fontSize: 15, lineHeight: 1.65, color: recordText.muted }}>No sponsored or cosponsored bills are available in the connected source yet.</p>}

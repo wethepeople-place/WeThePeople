@@ -1,5 +1,5 @@
 import React, { useEffect, useReducer, useCallback, useMemo, useRef, Suspense } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
 import Breadcrumbs from '../components/Breadcrumbs';
@@ -375,6 +375,7 @@ function profileReducer(state: ProfileState, action: ProfileAction): ProfileStat
 
 export default function PersonProfilePage() {
   const { person_id } = useParams<{ person_id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [ps, dispatch] = useReducer(profileReducer, initialState);
 
   const {
@@ -386,7 +387,21 @@ export default function PersonProfilePage() {
     trades, tradesLoading, trends, tab,
   } = ps;
 
-  const setTab = useCallback((t: TabKey) => dispatch({ type: 'SET_TAB', tab: t }), []);
+  const requestedTab = searchParams.get('tab');
+  const setTab = useCallback((t: TabKey) => {
+    dispatch({ type: 'SET_TAB', tab: t });
+    const nextParams = new URLSearchParams(searchParams);
+    if (t === 'legislation') nextParams.delete('tab');
+    else nextParams.set('tab', t);
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (requestedTab && TABS.some((candidate) => candidate.key === requestedTab)) {
+      dispatch({ type: 'SET_TAB', tab: requestedTab as TabKey });
+    }
+  }, [requestedTab]);
+
   const setActivityFilter = useCallback((v: 'all' | 'sponsored' | 'cosponsored') => dispatch({ type: 'SET_ACTIVITY_FILTER', value: v }), []);
   const setVoteFilter = useCallback((v: string) => dispatch({ type: 'SET_VOTE_FILTER', value: v }), []);
 
