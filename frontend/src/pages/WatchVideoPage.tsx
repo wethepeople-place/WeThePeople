@@ -8,6 +8,7 @@ import CommunityFeedPost from '../components/CommunityFeedPost';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
+import PostOptionsMenu from '../components/PostOptionsMenu';
 import ShareButton from '../components/ShareButton';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
@@ -30,6 +31,7 @@ type Video = {
   source: { url: string; publisher: string }; issue: { slug: string; title: string };
   bills: Array<{ bill_id: string; title: string | null }>;
   discussion_post_id: number | null; like_count: number; discussion_count: number; liked: boolean; saved: boolean;
+  viewer_is_author?: boolean;
 };
 
 type Feed = { videos: Video[]; next_cursor: string | null; has_more: boolean };
@@ -126,7 +128,7 @@ function Narrative({ item }: { item: Video }) {
   </details>;
 }
 
-function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onComments }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onComments: () => void }) {
+function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void }) {
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
@@ -148,6 +150,25 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <FeedTopicPicker currentTopic={item.issue} topics={topics} />
+        {item.content_origin === 'community' && item.discussion_post_id && <PostOptionsMenu
+          postId={item.discussion_post_id}
+          body={item.caption}
+          currentTopic={item.issue}
+          topics={topics}
+          shareUrl={`${window.location.origin}/videos/${item.video_id}`}
+          isOwner={Boolean(item.viewer_is_author)}
+          hasMedia
+          onChanged={(updated) => {
+            const issue = updated.attachments.find((attachment) => attachment.type === 'issue');
+            onChange({
+              ...item,
+              caption: updated.body,
+              issue: issue ? { slug: issue.reference_id, title: issue.label || issue.reference_id } : item.issue,
+              viewer_is_author: updated.viewer_is_author,
+            });
+          }}
+          onDeleted={onDeleted}
+        />}
       </div>
       <div className="mt-2 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>
@@ -224,6 +245,8 @@ export default function WatchVideoPage() {
 
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
   const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
+  const removeVideo = (removedId: string) => setVideos((current) => current.filter((item) => item.video_id !== removedId));
+  const removePost = (removedId: number) => setPosts((current) => current.filter((item) => item.id !== removedId));
   const openComposer = (action: ComposerAction = '') => { setComposerAction(action); setComposerOpen(true); };
   const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true }); };
   const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
@@ -411,8 +434,8 @@ export default function WatchVideoPage() {
       <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
         <div className="sticky top-[52px] z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'post'
-          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
-          : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
+          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
+          : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
         <section className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? <button type="button" className="min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800] hover:bg-[#F5B800]/10" onClick={() => void loadContinuation()}>Load more</button> : <p>You are caught up with the available feed.</p>}</section>
