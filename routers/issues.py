@@ -336,5 +336,3 @@ def get_issue_federal_jobs(slug: str, db: Session = Depends(get_db)):
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
         },
     }
-
-
