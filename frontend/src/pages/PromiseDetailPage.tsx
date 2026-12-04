@@ -138,7 +138,7 @@ export default function PromiseDetailPage() {
               textDecoration: 'none',
             }}
           >
-            Back to Civic Hub
+            Back to Promises
           </Link>
         </div>
       </main>
@@ -156,10 +156,10 @@ export default function PromiseDetailPage() {
           onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-text)'; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
         >
-          <ArrowLeft size={14} /> Civic Hub
+          <ArrowLeft size={14} /> {promise.person_name || 'Candidate'} promises
         </Link>
 
-        <span style={eyebrowStyle}>Civic / Promise</span>
+        <span style={eyebrowStyle}>Promises / Evidence record</span>
 
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', marginBottom: '20px' }}>
