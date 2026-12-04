@@ -56,7 +56,7 @@ def validate(payload: dict, db: Session) -> list[dict]:
         office_type = str(raw.get("office_type", "")).strip()
         if office_type not in OFFICE_TYPES:
             raise ContactFixtureError(f"contacts[{index}].office_type is invalid")
-        phone = str(raw.get("phone", "")).strip() or None
+        phone = str(raw.get("phone") or "").strip() or None
         if phone and not PHONE.fullmatch(phone):
             raise ContactFixtureError(f"contacts[{index}].phone must be NNN-NNN-NNNN")
         contact_url = _official_url(raw["contact_url"], f"contacts[{index}].contact_url") if raw.get("contact_url") else None
