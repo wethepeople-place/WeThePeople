@@ -23,7 +23,7 @@ from models.database import get_db
 from models.auth_models import User
 from models.issue_models import Issue, Video, VideoBill, VideoIssue, VideoLike, VideoSave
 from models.response_schemas import VideoInteractionState, VideoInteractionUpdate, VideoItem, VideoSharePreview, VideosResponse
-from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink
+from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
 from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
 from services.jwt_auth import get_current_user, get_optional_user
@@ -193,6 +193,8 @@ def _interaction_state(db: Session, row: Video, user: User | None) -> dict:
 
 
 def _serialize(row: Video, interaction: dict | None = None) -> dict:
+    accessibility = _fixture_accessibility(row.video_id)
+    summary_points = accessibility.get("overview_points", []) if accessibility and accessibility.get("text_kind") == "overview" else []
     if len(row.issue_links) != 1 or row.issue_links[0].issue is None:
         raise HTTPException(status_code=503, detail="Video issue metadata is incomplete")
     issue = row.issue_links[0].issue
@@ -208,7 +210,9 @@ def _serialize(row: Video, interaction: dict | None = None) -> dict:
         "captions_url": row.captions_url,
         "media_url": row.media_url,
         "delivery": _fixture_delivery(row.video_id),
-        "accessibility": _fixture_accessibility(row.video_id),
+        "accessibility": accessibility,
+        "summary_points": summary_points,
+        "summary_status": "ready" if summary_points else "unavailable",
         "published_at": row.published_at.isoformat(),
         "source": _source(row.source),
         "issue": {"slug": issue.slug, "title": issue.title},
@@ -250,6 +254,9 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
     reply_count = db.query(DiscussionReply).filter_by(post_id=post.id, moderation_status="published").count()
     delivery_mode = "official_embed" if video_link.provider in {"youtube", "tiktok", "facebook"} else "link_out"
     poster_url = f"/videos/community/{post.id}/poster" if video_link.provider in {"youtube", "tiktok"} else None
+    summary = db.get(DiscussionVideoSummary, post.id)
+    summary_points = summary.points if summary and summary.status == "ready" and isinstance(summary.points, list) else []
+    summary_status = summary.status if summary else "pending"
     return {
         "video_id": video_id,
         "content_origin": "community",
@@ -268,6 +275,8 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
             "development_only": False,
         },
         "accessibility": None,
+        "summary_points": summary_points,
+        "summary_status": summary_status,
         "published_at": post.created_at.isoformat(),
         "source": {
             "url": video_link.canonical_url,

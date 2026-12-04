@@ -49,10 +49,22 @@ async def lifespan(app: FastAPI):
     # Alembic. The canonical migration remains the source of truth for managed
     # environments; checkfirst makes this a no-op once it has run.
     from models.database import engine
-    from models.social_models import DiscussionImage
+    from models.social_models import DiscussionImage, DiscussionVideoSummary
     from models.forecast_models import ExternalForecastPrediction
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
+    DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
     ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
+
+    def _bg_video_summaries():
+        try:
+            from services.video_summaries import summarize_pending_videos
+            processed = summarize_pending_videos()
+            if processed:
+                _logger.info("Processed %s pending video summaries", processed)
+        except Exception as exc:
+            _logger.warning("Video summary backfill failed: %s", exc)
+
+    threading.Thread(target=_bg_video_summaries, daemon=True).start()
 
     if os.getenv("DISABLE_STARTUP_FETCH") != "1":
         def _bg_fetch():

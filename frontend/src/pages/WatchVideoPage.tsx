@@ -32,6 +32,8 @@ type Video = {
   bills: Array<{ bill_id: string; title: string | null }>;
   discussion_post_id: number | null; like_count: number; discussion_count: number; liked: boolean; saved: boolean;
   viewer_is_author?: boolean;
+  summary_points: string[];
+  summary_status: 'pending' | 'processing' | 'ready' | 'unavailable';
 };
 
 type Feed = { videos: Video[]; next_cursor: string | null; has_more: boolean };
@@ -117,13 +119,28 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
   </div>;
 }
 
+function MainPoints({ item }: { item: Video }) {
+  const [expanded, setExpanded] = useState(false);
+  const points = item.summary_points?.length ? item.summary_points : item.accessibility?.overview_points || [];
+  const visible = expanded ? points : points.slice(0, 3);
+  const pending = item.content_origin === 'community' && (item.summary_status === 'pending' || item.summary_status === 'processing');
+  if (!points.length && !pending && item.content_origin !== 'community') return null;
+  return <section className="mt-4 rounded-lg border border-[#334155] bg-[#0D131F] p-4 text-sm text-[#DDE2F4]" aria-label="Main points">
+    <h3 className="font-bold text-[#F8C21A]">Main points</h3>
+    {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
+    {pending && <p className="mt-3 animate-pulse text-[#94A3B8]">Creating video summary...</p>}
+    {!points.length && !pending && <p className="mt-3 text-[#94A3B8]">A transcript was not available for this video.</p>}
+    {points.length > 3 && <button type="button" className="mt-3 font-semibold text-[#F8C21A] hover:underline" onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : `Show ${points.length - 3} more`}</button>}
+  </section>;
+}
+
 function Narrative({ item }: { item: Video }) {
+  const hasPoints = Boolean(item.summary_points?.length || item.accessibility?.overview_points?.length);
+  if (item.content_origin === 'community' || hasPoints) return <MainPoints item={item} />;
   if (!item.transcript && !item.accessibility?.official_transcript_url) return null;
-  const label = item.accessibility?.text_kind === 'overview' ? 'Overview' : 'Transcript';
-  const points = item.accessibility?.text_kind === 'overview' ? item.accessibility.overview_points || [] : [];
   return <details className="mt-4 rounded-lg border border-[#263042] bg-[#0D131F] p-3 text-sm text-[#DDE2F4]">
-    <summary className="cursor-pointer font-semibold text-[#94A3B8]">{label}</summary>
-    {points.length ? <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{points.map((point) => <li key={point}>{point}</li>)}</ul> : item.transcript && <p className="mt-3 leading-6">{item.transcript}</p>}
+    <summary className="cursor-pointer font-semibold text-[#94A3B8]">Transcript</summary>
+    {item.transcript && <p className="mt-3 leading-6">{item.transcript}</p>}
     {item.accessibility?.official_transcript_url && <a className="mt-3 inline-flex items-center gap-1 font-semibold text-[#F5B800]" href={item.accessibility.official_transcript_url} target="_blank" rel="noreferrer">{item.accessibility.official_transcript_label}<ExternalLink className="h-4 w-4" /></a>}
   </details>;
 }
@@ -386,6 +403,23 @@ export default function WatchVideoPage() {
   }, [agendaLoaded, appendUniqueFallbacks, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, loadingContinuation, nextVideoCursor, posts.length, selectedIssueSlug, videoCatalogExhausted]);
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
+  useEffect(() => {
+    const pendingIds = videos.filter((item) => item.content_origin === 'community' && (item.summary_status === 'pending' || item.summary_status === 'processing')).map((item) => item.video_id);
+    if (!pendingIds.length) return;
+    let stopped = false;
+    const refresh = async () => {
+      const results = await Promise.all(pendingIds.map(async (id) => {
+        try {
+          const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(id)}`);
+          return response.ok ? await response.json() as Video : null;
+        } catch { return null; }
+      }));
+      if (stopped) return;
+      setVideos((current) => current.map((item) => results.find((next) => next?.video_id === item.video_id) || item));
+    };
+    const timer = window.setInterval(() => void refresh(), 3000);
+    return () => { stopped = true; window.clearInterval(timer); };
+  }, [authedFetch, videos]);
   useEffect(() => {
     const sentinel = continuationSentinel.current;
     const exhausted = videoCatalogExhausted && communityCatalogExhausted && agendaLoaded && billCatalogExhausted;
