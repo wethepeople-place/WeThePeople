@@ -129,7 +129,7 @@ function MainPoints({ item }: { item: Video }) {
     <h3 className="font-bold text-[#F8C21A]">Main points</h3>
     {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
     {pending && <p className="mt-3 animate-pulse text-[#94A3B8]">Creating video summary...</p>}
-    {!points.length && !pending && <p className="mt-3 text-[#94A3B8]">A transcript was not available for this video.</p>}
+    {!points.length && !pending && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
     {points.length > 3 && <button type="button" className="mt-3 font-semibold text-[#F8C21A] hover:underline" onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : `Show ${points.length - 3} more`}</button>}
   </section>;
 }
@@ -157,9 +157,13 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const native = !delivery || delivery.mode === 'hosted_video';
 
   useEffect(() => {
+    if (active && !reducedMotion) setPlayRequested(true);
+  }, [active, reducedMotion]);
+
+  useEffect(() => {
     const node = nativeVideo.current;
     if (!node) return;
-    if (playRequested && active && !reducedMotion && !document.hidden) void node.play().catch(() => undefined);
+    if (playRequested && active && !document.hidden) void node.play().catch(() => undefined);
     else node.pause();
   }, [active, playRequested, reducedMotion]);
 
@@ -453,6 +457,7 @@ export default function WatchVideoPage() {
       if (!node) return;
       const postId = node.dataset.feedPostId || '';
       if (postId) {
+        setActiveId('');
         const routeId = `post-${postId}`;
         if (visibleRouteId.current === routeId) return;
         visibleRouteId.current = routeId;
