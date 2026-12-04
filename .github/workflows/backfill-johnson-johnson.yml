@@ -1,0 +1,162 @@
+name: Backfill Johnson & Johnson health data
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Replace J&J source data
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
+
+      - name: Run guarded J&J replacement backfill
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=240 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          company_id="johnson-johnson"
+          docker inspect "$api_container" >/dev/null
+
+          docker exec -i "$api_container" python - <<'PY'
+          from config.health_sources import HEALTH_SOURCE_ALIASES
+          from connectors.cms_payments import GENERAL_PAYMENT_DATASETS
+
+          assert "johnson-johnson" in HEALTH_SOURCE_ALIASES
+          assert set(GENERAL_PAYMENT_DATASETS) == set(range(2019, 2026))
+          print("J&J repair build is active")
+          PY
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.sync_health_data \
+              --company-id "$1" \
+              --skip-trials --skip-sec --skip-stocks \
+              --replace-existing
+          ' sh "$company_id"
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.sync_health_political_data \
+              --company "$1" \
+              --replace-existing
+          ' sh "$company_id"
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.sync_health_enforcement \
+              --company "$1" \
+              --replace-existing
+          ' sh "$company_id"
+          REMOTE
+
+      - name: Verify production counts and public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
+          set -Eeuo pipefail
+          docker exec -i wtp-api python - <<'PY'
+          import json
+          from sqlalchemy import func
+
+          from config.health_sources import client_matches_alias, get_source_aliases
+          from models.database import SessionLocal
+          from models.health_models import (
+              CMSPayment,
+              FDARecall,
+              HealthEnforcement,
+              HealthGovernmentContract,
+              HealthLobbyingRecord,
+          )
+
+          company_id = "johnson-johnson"
+          db = SessionLocal()
+          try:
+              aliases = get_source_aliases(company_id, "lobbying")
+              lobbying_rows = db.query(HealthLobbyingRecord).filter_by(
+                  company_id=company_id
+              ).all()
+              invalid_clients = sorted({
+                  row.client_name
+                  for row in lobbying_rows
+                  if not client_matches_alias(row.client_name, aliases)
+              })
+              coverage = {
+                  "cms_payments": db.query(func.count(CMSPayment.id)).filter_by(
+                      company_id=company_id
+                  ).scalar() or 0,
+                  "fda_recalls": db.query(func.count(FDARecall.id)).filter_by(
+                      company_id=company_id
+                  ).scalar() or 0,
+                  "lobbying": len(lobbying_rows),
+                  "contracts": db.query(func.count(HealthGovernmentContract.id)).filter_by(
+                      company_id=company_id
+                  ).scalar() or 0,
+                  "enforcement": db.query(func.count(HealthEnforcement.id)).filter_by(
+                      company_id=company_id
+                  ).scalar() or 0,
+                  "penalties": db.query(
+                      func.coalesce(func.sum(HealthEnforcement.penalty_amount), 0)
+                  ).filter_by(company_id=company_id).scalar() or 0,
+                  "invalid_lobbying_clients": invalid_clients,
+              }
+              print(json.dumps(coverage, indent=2, sort_keys=True))
+              for key in ("cms_payments", "fda_recalls", "lobbying", "contracts"):
+                  if coverage[key] <= 0:
+                      raise SystemExit(f"{key} is still empty")
+              if coverage["enforcement"] < 2:
+                  raise SystemExit("Expected at least two verified enforcement records")
+              if coverage["penalties"] < 2_200_000_000:
+                  raise SystemExit("Expected the official $2.2B DOJ settlement")
+              if invalid_clients:
+                  raise SystemExit(
+                      f"Unrelated lobbying clients remain: {invalid_clients}"
+                  )
+          finally:
+              db.close()
+          PY
+
+          curl --fail --silent --show-error \
+            http://127.0.0.1:8006/health/companies/johnson-johnson >/dev/null
+          REMOTE
+
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            https://api.wethepeople.place/health/companies/johnson-johnson >/dev/null
