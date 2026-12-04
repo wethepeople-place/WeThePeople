@@ -255,6 +255,7 @@ export interface PublicDiscussionPost {
   reactions: Record<'like' | 'insightful' | 'disagree', number>;
   viewer_reactions: Array<'like' | 'insightful' | 'disagree'>;
   viewer_bookmarked: boolean;
+  viewer_is_author?: boolean;
 }
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
@@ -284,6 +285,14 @@ export function fetchPublicDiscussion(postId: number) {
 
 export function createDiscussion(data: { body: string; video_url?: string; issue_slug?: string }) {
   return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string }>('/discussions', { method: 'POST', body: data });
+}
+
+export function updateDiscussionPost(postId: number, data: { body: string; issue_slug?: string }) {
+  return apiFetch<PublicDiscussionPost>(`/discussions/${postId}`, { method: 'PATCH', body: data });
+}
+
+export function deleteDiscussionPost(postId: number) {
+  return apiFetch<{ status: 'deleted' }>(`/discussions/${postId}`, { method: 'DELETE' });
 }
 
 function imageFileToBase64(file: File) {
