@@ -1,0 +1,95 @@
+name: Run five-member promise pilot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pilot-promises.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promise-backfill-pilot
+  cancel-in-progress: false
+
+jobs:
+  pilot:
+    name: Crawl and extract five review candidates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Run review-only pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_output="/tmp/wtp-promise-pilot-${GITHUB_RUN_ID}.json"
+          local_output="${RUNNER_TEMP}/promise-pilot.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "bash -s -- '${GITHUB_RUN_ID}'" <<'REMOTE'
+            set -Eeuo pipefail
+            run_id="$1"
+            api_container="wtp-api"
+            container_output="/tmp/promise-pilot-${run_id}.json"
+            host_output="/tmp/wtp-promise-pilot-${run_id}.json"
+            docker inspect "$api_container" > /dev/null
+            docker exec "$api_container" python jobs/pilot_promise_backfill.py \
+              --max-pages 6 \
+              --output "$container_output"
+            docker cp "$api_container:$container_output" "$host_output"
+            docker exec "$api_container" rm -f "$container_output"
+            chmod 600 "$host_output"
+          REMOTE
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "$local_output"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
+
+      - name: Validate review artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-pilot.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          path = pathlib.Path(sys.argv[1])
+          payload = json.loads(path.read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["candidate_count"] == 5
+          assert len(payload["candidates"]) == 5
+          for candidate in payload["candidates"]:
+              assert candidate["status"] in {
+                  "needs_review",
+                  "no_supported_commitments",
+                  "source_not_found",
+              }
+              for commitment in candidate["commitments"]:
+                  assert commitment["review_status"] == "needs_review"
+                  assert commitment["supporting_quote"]
+                  assert commitment["source_url"].startswith("https://")
+          print(
+              f"Validated {payload['candidate_count']} candidates and "
+              f"{payload['commitment_count']} review-only commitments"
+          )
+          PY
+
+      - name: Upload review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: five-member-promise-pilot
+          path: ${{ runner.temp }}/promise-pilot.json
+          if-no-files-found: error
+          retention-days: 14
