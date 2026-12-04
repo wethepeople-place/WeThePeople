@@ -1359,7 +1359,13 @@ function BillCard({ entry }: { entry: PersonActivityEntry }) {
           summary={entry.summary}
           title={entry.title}
           subjects={entry.subjects || []}
-          label={contextLabel}
+          additionalPoints={[
+            entry.policy_area ? `Policy area: ${entry.policy_area}.` : null,
+            entry.status ? `Current stage: ${entry.status.replace(/_/g, ' ')}.` : null,
+            entry.latest_action ? `Latest official action: ${entry.latest_action}` : null,
+            entry.latest_action_date ? `Latest update: ${formatDate(entry.latest_action_date)}.` : null,
+          ]}
+          label={entry.summary || entry.subjects?.length ? contextLabel : 'Bill at a glance'}
         />
 
         {/* Meta */}
@@ -1631,7 +1637,12 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
           summary={contextSummary}
           title={vote.bill_title || vote.question}
           subjects={vote.bill_subjects || []}
-          label={contextLabel}
+          additionalPoints={[
+            `Recorded position: ${vote.position}.`,
+            `Official result: ${vote.result}.`,
+            vote.chamber ? `Chamber: ${vote.chamber}.` : null,
+          ]}
+          label={contextSummary || vote.bill_subjects?.length ? contextLabel : 'Vote at a glance'}
         />
 
         {/* Badges */}

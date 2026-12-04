@@ -24,6 +24,7 @@ interface BillEntry {
   latest_action_date: string | null;
   introduced_date: string | null;
   summary_text: string | null;
+  summary_source?: 'crs' | 'ai' | 'unavailable';
   subjects_json: string[];
   sponsors: Array<{
     bioguide_id: string;
@@ -975,8 +976,14 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
               summary={bill.summary_text}
               title={bill.title}
               subjects={bill.subjects_json || []}
-              label={bill.summary_text ? 'What this bill does' : 'Main subjects'}
-              maxPoints={5}
+              additionalPoints={[
+                bill.policy_area ? `Policy area: ${bill.policy_area}.` : null,
+                bill.status_bucket ? `Current stage: ${bill.status_bucket.replace(/_/g, ' ')}.` : null,
+                bill.latest_action_text ? `Latest official action: ${bill.latest_action_text}` : null,
+                bill.introduced_date ? `Introduced: ${formatDate(bill.introduced_date)}.` : null,
+              ]}
+              label={bill.summary_text || bill.subjects_json?.length ? 'What this bill does' : 'Bill at a glance'}
+              maxPoints={4}
             />
 
             {/* Meta row */}

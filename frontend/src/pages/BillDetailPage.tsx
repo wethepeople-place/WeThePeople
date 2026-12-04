@@ -530,27 +530,44 @@ export default function BillDetailPage() {
                     summary={bill.summary_text}
                     title={bill.title}
                     subjects={bill.subjects_json || []}
+                    additionalPoints={[
+                      bill.policy_area ? `Policy area: ${bill.policy_area}.` : null,
+                      bill.status_bucket ? `Current stage: ${bill.status_bucket.replace(/_/g, ' ')}.` : null,
+                      bill.latest_action_text ? `Latest official action: ${bill.latest_action_text}` : null,
+                    ]}
                     label="Key provisions"
                     containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
                     labelStyle={{ marginBottom: 12 }}
                     listStyle={{ gap: 12, paddingLeft: 22 }}
                     itemStyle={{ fontSize: 15, lineHeight: 1.6, paddingLeft: 4 }}
                   />
-                  <details style={{ marginTop: 16, borderTop: '1px solid var(--color-border)', paddingTop: 12 }}>
-                    <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--color-accent-text)' }}>
-                      Read full official summary
-                    </summary>
-                    <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: 1.65, color: 'var(--color-text-2)', whiteSpace: 'pre-wrap' }}>
-                      {bill.summary_text}
+                  {bill.summary_source === 'crs' ? (
+                    <details style={{ marginTop: 16, borderTop: '1px solid var(--color-border)', paddingTop: 12 }}>
+                      <summary style={{ cursor: 'pointer', fontSize: 13, fontWeight: 700, color: 'var(--color-accent-text)' }}>
+                        Read full official summary
+                      </summary>
+                      <p style={{ margin: '12px 0 0', fontSize: 14, lineHeight: 1.65, color: 'var(--color-text-2)', whiteSpace: 'pre-wrap' }}>
+                        {bill.summary_text}
+                      </p>
+                    </details>
+                  ) : (
+                    <p style={{ margin: '12px 0 0', fontSize: 12, color: 'var(--color-text-3)' }}>
+                      Plain-English points generated from official bill text and metadata.
                     </p>
-                  </details>
+                  )}
                 </>
               ) : (
                 <BillSummaryPoints
                   summary={null}
                   title={bill.title}
                   subjects={bill.subjects_json || []}
-                  label="Main subjects"
+                  additionalPoints={[
+                    bill.policy_area ? `Policy area: ${bill.policy_area}.` : null,
+                    bill.status_bucket ? `Current stage: ${bill.status_bucket.replace(/_/g, ' ')}.` : null,
+                    bill.latest_action_text ? `Latest official action: ${bill.latest_action_text}` : null,
+                    bill.introduced_date ? `Introduced: ${formatDate(bill.introduced_date)}.` : null,
+                  ]}
+                  label="Bill at a glance"
                   empty={(
                     <p style={{ fontFamily: "'Inter', sans-serif", fontSize: 13, color: 'var(--color-text-3)' }}>
                       Congress.gov has not published a CRS summary for this bill yet.

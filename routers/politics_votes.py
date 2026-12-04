@@ -16,6 +16,7 @@ from models.database import (
 )
 from models.response_schemas import VotesListResponse
 from services.auth import require_press_key
+from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 
 router = APIRouter(tags=["politics"])
 
@@ -165,10 +166,14 @@ def get_person_votes(
                 bill_keys.add(bill_id)
         if bill_keys:
             bills = db.query(Bill).filter(Bill.bill_id.in_(bill_keys)).all()
-            for b in bills:
+            for bill_index, b in enumerate(bills):
+                summary = b.summary_text or cached_ai_summary(b)
+                if not summary and bill_index < 12:
+                    schedule_summary_generation(b.bill_id)
                 bill_info[b.bill_id] = {
                     "title": b.title,
-                    "summary": b.summary_text,
+                    "summary": summary,
+                    "summary_source": "crs" if b.summary_text else ("ai" if summary else "unavailable"),
                     "subjects": (
                         [str(subject) for subject in b.subjects_json[:4] if subject]
                         if isinstance(b.subjects_json, list)
@@ -181,6 +186,7 @@ def get_person_votes(
             bill_id = None
             bill_title = None
             bill_summary = None
+            bill_summary_source = "unavailable"
             bill_subjects = []
             if v.related_bill_congress and v.related_bill_type and v.related_bill_number:
                 bill_id = f"{v.related_bill_type.lower()}{v.related_bill_number}-{v.related_bill_congress}"
@@ -188,6 +194,7 @@ def get_person_votes(
                 if info:
                     bill_title = info["title"]
                     bill_summary = info["summary"]
+                    bill_summary_source = info["summary_source"]
                     bill_subjects = info["subjects"]
             votes_out.append({
                 "vote_id": v.id,
@@ -203,6 +210,7 @@ def get_person_votes(
                 "related_bill_number": v.related_bill_number,
                 "bill_title": bill_title,
                 "bill_summary": bill_summary,
+                "bill_summary_source": bill_summary_source,
                 "bill_subjects": bill_subjects,
                 "ai_summary": v.ai_summary,
             })

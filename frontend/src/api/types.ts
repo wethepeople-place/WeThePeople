@@ -86,7 +86,7 @@ export interface BillResponse {
   policy_area: string | null;
   subjects_json: string[] | null;
   summary_text: string | null;
-  summary_source: 'crs' | 'unavailable';
+  summary_source: 'crs' | 'ai' | 'unavailable';
   status_bucket: string | null;
   latest_action_text: string | null;
   latest_action_date: string | null;
@@ -357,6 +357,7 @@ export interface PersonActivityEntry {
   latest_action: string | null;
   latest_action_date: string | null;
   summary: string | null;
+  summary_source?: 'crs' | 'ai' | 'unavailable';
   subjects?: string[];
   congress_url: string | null;
 }
@@ -388,6 +389,7 @@ export interface PersonVoteEntry {
   related_bill_number: number | null;
   bill_title: string | null;
   bill_summary: string | null;
+  bill_summary_source?: 'crs' | 'ai' | 'unavailable';
   bill_subjects?: string[];
   ai_summary: string | null;
 }

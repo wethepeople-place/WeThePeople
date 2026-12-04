@@ -258,6 +258,7 @@ class BillListItem(BaseModel):
     latest_action_date: Optional[str] = None
     introduced_date: Optional[str] = None
     summary_text: Optional[str] = None
+    summary_source: str = "unavailable"
     subjects_json: List[str] = Field(default_factory=list)
     source_retrieved_at: Optional[str] = None
     sponsors: List[BillSponsorItem] = []

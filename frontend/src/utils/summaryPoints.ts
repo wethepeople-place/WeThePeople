@@ -14,9 +14,9 @@ function cleanPoint(value: string): string {
 function shortenPoint(value: string, maxCharacters: number): string {
   if (value.length <= maxCharacters) return value;
 
-  const candidate = value.slice(0, maxCharacters + 1);
+  const candidate = value.slice(0, maxCharacters);
   const lastSpace = candidate.lastIndexOf(' ');
-  const cutAt = lastSpace >= Math.floor(maxCharacters * 0.72) ? lastSpace : maxCharacters;
+  const cutAt = lastSpace >= Math.floor(maxCharacters * 0.72) ? lastSpace : maxCharacters - 1;
   return `${candidate.slice(0, cutAt).replace(/[,:;\s]+$/, '')}\u2026`;
 }
 

@@ -204,7 +204,7 @@ def list_bills(
 
         bills_out = []
         retrieved_values = []
-        for b in rows:
+        for row_index, b in enumerate(rows):
             provenance = _congress_provenance(b)
             if provenance.get("retrieved_at"):
                 retrieved_values.append(provenance["retrieved_at"])
@@ -219,7 +219,8 @@ def list_bills(
                 "latest_action_text": b.latest_action_text,
                 "latest_action_date": b.latest_action_date.isoformat() if b.latest_action_date else None,
                 "introduced_date": b.introduced_date.isoformat() if b.introduced_date else None,
-                "summary_text": b.summary_text[:1200] if b.summary_text else None,
+                "summary_text": _bill_summary_with_fallback(b, schedule=row_index < 12),
+                "summary_source": _bill_summary_source(b),
                 "subjects_json": list(b.subjects_json or [])[:5],
                 "source_retrieved_at": provenance.get("retrieved_at"),
                 "sponsors": sponsors_by_bill.get(b.bill_id, []),
@@ -281,85 +282,26 @@ def _normalize_role(raw: Optional[str]) -> str:
     return _GT_ROLE_TO_API.get(raw.strip().lower(), raw.strip().lower())
 
 
-def _bill_summary_with_fallback(bill: Bill, db_session=None) -> Optional[str]:
-    """Return the best available bill summary.
-
-    Resolution order:
-      1. CRS summary (`bill.summary_text`) when Congress.gov has
-         published one.
-      2. Cached AI-generated summary on metadata_json.ai_summary
-         (Haiku-generated 2-3 sentence factual summary).
-      3. Background-only on-demand AI summary: when neither (1) nor
-         (2) is available, fire a background thread that generates +
-         caches the AI summary so the NEXT request hits step (2). The
-         current request returns the constitutional authority fallback
-         (step 4) or None instead of blocking 1.5-3s on Haiku.
-         (The previous synchronous version blocked the request handler
-         on the LLM call, which made every cold bill page slow. May
-         2026 walkthrough caught /bills/{id} consistently at 1.7-1.9s
-         on prod.)
-      4. Constitutional authority statement from metadata_json,
-         labeled as a stand-in.
-      5. None.
-
-    Each fallback is clearly labeled in the returned text so readers
-    know it isn't an official CRS summary.
-    """
+def _bill_summary_with_fallback(bill: Bill, *, schedule: bool = True) -> Optional[str]:
+    """Return CRS text first, then the cached OpenRouter points."""
     if bill.summary_text and bill.summary_text.strip():
-        return bill.summary_text
+        return bill.summary_text.strip()
 
-    # Do not silently substitute generated prose for missing CRS analysis on
-    # an authoritative civic-data page.
+    from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
+
+    cached = cached_ai_summary(bill)
+    if cached:
+        return cached
+    if schedule:
+        schedule_summary_generation(bill.bill_id)
     return None
 
-    # 2. Cached AI summary (free, fast).
-    try:
-        from services.bill_ai_summary import cached_ai_summary
-        cached = cached_ai_summary(bill)
-        if cached:
-            return (
-                "AI-generated summary (no CRS summary published yet):\n\n"
-                + cached
-            )
-    except Exception as e:
-        logger = __import__("logging").getLogger(__name__)
-        logger.debug("bill_ai_summary cache read failed: %s", e)
 
-    # 3. Fire-and-forget background generation so the next request
-    #    sees a cache hit. Uses a fresh DB session - the request's
-    #    session may be closed by the time the thread runs. Single
-    #    in-flight per bill_id (no thundering-herd) is enforced by
-    #    the module-level set below.
-    if db_session is not None:
-        _spawn_background_bill_summary(bill.bill_id)
-
-    # 4. Constitutional authority statement.
-    raw_meta = bill.metadata_json
-    if not raw_meta:
-        return None
-    if isinstance(raw_meta, str):
-        try:
-            meta = json.loads(raw_meta)
-        except (ValueError, TypeError):
-            return None
-    elif isinstance(raw_meta, dict):
-        meta = raw_meta
-    else:
-        return None
-
-    auth = meta.get("constitutionalAuthorityStatementText")
-    if not isinstance(auth, str) or not auth.strip():
-        return None
-    # The constitutional authority statement is HTML-wrapped; strip the
-    # <pre>/<a> tags so it renders as plain text in the frontend.
-    cleaned = re.sub(r"<[^>]+>", "", auth).strip()
-    if not cleaned:
-        return None
-    return (
-        "No CRS summary has been published for this bill yet. "
-        "The sponsor's stated constitutional authority is included below.\n\n"
-        + cleaned
-    )
+def _bill_summary_source(bill: Bill) -> str:
+    if bill.summary_text and bill.summary_text.strip():
+        return "crs"
+    from services.bill_ai_summary import cached_ai_summary
+    return "ai" if cached_ai_summary(bill) else "unavailable"
 
 
 def _sponsors_from_metadata(bill: Bill) -> list[dict]:
@@ -467,8 +409,8 @@ def get_bill(bill_id: str):
             "title": bill.title,
             "policy_area": bill.policy_area,
             "subjects_json": bill.subjects_json,
-            "summary_text": _bill_summary_with_fallback(bill, db_session=db),
-            "summary_source": "crs" if bill.summary_text else "unavailable",
+            "summary_text": _bill_summary_with_fallback(bill),
+            "summary_source": _bill_summary_source(bill),
             "status_bucket": bill.status_bucket,
             "latest_action_text": bill.latest_action_text,
             "latest_action_date": bill.latest_action_date.isoformat() if bill.latest_action_date else None,
