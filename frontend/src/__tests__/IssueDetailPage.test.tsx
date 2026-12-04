@@ -295,6 +295,9 @@ describe('IssueDetailPage guided issue journey', () => {
     fireEvent.click(dutiesButton);
     expect(dutiesButton.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getAllByText(/Review immigration benefit applications/).length).toBeGreaterThan(0);
+    const formattedDuties = screen.getByLabelText('Major duties official text');
+    expect(formattedDuties.querySelectorAll('p')).toHaveLength(2);
+    expect(formattedDuties.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(2);
     fireEvent.click(documentsButton);
     expect(dutiesButton.getAttribute('aria-expanded')).toBe('false');
     expect(documentsButton.getAttribute('aria-expanded')).toBe('true');
