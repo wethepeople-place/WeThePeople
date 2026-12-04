@@ -144,7 +144,22 @@ def _same_official_host(candidate_url: str, official_url: str) -> bool:
 
 def _candidate_link_score(label: str, url: str) -> int:
     haystack = f"{label} {urlparse(url).path}".lower().replace("-", " ").replace("_", " ")
-    if any(word in haystack for word in ("contact", "privacy", "subscribe", "newsletter", "event", "internship")):
+    if any(
+        word in haystack
+        for word in (
+            "contact",
+            "privacy",
+            "subscribe",
+            "newsletter",
+            "event",
+            "internship",
+            "press release",
+            "press releases",
+            "newsroom",
+            "news",
+            "votes and legislation",
+        )
+    ):
         return -100
     weights = (
         ("issues", 100),
@@ -153,7 +168,6 @@ def _candidate_link_score(label: str, url: str) -> int:
         ("what i believe", 90),
         ("legislative agenda", 85),
         ("key issues", 85),
-        ("legislation", 65),
     )
     return max((score for keyword, score in weights if keyword in haystack), default=0)
 
@@ -209,13 +223,25 @@ class OfficialSiteCrawler:
         parsed = urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
         if origin not in self._robots:
-            parser = RobotFileParser(urljoin(origin, "/robots.txt"))
+            robots_url = urljoin(origin, "/robots.txt")
+            parser = RobotFileParser(robots_url)
             try:
-                parser.read()
+                # RobotFileParser.read() uses Python's default urllib user
+                # agent. Several Senate CDNs reject that agent with 403,
+                # which RobotFileParser interprets as a site-wide disallow.
+                # Fetch with our transparent project user agent instead, then
+                # let RobotFileParser evaluate the returned rules.
+                response = self.session.get(robots_url, timeout=15)
+                if response.status_code in (401, 403):
+                    parser.disallow_all = True
+                elif 400 <= response.status_code < 500:
+                    parser.allow_all = True
+                else:
+                    response.raise_for_status()
+                    parser.parse(response.text.splitlines())
             except Exception:
-                # A missing or unreachable robots file is treated as no rule,
-                # while crawl scope and request rate remain deliberately small.
-                pass
+                # Fail closed when the site publishes no readable policy.
+                parser.disallow_all = True
             self._robots[origin] = parser
         try:
             return self._robots[origin].can_fetch(USER_AGENT, url)
@@ -395,6 +421,22 @@ def _is_duplicate(candidate: dict, accepted: Sequence[dict]) -> bool:
     return False
 
 
+COMMITMENT_SIGNAL = re.compile(
+    r"\b(?:will|would|commit(?:ted|ment)?|priorit(?:y|ies|ize|izing)|"
+    r"support(?:s|ing)?|oppose(?:s|ing)?|fight(?:s|ing)?|"
+    r"work(?:s|ing)?\s+to|continue(?:s|d|ing)?\s+to|advocat(?:e|es|ing)|"
+    r"ensure(?:s|ing)?|must|need(?:s)?\s+to|should|plan(?:s|ning)?\s+to|"
+    r"goal|believe(?:s)?)\b",
+    re.IGNORECASE,
+)
+
+
+BOILERPLATE_ONLY = re.compile(
+    r"^.{0,100}for more information concerning (?:my |our )?work and views",
+    re.IGNORECASE,
+)
+
+
 def validate_commitments(raw: Iterable[dict], documents: Sequence[SourceDocument]) -> tuple[list[dict], list[dict]]:
     by_url = {document.url: document for document in documents}
     accepted: list[dict] = []
@@ -422,12 +464,16 @@ def validate_commitments(raw: Iterable[dict], documents: Sequence[SourceDocument
                 reason = "invalid_summary"
             elif commitment_type not in SUPPORTED_TYPES:
                 reason = "invalid_commitment_type"
-            elif confidence < 0.70:
+            elif confidence < 0.82:
                 reason = "low_confidence"
             elif document is None:
                 reason = "unknown_source_url"
             elif not quote or normalize_for_match(quote) not in normalize_for_match(document.text):
                 reason = "supporting_quote_not_found"
+            elif BOILERPLATE_ONLY.search(quote):
+                reason = "boilerplate_not_commitment"
+            elif not COMMITMENT_SIGNAL.search(quote):
+                reason = "no_commitment_signal"
             elif _is_duplicate({"title": title}, accepted):
                 reason = "duplicate"
 

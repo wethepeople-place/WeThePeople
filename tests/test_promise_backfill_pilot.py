@@ -10,7 +10,8 @@ from services.promises.pilot_backfill import (
 
 HOME = """
 <html><body><nav><a href='/contact'>Contact</a></nav>
-<a href='/issues'>Issues</a><a href='https://elsewhere.example/issues'>Other</a>
+<a href='/issues'>Issues</a><a href='/news/legislation-update'>Votes and legislation</a>
+<a href='https://elsewhere.example/issues'>Other</a>
 </body></html>
 """
 
@@ -94,6 +95,51 @@ def test_validation_rejects_hallucinated_quotes_and_duplicates():
     accepted, rejected = validate_commitments(raw, [document])
     assert [item["title"] for item in accepted] == ["Lower prescription drug prices"]
     assert {item["reason"] for item in rejected} == {"duplicate", "supporting_quote_not_found"}
+
+
+def test_validation_rejects_past_actions_and_category_boilerplate():
+    text = (
+        "The bill was signed into law last year. "
+        "Education For more information concerning my work and views related to education, "
+        "please contact our office."
+    )
+    document = SourceDocument(
+        url="https://member.house.gov/issues/education",
+        title="Education",
+        text=text,
+        content_hash=content_hash(text),
+    )
+    common = {
+        "summary": "Extracted summary.",
+        "category": "education",
+        "commitment_type": "official_policy_commitment",
+        "measurable": False,
+        "source_url": document.url,
+        "confidence": 0.95,
+    }
+    raw = [
+        {
+            **common,
+            "title": "A past legislative accomplishment",
+            "supporting_quote": "The bill was signed into law last year.",
+        },
+        {
+            **common,
+            "title": "Education",
+            "supporting_quote": (
+                "Education For more information concerning my work and views related to education, "
+                "please contact our office."
+            ),
+        },
+    ]
+
+    accepted, rejected = validate_commitments(raw, [document])
+
+    assert accepted == []
+    assert [item["reason"] for item in rejected] == [
+        "no_commitment_signal",
+        "boilerplate_not_commitment",
+    ]
 
 
 def test_review_artifact_never_publishes():
