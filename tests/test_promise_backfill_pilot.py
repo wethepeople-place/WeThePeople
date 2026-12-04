@@ -100,6 +100,8 @@ def test_validation_rejects_hallucinated_quotes_and_duplicates():
 def test_validation_rejects_past_actions_and_category_boilerplate():
     text = (
         "The bill was signed into law last year. "
+        "I introduced the bill to ensure veterans receive the support they earned. "
+        "In Congress, I have worked to expand care and ensure families receive support. "
         "Education For more information concerning my work and views related to education, "
         "please contact our office."
     )
@@ -125,6 +127,20 @@ def test_validation_rejects_past_actions_and_category_boilerplate():
         },
         {
             **common,
+            "title": "Past bill introduction",
+            "supporting_quote": (
+                "I introduced the bill to ensure veterans receive the support they earned."
+            ),
+        },
+        {
+            **common,
+            "title": "Past work with a support noun",
+            "supporting_quote": (
+                "In Congress, I have worked to expand care and ensure families receive support."
+            ),
+        },
+        {
+            **common,
             "title": "Education",
             "supporting_quote": (
                 "Education For more information concerning my work and views related to education, "
@@ -137,6 +153,8 @@ def test_validation_rejects_past_actions_and_category_boilerplate():
 
     assert accepted == []
     assert [item["reason"] for item in rejected] == [
+        "no_commitment_signal",
+        "no_commitment_signal",
         "no_commitment_signal",
         "boilerplate_not_commitment",
     ]
