@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { summaryToPoints } from '../utils/summaryPoints';
+import { billSummaryToPoints, summaryToPoints } from '../utils/summaryPoints';
 
 describe('summaryToPoints', () => {
   it('turns prose into at most five short points', () => {
@@ -19,6 +19,14 @@ describe('summaryToPoints', () => {
       'First provision',
       'Second provision',
       'Third provision',
+    ]);
+  });
+
+  it('keeps subject-list newlines when a title does not need stripping', () => {
+    expect(billSummaryToPoints('Veterans housing\nMortgage counseling\nAnnual reporting', 'Different title')).toEqual([
+      'Veterans housing',
+      'Mortgage counseling',
+      'Annual reporting',
     ]);
   });
 

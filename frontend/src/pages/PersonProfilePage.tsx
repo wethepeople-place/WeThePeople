@@ -1270,8 +1270,6 @@ function LegislationTab({
 
 function BillCard({ entry }: { entry: PersonActivityEntry }) {
   const st = statusTokenFor(entry.status);
-  const subjectSummary = entry.subjects?.join('\n');
-  const contextSummary = entry.summary || subjectSummary;
   const contextLabel = entry.summary ? 'What this bill does' : 'Main subjects';
 
   return (
@@ -1357,7 +1355,12 @@ function BillCard({ entry }: { entry: PersonActivityEntry }) {
           {entry.title}
         </div>
 
-        <BillSummaryPoints summary={contextSummary} label={contextLabel} />
+        <BillSummaryPoints
+          summary={entry.summary}
+          title={entry.title}
+          subjects={entry.subjects || []}
+          label={contextLabel}
+        />
 
         {/* Meta */}
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -1564,11 +1567,10 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
     vote.related_bill_congress && vote.related_bill_type && vote.related_bill_number
       ? `${vote.related_bill_congress}-${vote.related_bill_type}-${vote.related_bill_number}`
       : null;
-  const subjectSummary = vote.bill_subjects?.join('\n');
-  const contextSummary = vote.bill_summary || subjectSummary || vote.ai_summary || voteFallbackSummary(vote);
+  const contextSummary = vote.bill_summary || vote.ai_summary || voteFallbackSummary(vote);
   const contextLabel = vote.bill_summary
     ? 'What this bill does'
-    : subjectSummary
+    : vote.bill_subjects?.length
       ? 'Main bill subjects'
       : 'What this vote did';
 
@@ -1625,7 +1627,12 @@ function VoteCard({ vote }: { vote: PersonVoteEntry }) {
           </p>
         )}
 
-        <BillSummaryPoints summary={contextSummary} label={contextLabel} />
+        <BillSummaryPoints
+          summary={contextSummary}
+          title={vote.bill_title || vote.question}
+          subjects={vote.bill_subjects || []}
+          label={contextLabel}
+        />
 
         {/* Badges */}
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>

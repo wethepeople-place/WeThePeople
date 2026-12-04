@@ -82,12 +82,15 @@ export function billSummaryToPoints(
   maxPoints = 5,
   maxCharacters = 180,
 ): string[] {
-  let normalized = summary?.replace(/\s+/g, ' ').trim() || '';
+  const original = summary?.trim() || '';
+  const normalized = original.replace(/\s+/g, ' ');
   const normalizedTitle = title.replace(/\s+/g, ' ').trim();
 
   if (normalizedTitle && normalized.toLowerCase().startsWith(normalizedTitle.toLowerCase())) {
-    normalized = normalized.slice(normalizedTitle.length).trim();
+    return summaryToPoints(normalized.slice(normalizedTitle.length).trim(), maxPoints, maxCharacters);
   }
 
-  return summaryToPoints(normalized, maxPoints, maxCharacters);
+  // Keep source newlines when there is no repeated title so existing subject
+  // and bullet lists remain separate scan-friendly points.
+  return summaryToPoints(original, maxPoints, maxCharacters);
 }
