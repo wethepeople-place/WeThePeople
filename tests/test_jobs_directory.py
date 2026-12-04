@@ -37,4 +37,3 @@ def test_jobs_directory_uses_the_selected_agenda_topic(monkeypatch):
     assert calls == [("immigration", "Immigration", 40)]
     assert result["topic"] == {"slug": "immigration", "title": "Immigration"}
     assert result["selection"] == "topic-relevance"
-
