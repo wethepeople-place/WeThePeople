@@ -191,6 +191,7 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
 
     class ThumbnailResponse:
         content = b"jpeg-thumbnail"
+        headers = {"Content-Type": "image/jpeg"}
         def raise_for_status(self):
             return None
 
@@ -272,6 +273,41 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
     assert plain_link_poster.status_code == 200
     assert plain_link_poster.content == b"tiktok-thumbnail"
 
+
+
+def test_plain_youtube_links_get_proxied_posters(tmp_path, monkeypatch):
+    client, _ = _client(tmp_path)
+    requested_urls = []
+
+    class ThumbnailResponse:
+        content = b"youtube-thumbnail"
+        headers = {"Content-Type": "image/jpeg; charset=binary"}
+
+        def raise_for_status(self):
+            return None
+
+    def fake_get(url, *args, **kwargs):
+        requested_urls.append(url)
+        return ThumbnailResponse()
+
+    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+
+    for shared_url in (
+        "https://youtu.be/maODCSHgPww",
+        "https://www.youtube.com/watch?v=maODCSHgPww",
+        "https://www.youtube.com/shorts/maODCSHgPww",
+    ):
+        poster = client.get("/videos/youtube/poster", params={"url": shared_url})
+        assert poster.status_code == 200
+        assert poster.headers["content-type"] == "image/jpeg"
+        assert poster.content == b"youtube-thumbnail"
+
+    assert requested_urls == ["https://i.ytimg.com/vi/maODCSHgPww/hqdefault.jpg"] * 3
+    assert client.get(
+        "/videos/youtube/poster",
+        params={"url": "https://youtube.com.evil.test/watch?v=maODCSHgPww"},
+    ).status_code == 404
+    assert len(requested_urls) == 3
 
 
 def test_community_watch_like_and_save_use_canonical_discussion_state(tmp_path):
