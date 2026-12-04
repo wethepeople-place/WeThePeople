@@ -856,9 +856,22 @@ def _call_guide(
         )
     )
     if asks_about_legislation and asks_about_drug_prices:
+        requested_limit = 5
+        number_match = re.search(r"\b([1-8])\b", prompt)
+        if number_match:
+            requested_limit = int(number_match.group(1))
+        else:
+            for word, value in (
+                ("one", 1), ("two", 2), ("three", 3), ("four", 4),
+                ("five", 5), ("six", 6), ("seven", 7), ("eight", 8),
+            ):
+                if re.search(rf"\b{word}\b", prompt):
+                    requested_limit = value
+                    break
+
         result = execute_guide_tool(
             "search_legislation",
-            {"query": question[:160], "limit": 8},
+            {"query": question[:160], "limit": requested_limit},
         )
         tool_results.append(result)
         _register_sources(result, source_registry)
