@@ -288,8 +288,16 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText('Telework eligible')).toBeTruthy();
     expect(screen.getByText('4 openings')).toBeTruthy();
     expect(screen.getByText('View full job details')).toBeTruthy();
-    fireEvent.click(screen.getByText('View full job details'));
-    expect(screen.getByText(/Review immigration benefit applications/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View full job details' }));
+    expect(screen.getByRole('heading', { name: 'Quick plain-language highlights' })).toBeTruthy();
+    const dutiesButton = screen.getByRole('button', { name: 'Major duties' });
+    const documentsButton = screen.getByRole('button', { name: 'Required documents' });
+    fireEvent.click(dutiesButton);
+    expect(dutiesButton.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getAllByText(/Review immigration benefit applications/).length).toBeGreaterThan(0);
+    fireEvent.click(documentsButton);
+    expect(dutiesButton.getAttribute('aria-expanded')).toBe('false');
+    expect(documentsButton.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByText('Resume and supporting documents.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Apply on USAJOBS/ }).getAttribute('href')).toBe('https://www.usajobs.gov/apply/immigration');
     const jobList = screen.getByLabelText('Open federal job listings');
@@ -297,6 +305,33 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(jobList.className).not.toContain('overflow-x-auto');
     expect(jobList.querySelector('article')?.className).toContain('w-full');
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/issues/immigration/federal-jobs'))).toBe(true);
+  });
+
+  it('shows three jobs at a time and keeps only one job open', async () => {
+    const jobs = Array.from({ length: 4 }, (_, index) => ({
+      position_title: `Federal Job ${index + 1}`,
+      organization_name: 'Federal Agency',
+      department_name: 'Federal Department',
+      location: 'Washington, DC',
+      job_summary: `Summary for federal job ${index + 1}.`,
+      major_duties: `Perform duty ${index + 1}.`,
+      url: `https://www.usajobs.gov/job/${index + 1}`,
+    }));
+    mockIssueFetch({ federalJobs: jobs, federalJobTotal: 4 });
+    renderIssue('/issues/immigration');
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Federal Job 1' })).toBeTruthy());
+    expect(screen.queryByRole('heading', { name: 'Federal Job 4' })).toBeNull();
+
+    const [firstDetails, secondDetails] = screen.getAllByRole('button', { name: 'View full job details' });
+    fireEvent.click(firstDetails);
+    expect(firstDetails.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(secondDetails);
+    expect(firstDetails.getAttribute('aria-expanded')).toBe('false');
+    expect(secondDetails.getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(screen.getByRole('button', { name: /Show 1 more job/ }));
+    expect(screen.getByRole('heading', { name: 'Federal Job 4' })).toBeTruthy();
   });
 
   it('shows every current public USAJOBS opening on the general jobs topic', async () => {
