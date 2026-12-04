@@ -193,30 +193,13 @@ def test_parse_final_response_unwraps_double_encoded_json():
     assert result["suggestions"] == ["What happened next?"]
 
 
-def test_zip_representative_question_uses_one_model_round_trip(monkeypatch):
+def test_zip_representative_vote_question_uses_verified_rows_without_model(monkeypatch):
     calls = []
     source_url = "https://clerk.house.gov/Votes/2026327"
-    model_payload = json.dumps({
-        "answer": "Andy Harris voted Yea on the latest recorded roll call.",
-        "follow_up_questions": ["Show me the next four votes."],
-        "action": None,
-        "sources": [{"label": "Official House roll call", "url": source_url}],
-    })
 
     def fake_post(url, **kwargs):
         calls.append({"url": url, **kwargs})
-        return _FakeResponse({
-            "model": "openai/gpt-5-mini",
-            "choices": [{
-                "message": {
-                    "role": "assistant",
-                    # Reproduce the double-encoded provider response observed
-                    # in production.
-                    "content": json.dumps(model_payload),
-                }
-            }],
-            "usage": {"prompt_tokens": 80, "completion_tokens": 40, "cost": 0},
-        })
+        raise AssertionError("vote answers should not require a model round trip")
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
     monkeypatch.setattr(guide.requests, "post", fake_post)
@@ -229,8 +212,13 @@ def test_zip_representative_question_uses_one_model_round_trip(monkeypatch):
             "representatives": [{
                 "person_id": "h001052",
                 "name": "Andy Harris",
+                "party": "R",
+                "chamber": "house",
                 "latest_votes": [{
+                    "date": "2026-11-19",
                     "position": "Yea",
+                    "bill_title": "Preventive Health Savings Act",
+                    "result": "Passed",
                     "source_url": source_url,
                 }],
             }],
@@ -244,16 +232,19 @@ def test_zip_representative_question_uses_one_model_round_trip(monkeypatch):
         [],
     )
 
-    assert len(calls) == 1
-    assert "tools" not in calls[0]["json"]
-    assert "Verified read-only WeThePeople tool result" in calls[0]["json"]["messages"][-1]["content"]
-    assert result["answer"].startswith("Andy Harris voted Yea")
-    assert result["suggestions"] == ["Show me the next four votes."]
+    assert calls == []
+    assert result["answer"].startswith(
+        "Here are the recent recorded votes returned for ZIP 21136:"
+    )
+    assert "Andy Harris (R, House):" in result["answer"]
+    assert (
+        "2026-11-19 — Yea: Preventive Health Savings Act (Passed)"
+        in result["answer"]
+    )
     assert result["sources"] == [{
         "label": "Official House roll call",
         "url": source_url,
     }]
-
 
 
 def test_parse_truncated_structured_response_never_leaks_json():
