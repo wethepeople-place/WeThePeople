@@ -61,13 +61,13 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
     const quickComposer = composer.closest('aside');
-    expect(quickComposer?.className).toContain('border-[#EF4444]');
-    expect(quickComposer?.className).not.toContain('border-[#263042]');
+    expect(quickComposer?.className).not.toContain('border');
+    expect(feed.className).toContain('pt-0');
     const stickyComposer = composer.closest('.sticky');
     expect(stickyComposer).toBeTruthy();
     expect(stickyComposer?.className).toContain('top-[52px]');
     expect(stickyComposer?.className).toContain('bg-[#0D131F]');
-    expect(stickyComposer?.className).toContain('pt-4');
+    expect(stickyComposer?.className).toContain('pt-0');
     expect(stickyComposer?.className).not.toContain('/95');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);

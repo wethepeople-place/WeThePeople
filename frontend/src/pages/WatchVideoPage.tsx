@@ -75,7 +75,7 @@ function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
 }
 
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="flex items-center gap-2 rounded-xl border border-[#EF4444] bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
+  return <aside className="flex items-center gap-2 rounded-xl bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
     <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
     <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
@@ -407,9 +407,9 @@ export default function WatchVideoPage() {
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
   const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
   return <>
-    <main className="min-h-screen bg-[#0D131F] px-3 py-4 text-[#F1F5F9] sm:px-5 sm:py-6" aria-label="Civic feed">
+    <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
       <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
-        <div className="sticky top-[52px] z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-4"><QuickComposer onOpen={openComposer} /></div>
+        <div className="sticky top-[52px] z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'post'
           ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onComments={() => setCommentsPostId(entry.item.id)} />
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onComments={() => openComments(entry.item)} />)}
