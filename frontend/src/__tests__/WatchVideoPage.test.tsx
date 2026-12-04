@@ -92,6 +92,8 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.getAttribute('href')).toBe('/forecasts');
       expect(link.textContent).toBe('Forecast');
       expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('border-[#22C55E]/55');
+      expect(link.className).toContain('text-[#86EFAC]');
     }
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
