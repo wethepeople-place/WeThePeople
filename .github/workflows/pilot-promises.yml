@@ -86,6 +86,21 @@ jobs:
           )
           PY
 
+      - name: Print review artifact for editorial inspection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-pilot.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          print("PROMISE_PILOT_REVIEW_JSON_BEGIN")
+          print(json.dumps(payload, indent=2, ensure_ascii=False))
+          print("PROMISE_PILOT_REVIEW_JSON_END")
+          PY
+
       - name: Upload review artifact
         uses: actions/upload-artifact@v4
         with:
