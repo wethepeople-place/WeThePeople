@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import urlparse
@@ -110,6 +111,40 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def _context_bullets(text: str | None, limit: int = 4) -> list[str]:
+    """Turn sourced civic text into short, scan-friendly statements."""
+    clean = re.sub(r"\s+", " ", str(text or "")).strip()
+    if not clean:
+        return []
+    sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z0-9])", clean)
+    bullets: list[str] = []
+    for sentence in sentences:
+        sentence = sentence.strip(" -•")
+        if not sentence:
+            continue
+        if len(sentence) > 220:
+            sentence = f"{sentence[:217].rsplit(' ', 1)[0]}…"
+        bullets.append(sentence)
+        if len(bullets) >= limit:
+            break
+    return bullets
+
+
+def _bill_context(bill: Bill | None) -> tuple[str | None, list[str], str | None]:
+    if bill is None:
+        return None, [], None
+    bullets = _context_bullets(bill.summary_text)
+    if not bullets and bill.title:
+        bullets.append(f'This measure is titled "{bill.title}."')
+    if bill.policy_area and len(bullets) < 4:
+        bullets.append(f"Policy area: {bill.policy_area}.")
+    if bill.status_bucket and len(bullets) < 4:
+        bullets.append(f"Current legislative stage: {bill.status_bucket.replace('_', ' ')}.")
+    if bill.latest_action_text and len(bullets) < 4:
+        bullets.extend(_context_bullets(f"Latest action: {bill.latest_action_text}", limit=4 - len(bullets)))
+    return bill.title, bullets[:4], "Congress.gov / CRS"
+
+
 def promise_forecasts_enabled() -> bool:
     """Fail closed; counsel and owner must explicitly enable production use."""
     return os.getenv("WTP_ENABLE_REVIEWED_PROMISE_FORECASTS", "false").lower() == "true"
@@ -117,6 +152,7 @@ def promise_forecasts_enabled() -> bool:
 
 def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> dict:
     bill = db.get(Bill, market.subject_id) if market.market_type == "bill" else None
+    context_title, context_bullets, context_source = _bill_context(bill)
     rows = db.query(ForecastPrediction.option_key).filter_by(market_id=market.id).all()
     counts = {str(option["key"]): 0 for option in market.options_json}
     for (choice,) in rows:
@@ -144,6 +180,9 @@ def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> d
         "response_count": total if visible else None,
         "privacy_threshold": MIN_PUBLIC_RESPONSES,
         "current_user_choice": current,
+        "context_title": context_title,
+        "context_bullets": context_bullets,
+        "context_source": context_source,
         "resolved_option": market.resolved_option,
         "resolution_source_url": market.resolution_source_url,
         "resolution_reason": market.resolution_reason,
@@ -185,6 +224,13 @@ def _external_market_payload(market: ExternalForecastMarket, db: Session, user: 
     if user:
         prediction = db.query(ExternalForecastPrediction).filter_by(external_market_id=market.id, user_id=user.id).first()
         current = prediction.option_key if prediction else None
+    context_bullets = _context_bullets(market.description, limit=3)
+    if not context_bullets:
+        context_bullets = [
+            "The market resolves according to the published rules linked below.",
+            "The displayed probability reflects trading activity, not a public-opinion poll.",
+            f"The current resolution deadline is {market.closes_at.strftime('%B %d, %Y')}.",
+        ]
     return {
         "id": market.id, "provider_market_id": market.provider_market_id, "question": market.question,
         "outcomes": [{
@@ -199,6 +245,9 @@ def _external_market_payload(market: ExternalForecastMarket, db: Session, user: 
         "matched_market_id": market.matched_market_id, "label": "Polymarket market-implied probability",
         "response_count": total if visible else None, "privacy_threshold": MIN_PUBLIC_RESPONSES,
         "current_user_choice": current,
+        "context_title": "What this forecast is measuring",
+        "context_bullets": context_bullets,
+        "context_source": "Polymarket resolution rules",
         "rules": "One changeable prediction per signed-in user. No money, purchases, prizes, payouts, or transferable points.",
     }
 
@@ -572,3 +621,4 @@ def list_approved_reviewed_promises(response: Response, limit: int = Query(defau
         "measurable_criteria": p.measurable_criteria, "evidence_plan": p.evidence_plan,
         "template_version": p.template_version,
     } for p in items]}
+

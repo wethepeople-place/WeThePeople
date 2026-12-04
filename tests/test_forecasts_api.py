@@ -63,6 +63,12 @@ def test_bill_forecast_requires_sign_in_and_has_no_money_contract():
     assert payload["response_count"] is None
     assert payload["bill_title"] == "Test Act"
     assert payload["bill_summary"] == "This bill creates a test civic program. It also establishes public reporting requirements."
+    assert payload["context_title"] == "Test Act"
+    assert payload["context_bullets"] == [
+        "This bill creates a test civic program.",
+        "It also establishes public reporting requirements.",
+    ]
+    assert payload["context_source"] == "Congress.gov / CRS"
     assert "No money" in payload["rules"]
     assert {item["key"] for item in payload["options"]} == {"yes", "no"}
 
@@ -86,6 +92,7 @@ def test_external_forecast_endpoint_only_exposes_quality_checked_published_rows(
     assert payload["items"][0]["label"] == "Polymarket market-implied probability"
     assert payload["items"][0]["response_count"] is None
     assert payload["items"][0]["outcomes"][0]["key"] == "yes"
+    assert len(payload["items"][0]["context_bullets"]) == 3
 
 
 def test_external_prediction_is_changeable_private_and_propagates_aggregates():
@@ -325,3 +332,4 @@ def test_correction_preserves_original_receipt_and_requires_second_admin():
     assert [r["sequence"] for r in receipts] == [1, 2]
     assert receipts[0]["status"] == "resolved" and receipts[1]["status"] == "void"
     assert receipts[1]["supersedes_sequence"] == 1
+
