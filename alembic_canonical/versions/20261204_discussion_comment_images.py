@@ -16,32 +16,32 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.alter_column("discussion_images", "post_id", existing_type=sa.Integer(), nullable=True)
-    op.add_column("discussion_images", sa.Column("reply_id", sa.Integer(), nullable=True))
-    op.create_foreign_key(
-        "fk_discussion_images_reply_id",
-        "discussion_images",
-        "discussion_replies",
-        ["reply_id"],
-        ["id"],
-        ondelete="CASCADE",
-    )
-    op.create_index("ix_discussion_images_reply_id", "discussion_images", ["reply_id"])
-    op.create_unique_constraint("uq_discussion_image_reply", "discussion_images", ["reply_id"])
-    op.create_check_constraint(
-        "ck_discussion_image_one_owner",
-        "discussion_images",
-        "(CASE WHEN post_id IS NOT NULL THEN 1 ELSE 0 END) + "
-        "(CASE WHEN reply_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
-    )
+    with op.batch_alter_table("discussion_images") as batch:
+        batch.alter_column("post_id", existing_type=sa.Integer(), nullable=True)
+        batch.add_column(sa.Column("reply_id", sa.Integer(), nullable=True))
+        batch.create_foreign_key(
+            "fk_discussion_images_reply_id",
+            "discussion_replies",
+            ["reply_id"],
+            ["id"],
+            ondelete="CASCADE",
+        )
+        batch.create_index("ix_discussion_images_reply_id", ["reply_id"])
+        batch.create_unique_constraint("uq_discussion_image_reply", ["reply_id"])
+        batch.create_check_constraint(
+            "ck_discussion_image_one_owner",
+            "(CASE WHEN post_id IS NOT NULL THEN 1 ELSE 0 END) + "
+            "(CASE WHEN reply_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+        )
 
 
 def downgrade() -> None:
     op.execute("DELETE FROM discussion_images WHERE reply_id IS NOT NULL")
-    op.drop_constraint("ck_discussion_image_one_owner", "discussion_images", type_="check")
-    op.drop_constraint("uq_discussion_image_reply", "discussion_images", type_="unique")
-    op.drop_index("ix_discussion_images_reply_id", table_name="discussion_images")
-    op.drop_constraint("fk_discussion_images_reply_id", "discussion_images", type_="foreignkey")
-    op.drop_column("discussion_images", "reply_id")
-    op.alter_column("discussion_images", "post_id", existing_type=sa.Integer(), nullable=False)
+    with op.batch_alter_table("discussion_images") as batch:
+        batch.drop_constraint("ck_discussion_image_one_owner", type_="check")
+        batch.drop_constraint("uq_discussion_image_reply", type_="unique")
+        batch.drop_index("ix_discussion_images_reply_id")
+        batch.drop_constraint("fk_discussion_images_reply_id", type_="foreignkey")
+        batch.drop_column("reply_id")
+        batch.alter_column("post_id", existing_type=sa.Integer(), nullable=False)
 
