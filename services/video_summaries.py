@@ -57,10 +57,33 @@ def _transcript_excerpt(transcript: str) -> str:
     ))
 
 
-def _fetch_youtube_transcript(video_id: str) -> str:
+def _webshare_credentials() -> tuple[str | None, str | None]:
+    username = get_secret("WEBSHARE_PROXY_USERNAME")
+    password = get_secret("WEBSHARE_PROXY_PASSWORD")
+    if bool(username) != bool(password):
+        raise RuntimeError("Both Webshare proxy credentials must be configured")
+    return username, password
+
+
+def _youtube_api():
     from youtube_transcript_api import YouTubeTranscriptApi
 
-    api = YouTubeTranscriptApi()
+    username, password = _webshare_credentials()
+    if not username:
+        return YouTubeTranscriptApi()
+
+    from youtube_transcript_api.proxies import WebshareProxyConfig
+
+    return YouTubeTranscriptApi(
+        proxy_config=WebshareProxyConfig(
+            proxy_username=username,
+            proxy_password=password,
+        )
+    )
+
+
+def _fetch_youtube_transcript(video_id: str) -> str:
+    api = _youtube_api()
     try:
         fetched = api.fetch(video_id, languages=["en"])
     except Exception:
@@ -141,9 +164,11 @@ def summarize_discussion_video(post_id: int) -> None:
         post = db.get(DiscussionPost, post_id)
         if summary is None or link is None or post is None or post.moderation_status != "published":
             return
+        proxy_used = False
         try:
             if link.provider != "youtube":
                 raise RuntimeError(f"Captions are not yet available for {link.provider} videos")
+            proxy_used = bool(_webshare_credentials()[0])
             transcript = _fetch_youtube_transcript(link.provider_video_id)
             summary.points = _summary_points(transcript)
             summary.status = "ready"
@@ -151,7 +176,8 @@ def summarize_discussion_video(post_id: int) -> None:
         except Exception as exc:
             summary.points = []
             summary.status = "unavailable"
-            summary.error = str(exc)[:500]
+            retry_marker = "webshare_attempted: " if proxy_used else ""
+            summary.error = f"{retry_marker}{exc}"[:500]
             logger.warning("Video summary unavailable for post %s: %s", post_id, exc)
         summary.updated_at = datetime.now(timezone.utc)
         db.commit()
@@ -191,6 +217,29 @@ def summarize_pending_videos(limit: int = 50) -> int:
     if not get_secret("OPENROUTER_API_KEY"):
         return 0
     with SessionLocal() as db:
+        proxy_username, _ = _webshare_credentials()
+        if proxy_username:
+            previously_blocked = (
+                db.query(DiscussionVideoSummary)
+                .join(DiscussionVideoLink, DiscussionVideoLink.post_id == DiscussionVideoSummary.post_id)
+                .join(DiscussionPost, DiscussionPost.id == DiscussionVideoSummary.post_id)
+                .filter(
+                    DiscussionVideoSummary.status == "unavailable",
+                    DiscussionVideoSummary.error.notlike("webshare_attempted:%"),
+                    DiscussionVideoLink.provider == "youtube",
+                    DiscussionPost.moderation_status == "published",
+                )
+                .order_by(DiscussionVideoSummary.post_id.desc())
+                .limit(limit)
+                .all()
+            )
+            for summary in previously_blocked:
+                summary.status = "pending"
+                summary.error = None
+                summary.updated_at = datetime.now(timezone.utc)
+            if previously_blocked:
+                db.commit()
+
         missing = [
             post_id for post_id, in (
                 db.query(DiscussionVideoLink.post_id)

@@ -124,12 +124,12 @@ function MainPoints({ item }: { item: Video }) {
   const points = item.summary_points?.length ? item.summary_points : item.accessibility?.overview_points || [];
   const visible = expanded ? points : points.slice(0, 3);
   const pending = item.content_origin === 'community' && (item.summary_status === 'pending' || item.summary_status === 'processing');
-  if (!points.length && !pending && item.content_origin !== 'community') return null;
+  if (!points.length && pending) return null;
+  if (!points.length && item.content_origin !== 'community') return null;
   return <section className="mt-4 rounded-lg border border-[#334155] bg-[#0D131F] p-4 text-sm text-[#DDE2F4]" aria-label="Main points">
     <h3 className="font-bold text-[#F8C21A]">Main points</h3>
     {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
-    {pending && <p className="mt-3 animate-pulse text-[#94A3B8]">Creating video summary...</p>}
-    {!points.length && !pending && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
+    {!points.length && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
     {points.length > 3 && <button type="button" className="mt-3 font-semibold text-[#F8C21A] hover:underline" onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : `Show ${points.length - 3} more`}</button>}
   </section>;
 }

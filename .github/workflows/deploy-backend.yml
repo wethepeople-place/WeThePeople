@@ -69,6 +69,8 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
           USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
+          WEBSHARE_PROXY_USERNAME: ${{ secrets.WEBSHARE_PROXY_USERNAME }}
+          WEBSHARE_PROXY_PASSWORD: ${{ secrets.WEBSHARE_PROXY_PASSWORD }}
         run: |
           set -euo pipefail
           test -n "$LDA_API_KEY"
@@ -76,23 +78,33 @@ jobs:
           test -n "$OPENROUTER_API_KEY"
           test -n "$USAJOBS_API_KEY"
           test -n "$USAJOBS_EMAIL"
+          if { [ -n "$WEBSHARE_PROXY_USERNAME" ] && [ -z "$WEBSHARE_PROXY_PASSWORD" ]; } || { [ -z "$WEBSHARE_PROXY_USERNAME" ] && [ -n "$WEBSHARE_PROXY_PASSWORD" ]; }; then
+            echo "Both Webshare proxy credentials must be configured together" >&2
+            exit 1
+          fi
           lda_key_file="$(mktemp)"
           fec_key_file="$(mktemp)"
           openrouter_key_file="$(mktemp)"
           usajobs_key_file="$(mktemp)"
           usajobs_email_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file"
+          webshare_username_file="$(mktemp)"
+          webshare_password_file="$(mktemp)"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
           printf '%s' "$OPENROUTER_API_KEY" > "$openrouter_key_file"
           printf '%s' "$USAJOBS_API_KEY" > "$usajobs_key_file"
           printf '%s' "$USAJOBS_EMAIL" > "$usajobs_email_file"
+          printf '%s' "$WEBSHARE_PROXY_USERNAME" > "$webshare_username_file"
+          printf '%s' "$WEBSHARE_PROXY_PASSWORD" > "$webshare_password_file"
           scp -q "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
           scp -q "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
           scp -q "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
           scp -q "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
+          scp -q "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
+          scp -q "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
 
       - name: Fast-forward production and restart services
         shell: bash
@@ -108,13 +120,17 @@ jobs:
             openrouter_key_file="/tmp/wtp-openrouter-api-key"
             usajobs_key_file="/tmp/wtp-usajobs-api-key"
             usajobs_email_file="/tmp/wtp-usajobs-email"
+            webshare_username_file="/tmp/wtp-webshare-username"
+            webshare_password_file="/tmp/wtp-webshare-password"
             test -s "$lda_key_file"
             test -s "$fec_key_file"
             test -s "$openrouter_key_file"
             test -s "$usajobs_key_file"
             test -s "$usajobs_email_file"
-            chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file"
-            trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file"' EXIT
+            test -e "$webshare_username_file"
+            test -e "$webshare_password_file"
+            chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"
+            trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"' EXIT
             docker inspect "$api_container" > /dev/null
             git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
             if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
@@ -141,7 +157,7 @@ jobs:
             inspect_file="/run/wtp-api-inspect-$short_target.json"
             env_file="/run/wtp-api-env-$short_target"
             docker inspect "$api_container" > "$inspect_file"
-            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" <<'PY'
+            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" <<'PY'
           import json
           import pathlib
           import sys
@@ -153,6 +169,8 @@ jobs:
           openrouter_key = pathlib.Path(sys.argv[5]).read_text()
           usajobs_key = pathlib.Path(sys.argv[6]).read_text()
           usajobs_email = pathlib.Path(sys.argv[7]).read_text()
+          webshare_username = pathlib.Path(sys.argv[8]).read_text()
+          webshare_password = pathlib.Path(sys.argv[9]).read_text()
           if not lda_key or any(char in lda_key for char in "\r\n"):
               raise SystemExit("LDA API key is empty or contains unsupported newlines")
           if not fec_key or any(char in fec_key for char in "\r\n"):
@@ -163,6 +181,10 @@ jobs:
               raise SystemExit("USAJOBS API key is empty or contains unsupported newlines")
           if not usajobs_email or any(char in usajobs_email for char in "\r\n"):
               raise SystemExit("USAJOBS email is empty or contains unsupported newlines")
+          if bool(webshare_username) != bool(webshare_password):
+              raise SystemExit("Both Webshare proxy credentials must be configured together")
+          if any(char in webshare_username or char in webshare_password for char in "\r\n"):
+              raise SystemExit("Webshare proxy credentials contain unsupported newlines")
           values = [
               value for value in values
               if not value.startswith((
@@ -178,6 +200,16 @@ jobs:
           values.append(f"OPENROUTER_API_KEY={openrouter_key}")
           values.append(f"USAJOBS_API_KEY={usajobs_key}")
           values.append(f"USAJOBS_EMAIL={usajobs_email}")
+          if webshare_username:
+              values = [
+                  value for value in values
+                  if not value.startswith((
+                      "WEBSHARE_PROXY_USERNAME=",
+                      "WEBSHARE_PROXY_PASSWORD=",
+                  ))
+              ]
+              values.append(f"WEBSHARE_PROXY_USERNAME={webshare_username}")
+              values.append(f"WEBSHARE_PROXY_PASSWORD={webshare_password}")
           if any("\n" in value or "\r" in value for value in values):
               raise SystemExit("container environment contains unsupported newlines")
           pathlib.Path(sys.argv[2]).write_text("\n".join(values) + "\n")

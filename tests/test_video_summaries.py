@@ -44,3 +44,32 @@ def test_pending_youtube_video_is_summarized_without_storing_transcript(tmp_path
             "Interest costs use part of the federal budget.",
         ]
         assert not hasattr(summary, "transcript")
+
+
+def test_youtube_api_uses_webshare_rotating_residential_proxy(monkeypatch):
+    import youtube_transcript_api
+    import youtube_transcript_api.proxies
+
+    observed = {}
+
+    class FakeProxyConfig:
+        def __init__(self, proxy_username, proxy_password):
+            observed["credentials"] = (proxy_username, proxy_password)
+
+    class FakeApi:
+        def __init__(self, proxy_config=None):
+            observed["proxy_config"] = proxy_config
+
+    secrets = {
+        "WEBSHARE_PROXY_USERNAME": "proxy-user",
+        "WEBSHARE_PROXY_PASSWORD": "proxy-pass",
+    }
+    monkeypatch.setattr(video_summaries, "get_secret", lambda name, **_: secrets.get(name))
+    monkeypatch.setattr(youtube_transcript_api.proxies, "WebshareProxyConfig", FakeProxyConfig)
+    monkeypatch.setattr(youtube_transcript_api, "YouTubeTranscriptApi", FakeApi)
+
+    api = video_summaries._youtube_api()
+
+    assert isinstance(api, FakeApi)
+    assert observed["credentials"] == ("proxy-user", "proxy-pass")
+    assert isinstance(observed["proxy_config"], FakeProxyConfig)
