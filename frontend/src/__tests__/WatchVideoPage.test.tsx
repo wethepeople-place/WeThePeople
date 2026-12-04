@@ -241,7 +241,8 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) {
         const secondPage = url.includes('offset=1');
-        return Promise.resolve({ ok: true, json: async () => ({ total: 8, items: secondPage ? [{ ...post, id: 8, body: 'Second page community post.' }] : [post] }) });
+        const thirdPage = url.includes('offset=2');
+        return Promise.resolve({ ok: true, json: async () => ({ total: 8, items: thirdPage ? [{ ...post, id: 9, body: 'Third page community post.', created_at: '2026-12-04T00:00:00Z' }] : secondPage ? [{ ...post, id: 8, body: 'Second page community post.' }] : [post] }) });
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
@@ -261,9 +262,14 @@ describe('WatchVideoPage civic feed redesign', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=1') && String(input).includes('limit=4'))).toBe(true));
     expect(await screen.findByText('Second page community post.')).toBeTruthy();
     const stableIds = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'))
-      .slice(0, 2)
       .map((node) => node.dataset.feedPostId ? `post-${node.dataset.feedPostId}` : `video-${node.dataset.videoId}`);
-    expect(stableIds).toEqual(['post-7', 'video-community-42']);
+    expect(stableIds).toEqual(['post-7', 'video-community-42', 'video-community-43', 'post-8']);
+
+    await act(async () => { intersect?.([{ isIntersecting: true }]); });
+    expect(await screen.findByText('Third page community post.')).toBeTruthy();
+    const stableIdsAfterThirdPage = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'))
+      .map((node) => node.dataset.feedPostId ? `post-${node.dataset.feedPostId}` : `video-${node.dataset.videoId}`);
+    expect(stableIdsAfterThirdPage).toEqual(['post-7', 'video-community-42', 'video-community-43', 'post-8', 'post-9']);
   });
 
   it('turns a pasted TikTok share URL into a thumbnail preview card', async () => {
@@ -303,3 +309,5 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
 });
+
+
