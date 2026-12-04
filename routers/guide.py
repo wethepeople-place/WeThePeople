@@ -357,6 +357,21 @@ def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
             if part.strip()
         )
 
+    def finish_bullet(fragment: str) -> str:
+        fragment = fragment.strip()
+        if (
+            fragment
+            and fragment[0].islower()
+            and not re.match(
+                r"^(?:hr|s|hjres|sjres|hconres|sconres|hres|sres)\d",
+                fragment,
+            )
+        ):
+            fragment = fragment[0].upper() + fragment[1:]
+        if fragment and fragment[-1] not in ".!?:":
+            fragment += "."
+        return fragment
+
     bullets = []
     conjunctions = {"and", "but", "because", "so", "while", "which", "that"}
     for unit in units:
@@ -369,13 +384,11 @@ def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
                     cut = index
                     break
             chunk = " ".join(words[:cut]).strip(" ,;")
-            if chunk and chunk[-1] not in ".!?:":
-                chunk += "."
-            bullets.append(chunk)
+            bullets.append(finish_bullet(chunk))
             words = words[cut:]
         remainder = " ".join(words).strip(" ,;")
         if remainder:
-            bullets.append(remainder)
+            bullets.append(finish_bullet(remainder))
 
     return "\n".join(f"- {bullet}" for bullet in bullets)
 
