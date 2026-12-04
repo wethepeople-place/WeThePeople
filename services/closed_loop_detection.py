@@ -8,11 +8,11 @@ Uses a SQL-first approach: pre-compute donation pairs and committee-bill links,
 then join in Python to find closed loops efficiently.
 
 Performance safeguards:
-- Donation pairs capped at 200, sorted by amount desc
+- Raw donation candidates capped before a 200-pair company-diverse pool
 - Bill refs filtered by year and capped at 2000
 - Lobbying IN clauses batched at 100
-- Assembly loop early-terminates at limit * 3
-- 8-second timeout returns partial results
+- Assembly applies the requested company cap before early termination
+- 25-second timeout returns partial results
 - File-backed in-memory cache (1h TTL) for repeated requests; survives
   process restarts so cold loads after a redeploy don't pay the full
   5+ second computation cost.
@@ -258,6 +258,11 @@ for issue, policies in ISSUE_TO_POLICY.items():
 _TIMEOUT_SECONDS = 25
 
 
+_DONATION_PAIR_POOL_LIMIT = 200
+_DIVERSE_DONATION_FETCH_LIMIT = 1000
+_DONATION_PAIRS_PER_COMPANY = 5
+
+
 def _batched_in_query(db, query_fn, ids, batch_size=100):
     """Execute a query function in batches over a list of IDs to avoid huge IN clauses."""
     results = []
@@ -266,6 +271,87 @@ def _batched_in_query(db, query_fn, ids, batch_size=100):
         batch = id_list[i:i + batch_size]
         results.extend(query_fn(batch))
     return results
+
+
+def _prioritize_donation_pairs(
+    rows,
+    limit: int = _DONATION_PAIR_POOL_LIMIT,
+    per_company: int = _DONATION_PAIRS_PER_COMPANY,
+):
+    """Return a donation-pair pool that cannot be monopolized by one company.
+
+    The input remains ordered by donation amount. We first take a bounded number
+    of politician pairs per company, then use any remaining capacity for the
+    highest-value overflow rows. This keeps the expensive downstream assembly
+    capped while ensuring companies below a dominant donor are actually seen.
+    """
+    rows = list(rows)
+    selected = []
+    overflow = []
+    company_counts: Dict[Tuple[str, str], int] = {}
+
+    for row in rows:
+        company_key = (row.entity_type, row.entity_id)
+        if company_counts.get(company_key, 0) < per_company:
+            selected.append(row)
+            company_counts[company_key] = company_counts.get(company_key, 0) + 1
+        else:
+            overflow.append(row)
+
+    if len(selected) < limit:
+        selected.extend(overflow[:limit - len(selected)])
+    return selected[:limit]
+
+
+def _append_loop_with_company_cap(
+    loops: List[Dict[str, Any]],
+    loop: Dict[str, Any],
+    company_counts: Dict[Tuple[str, str], int],
+    max_per_company: int,
+) -> bool:
+    """Append a loop only when its company still has display capacity."""
+    company = loop["company"]
+    company_key = (company["entity_type"], company["entity_id"])
+    if max_per_company > 0 and company_counts.get(company_key, 0) >= max_per_company:
+        return False
+    loops.append(loop)
+    company_counts[company_key] = company_counts.get(company_key, 0) + 1
+    return True
+
+
+def _summarize_loop_page(loops: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Build page metrics without counting the same money once per matched bill."""
+    company_keys = {
+        (loop["company"]["entity_type"], loop["company"]["entity_id"])
+        for loop in loops
+    }
+    politician_ids = {loop["politician"]["person_id"] for loop in loops}
+    bill_ids = {loop["bill"]["bill_id"] for loop in loops}
+
+    lobbying_by_company: Dict[Tuple[str, str], float] = {}
+    donations_by_pair: Dict[Tuple[str, str, str], float] = {}
+    for loop in loops:
+        company_key = (
+            loop["company"]["entity_type"],
+            loop["company"]["entity_id"],
+        )
+        lobbying_by_company.setdefault(
+            company_key,
+            float(loop["lobbying"]["total_income"] or 0),
+        )
+        donation_key = (*company_key, loop["politician"]["person_id"])
+        donations_by_pair.setdefault(
+            donation_key,
+            float(loop["donation"]["total_amount"] or 0),
+        )
+
+    return {
+        "unique_companies": len(company_keys),
+        "unique_politicians": len(politician_ids),
+        "unique_bills": len(bill_ids),
+        "total_lobbying_spend": sum(lobbying_by_company.values()),
+        "total_donations": sum(donations_by_pair.values()),
+    }
 
 
 def _spawn_background_refresh(
@@ -365,6 +451,7 @@ def find_closed_loops(
     # the next request sees fresh data without making the current
     # user wait through the 5-15s cold path.
     cache_key = hashlib.md5(json.dumps({
+        "v": 2,
         "et": entity_type, "eid": entity_id, "pid": person_id,
         "md": min_donation, "yf": year_from, "yt": year_to,
         "l": limit, "off": offset, "mpc": max_per_company,
@@ -427,20 +514,15 @@ def find_closed_loops(
     where_clause = " AND ".join(sql_filters)
     having_clause = f"HAVING total_amount >= {float(min_donation)}" if min_donation > 0 else ""
 
-    # Pool size for the candidate (entity, politician) pairs we'll
-    # examine for closed-loop overlap.
-    #
-    # History: original was 100. Bumped to 500 to give diversity
-    # filtering more material when one donor dominates a sector
-    # (Fifth Third giving to 25+ pols, etc.) — but 500 made the
-    # cold-cache assembly loop take 90-120s on prod, blowing past
-    # the 30s gateway timeout and leaving the page in "Failed to
-    # load" state.
-    #
-    # 200 is the compromise: enough for diversity (verified live
-    # earlier — finance still showed 8 distinct companies) while
-    # cutting the assembly-loop work by 60%. Cached results are
-    # unaffected (this only impacts cold paths).
+    # Fetch a wider amount-sorted candidate window when diversity is
+    # requested, then reduce it to a company-balanced 200-pair pool in
+    # Python. The downstream work still sees at most 200 pairs, so this
+    # does not reintroduce the 500-pair assembly timeout.
+    candidate_fetch_limit = (
+        _DIVERSE_DONATION_FETCH_LIMIT
+        if max_per_company > 0
+        else _DONATION_PAIR_POOL_LIMIT
+    )
     raw_sql = text(f"""
         SELECT entity_id, entity_type, person_id,
                SUM(amount) as total_amount,
@@ -451,9 +533,14 @@ def find_closed_loops(
         GROUP BY entity_id, entity_type, person_id
         {having_clause}
         ORDER BY total_amount DESC
-        {limit_sql(200)}
+        {limit_sql(candidate_fetch_limit)}
     """)
-    donation_pairs = db.execute(raw_sql, sql_params).fetchall()
+    raw_donation_pairs = db.execute(raw_sql, sql_params).fetchall()
+    donation_pairs = (
+        _prioritize_donation_pairs(raw_donation_pairs)
+        if max_per_company > 0
+        else list(raw_donation_pairs)
+    )
     empty_stats = {
         **_empty_stats(),
         "limit": limit,
@@ -679,6 +766,7 @@ def find_closed_loops(
     # Step 6: Assemble closed loops with early termination
     loops = []
     seen = set()
+    assembled_company_counts: Dict[Tuple[str, str], int] = {}
     # Early-termination threshold. Was `limit * 3`. With diversity
     # filtering on, we need to assemble more loops than the page size
     # because diversity drops same-company duplicates. Cap at
@@ -689,6 +777,13 @@ def find_closed_loops(
     for (eid, etype, pid), donation_info in donation_map.items():
         if is_partial or len(loops) >= max_loops_before_sort:
             break
+
+        company_key = (etype, eid)
+        if (
+            max_per_company > 0
+            and assembled_company_counts.get(company_key, 0) >= max_per_company
+        ):
+            continue
 
         if _check_timeout():
             is_partial = True
@@ -715,13 +810,25 @@ def find_closed_loops(
             continue
 
         for comm_tid, comm_role in person_committees[pid]:
-            if len(loops) >= max_loops_before_sort:
+            if (
+                len(loops) >= max_loops_before_sort
+                or (
+                    max_per_company > 0
+                    and assembled_company_counts.get(company_key, 0) >= max_per_company
+                )
+            ):
                 break
 
             # Check if any bills in this committee match the policy areas
             bills_in_committee = committee_bills.get(comm_tid, [])
             for bill_info in bills_in_committee:
-                if len(loops) >= max_loops_before_sort:
+                if (
+                    len(loops) >= max_loops_before_sort
+                    or (
+                        max_per_company > 0
+                        and assembled_company_counts.get(company_key, 0) >= max_per_company
+                    )
+                ):
                     break
 
                 if bill_info["policy_area"] not in target_policies:
@@ -733,31 +840,36 @@ def find_closed_loops(
                 seen.add(dedup_key)
 
                 comm = all_committees.get(comm_tid)
-                loops.append({
-                    "company": {
-                        "entity_type": etype,
-                        "entity_id": eid,
-                        "display_name": company_names.get(lobby_key, eid),
+                _append_loop_with_company_cap(
+                    loops,
+                    {
+                        "company": {
+                            "entity_type": etype,
+                            "entity_id": eid,
+                            "display_name": company_names.get(lobby_key, eid),
+                        },
+                        "lobbying": {
+                            "total_income": ld["total_income"],
+                            "issue_codes": ", ".join(sorted(ld["issues"])),
+                            "filing_count": ld["filing_count"],
+                        },
+                        "bill": bill_info,
+                        "committee": {
+                            "thomas_id": comm_tid,
+                            "name": comm.name if comm else comm_tid,
+                            "chamber": comm.chamber if comm else None,
+                            "referral_date": bill_info.get("referral_date"),
+                        },
+                        "politician": {
+                            "person_id": pid,
+                            "committee_role": comm_role,
+                            **(person_info.get(pid, {})),
+                        },
+                        "donation": donation_info,
                     },
-                    "lobbying": {
-                        "total_income": ld["total_income"],
-                        "issue_codes": ", ".join(sorted(ld["issues"])),
-                        "filing_count": ld["filing_count"],
-                    },
-                    "bill": bill_info,
-                    "committee": {
-                        "thomas_id": comm_tid,
-                        "name": comm.name if comm else comm_tid,
-                        "chamber": comm.chamber if comm else None,
-                        "referral_date": bill_info.get("referral_date"),
-                    },
-                    "politician": {
-                        "person_id": pid,
-                        "committee_role": comm_role,
-                        **(person_info.get(pid, {})),
-                    },
-                    "donation": donation_info,
-                })
+                    assembled_company_counts,
+                    max_per_company,
+                )
 
     # Sort all candidate loops by donation amount descending. We do
     # this once on the full set so pagination + diversity filtering
@@ -789,11 +901,7 @@ def find_closed_loops(
     else:
         loops_page = loops[:limit]
 
-    unique_companies = len(set(l["company"]["entity_id"] for l in loops_page))
-    unique_politicians = len(set(l["politician"]["person_id"] for l in loops_page))
-    unique_bills = len(set(l["bill"]["bill_id"] for l in loops_page))
-    total_lobby = sum(l["lobbying"]["total_income"] for l in loops_page)
-    total_donations = sum(l["donation"]["total_amount"] for l in loops_page)
+    page_summary = _summarize_loop_page(loops_page)
 
     stats = {
         "total_loops_found": len(seen),
@@ -802,11 +910,7 @@ def find_closed_loops(
         "offset": offset,
         "max_per_company": max_per_company,
         "has_more": (offset + limit) < total_loops_after_diversity,
-        "unique_companies": unique_companies,
-        "unique_politicians": unique_politicians,
-        "unique_bills": unique_bills,
-        "total_lobbying_spend": total_lobby,
-        "total_donations": total_donations,
+        **page_summary,
         # Coverage diagnostics: explain why a sector might be empty
         # without making the user dig through logs. Filled below.
         "donation_pairs_examined": len(donation_pairs),
