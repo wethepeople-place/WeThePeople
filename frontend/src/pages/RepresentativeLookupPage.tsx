@@ -194,7 +194,6 @@ export default function RepresentativeLookupPage() {
   const [generatedAt, setGeneratedAt] = useState('');
   const [searched, setSearched] = useState(false);
   const [showZipEditor, setShowZipEditor] = useState(!journeyZip);
-  const [selectedPersonId, setSelectedPersonId] = useState('');
   const [selectedRecordLoading, setSelectedRecordLoading] = useState(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const promiseCacheRef = useRef(new Map<string, PromiseItem[]>());
@@ -231,7 +230,6 @@ export default function RepresentativeLookupPage() {
         if (res.status === 404) {
           setDataUnavailable(true);
           setReps([]);
-          setSelectedPersonId('');
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -267,10 +265,6 @@ export default function RepresentativeLookupPage() {
         sources: Array.isArray(r.sources) ? r.sources : [],
       }));
       setReps(adapted);
-      setSelectedPersonId((current) => {
-        if (adapted.some((rep) => rep.person_id === current)) return current;
-        return adapted.find((rep) => chamberLabel(rep.chamber) === 'House')?.person_id || adapted[0]?.person_id || '';
-      });
       setDataUnavailable(adapted.length === 0);
     } catch (err) {
       console.warn('[RepresentativeLookupPage] zip lookup failed:', err);
@@ -281,7 +275,6 @@ export default function RepresentativeLookupPage() {
           : 'Unable to load data. Please try again.',
       );
       setReps([]);
-      setSelectedPersonId('');
     } finally {
       setLoading(false);
     }
@@ -317,45 +310,42 @@ export default function RepresentativeLookupPage() {
 
   const isValidZip = zip.trim().replace(/\D/g, '').length >= 5;
   const orderedReps = useMemo(() => prioritizeRepresentativesForBill(reps, billContext), [billContext, reps]);
-  const selectedRep = useMemo(
-    () => orderedReps.find((rep) => rep.person_id === selectedPersonId) || orderedReps[0] || null,
-    [orderedReps, selectedPersonId],
+  const orderedRepIds = useMemo(
+    () => orderedReps.map((rep) => rep.person_id).filter(Boolean).join(','),
+    [orderedReps],
   );
 
-  const selectAndRevealRepresentative = (personId: string) => {
-    setSelectedPersonId(personId);
-    window.requestAnimationFrame(() => {
-      document.getElementById('connected-records-heading')?.scrollIntoView?.({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    });
-  };
-
   useEffect(() => {
-    if (!selectedRep) return;
-    const personId = selectedRep.person_id;
-    const cachedPromises = promiseCacheRef.current.get(personId);
-    if (cachedPromises) {
-      setReps((current) => current.map((rep) => rep.person_id === personId ? { ...rep, promises: cachedPromises } : rep));
-      return;
-    }
+    if (!orderedRepIds) return;
+    const personIds = orderedRepIds.split(',');
+    const missingPersonIds = personIds.filter((personId) => !promiseCacheRef.current.has(personId));
+    if (!missingPersonIds.length) return;
 
     let cancelled = false;
     setSelectedRecordLoading(true);
-    void fetchPromises({ person_id: personId, limit: 3, sort: 'newest' })
-      .then((result) => Array.isArray(result.items) ? result.items : [])
-      .catch(() => [] as PromiseItem[])
-      .then((promises) => {
+    void Promise.all(
+      missingPersonIds.map(async (personId) => {
+        const promises = await fetchPromises({ person_id: personId, limit: 3, sort: 'newest' })
+          .then((result) => Array.isArray(result.items) ? result.items : [])
+          .catch(() => [] as PromiseItem[]);
+        return [personId, promises] as const;
+      }),
+    )
+      .then((entries) => {
         if (cancelled) return;
-        promiseCacheRef.current.set(personId, promises);
-        setReps((current) => current.map((rep) => rep.person_id === personId ? { ...rep, promises } : rep));
+        entries.forEach(([personId, promises]) => promiseCacheRef.current.set(personId, promises));
+        const promisesByPerson = new Map(entries);
+        setReps((current) => current.map((representative) => {
+          const promises = promisesByPerson.get(representative.person_id);
+          return promises ? { ...representative, promises } : representative;
+        }));
       })
       .finally(() => {
         if (!cancelled) setSelectedRecordLoading(false);
       });
+
     return () => { cancelled = true; };
-  }, [selectedRep?.person_id]);
+  }, [orderedRepIds]);
 
   return (
     <div
@@ -831,33 +821,6 @@ export default function RepresentativeLookupPage() {
               </ol>
             </nav>
 
-            <div
-              id="representative-results-cards"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-                gap: 14,
-              }}
-            >
-              {orderedReps.map((rep, idx) => (
-                <motion.div
-                  key={rep.person_id}
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.3, delay: idx * 0.06 }}
-                >
-                  <RepCard
-                    rep={rep}
-                    issueSlug={issueSlug}
-                    billContext={billContext}
-                    openLinksInNewTab={isEmbedded}
-                    selected={selectedRep?.person_id === rep.person_id}
-                    onSelect={() => selectAndRevealRepresentative(rep.person_id)}
-                  />
-                </motion.div>
-              ))}
-            </div>
-
             <section style={{ marginTop: 22 }} aria-labelledby="connected-records-heading">
               <div style={{ marginBottom: 12, display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
                 <div>
@@ -872,9 +835,19 @@ export default function RepresentativeLookupPage() {
                   Votes, bills, forecasts, and oversight data are joined to the same verified person record used by ACT.
                 </p>
               </div>
-              <div aria-live="polite">
-                {selectedRep && <ConnectedRepresentativeRecord key={`record-${selectedRep.person_id}`} rep={selectedRep} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={isEmbedded} />}
-                {selectedRecordLoading && <p role="status" style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-3)' }}>Refreshing sourced promises for {selectedRep?.display_name}...</p>}
+              <div aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
+                {orderedReps.map((representative, index) => (
+                  <ConnectedRepresentativeRecord
+                    key={`record-${representative.person_id}`}
+                    rep={representative}
+                    candidateIndex={index + 1}
+                    candidateTotal={orderedReps.length}
+                    issueSlug={issueSlug}
+                    billContext={billContext}
+                    openLinksInNewTab={isEmbedded}
+                  />
+                ))}
+                {selectedRecordLoading && <p role="status" style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-3)' }}>Refreshing sourced promises for every representative...</p>}
               </div>
               {generatedAt && <p style={{ marginTop: 10, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--color-text-3)' }}>
                 Record assembled {new Date(generatedAt).toLocaleString()}
@@ -957,13 +930,64 @@ function shortDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null, openLinksInNewTab = false }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean }) {
+type RepresentativeVote = Representative['votes'][number];
+
+function sentence(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function voteExpertContext(rep: Representative, vote: RepresentativeVote): string[] {
+  const subject = vote.bill_title
+    ? `What this was about: ${sentence(vote.bill_title)}`
+    : vote.question
+      ? `What was decided: ${sentence(vote.question)}`
+      : vote.related_bill
+        ? `What was recorded: a roll-call vote connected to ${sentence(vote.related_bill)}`
+        : 'What was recorded: an official congressional roll-call vote.';
+
+  const normalizedPosition = vote.position.toLowerCase();
+  const positionMeaning = normalizedPosition.includes('yea') || normalizedPosition.includes('aye')
+    ? 'supported the motion, bill, or nomination before the chamber'
+    : normalizedPosition.includes('nay') || normalizedPosition === 'no'
+      ? 'opposed the motion, bill, or nomination before the chamber'
+      : `was officially recorded as ${vote.position}`;
+  const result = vote.result ? ` The chamber result was ${sentence(vote.result)}` : '';
+
+  return [
+    subject,
+    `Why it matters: ${rep.display_name} ${positionMeaning}.${result}`,
+  ];
+}
+
+function ConnectedRepresentativeRecord({
+  rep,
+  candidateIndex,
+  candidateTotal,
+  issueSlug = '',
+  billContext = null,
+  openLinksInNewTab = false,
+}: {
+  rep: Representative;
+  candidateIndex: number;
+  candidateTotal: number;
+  issueSlug?: string;
+  billContext?: BillActionContext | null;
+  openLinksInNewTab?: boolean;
+}) {
   const recordText = { body: '#e1e7ef', muted: '#b5bfcc', label: '#c8d1dd', link: '#c6d9f2' };
   const panels = {
     shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 18 } as React.CSSProperties,
     label: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.11em', textTransform: 'uppercase' as const, color: recordText.label },
   };
-  return <article style={{ borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 22 }}>
+  return <article aria-label={`Candidate ${candidateIndex} of ${candidateTotal}: ${rep.display_name}`} style={{ borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 22 }}>
+    <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
+      <span style={{ display: 'inline-flex', minHeight: 28, alignItems: 'center', borderRadius: 999, background: '#facc15', color: '#231b00', padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>
+        Candidate {String(candidateIndex).padStart(2, '0')} of {String(candidateTotal).padStart(2, '0')}
+      </span>
+      <span aria-hidden="true" style={{ height: 1, flex: 1, background: '#2a323e' }} />
+    </div>
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <RepresentativePortrait rep={rep} size={48} radius={12} />
@@ -1016,18 +1040,29 @@ function ConnectedRepresentativeRecord({ rep, issueSlug = '', billContext = null
       </div>
     </section>
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
-      <section style={panels.shell}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+      <section style={{ ...panels.shell, gridColumn: '1 / -1' }}>
         <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><VoteIcon size={12} /> Latest votes</p>
-        {rep.votes.length ? rep.votes.slice(0, 3).map((vote, index) => <div key={`${vote.vote_date}-${index}`} style={{ marginTop: 11, paddingTop: index ? 11 : 0, borderTop: index ? '1px solid var(--color-border)' : undefined }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span style={{ fontSize: 13, fontWeight: 800, color: vote.position.toLowerCase().includes('nay') ? '#f0b9b9' : '#b9dfca' }}>{vote.position}</span>
-            <span style={{ fontSize: 12, color: recordText.muted }}>{shortDate(vote.vote_date)}</span>
+        <p style={{ marginTop: 8, maxWidth: 760, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>
+          Each entry includes the official roll call plus a short expert explanation of what was decided and why the member's position matters.
+        </p>
+        {rep.votes.length ? rep.votes.slice(0, 3).map((vote, index) => (
+          <div key={`${vote.vote_date}-${index}`} style={{ marginTop: 14, borderRadius: 12, border: '1px solid #303845', background: '#10141b', padding: 16 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ display: 'inline-flex', minHeight: 28, alignItems: 'center', borderRadius: 999, background: vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no' ? '#4a2025' : '#193d2d', color: vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no' ? '#ffccd0' : '#c8f4d9', padding: '0 10px', fontSize: 13, fontWeight: 800 }}>{vote.position}</span>
+              <span style={{ fontSize: 12, color: recordText.muted }}>{shortDate(vote.vote_date)}</span>
+            </div>
+            <p style={{ marginTop: 9, fontSize: 16, lineHeight: 1.5, fontWeight: 700, color: recordText.body }}>{vote.bill_title || vote.question || vote.related_bill || 'Congressional roll-call vote'}</p>
+            {vote.related_bill && <p style={{ marginTop: 4, fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: recordText.muted }}>{vote.related_bill}</p>}
+            <div style={{ marginTop: 12, borderLeft: '3px solid #facc15', borderRadius: 8, background: '#181a1c', padding: '12px 14px' }}>
+              <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: '#f7d85f' }}>Expert context</p>
+              <ul style={{ margin: '8px 0 0', paddingLeft: 20, color: recordText.body }}>
+                {voteExpertContext(rep, vote).map((item) => <li key={item} style={{ marginTop: 5, fontSize: 14, lineHeight: 1.55 }}>{item}</li>)}
+              </ul>
+            </div>
+            {vote.source_url && <a href={vote.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 12, fontWeight: 650 }}>Congress.gov <ExternalLink size={11} /></a>}
           </div>
-          <p style={{ marginTop: 6, fontSize: 14, lineHeight: 1.55, color: recordText.body }}>{vote.bill_title || vote.question || vote.related_bill || 'Congressional roll-call vote'}</p>
-          {vote.bill_title && vote.related_bill && <p style={{ marginTop: 3, fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: recordText.muted }}>{vote.related_bill}</p>}
-          {vote.source_url && <a href={vote.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 7, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 12, fontWeight: 650 }}>Congress.gov <ExternalLink size={11} /></a>}
-        </div>) : <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>No roll-call votes are available in the connected source yet.</p>}
+        )) : <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>No roll-call votes are available in the connected source yet.</p>}
       </section>
 
       <section style={panels.shell}>
