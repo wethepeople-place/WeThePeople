@@ -169,14 +169,16 @@ def test_community_video_comments_use_the_canonical_post_without_a_second_page()
     _as_user(app, Session, alice_id)
     created = client.post(f"/discussions/videos/community-{post_id}/comments", json={"body": "Keep this with the video."})
     assert created.status_code == 201
-    assert created.json()["moderation_status"] == "pending"
+    assert created.json()["moderation_status"] == "published"
     with Session() as session:
         reply = session.get(DiscussionReply, created.json()["id"])
         assert reply.post_id == post_id
         assert reply.body == "Keep this with the video."
+        assert reply.moderation_status == "published"
+    assert client.get(f"/discussions/videos/community-{post_id}").json()["items"][0]["reply_count"] == 1
 
 
-def test_video_comment_requires_auth_and_is_attached_for_moderation():
+def test_video_comment_requires_auth_and_is_published_before_moderation():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     endpoint = "/discussions/videos/housing-rent-why-rents-move/comments"
@@ -185,12 +187,12 @@ def test_video_comment_requires_auth_and_is_attached_for_moderation():
     _as_user(app, Session, alice_id)
     created = client.post(endpoint, json={"body": "  Housing evidence matters.  "})
     assert created.status_code == 201
-    assert created.json()["moderation_status"] == "pending"
+    assert created.json()["moderation_status"] == "published"
 
     with Session() as session:
         post = session.get(DiscussionPost, created.json()["id"])
         assert post.body == "Housing evidence matters."
-        assert post.moderation_status == "pending"
+        assert post.moderation_status == "published"
         attachments = session.query(DiscussionAttachment).filter_by(post_id=post.id).all()
         assert {
             (item.attachment_type, item.video_id or item.issue_slug)
@@ -200,7 +202,7 @@ def test_video_comment_requires_auth_and_is_attached_for_moderation():
             ("video", "housing-rent-why-rents-move"),
         }
 
-    assert client.get("/discussions/videos/housing-rent-why-rents-move").json()["total"] == 1
+    assert client.get("/discussions/videos/housing-rent-why-rents-move").json()["total"] == 2
     assert client.post("/discussions/videos/not-a-video/comments", json={"body": "No target"}).status_code == 404
 
 
@@ -474,6 +476,31 @@ def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     assert served.content[:4] == b"RIFF"
 
 
+def test_image_comment_is_published_and_served_without_waiting_for_review():
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    post_id = client.get("/discussions").json()["items"][0]["id"]
+    source = BytesIO()
+    Image.new("RGB", (32, 24), color=(42, 110, 180)).save(source, format="PNG")
+    _as_user(app, Session, alice_id)
+
+    created = client.post(f"/discussions/{post_id}/replies", json={
+        "body": "Here is the chart.",
+        "image_content_type": "image/png",
+        "image_base64": base64.b64encode(source.getvalue()).decode(),
+        "image_alt_text": "Blue chart sample",
+    })
+
+    assert created.status_code == 201
+    assert created.json()["moderation_status"] == "published"
+    detail = client.get(f"/discussions/{post_id}").json()
+    reply = next(item for item in detail["replies"] if item["id"] == created.json()["id"])
+    assert reply["image"]["alt_text"] == "Blue chart sample"
+    served = client.get(reply["image"]["url"])
+    assert served.status_code == 200
+    assert served.headers["content-type"] == "image/webp"
+
+
 def test_image_post_rejects_unreviewed_issue_and_non_image_bytes():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
@@ -697,4 +724,6 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
+
+
 

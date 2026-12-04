@@ -74,17 +74,18 @@ class DiscussionVideoLink(Base):
 
 
 class DiscussionImage(Base):
-    """A small, sanitized community image stored durably with its post.
-
-    This is intentionally bounded to one re-encoded WebP image per post. It
-    gives the live feed a safe first image-upload path without depending on a
-    local filesystem that disappears during a Render deploy.
-    """
+    """A small, sanitized image attached to exactly one post or comment."""
 
     __tablename__ = "discussion_images"
     __table_args__ = (
         UniqueConstraint("post_id", name="uq_discussion_image_post"),
+        UniqueConstraint("reply_id", name="uq_discussion_image_reply"),
         UniqueConstraint("public_id", name="uq_discussion_image_public_id"),
+        CheckConstraint(
+            "(CASE WHEN post_id IS NOT NULL THEN 1 ELSE 0 END) + "
+            "(CASE WHEN reply_id IS NOT NULL THEN 1 ELSE 0 END) = 1",
+            name="ck_discussion_image_one_owner",
+        ),
         CheckConstraint("content_type = 'image/webp'", name="ck_discussion_image_content_type"),
         CheckConstraint("size_bytes BETWEEN 1 AND 5242880", name="ck_discussion_image_size"),
         CheckConstraint("width BETWEEN 1 AND 4096", name="ck_discussion_image_width"),
@@ -93,7 +94,8 @@ class DiscussionImage(Base):
 
     id = Column(Integer, primary_key=True)
     public_id = Column(String(36), nullable=False, index=True)
-    post_id = Column(Integer, ForeignKey("discussion_posts.id", ondelete="CASCADE"), nullable=False, index=True)
+    post_id = Column(Integer, ForeignKey("discussion_posts.id", ondelete="CASCADE"), nullable=True, index=True)
+    reply_id = Column(Integer, ForeignKey("discussion_replies.id", ondelete="CASCADE"), nullable=True, index=True)
     content_type = Column(String(50), nullable=False, server_default="image/webp")
     image_data = Column(LargeBinary, nullable=False)
     size_bytes = Column(Integer, nullable=False)
@@ -103,6 +105,7 @@ class DiscussionImage(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     post = relationship("DiscussionPost", back_populates="image")
+    reply = relationship("DiscussionReply", back_populates="image")
 
 
 class DiscussionReply(Base):
@@ -127,6 +130,7 @@ class DiscussionReply(Base):
     post = relationship("DiscussionPost", back_populates="replies")
     author = relationship("User")
     parent_reply = relationship("DiscussionReply", remote_side=[id], backref="child_replies")
+    image = relationship("DiscussionImage", back_populates="reply", cascade="all, delete-orphan", uselist=False)
 
 
 class DiscussionAttachment(Base):
@@ -253,4 +257,6 @@ class DiscussionBlock(Base):
     blocker_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     blocked_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 

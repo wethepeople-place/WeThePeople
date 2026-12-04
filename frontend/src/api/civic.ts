@@ -5,7 +5,7 @@ const BASE = getApiBaseUrl();
 async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number> }): Promise<T> {
   // BASE can be a relative path like "/api" (prod, same-origin) or an absolute
   // URL like "https://api.wethepeople.place" (local dev with VITE_API_BASE_URL).
-  // `new URL("/api/...")` without a base throws "Invalid URL" — that's the
+  // `new URL("/api/...")` without a base throws "Invalid URL" - that's the
   // "failed to construct URL" error users were hitting on /civic/verify.
   // Fix: pass window.location.origin as the base so relative paths resolve.
   const raw = `${BASE}${path}`;
@@ -31,7 +31,7 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   return res.json();
 }
 
-// ── Promises ──
+// �� Promises ��
 
 export interface PromiseItem {
   id: number;
@@ -77,7 +77,7 @@ export function createPromise(data: {
   return apiFetch<PromiseItem>('/civic/promises', { method: 'POST', body: data });
 }
 
-// ── Proposals ──
+// �� Proposals ��
 
 export interface ProposalItem {
   id: number;
@@ -102,13 +102,13 @@ export function createProposal(data: { title: string; body: string; category?: s
   return apiFetch<{ id: number }>('/civic/proposals', { method: 'POST', body: data });
 }
 
-// ── Voting ──
+// �� Voting ��
 
 export function castVote(targetType: string, targetId: number, value: 1 | -1) {
   return apiFetch<{ action: string; value?: number }>('/civic/vote', { method: 'POST', body: { target_type: targetType, target_id: targetId, value } });
 }
 
-// ── Civic forecasts (non-monetary) ──
+// �� Civic forecasts (non-monetary) ��
 
 export interface ForecastMarket {
   id: number;
@@ -222,7 +222,7 @@ export function reviseSolution(solutionId: number, data: { title: string; summar
 export interface PublicDiscussionDetail {
   id: number; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string;
   reply_count: number; reply_total: number;
-  replies: Array<{ id: number; parent_reply_id: number | null; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string }>;
+  replies: Array<{ id: number; parent_reply_id: number | null; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string; image?: { url: string; alt_text: string | null; width: number; height: number } | null }>;
   attachments: Array<{
     type: 'video' | 'issue' | 'bill' | 'politician' | 'solution' | 'source';
     reference_id: string;
@@ -344,14 +344,28 @@ export function fetchVideoComments(videoId: string) {
   return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`);
 }
 
-export function createVideoComment(videoId: string, body: string) {
-  return apiFetch<{ id: number; moderation_status: 'pending'; message: string }>(`/discussions/videos/${encodeURIComponent(videoId)}/comments`, { method: 'POST', body: { body } });
+type CommentImage = { file: File; altText?: string };
+
+async function commentPayload(body: string, image?: CommentImage) {
+  if (!image) return { body };
+  if (image.file.size > 8 * 1024 * 1024) throw new Error('Image exceeds the 8 MB upload limit.');
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.file.type)) throw new Error('Choose a JPEG, PNG, or WebP image.');
+  return {
+    body,
+    image_base64: await imageFileToBase64(image.file),
+    image_content_type: image.file.type,
+    image_alt_text: image.altText || '',
+  };
 }
 
-export function createDiscussionReply(postId: number, body: string, parentReplyId?: number) {
+export async function createVideoComment(videoId: string, body: string, image?: CommentImage) {
+  return apiFetch<{ id: number; moderation_status: 'published'; message: string }>(`/discussions/videos/${encodeURIComponent(videoId)}/comments`, { method: 'POST', body: await commentPayload(body, image) });
+}
+
+export async function createDiscussionReply(postId: number, body: string, parentReplyId?: number, image?: CommentImage) {
   return apiFetch<{ id: number; post_id: number; moderation_status: 'published' }>(`/discussions/${postId}/replies`, {
     method: 'POST',
-    body: { body, ...(parentReplyId ? { parent_reply_id: parentReplyId } : {}) },
+    body: { ...(await commentPayload(body, image)), ...(parentReplyId ? { parent_reply_id: parentReplyId } : {}) },
   });
 }
 
@@ -511,7 +525,7 @@ export function reportDiscussionPost(postId: number, reason: string, details?: s
   return apiFetch<{ status: 'received' }>('/discussions/reports', { method: 'POST', body: { target_type: 'post', target_id: postId, reason, ...(details ? { details } : {}) } });
 }
 
-// ── Badges ──
+// �� Badges ��
 
 export interface BadgeItem {
   slug: string;
@@ -540,7 +554,7 @@ export function fetchMyBadges() {
   return apiFetch<{ total: number; items: UserBadgeItem[] }>('/civic/badges/mine');
 }
 
-// ── Verification ──
+// �� Verification ��
 
 export function fetchVerificationStatus() {
   return apiFetch<{ level: number; level_label: string; verified_zip: string | null; verified_state: string | null }>('/civic/verification');
@@ -549,4 +563,6 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
+
 
