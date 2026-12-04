@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -71,6 +72,24 @@ class DiscussionVideoLink(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     post = relationship("DiscussionPost", back_populates="video_link")
+
+
+class DiscussionVideoSummary(Base):
+    """Short AI-produced main points for a community video; transcripts are not stored."""
+
+    __tablename__ = "discussion_video_summaries"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending','processing','ready','unavailable')",
+            name="ck_discussion_video_summary_status",
+        ),
+    )
+
+    post_id = Column(Integer, ForeignKey("discussion_posts.id", ondelete="CASCADE"), primary_key=True)
+    points = Column(JSON, nullable=False, default=list)
+    status = Column(String(20), nullable=False, default="pending", server_default="pending", index=True)
+    error = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 class DiscussionImage(Base):
