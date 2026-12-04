@@ -105,7 +105,7 @@ export default function ActHubPage() {
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 &middot; Representation</p>
               <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">Contact my representatives</h2>
-              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">Enter your ZIP code, choose a representative, then decide how to contact them.</p>
+              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">Enter your ZIP code. Your senators and House member appear one after another, so you can review every record before deciding who to contact.</p>
             </div>
             <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
           </div>
