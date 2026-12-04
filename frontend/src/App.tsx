@@ -27,6 +27,7 @@ const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
+import { PoliticsSectorHeader } from "./components/SectorHeader";
 
 // ── Lazy-loaded pages ──
 
@@ -417,7 +418,7 @@ const App: React.FC = () => (
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
           <Route path="/promises" element={<PromisesPage />} />
           <Route path="/promises/:personId" element={<PromisesPage />} />
-          <Route path="/promises/:personId/:promiseId" element={<PromiseDetailPage />} />
+          <Route path="/promises/:personId/:promiseId" element={<><PoliticsSectorHeader /><PromiseDetailPage /></>} />
           <Route path="/civic/promises" element={<Navigate to="/promises" replace />} />
           <Route path="/civic/promises/:promiseId" element={<PromiseDetailPage />} />
           <Route path="/civic/proposals" element={<CivicHubPage />} />
