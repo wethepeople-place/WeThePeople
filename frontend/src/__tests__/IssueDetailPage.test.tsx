@@ -116,6 +116,8 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(firstVideoPreview).toBeTruthy();
     expect(firstVideoTitle.compareDocumentPosition(firstVideoPreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstVideoPreview!.compareDocumentPosition(firstVideoAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstVideoTitle.className).toContain('line-clamp-3');
+    expect(firstVideoTitle.parentElement?.className).toContain('md:min-h-[12rem]');
     fireEvent.click(within(watch).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(watch).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(8);
     expect(within(watch).getByText('Showing 8 recent videos from 39 connected to immigration.')).toBeTruthy();
@@ -148,6 +150,8 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
     expect(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' })).toBeTruthy();
     expect(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' })).toBeTruthy();
+    expect(within(dialog).getByRole('link', { name: 'View Immigration agenda' }).getAttribute('href')).toBe('/issues/immigration');
+    expect(within(dialog).getByRole('link', { name: 'View Immigration jobs' }).getAttribute('href')).toBe('/issues/immigration#federal-jobs');
     expect(within(dialog).getByRole('link', { name: 'Forecast Immigration' }).getAttribute('href')).toBe('/forecasts');
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
