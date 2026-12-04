@@ -11,6 +11,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 
 import requests
 from sqlalchemy.exc import IntegrityError
@@ -145,8 +146,42 @@ def summarize_discussion_video(post_id: int) -> None:
         db.commit()
 
 
+def _apply_curated_backfill(db) -> None:
+    """Load transcript-derived editorial bullets for videos blocked server-side by YouTube."""
+    path = Path(__file__).resolve().parents[1] / "data" / "community_video_summary_backfill.json"
+    try:
+        records = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    changed = False
+    for raw_post_id, raw_points in records.items():
+        try:
+            post_id = int(raw_post_id)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(raw_points, list) or not 3 <= len(raw_points) <= 7:
+            continue
+        points = [point.strip()[:180] for point in raw_points if isinstance(point, str) and point.strip()]
+        if len(points) != len(raw_points):
+            continue
+        summary = db.get(DiscussionVideoSummary, post_id)
+        if summary is None:
+            summary = DiscussionVideoSummary(post_id=post_id, points=[], status="pending")
+            db.add(summary)
+        if summary.status != "ready":
+            summary.points = points
+            summary.status = "ready"
+            summary.error = None
+            summary.updated_at = datetime.now(timezone.utc)
+            changed = True
+    if changed:
+        db.commit()
+
+
 def summarize_pending_videos(limit: int = 50) -> int:
     """Backfill old published videos, then process pending summaries."""
+    with SessionLocal() as db:
+        _apply_curated_backfill(db)
     if not get_secret("OPENROUTER_API_KEY"):
         return 0
     with SessionLocal() as db:
