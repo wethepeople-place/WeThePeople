@@ -725,10 +725,10 @@ def _format_verified_tool_result(
                     or "Agency not listed"
                 )
                 location = str(job.get("location") or "Location not listed")
-                posted = str(job.get("start_date") or "not listed")
-                closes = str(job.get("end_date") or "not listed")
+                posted = str(job.get("start_date") or "not listed")[:10]
+                closes = str(job.get("end_date") or "not listed")[:10]
                 lines.append(f"- {title} — {agency}.")
-                lines.append(f"- {location}. Posted {posted}. Closes {closes}.")
+                lines.append(f"- {location} · Posted {posted} · Closes {closes}")
             return {
                 "answer": "\n".join(lines),
                 "action": {

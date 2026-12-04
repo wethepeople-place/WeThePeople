@@ -12,7 +12,7 @@ def _jobs():
             "organization_name": "Centers for Disease Control and Prevention",
             "department_name": "Department of Health and Human Services",
             "location": "Rockville, Maryland",
-            "start_date": "2026-12-03",
+            "start_date": "2026-12-03T00:00:00.0000",
             "end_date": "2026-12-08",
             "qualifications": "Public health program experience.",
             "url": "https://www.usajobs.gov/job/102",
@@ -128,4 +128,6 @@ def test_jobs_results_create_safe_site_link_and_short_bullet_answer():
     assert formatted["action"]["path"] == "/jobs?topic=health-care-reform"
     assert formatted["answer"].startswith("- Found 2 current public federal jobs.")
     assert "- Public Health Analyst" in formatted["answer"]
+    assert "Posted 2026-12-03 · Closes 2026-12-08" in formatted["answer"]
+    assert "T00:00:00" not in formatted["answer"]
     assert len(formatted["sources"]) == 2
