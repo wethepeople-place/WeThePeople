@@ -111,31 +111,41 @@ def fetch_lobbying(
     fetched: dict[str, dict] = {}
     successful_requests = 0
     request_failed = False
+    access_denied = False
+    request_headers = lda_request_headers()
     for search_name in search_names:
         for year in years:
             page_url = LDA_BASE
             page_num = 0
-            while page_url:
+            while page_url and not access_denied:
                 params = {
                     "client_name": search_name,
                     "filing_year": year,
                     "page_size": 25,
                 }
+                request_kwargs = {
+                    "headers": request_headers,
+                    "timeout": 30,
+                }
+                if page_num == 0:
+                    request_kwargs["params"] = params
                 try:
                     time.sleep(POLITE_DELAY)
-                    if page_num == 0:
-                        resp = requests.get(
-                            page_url,
-                            params=params,
-                            headers=lda_request_headers(),
-                            timeout=30,
+                    resp = requests.get(page_url, **request_kwargs)
+                    if (
+                        resp.status_code in (401, 403)
+                        and "Authorization" in request_headers
+                    ):
+                        log.warning(
+                            "  [%s] Registered LDA token was rejected; retrying anonymously",
+                            company.company_id,
                         )
-                    else:
-                        resp = requests.get(
-                            page_url,
-                            headers=lda_request_headers(),
-                            timeout=30,
-                        )
+                        request_headers = {"Accept": "application/json"}
+                        request_kwargs["headers"] = request_headers
+                        time.sleep(POLITE_DELAY)
+                        resp = requests.get(page_url, **request_kwargs)
+                    if resp.status_code in (401, 403):
+                        access_denied = True
                     resp.raise_for_status()
                     payload = resp.json()
                     successful_requests += 1
@@ -162,11 +172,38 @@ def fetch_lobbying(
                 page_url = payload.get("next")
                 page_num += 1
 
+            if access_denied:
+                break
+        if access_denied:
+            break
+
     if replace_existing:
         if request_failed or successful_requests == 0 or not fetched:
+            existing_rows = session.query(HealthLobbyingRecord).filter_by(
+                company_id=company.company_id
+            ).all()
+            invalid_rows = [
+                row
+                for row in existing_rows
+                if not client_matches_alias(row.client_name, search_names)
+            ]
+            valid_count = len(existing_rows) - len(invalid_rows)
+            if valid_count > 0:
+                for row in invalid_rows:
+                    session.delete(row)
+                session.commit()
+                log.warning(
+                    "  [%s] LDA refresh unavailable; removed %d unrelated rows "
+                    "and retained %d previously verified filings",
+                    company.company_id,
+                    len(invalid_rows),
+                    valid_count,
+                )
+                return 0
             raise RuntimeError(
                 f"Refusing to replace lobbying data for {company.company_id}: "
-                "the source did not return a complete verified result"
+                "the source did not return a complete verified result and no "
+                "previously verified filings are available"
             )
         session.query(HealthLobbyingRecord).filter_by(
             company_id=company.company_id
@@ -323,27 +360,35 @@ def main():
         log.info(f"Syncing political data for {len(companies)} health companies")
 
         totals = {"lobbying": 0, "contracts": 0}
+        failures = []
 
         for co in companies:
             co_id = co.company_id
             log.info(f"── {co.display_name} ({co_id}) ──")
 
-            try:
-                if not args.skip_lobbying:
+            if not args.skip_lobbying:
+                try:
                     totals["lobbying"] += fetch_lobbying(
                         session, co, replace_existing=args.replace_existing
                     )
+                except Exception as e:
+                    log.error(f"LOBBYING FAILED {co_id}: {e}", exc_info=True)
+                    session.rollback()
+                    failures.append(f"{co_id}:lobbying")
 
-                if not args.skip_contracts:
+            if not args.skip_contracts:
+                try:
                     totals["contracts"] += fetch_contracts(
                         session, co, replace_existing=args.replace_existing
                     )
-            except Exception as e:
-                log.error(f"FAILED {co_id}: {e}", exc_info=True)
-                # NOTE: totals may be slightly inaccurate if lobbying succeeded but contracts failed
-                session.rollback()
+                except Exception as e:
+                    log.error(f"CONTRACTS FAILED {co_id}: {e}", exc_info=True)
+                    session.rollback()
+                    failures.append(f"{co_id}:contracts")
 
         log.info(f"Done. Lobbying: {totals['lobbying']} new, Contracts: {totals['contracts']} new")
+        if failures:
+            raise SystemExit("Political data sync failed: " + ", ".join(failures))
     finally:
         session.close()
 
