@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, SearchX, MapPin, Users, X } from 'lucide-react';
 import CSVExport from '../components/CSVExport';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { motion } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
 import type { Person } from '../api/types';
@@ -597,6 +598,7 @@ export default function PeoplePage() {
 
   return (
     <div style={pageShell}>
+      <PoliticsSectorHeader />
       <div style={contentWrap}>
         {/* Header */}
         <motion.div
