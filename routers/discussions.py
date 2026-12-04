@@ -8,9 +8,11 @@ from typing import Literal, Optional
 from urllib.parse import parse_qs, urlparse
 import re
 import requests
+import tempfile
+from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -43,7 +45,7 @@ from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.social_link_classifier import confidence_for, fetch_social_metadata, rank_agenda_issues
 from services.content_moderation import moderate_discussion_record
-from services.video_summaries import summarize_discussion_video
+from services.video_summaries import summarize_discussion_video, summarize_uploaded_video
 
 router = APIRouter(prefix="/discussions", tags=["discussions"])
 
@@ -57,6 +59,11 @@ IMAGE_MAX_INPUT_BYTES = 8 * 1024 * 1024
 IMAGE_MAX_STORED_BYTES = 5 * 1024 * 1024
 IMAGE_MAX_PIXELS = 25_000_000
 IMAGE_MAX_EDGE = 4096
+VIDEO_FALLBACK_MAX_BYTES = 250 * 1024 * 1024
+VIDEO_FALLBACK_CONTENT_TYPES = {
+    "video/mp4", "video/webm", "video/quicktime",
+    "audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav",
+}
 YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TIKTOK_ID = re.compile(r"^[0-9]{10,25}$")
 TIKTOK_DIRECT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
@@ -846,6 +853,64 @@ def _owned_post(post_id: int, user: User, db: Session) -> DiscussionPost:
     if post.author_id != user.id:
         raise HTTPException(status_code=403, detail="Only the post author can change this post")
     return post
+
+
+@router.post("/{post_id}/video-summary-upload", response_model=StatusResponse)
+async def upload_video_summary_fallback(
+    post_id: int,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Queue one temporary owner-supplied file when TikTok blocks extraction."""
+    _rate_limit(request, user, "discussions:video-summary-upload", POST_LIMIT, db)
+    post = _owned_post(post_id, user, db)
+    if post.video_link is None or post.video_link.provider != "tiktok":
+        raise HTTPException(status_code=422, detail="Upload fallback is available for TikTok posts")
+    summary = db.get(DiscussionVideoSummary, post_id)
+    if summary is not None and summary.status in {"pending", "processing", "ready"}:
+        detail = "Main points are already available" if summary.status == "ready" else "Transcription is already in progress"
+        raise HTTPException(status_code=409, detail=detail)
+    content_type = (file.content_type or "").split(";", 1)[0].lower()
+    if content_type not in VIDEO_FALLBACK_CONTENT_TYPES:
+        raise HTTPException(status_code=422, detail="Upload an MP4, MOV, WebM, MP3, M4A, or WAV file")
+
+    temp_root = Path(tempfile.gettempdir()) / "wtp-video-summary-uploads"
+    temp_root.mkdir(parents=True, exist_ok=True)
+    suffix_by_type = {
+        "video/mp4": ".mp4", "video/webm": ".webm", "video/quicktime": ".mov",
+        "audio/mpeg": ".mp3", "audio/mp4": ".m4a", "audio/wav": ".wav", "audio/x-wav": ".wav",
+    }
+    temp_path = temp_root / f"{uuid4().hex}{suffix_by_type[content_type]}"
+    size = 0
+    try:
+        with temp_path.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > VIDEO_FALLBACK_MAX_BYTES:
+                    raise HTTPException(status_code=413, detail="Video exceeds the 250 MB transcription limit")
+                output.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=422, detail="The uploaded video is empty")
+    except Exception:
+        temp_path.unlink(missing_ok=True)
+        raise
+    finally:
+        await file.close()
+
+    if summary is None:
+        summary = DiscussionVideoSummary(post_id=post_id, points=[], status="pending")
+        db.add(summary)
+    else:
+        summary.points = []
+        summary.status = "pending"
+        summary.error = None
+        summary.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    background_tasks.add_task(summarize_uploaded_video, post_id, str(temp_path))
+    return {"status": "queued"}
 
 
 @router.patch("/{post_id}", response_model=DiscussionPostItem)

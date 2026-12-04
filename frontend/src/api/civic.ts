@@ -336,6 +336,27 @@ export interface DiscussionLinkSuggestion {
   metadata_available: boolean;
 }
 
+export async function uploadVideoSummaryFallback(postId: number, file: File) {
+  if (file.size > 250 * 1024 * 1024) throw new Error('Video exceeds the 250 MB transcription limit.');
+  const allowed = ['video/mp4', 'video/webm', 'video/quicktime', 'audio/mpeg', 'audio/mp4', 'audio/wav', 'audio/x-wav'];
+  if (!allowed.includes(file.type)) throw new Error('Choose an MP4, MOV, WebM, MP3, M4A, or WAV file.');
+  const form = new FormData();
+  form.append('file', file);
+  const raw = `${BASE}/discussions/${encodeURIComponent(postId)}/video-summary-upload`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+  const token = localStorage.getItem('wtp_access_token');
+  const response = await fetch(new URL(raw, origin).toString(), {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new Error(payload.detail || response.statusText);
+  }
+  return response.json() as Promise<{ status: 'queued' }>;
+}
+
 export function suggestDiscussionIssue(videoUrl: string) {
   return apiFetch<DiscussionLinkSuggestion>('/discussions/link-suggestion', {
     method: 'POST', body: { video_url: videoUrl },

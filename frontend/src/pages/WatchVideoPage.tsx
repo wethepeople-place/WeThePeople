@@ -1,9 +1,9 @@
-import { ArrowRight, BarChart3, Bookmark, BriefcaseBusiness, ExternalLink, Image as ImageIcon, MessageCircle, Play, SquarePen, ThumbsDown, ThumbsUp, Video as VideoIcon, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, Bookmark, BriefcaseBusiness, ExternalLink, Image as ImageIcon, MessageCircle, Play, SquarePen, ThumbsDown, ThumbsUp, Upload, Video as VideoIcon, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
-import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
+import { fetchPublicDiscussions, uploadVideoSummaryFallback, type PublicDiscussionPost } from '../api/civic';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
@@ -120,24 +120,46 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
   </div>;
 }
 
-function MainPoints({ item }: { item: Video }) {
+function MainPoints({ item, onQueued }: { item: Video; onQueued: () => void }) {
   const [expanded, setExpanded] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const points = item.summary_points?.length ? item.summary_points : item.accessibility?.overview_points || [];
   const visible = expanded ? points : points.slice(0, 3);
   const pending = item.content_origin === 'community' && (item.summary_status === 'pending' || item.summary_status === 'processing');
+  const uploadEligible = item.content_origin === 'community'
+    && item.summary_status === 'unavailable'
+    && item.viewer_is_author
+    && item.delivery?.provider?.toLowerCase() === 'tiktok'
+    && Boolean(item.discussion_post_id);
+  const uploadFallback = async (file?: File) => {
+    if (!file || !item.discussion_post_id) return;
+    setUploading(true); setUploadError('');
+    try {
+      await uploadVideoSummaryFallback(item.discussion_post_id, file);
+      onQueued();
+    } catch (reason) {
+      setUploadError(reason instanceof Error ? reason.message : 'The video could not be uploaded.');
+    } finally { setUploading(false); }
+  };
   if (!points.length && pending) return null;
   if (!points.length && item.content_origin !== 'community') return null;
   return <section className="mt-4 rounded-lg border border-[#334155] bg-[#0D131F] p-4 text-sm text-[#DDE2F4]" aria-label="Main points">
     <h3 className="font-bold text-[#F8C21A]">Main points</h3>
     {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
     {!points.length && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
+    {uploadEligible && <label className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#F8C21A]/70 px-4 font-bold text-[#F8C21A] hover:bg-[#F8C21A]/10">
+      <Upload className="h-4 w-4" />{uploading ? 'Uploading…' : 'Upload video for summary'}
+      <input type="file" className="sr-only" disabled={uploading} accept="video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp4,audio/wav" onChange={(event) => void uploadFallback(event.target.files?.[0])} />
+    </label>}
+    {uploadError && <p className="mt-2 text-[#FCA5A5]" role="alert">{uploadError}</p>}
     {points.length > 3 && <button type="button" className="mt-3 font-semibold text-[#F8C21A] hover:underline" onClick={() => setExpanded((value) => !value)}>{expanded ? 'Show less' : `Show ${points.length - 3} more`}</button>}
   </section>;
 }
 
-function Narrative({ item }: { item: Video }) {
+function Narrative({ item, onChange }: { item: Video; onChange: (next: Video) => void }) {
   const hasPoints = Boolean(item.summary_points?.length || item.accessibility?.overview_points?.length);
-  if (item.content_origin === 'community' || hasPoints) return <MainPoints item={item} />;
+  if (item.content_origin === 'community' || hasPoints) return <MainPoints item={item} onQueued={() => onChange({ ...item, summary_status: 'pending' })} />;
   if (!item.transcript && !item.accessibility?.official_transcript_url) return null;
   return <details className="mt-4 rounded-lg border border-[#263042] bg-[#0D131F] p-3 text-sm text-[#DDE2F4]">
     <summary className="cursor-pointer font-semibold text-[#94A3B8]">Transcript</summary>
@@ -208,7 +230,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
         </button>}
       </div>}
 
-      <Narrative item={item} />
+      <Narrative item={item} onChange={onChange} />
       <VideoActions item={item} onChange={onChange} onComments={onComments} />
     </div>
   </article>;
