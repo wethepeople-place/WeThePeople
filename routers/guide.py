@@ -370,7 +370,7 @@ def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
         if remainder:
             bullets.append(remainder)
 
-    return "\n".join(f"- {bullet}" for bullet in bullets[:12])
+    return "\n".join(f"- {bullet}" for bullet in bullets)
 
 
 def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
