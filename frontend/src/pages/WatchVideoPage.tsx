@@ -256,6 +256,28 @@ export default function WatchVideoPage() {
   const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true }); };
   const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
   const closeComments = () => { setCommentsVideoId(''); window.setTimeout(() => commentsTrigger.current?.focus(), 0); };
+  const insertPublishedItem = async (postId: number, kind: PublishedPostKind) => {
+    const route = publishedFeedPath(postId, kind);
+    if (kind === 'video') {
+      try {
+        const createdId = `community-${postId}`;
+        const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(createdId)}`);
+        if (!response.ok) throw new Error('The new video could not be loaded.');
+        const created = await response.json() as Video;
+        initialVideoIds.current.add(created.video_id);
+        setVideos((current) => [created, ...current.filter((item) => item.video_id !== created.video_id)]);
+        setActiveId(created.video_id);
+      } catch {
+        setFeedRevision((value) => value + 1);
+      }
+    } else {
+      setFeedRevision((value) => value + 1);
+    }
+    navigate(route, { replace: true });
+    resetFeedScroll();
+    // Reconcile the optimistic item after background moderation has run.
+    window.setTimeout(() => setFeedRevision((value) => value + 1), 10000);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -507,8 +529,10 @@ export default function WatchVideoPage() {
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
-    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => { if (kind === 'post') setFeedRevision((value) => value + 1); navigate(publishedFeedPath(postId, kind), { replace: true }); }} />
+    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => void insertPublishedItem(postId, kind)} />
   </>;
 }
+
+
 
 

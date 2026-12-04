@@ -10,7 +10,7 @@ import re
 import requests
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
@@ -41,6 +41,7 @@ from models.response_schemas import IssueSource
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.social_link_classifier import confidence_for, fetch_social_metadata, rank_agenda_issues
+from services.content_moderation import moderate_discussion_record
 
 router = APIRouter(prefix="/discussions", tags=["discussions"])
 
@@ -64,15 +65,16 @@ DEMO_EMAIL_PREFIX = "demo.discussion."
 
 
 class ReplyCreate(BaseModel):
-    body: str = Field(min_length=1, max_length=10000)
+    body: str = Field(default="", max_length=10000)
     parent_reply_id: Optional[int] = None
+    image_base64: Optional[str] = Field(default=None, min_length=1, max_length=12_000_000)
+    image_content_type: Optional[Literal["image/jpeg", "image/png", "image/webp"]] = None
+    image_alt_text: str = Field(default="", max_length=500)
 
     @field_validator("body")
     @classmethod
     def body_must_have_text(cls, value: str) -> str:
         value = value.strip()
-        if not value:
-            raise ValueError("Reply body must contain text")
         return value
 
 
@@ -138,14 +140,15 @@ class LinkSuggestionResponse(BaseModel):
 
 
 class VideoCommentCreate(BaseModel):
-    body: str = Field(min_length=1, max_length=10000)
+    body: str = Field(default="", max_length=10000)
+    image_base64: Optional[str] = Field(default=None, min_length=1, max_length=12_000_000)
+    image_content_type: Optional[Literal["image/jpeg", "image/png", "image/webp"]] = None
+    image_alt_text: str = Field(default="", max_length=500)
 
     @field_validator("body")
     @classmethod
     def body_must_have_text(cls, value: str) -> str:
         value = value.strip()
-        if not value:
-            raise ValueError("Comment body must contain text")
         return value
 
 
@@ -213,6 +216,7 @@ class DiscussionReplyItem(BaseModel):
     moderation_status: Literal["published"]
     created_at: str
     updated_at: str
+    image: Optional[DiscussionImageItem] = None
 
 
 class DiscussionDetailResponse(DiscussionPostItem):
@@ -434,6 +438,7 @@ def suggest_discussion_issue(
 def create_discussion(
     body: DiscussionCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -468,6 +473,7 @@ def create_discussion(
     db.add(post)
     db.commit()
     db.refresh(post)
+    background_tasks.add_task(moderate_discussion_record, "post", post.id)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 
 
@@ -496,10 +502,40 @@ def _sanitize_image(raw: bytes) -> tuple[bytes, int, int]:
     return cleaned, width, height
 
 
+def _validated_image(
+    encoded: Optional[str],
+    claimed_type: Optional[str],
+    alt_text: str,
+) -> Optional[dict]:
+    if not encoded:
+        if claimed_type:
+            raise HTTPException(status_code=422, detail="Image data is required")
+        return None
+    if not claimed_type:
+        raise HTTPException(status_code=422, detail="Image type is required")
+    try:
+        raw = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Image upload is not valid base64") from exc
+    if len(raw) > IMAGE_MAX_INPUT_BYTES:
+        raise HTTPException(status_code=413, detail="Image exceeds the 8 MB upload limit")
+    cleaned, width, height = _sanitize_image(raw)
+    return {
+        "public_id": str(uuid4()),
+        "content_type": "image/webp",
+        "image_data": cleaned,
+        "size_bytes": len(cleaned),
+        "width": width,
+        "height": height,
+        "alt_text": alt_text.strip() or None,
+    }
+
+
 @router.post("/images", status_code=status.HTTP_201_CREATED, response_model=DiscussionCreatedResponse)
 def create_image_discussion(
     body: ImageDiscussionCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -537,16 +573,25 @@ def create_image_discussion(
     db.add(post)
     db.commit()
     db.refresh(post)
+    background_tasks.add_task(moderate_discussion_record, "post", post.id)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 
 
 @router.get("/images/{image_id}")
 def get_discussion_image(image_id: str, db: Session = Depends(get_db)):
-    row = db.query(DiscussionImage).join(DiscussionPost).filter(
-        DiscussionImage.public_id == image_id,
-        DiscussionPost.moderation_status == "published",
-    ).first()
-    if row is None:
+    row = db.query(DiscussionImage).options(
+        joinedload(DiscussionImage.post),
+        joinedload(DiscussionImage.reply).joinedload(DiscussionReply.post),
+    ).filter(DiscussionImage.public_id == image_id).first()
+    owner_is_public = bool(row and (
+        (row.post and row.post.moderation_status == "published")
+        or (
+            row.reply
+            and row.reply.moderation_status == "published"
+            and row.reply.post.moderation_status == "published"
+        )
+    ))
+    if not owner_is_public:
         raise HTTPException(status_code=404, detail="Image not found")
     return Response(
         content=row.image_data,
@@ -678,11 +723,16 @@ def create_video_comment(
     video_id: str,
     body: VideoCommentCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Attach a moderated comment to one reviewed or community video identity."""
+    """Publish a comment immediately, then review it with AI in the background."""
     _rate_limit(request, user, "discussions:video-comment", POST_LIMIT, db)
+    image_values = _validated_image(body.image_base64, body.image_content_type, body.image_alt_text)
+    if not body.body and not image_values:
+        raise HTTPException(status_code=422, detail="Add a comment or image")
+    comment_body = body.body or "Shared an image."
     community_match = re.fullmatch(r"community-(\d+)", video_id)
     if community_match:
         post_id = int(community_match.group(1))
@@ -695,21 +745,27 @@ def create_video_comment(
         reply = DiscussionReply(
             post_id=post.id,
             author_id=user.id,
-            body=body.body,
-            moderation_status="pending",
+            body=comment_body,
+            moderation_status="published",
         )
+        if image_values:
+            reply.image = DiscussionImage(**image_values)
         db.add(reply)
+        post.reply_count = db.query(DiscussionReply).filter_by(
+            post_id=post.id, moderation_status="published"
+        ).count()
         db.commit()
         db.refresh(reply)
-        return {"id": reply.id, "moderation_status": "pending", "message": "Submitted for moderation"}
+        background_tasks.add_task(moderate_discussion_record, "reply", reply.id)
+        return {"id": reply.id, "moderation_status": "published", "message": "Posted"}
     if db.get(Video, video_id) is None:
         raise HTTPException(status_code=404, detail="Video not found")
     issue_slugs = [issue_slug for issue_slug, in db.query(VideoIssue.issue_slug).filter_by(video_id=video_id).all()]
     post = DiscussionPost(
         author_id=user.id,
         author_label=user.display_name or "Community member",
-        body=body.body,
-        moderation_status="pending",
+        body=comment_body,
+        moderation_status="published",
     )
     post.attachments.append(DiscussionAttachment(
         attachment_type="video", video_id=video_id, label="Watch discussion"
@@ -718,10 +774,13 @@ def create_video_comment(
         post.attachments.append(DiscussionAttachment(
             attachment_type="issue", issue_slug=issue_slug, label="Related issue"
         ))
+    if image_values:
+        post.image = DiscussionImage(**image_values)
     db.add(post)
     db.commit()
     db.refresh(post)
-    return {"id": post.id, "moderation_status": "pending", "message": "Submitted for moderation"}
+    background_tasks.add_task(moderate_discussion_record, "post", post.id)
+    return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 
 
 @router.get("/{post_id}", response_model=DiscussionDetailResponse)
@@ -736,7 +795,10 @@ def get_discussion(
     row = _base_query(db).filter(DiscussionPost.id == post_id).first()
     if row is None or (row.author_id is not None and row.author_id in blocked):
         raise HTTPException(status_code=404, detail="Discussion not found")
-    replies_query = db.query(DiscussionReply).options(joinedload(DiscussionReply.author)).filter_by(
+    replies_query = db.query(DiscussionReply).options(
+        joinedload(DiscussionReply.author),
+        joinedload(DiscussionReply.image),
+    ).filter_by(
         post_id=post_id, moderation_status="published"
     )
     if blocked:
@@ -757,6 +819,12 @@ def get_discussion(
             "moderation_status": reply.moderation_status,
             "created_at": reply.created_at.isoformat(),
             "updated_at": reply.updated_at.isoformat(),
+            "image": ({
+                "url": f"/discussions/images/{reply.image.public_id}",
+                "alt_text": reply.image.alt_text,
+                "width": reply.image.width,
+                "height": reply.image.height,
+            } if reply.image else None),
         } for reply in replies],
         "reply_limit": reply_limit,
         "reply_offset": reply_offset,
@@ -826,6 +894,7 @@ def create_reply(
     post_id: int,
     body: ReplyCreate,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -839,17 +908,23 @@ def create_reply(
         parent = db.query(DiscussionReply).filter_by(id=body.parent_reply_id, post_id=post_id, moderation_status="published").first()
         if parent is None:
             raise HTTPException(status_code=400, detail="Parent reply is invalid")
+    image_values = _validated_image(body.image_base64, body.image_content_type, body.image_alt_text)
+    if not body.body and not image_values:
+        raise HTTPException(status_code=422, detail="Add a comment or image")
     reply = DiscussionReply(
         post_id=post_id,
         parent_reply_id=body.parent_reply_id,
         author_id=user.id,
-        body=body.body.strip(),
+        body=body.body or "Shared an image.",
         moderation_status="published",
     )
+    if image_values:
+        reply.image = DiscussionImage(**image_values)
     db.add(reply)
-    post.reply_count = db.query(DiscussionReply).filter_by(post_id=post_id, moderation_status="published").count() + 1
+    post.reply_count = db.query(DiscussionReply).filter_by(post_id=post_id, moderation_status="published").count()
     db.commit()
     db.refresh(reply)
+    background_tasks.add_task(moderate_discussion_record, "reply", reply.id)
     return {"id": reply.id, "post_id": post_id, "moderation_status": reply.moderation_status}
 
 
@@ -1003,4 +1078,6 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+
+
 
