@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from services.issue_jobs import search_issue_jobs
@@ -118,6 +118,44 @@ def _get_issue_or_404(slug: str, db: Session) -> Issue:
     if issue is None:
         raise HTTPException(status_code=404, detail="Issue not found")
     return issue
+
+
+@router.get("/federal-jobs/directory")
+def get_federal_jobs_directory(
+    topic: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    """Return a public USAJOBS directory, optionally narrowed to one Agenda topic."""
+    selected_issue = None
+    if topic:
+        selected_issue = _get_issue_or_404(topic, db)
+
+    try:
+        if selected_issue is None:
+            result = search_issue_jobs("jobs-unemployment", "Jobs & unemployment", limit=limit)
+        else:
+            result = search_issue_jobs(selected_issue.slug, selected_issue.title, limit=limit)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=503, detail="USAJOBS is not configured") from exc
+    if "error" in result:
+        raise HTTPException(status_code=502, detail="USAJOBS is temporarily unavailable")
+
+    return {
+        "topic": (
+            {"slug": selected_issue.slug, "title": selected_issue.title}
+            if selected_issue is not None
+            else None
+        ),
+        "total": result["total"],
+        "jobs": result["jobs"],
+        "selection": result["selection"],
+        "source": {
+            "url": "https://www.usajobs.gov/",
+            "publisher": "USAJOBS",
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+        },
+    }
 
 
 def _source(source: SourceDocument | None) -> dict:
@@ -298,3 +336,5 @@ def get_issue_federal_jobs(slug: str, db: Session = Depends(get_db)):
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
         },
     }
+
+
