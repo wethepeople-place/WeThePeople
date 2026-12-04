@@ -15,7 +15,7 @@ from jobs.load_housing_rent_slice import load_fixture as load_housing
 from jobs.load_watch_fixture import WatchFixtureValidationError, load_fixture, validate_fixture
 from models.database import Base, get_db
 from models.auth_models import User
-from models.issue_models import Video, VideoBill, VideoIssue, VideoLike, VideoSave
+from models.issue_models import Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink
 from middleware.security import SecurityHeadersMiddleware
 from routers.videos import _mix_issue_categories, router
@@ -329,9 +329,14 @@ def test_community_watch_like_and_save_use_canonical_discussion_state(tmp_path):
     client.app.dependency_overrides[get_optional_user] = current_user
     video_id = f"community-{post_id}"
     liked = client.put(f"/videos/{video_id}/like", json={"active": True})
+    disliked = client.put(f"/videos/{video_id}/dislike", json={"active": True})
+    reliked = client.put(f"/videos/{video_id}/like", json={"active": True})
     saved = client.put(f"/videos/{video_id}/save", json={"active": True})
-    assert liked.status_code == saved.status_code == 200
+    assert liked.status_code == disliked.status_code == reliked.status_code == saved.status_code == 200
     assert liked.json()["liked"] is True and liked.json()["like_count"] == 1
+    assert disliked.json()["disliked"] is True and disliked.json()["dislike_count"] == 1
+    assert disliked.json()["liked"] is False and disliked.json()["like_count"] == 0
+    assert reliked.json()["liked"] is True and reliked.json()["disliked"] is False
     assert saved.json()["saved"] is True
     item = client.get(f"/videos/{video_id}").json()
     assert item["liked"] is True and item["saved"] is True and item["like_count"] == 1
@@ -340,6 +345,7 @@ def test_community_watch_like_and_save_use_canonical_discussion_state(tmp_path):
     assert private_collection["videos"][0]["video_id"] == video_id
     with Session() as session:
         assert session.query(DiscussionReaction).filter_by(target_type="post", target_id=post_id, reaction="like").count() == 1
+        assert session.query(DiscussionReaction).filter_by(target_type="post", target_id=post_id, reaction="disagree").count() == 0
         assert session.query(DiscussionBookmark).filter_by(post_id=post_id).count() == 1
 
 
@@ -367,6 +373,7 @@ def test_watch_interactions_are_authenticated_idempotent_private_and_video_scope
         alice_id = alice.id
 
     assert client.put("/videos/housing-rent-why-rents-move/like", json={"active": True}).status_code == 401
+    assert client.put("/videos/housing-rent-why-rents-move/dislike", json={"active": True}).status_code == 401
     assert client.get("/videos/saved").status_code == 401
 
     def current_user():
@@ -377,9 +384,11 @@ def test_watch_interactions_are_authenticated_idempotent_private_and_video_scope
     client.app.dependency_overrides[get_optional_user] = current_user
     first = client.put("/videos/housing-rent-why-rents-move/like", json={"active": True})
     second = client.put("/videos/housing-rent-why-rents-move/like", json={"active": True})
+    disliked_other = client.put("/videos/other-video/dislike", json={"active": True})
     saved = client.put("/videos/housing-rent-why-rents-move/save", json={"active": True})
-    assert first.status_code == second.status_code == saved.status_code == 200
+    assert first.status_code == second.status_code == disliked_other.status_code == saved.status_code == 200
     assert first.json()["like_count"] == second.json()["like_count"] == 1
+    assert disliked_other.json()["disliked"] is True and disliked_other.json()["dislike_count"] == 1
     assert saved.json()["saved"] is True
 
     item = client.get("/videos/housing-rent-why-rents-move").json()
@@ -392,9 +401,11 @@ def test_watch_interactions_are_authenticated_idempotent_private_and_video_scope
     assert private_collection["videos"][0]["saved"] is True
     assert "save_count" not in private_collection["videos"][0]
     assert "savers" not in private_collection["videos"][0]
-    assert client.get("/videos/other-video").json()["like_count"] == 0
+    other_item = client.get("/videos/other-video").json()
+    assert other_item["like_count"] == 0 and other_item["dislike_count"] == 1 and other_item["disliked"] is True
     with Session() as session:
         assert session.query(VideoLike).count() == 1
+        assert session.query(VideoDislike).count() == 1
         assert session.query(VideoSave).count() == 2
 
 
