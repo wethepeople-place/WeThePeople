@@ -75,23 +75,26 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(agendaLinks).toHaveLength(2);
     for (const link of agendaLinks) {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent');
-      expect(link.textContent).toBe('Agenda');
-      expect(link.className).toContain('min-h-12');
+      expect(link.textContent).toContain('Agenda');
+      expect(link.textContent).toContain('Housing & Rent');
+      expect(link.className).toContain('min-h-[68px]');
       expect(link.parentElement?.className).toContain('grid-cols-3');
     }
     const jobsLinks = screen.getAllByRole('link', { name: 'View Housing & Rent jobs' });
     expect(jobsLinks).toHaveLength(2);
     for (const link of jobsLinks) {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-      expect(link.textContent).toBe('Jobs');
-      expect(link.className).toContain('min-h-12');
+      expect(link.textContent).toContain('Jobs');
+      expect(link.textContent).toContain('Housing & Rent');
+      expect(link.className).toContain('min-h-[68px]');
     }
     const forecastLinks = screen.getAllByRole('link', { name: 'Forecast Housing & Rent' });
     expect(forecastLinks).toHaveLength(2);
     for (const link of forecastLinks) {
       expect(link.getAttribute('href')).toBe('/forecasts');
-      expect(link.textContent).toBe('Forecast');
-      expect(link.className).toContain('min-h-12');
+      expect(link.textContent).toContain('Forecast');
+      expect(link.textContent).toContain('Housing & Rent');
+      expect(link.className).toContain('min-h-[68px]');
       expect(link.className).toContain('border-[#22C55E]/55');
       expect(link.className).toContain('text-[#86EFAC]');
     }
@@ -115,8 +118,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     const agendaLink = screen.getByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLink.getAttribute('href')).toBe('/issues/housing-rent');
-    expect(agendaLink.textContent).toBe('Agenda');
-    expect(agendaLink.className).toContain('min-h-12');
+    expect(agendaLink.textContent).toContain('Agenda');
+    expect(agendaLink.textContent).toContain('Housing & Rent');
+    expect(agendaLink.className).toContain('min-h-[68px]');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
