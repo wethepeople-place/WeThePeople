@@ -15,25 +15,38 @@ function postedDate(value: string) {
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
 }
 
-function tiktokUrlFrom(item: PublicDiscussionPost) {
-  if (item.video_link?.provider === 'tiktok') return item.video_link.canonical_url;
-  const match = item.body.match(/https:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s<]+/i);
-  return match?.[0].replace(/[),.;!?]+$/, '') || '';
+type SocialVideoPreview = {
+  url: string;
+  provider: 'TikTok' | 'YouTube';
+  posterPath: 'tiktok' | 'youtube';
+};
+
+function socialVideoFrom(item: PublicDiscussionPost): SocialVideoPreview | null {
+  if (item.video_link?.provider === 'tiktok') {
+    return { url: item.video_link.canonical_url, provider: 'TikTok', posterPath: 'tiktok' };
+  }
+  if (item.video_link?.provider === 'youtube') {
+    return { url: item.video_link.canonical_url, provider: 'YouTube', posterPath: 'youtube' };
+  }
+  const tiktok = item.body.match(/https:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s<]+/i)?.[0];
+  if (tiktok) return { url: tiktok.replace(/[),.;!?]+$/, ''), provider: 'TikTok', posterPath: 'tiktok' };
+  const youtube = item.body.match(/https:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?[^\s<]+|shorts\/[^\s<]+|embed\/[^\s<]+)|youtu\.be\/[^\s<]+)/i)?.[0];
+  return youtube ? { url: youtube.replace(/[),.;!?]+$/, ''), provider: 'YouTube', posterPath: 'youtube' } : null;
 }
 
 export default function CommunityFeedPost({ item, topics, onChange, onComments }: Props) {
   const { isAuthenticated } = useAuth();
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(false);
-  const [tiktokPosterFailed, setTiktokPosterFailed] = useState(false);
+  const [socialPosterFailed, setSocialPosterFailed] = useState(false);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
   const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
   const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
-  const tiktokUrl = tiktokUrlFrom(item);
-  const visibleBody = tiktokUrl && item.body.trim() === tiktokUrl ? '' : item.body;
-  const tiktokPosterUrl = tiktokUrl ? `${getApiBaseUrl()}/videos/tiktok/poster?url=${encodeURIComponent(tiktokUrl)}` : '';
+  const socialVideo = socialVideoFrom(item);
+  const visibleBody = socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
+  const socialPosterUrl = socialVideo ? `${getApiBaseUrl()}/videos/${socialVideo.posterPath}/poster?url=${encodeURIComponent(socialVideo.url)}` : '';
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
 
   const toggleLike = async () => {
@@ -71,11 +84,11 @@ export default function CommunityFeedPost({ item, topics, onChange, onComments }
 
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
 
-        {tiktokUrl && <a href={tiktokUrl} target="_blank" rel="noreferrer" aria-label="Open TikTok video" className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
-          {!tiktokPosterFailed && <img src={tiktokPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setTiktokPosterFailed(true)} />}
+        {socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} video`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+          {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
           <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
-          <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on TikTok</span>
+          <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on {socialVideo.provider}</span>
         </a>}
 
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
