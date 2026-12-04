@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models.database import get_db
 from models.auth_models import User
-from models.issue_models import Issue, Video, VideoBill, VideoIssue, VideoLike, VideoSave
+from models.issue_models import Issue, Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.response_schemas import VideoInteractionState, VideoInteractionUpdate, VideoItem, VideoSharePreview, VideosResponse
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
 from routers.issues import _source
@@ -187,7 +187,9 @@ def _interaction_state(db: Session, row: Video, user: User | None) -> dict:
         "discussion_post_id": post_ids[0] if post_ids else None,
         "discussion_count": len(post_ids) + reply_count,
         "like_count": db.query(VideoLike).filter(VideoLike.video_id == row.video_id).count(),
+        "dislike_count": db.query(VideoDislike).filter(VideoDislike.video_id == row.video_id).count(),
         "liked": bool(user and db.query(VideoLike.id).filter_by(video_id=row.video_id, user_id=user.id).first()),
+        "disliked": bool(user and db.query(VideoDislike.id).filter_by(video_id=row.video_id, user_id=user.id).first()),
         "saved": bool(user and db.query(VideoSave.id).filter_by(video_id=row.video_id, user_id=user.id).first()),
     }
 
@@ -218,7 +220,7 @@ def _serialize(row: Video, interaction: dict | None = None) -> dict:
         "issue": {"slug": issue.slug, "title": issue.title},
         "bills": [{"bill_id": bill.bill_id, "title": bill.title} for bill in bills],
         "viewer_is_author": False,
-        **(interaction or {"discussion_post_id": None, "discussion_count": 0, "like_count": 0, "liked": False, "saved": False}),
+        **(interaction or {"discussion_post_id": None, "discussion_count": 0, "like_count": 0, "dislike_count": 0, "liked": False, "disliked": False, "saved": False}),
     }
 
 
@@ -288,7 +290,9 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
         "discussion_post_id": post.id,
         "discussion_count": 1 + reply_count,
         "like_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="like").count(),
+        "dislike_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="disagree").count(),
         "liked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="like").first()),
+        "disliked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="disagree").first()),
         "saved": bool(user and db.query(DiscussionBookmark.id).filter_by(user_id=user.id, post_id=post.id).first()),
         "viewer_is_author": bool(user and post.author_id == user.id),
     }
@@ -570,17 +574,21 @@ def _set_interaction(video_id: str, active: bool, model, request: Request, user:
         if not allowed:
             retry_after = max(1, int(reset_at - datetime.now(timezone.utc).timestamp()))
             raise HTTPException(status_code=429, detail="Rate limit exceeded", headers={"Retry-After": str(retry_after)})
-        if model is VideoLike:
-            existing = db.query(DiscussionReaction).filter_by(user_id=user.id, target_type="post", target_id=post_id, reaction="like").first()
+        if model in {VideoLike, VideoDislike}:
+            reaction = "like" if model is VideoLike else "disagree"
+            opposite = "disagree" if model is VideoLike else "like"
+            existing = db.query(DiscussionReaction).filter_by(user_id=user.id, target_type="post", target_id=post_id, reaction=reaction).first()
             if existing and not active: db.delete(existing)
-            elif not existing and active: db.add(DiscussionReaction(user_id=user.id, target_type="post", target_id=post_id, reaction="like"))
+            elif not existing and active:
+                db.query(DiscussionReaction).filter_by(user_id=user.id, target_type="post", target_id=post_id, reaction=opposite).delete()
+                db.add(DiscussionReaction(user_id=user.id, target_type="post", target_id=post_id, reaction=reaction))
         else:
             existing = db.query(DiscussionBookmark).filter_by(user_id=user.id, post_id=post_id).first()
             if existing and not active: db.delete(existing)
             elif not existing and active: db.add(DiscussionBookmark(user_id=user.id, post_id=post_id))
         db.commit()
         state = _serialize_community(db, community, user)
-        return {key: state[key] for key in ("video_id", "discussion_post_id", "discussion_count", "like_count", "liked", "saved")}
+        return {key: state[key] for key in ("video_id", "discussion_post_id", "discussion_count", "like_count", "dislike_count", "liked", "disliked", "saved")}
     row = db.get(Video, video_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Video not found")
@@ -593,6 +601,10 @@ def _set_interaction(video_id: str, active: bool, model, request: Request, user:
     if existing and not active:
         db.delete(existing)
     elif not existing and active:
+        if model is VideoLike:
+            db.query(VideoDislike).filter_by(video_id=video_id, user_id=user.id).delete()
+        elif model is VideoDislike:
+            db.query(VideoLike).filter_by(video_id=video_id, user_id=user.id).delete()
         db.add(model(video_id=video_id, user_id=user.id))
     db.commit()
     return {"video_id": video_id, **_interaction_state(db, row, user)}
@@ -601,6 +613,11 @@ def _set_interaction(video_id: str, active: bool, model, request: Request, user:
 @router.put("/{video_id}/like", response_model=VideoInteractionState)
 def set_video_like(video_id: str, body: VideoInteractionUpdate, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     return _set_interaction(video_id, body.active, VideoLike, request, user, db)
+
+
+@router.put("/{video_id}/dislike", response_model=VideoInteractionState)
+def set_video_dislike(video_id: str, body: VideoInteractionUpdate, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return _set_interaction(video_id, body.active, VideoDislike, request, user, db)
 
 
 @router.put("/{video_id}/save", response_model=VideoInteractionState)

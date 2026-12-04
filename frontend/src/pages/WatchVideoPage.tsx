@@ -1,4 +1,4 @@
-import { ArrowRight, BarChart3, Bookmark, BriefcaseBusiness, ExternalLink, Heart, Image as ImageIcon, MessageCircle, Play, SquarePen, Video as VideoIcon, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, Bookmark, BriefcaseBusiness, ExternalLink, Image as ImageIcon, MessageCircle, Play, SquarePen, ThumbsDown, ThumbsUp, Video as VideoIcon, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
@@ -30,7 +30,7 @@ type Video = {
   media_url: string; published_at: string; delivery: Delivery | null; accessibility: Accessibility | null;
   source: { url: string; publisher: string }; issue: { slug: string; title: string };
   bills: Array<{ bill_id: string; title: string | null }>;
-  discussion_post_id: number | null; like_count: number; discussion_count: number; liked: boolean; saved: boolean;
+  discussion_post_id: number | null; like_count: number; dislike_count: number; discussion_count: number; liked: boolean; disliked: boolean; saved: boolean;
   viewer_is_author?: boolean;
   summary_points: string[];
   summary_status: 'pending' | 'processing' | 'ready' | 'unavailable';
@@ -95,26 +95,27 @@ function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }
 function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (next: Video) => void; onComments: () => void }) {
   const { isAuthenticated, authedFetch } = useAuth();
   const navigate = useNavigate();
-  const [busy, setBusy] = useState<'like' | 'save' | ''>('');
+  const [busy, setBusy] = useState<'like' | 'dislike' | 'save' | ''>('');
   const signIn = () => navigate(`/login?next=${encodeURIComponent(`/videos/${item.video_id}`)}`);
-  const toggle = async (kind: 'like' | 'save') => {
+  const toggle = async (kind: 'like' | 'dislike' | 'save') => {
     if (!isAuthenticated) { signIn(); return; }
     setBusy(kind);
     try {
-      const active = kind === 'like' ? !item.liked : !item.saved;
+      const active = kind === 'like' ? !item.liked : kind === 'dislike' ? !item.disliked : !item.saved;
       const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(item.video_id)}/${kind}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ active }) });
       if (!response.ok) throw new Error(`Could not update ${kind}.`);
       onChange({ ...item, ...await response.json() });
     } finally { setBusy(''); }
   };
-  const quiet = 'inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+  const action = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
     <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${item.issue.slug}`} aria-label={`View ${item.issue.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg bg-[#F5B800] px-2 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-2 text-xs font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link><Link to="/forecasts" aria-label={`Forecast ${item.issue.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#22C55E]/55 bg-[#102A1A] px-2 text-xs font-bold text-[#86EFAC] outline-none hover:bg-[#173924] focus-visible:ring-2 focus-visible:ring-[#22C55E] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link></div>
-    <div className="ml-auto flex items-center gap-1" aria-label="Video actions">
-      <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={quiet}><Heart className={`h-4 w-4 ${item.liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.like_count}</button>
-      <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={quiet}><MessageCircle className="h-4 w-4" />{item.discussion_count}</button>
-      <button type="button" disabled={busy === 'save'} onClick={() => void toggle('save')} aria-label={item.saved ? 'Remove video from saved' : 'Save video'} className={quiet}><Bookmark className={`h-4 w-4 ${item.saved ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
-      <ShareButton quiet ariaLabel="Share this video" url={`${window.location.origin}/videos/${item.video_id}`} title={item.caption} text={item.caption} />
+    <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2" aria-label="Video actions">
+      <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={`${action} ${item.liked ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F8C21A]' : ''}`}><ThumbsUp className={`h-4 w-4 ${item.liked ? 'fill-current' : ''}`} /><span>Like</span><span>{item.like_count}</span></button>
+      <button type="button" disabled={busy === 'dislike'} onClick={() => void toggle('dislike')} aria-label={`${item.disliked ? 'Remove dislike from' : 'Dislike'} video, ${item.dislike_count} dislikes`} className={`${action} ${item.disliked ? 'border-[#F87171] bg-[#7F1D1D]/20 text-[#FCA5A5]' : ''}`}><ThumbsDown className={`h-4 w-4 ${item.disliked ? 'fill-current' : ''}`} /><span>Dislike</span><span>{item.dislike_count}</span></button>
+      <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={action}><MessageCircle className="h-4 w-4" /><span>Comments</span><span>{item.discussion_count}</span></button>
+      <button type="button" disabled={busy === 'save'} onClick={() => void toggle('save')} aria-label={item.saved ? 'Remove video from saved' : 'Save video'} className={`${action} ${item.saved ? 'border-[#38BDF8] bg-[#0C4A6E]/20 text-[#7DD3FC]' : ''}`}><Bookmark className={`h-4 w-4 ${item.saved ? 'fill-current' : ''}`} /><span>{item.saved ? 'Saved' : 'Save'}</span></button>
+      <span className="[&>button]:min-h-11 [&>button]:border-[#334155] [&>button]:bg-[#0D131F] [&>button]:px-3 [&>button]:font-semibold [&>button]:text-[#CBD5E1]"><ShareButton ariaLabel="Share this video" url={`${window.location.origin}/videos/${item.video_id}`} title={item.caption} text={item.caption} /></span>
     </div>
   </div>;
 }
@@ -241,8 +242,7 @@ export default function WatchVideoPage() {
   const initialPostIds = useRef(new Set<number>());
   const continuationBatchByKey = useRef(new Map<string, number>());
   const continuationBatchCounter = useRef(0);
-  const observerRouteId = useRef('');
-  const visibleRouteId = useRef('');
+  const scrolledTarget = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [videos, setVideos] = useState<Video[]>([]);
@@ -444,7 +444,7 @@ export default function WatchVideoPage() {
   useEffect(() => {
     if (!videos.length && !posts.length) return;
     let frame = 0;
-    const syncVisibleRoute = () => {
+    const syncActiveVideo = () => {
       frame = 0;
       const anchor = Math.min(window.innerHeight * 0.35, 320);
       const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'));
@@ -455,28 +455,12 @@ export default function WatchVideoPage() {
       const selected = anchored || visible.sort((a, b) => Math.abs(a.rect.top - anchor) - Math.abs(b.rect.top - anchor))[0];
       const node = selected?.node;
       if (!node) return;
-      const postId = node.dataset.feedPostId || '';
-      if (postId) {
-        setActiveId('');
-        const routeId = `post-${postId}`;
-        if (visibleRouteId.current === routeId) return;
-        visibleRouteId.current = routeId;
-        observerRouteId.current = routeId;
-        const params = new URLSearchParams({ post: postId });
-        if (selectedIssueSlug) params.set('issue', selectedIssueSlug);
-        navigate(`/videos?${params.toString()}`, { replace: true });
-        return;
-      }
+      if (node.dataset.feedPostId) { setActiveId(''); return; }
       const id = node.dataset.videoId || '';
-      if (!id || visibleRouteId.current === id) return;
-      visibleRouteId.current = id;
-      observerRouteId.current = id;
-      setActiveId(id);
-      const issueQuery = selectedIssueSlug ? `?issue=${encodeURIComponent(selectedIssueSlug)}` : '';
-      navigate(`/videos/${id}${issueQuery}`, { replace: true });
+      if (id) setActiveId((current) => current === id ? current : id);
     };
     const scheduleSync = () => {
-      if (!frame) frame = window.requestAnimationFrame(syncVisibleRoute);
+      if (!frame) frame = window.requestAnimationFrame(syncActiveVideo);
     };
     scheduleSync();
     window.addEventListener('scroll', scheduleSync, { passive: true });
@@ -486,11 +470,14 @@ export default function WatchVideoPage() {
       window.removeEventListener('resize', scheduleSync);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [navigate, posts, selectedIssueSlug, videos]);
+  }, [posts, videos]);
   useEffect(() => {
-    if (!loaded || !videoId || !videos.length || observerRouteId.current === videoId) { observerRouteId.current = ''; return; }
-    visibleRouteId.current = videoId;
+    if (!loaded || !videoId || !videos.length) return;
+    const routeId = `video:${videoId}`;
+    if (scrolledTarget.current === routeId) return;
     const requested = Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId);
+    if (!requested) return;
+    scrolledTarget.current = routeId;
     const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
     if (requested && requested === firstFeedEntry) {
       resetFeedScroll();
@@ -514,10 +501,11 @@ export default function WatchVideoPage() {
     if (!loaded || !posts.length) return;
     const postId = Number(new URLSearchParams(location.search).get('post'));
     if (!Number.isInteger(postId) || postId <= 0) return;
-    const routeId = `post-${postId}`;
-    if (observerRouteId.current === routeId) { observerRouteId.current = ''; return; }
-    visibleRouteId.current = routeId;
+    const routeId = `post:${postId}`;
+    if (scrolledTarget.current === routeId) return;
     const requested = document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`);
+    if (!requested) return;
+    scrolledTarget.current = routeId;
     const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
     if (requested && requested === firstFeedEntry) {
       resetFeedScroll();

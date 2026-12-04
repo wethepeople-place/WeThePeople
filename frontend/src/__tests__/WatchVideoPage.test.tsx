@@ -13,7 +13,7 @@ const makeVideo = (overrides: Record<string, unknown> = {}) => ({
   delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'maODCSHgPww', canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'PBS NewsHour', poster_url: '/videos/community/42/poster', development_only: false },
   accessibility: null, source: { url: 'https://www.youtube.com/watch?v=maODCSHgPww', publisher: 'PBS NewsHour' },
   issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [{ bill_id: 'hr2041', title: 'Housing bill' }], discussion_post_id: 42,
-  like_count: 8, discussion_count: 1, liked: false, saved: false,
+  like_count: 8, dislike_count: 2, discussion_count: 1, liked: false, disliked: false, saved: false,
   summary_points: ['Federal debt is the total amount the government owes.', 'Annual deficits add to the national debt.', 'Interest costs take up part of the federal budget.', 'Debt choices affect future budgets.'],
   summary_status: 'ready', ...overrides,
 });
@@ -152,7 +152,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
     expect(screen.getByText('Debt choices affect future budgets.')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
-    expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Like video, 8 likes/ }).textContent).toContain('Like');
+    expect(screen.getByRole('button', { name: /Dislike video, 2 dislikes/ }).textContent).toContain('Dislike');
     expect(screen.getByRole('button', { name: 'Comments, 1' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save video' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share this video' })).toBeTruthy();
@@ -237,18 +238,20 @@ describe('WatchVideoPage civic feed redesign', () => {
     const scrollSpy = HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
 
     render(<MemoryRouter initialEntries={['/videos']}><RouteProbe /><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos?post=7'));
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos'));
+    await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(0));
     expect(scrollSpy).not.toHaveBeenCalled();
 
     visibleCard = 'video';
     fireEvent.scroll(window);
-    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos/community-42'));
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos'));
+    await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(1));
     expect(scrollSpy).not.toHaveBeenCalled();
 
     fireEvent.scroll(window);
     fireEvent.scroll(window);
     await new Promise((resolve) => window.setTimeout(resolve, 10));
-    expect(screen.getByTestId('route-probe').textContent).toBe('/videos/community-42');
+    expect(screen.getByTestId('route-probe').textContent).toBe('/videos');
     expect(scrollSpy).not.toHaveBeenCalled();
   });
   it('loads ten mixed records first and paginates videos and community posts together', async () => {
