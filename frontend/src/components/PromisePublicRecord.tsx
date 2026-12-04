@@ -59,7 +59,7 @@ function billKeyPoints(bill: PromiseEvidenceMatch['bills'][number], compact: boo
 }
 
 function voteKeyPoints(vote: PromiseEvidenceMatch['votes'][number], compact: boolean) {
-  const points = sentenceBullets(vote.ai_summary || vote.bill_summary, compact ? 2 : 3);
+  const points = sentenceBullets(vote.ai_summary || vote.bill_summary, compact ? 1 : 2);
   const connection = connectionPoint(vote.evidence_reason);
   if (connection) points.push(connection);
   points.push(`Van Hollen voted ${vote.position}; the official result was ${vote.result}.`);

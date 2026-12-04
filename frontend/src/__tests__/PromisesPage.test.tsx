@@ -55,7 +55,7 @@ describe('PromisesPage', () => {
         question: 'On Passage of H.R. 2347', result: 'Bill Passed', position: 'Nay',
         related_bill_congress: 119, related_bill_type: 'HR', related_bill_number: 2347,
         bill_title: 'Bipartisan American Affordability and Jobs Act of 2026',
-        bill_summary: 'Changes Clean Water Act protections affecting the Chesapeake Bay.', ai_summary: null,
+        bill_summary: 'Changes Clean Water Act protections affecting the Chesapeake Bay. It also modifies federal permitting rules.', ai_summary: null,
       }],
     });
     api.fetchCandidatePromises.mockResolvedValue({
