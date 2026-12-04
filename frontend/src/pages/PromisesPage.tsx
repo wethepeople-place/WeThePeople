@@ -10,6 +10,7 @@ import {
   PromisePublicRecordData,
 } from '../api/civic';
 import PromisePublicRecord from '../components/PromisePublicRecord';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { matchPromiseEvidence } from '../lib/promiseEvidence';
 
 const STATUS_META: Record<string, { label: string; classes: string }> = {
@@ -158,6 +159,9 @@ function CandidatePromises({ personId }: { personId: string }) {
 
 export default function PromisesPage() {
   const { personId } = useParams<{ personId: string }>();
-  return personId ? <CandidatePromises personId={personId} /> : <CandidateDirectory />;
+  return <>
+    <PoliticsSectorHeader />
+    {personId ? <CandidatePromises personId={personId} /> : <CandidateDirectory />}
+  </>;
 }
 
