@@ -14,7 +14,7 @@ import ChemicalsLayout from "./layouts/ChemicalsLayout";
 import AgricultureLayout from "./layouts/AgricultureLayout";
 import TelecomLayout from "./layouts/TelecomLayout";
 import EducationLayout from "./layouts/EducationLayout";
-// VerifyLayout removed — verification moved to verify.wethepeople.place
+// VerifyLayout removed - verification moved to verify.wethepeople.place
 import DashboardLayout from "./layouts/DashboardLayout";
 import ErrorBoundary from "./components/ErrorBoundary";
 // ChatAgent is mounted on every non-landing page but its
@@ -28,10 +28,11 @@ import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
 
-// ── Lazy-loaded pages ──
+// �� Lazy-loaded pages ��
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
+const JobsPage = React.lazy(() => import("./pages/JobsPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
 const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
 const DiscussionsPage = React.lazy(() => import("./pages/DiscussionsPage"));
@@ -51,7 +52,7 @@ const VoteDetailPage = React.lazy(() => import("./pages/VoteDetailPage"));
 const ComparePageNew = React.lazy(() => import("./pages/ComparePageNew"));
 const PressToolsPage = React.lazy(() => import("./pages/PressToolsPage"));
 const ActivityFeedPage = React.lazy(() => import("./pages/ActivityFeedPage"));
-// Balance of Power is rendered inline in PoliticsDashboardPage — the standalone
+// Balance of Power is rendered inline in PoliticsDashboardPage - the standalone
 // page has been removed.
 const LegislationTrackerPage = React.lazy(() => import("./pages/LegislationTrackerPage"));
 const CommitteesPage = React.lazy(() => import("./pages/CommitteesPage"));
@@ -139,7 +140,7 @@ const DataExplorerPage = React.lazy(() => import("./pages/DataExplorerPage"));
 const DataStoryPage = React.lazy(() => import("./pages/DataStoryPage"));
 const InfluenceTimelinePage = React.lazy(() => import("./pages/InfluenceTimelinePage"));
 const AnomaliesPage = React.lazy(() => import("./pages/AnomaliesPage"));
-// Verify pages removed — verification moved to verify.wethepeople.place
+// Verify pages removed - verification moved to verify.wethepeople.place
 const CivicHubPage = React.lazy(() => import("./pages/CivicHubPage"));
 const AgendaPage = React.lazy(() => import("./pages/AgendaPage"));
 const PromiseDetailPage = React.lazy(() => import("./pages/PromiseDetailPage"));
@@ -153,7 +154,7 @@ const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage")
 const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage"));
 const AccountPage = React.lazy(() => import("./pages/AccountPage"));
 const ZipLookupPage = React.lazy(() => import("./pages/ZipLookupPage"));
-// Stories moved to the Journal site — routes redirect via MovedToJournalPage
+// Stories moved to the Journal site - routes redirect via MovedToJournalPage
 const MovedToJournalPage = React.lazy(() => import("./pages/MovedToJournalPage"));
 const MovedToResearchPage = React.lazy(() => import("./pages/MovedToResearchPage"));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage"));
@@ -214,7 +215,7 @@ const App: React.FC = () => (
   <ErrorBoundary>
     <AuthProvider>
     <BrowserRouter>
-      {/* Cross-site switcher — renders on every page so users can jump to
+      {/* Cross-site switcher - renders on every page so users can jump to
           Verify / Research / Journal without hunting for a link. Sticky at
           top:0 with z-[60]; the per-page SiteHeader / SectorHeader stick
           right below it (top-[52px], z-50). */}
@@ -231,6 +232,7 @@ const App: React.FC = () => (
           <Route path="/" element={<Navigate to="/videos" replace />} />
           <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/issues/:slug" element={<IssueDetailPage />} />
+          <Route path="/jobs" element={<JobsPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
           <Route path="/discuss" element={<DiscussionsPage />} />
@@ -265,7 +267,7 @@ const App: React.FC = () => (
               detail route uses :institution_id directly under /finance/). */}
           <Route path="/finance/institutions/:id" element={<SectorRedirect to="/finance" />} />
 
-          {/* Politics section — all wrapped in PoliticsLayout (FloatingLines bg) */}
+          {/* Politics section - all wrapped in PoliticsLayout (FloatingLines bg) */}
           <Route path="/politics" element={<PoliticsLayout><PoliticsDashboardPage /></PoliticsLayout>} />
           <Route path="/politics/people" element={<PoliticsLayout><PeoplePage /></PoliticsLayout>} />
           <Route path="/politics/activity" element={<PoliticsLayout><ActivityFeedPage /></PoliticsLayout>} />
@@ -303,13 +305,13 @@ const App: React.FC = () => (
           <Route path="/influence/timeline" element={<InfluenceTimelinePage />} />
           <Route path="/influence/anomalies" element={<AnomaliesPage />} />
 
-          {/* Finance section — all wrapped in FinanceLayout (Waves bg) */}
+          {/* Finance section - all wrapped in FinanceLayout (Waves bg) */}
           <Route path="/finance" element={<FinanceLayout><FinanceDashboardPage /></FinanceLayout>} />
           {/* Moved to WTP Research */}
           <Route path="/finance/news" element={<MovedToResearchPage />} />
           <Route path="/finance/insider-trades" element={<MovedToResearchPage />} />
           <Route path="/finance/institutions" element={<FinanceLayout><InstitutionDirectoryPage /></FinanceLayout>} />
-          {/* Path alias — /finance/companies is what visitors guess from
+          {/* Path alias - /finance/companies is what visitors guess from
               the rest of the platform (defense/companies, health/companies
               etc.). Without this it falls into the /:institution_id
               wildcard below and renders "Institution not found." */}
@@ -322,7 +324,7 @@ const App: React.FC = () => (
           <Route path="/finance/complaints" element={<MovedToResearchPage />} />
           <Route path="/finance/:institution_id" element={<FinanceLayout><InstitutionPage /></FinanceLayout>} />
 
-          {/* Technology section — all wrapped in TechLayout (MagicRings bg) */}
+          {/* Technology section - all wrapped in TechLayout (MagicRings bg) */}
           <Route path="/technology" element={<TechLayout><TechDashboardPage /></TechLayout>} />
           <Route path="/technology/companies" element={<TechLayout><TechCompaniesPage /></TechLayout>} />
           <Route path="/technology/compare" element={<TechLayout><TechComparePage /></TechLayout>} />
@@ -332,12 +334,12 @@ const App: React.FC = () => (
           <Route path="/technology/enforcement" element={<TechLayout><SectorEnforcementPage /></TechLayout>} />
           <Route path="/technology/:companyId" element={<TechLayout><TechCompanyProfilePage /></TechLayout>} />
 
-          {/* Health section — all wrapped in HealthLayout (Silk bg) */}
+          {/* Health section - all wrapped in HealthLayout (Silk bg) */}
           <Route path="/health" element={<HealthLayout><HealthDashboardPage /></HealthLayout>} />
           <Route path="/health/companies" element={<HealthLayout><HealthCompaniesPage /></HealthLayout>} />
           <Route path="/health/compare" element={<HealthLayout><HealthComparePage /></HealthLayout>} />
           {/* Pipeline + FDA Approvals moved to WTP Research. Drug Lookup is
-              deliberately not exposed here — the data stays in the backend. */}
+              deliberately not exposed here - the data stays in the backend. */}
           <Route path="/health/pipeline" element={<MovedToResearchPage />} />
           <Route path="/health/fda-approvals" element={<MovedToResearchPage />} />
           <Route path="/health/lobbying" element={<HealthLayout><SectorLobbyingPage /></HealthLayout>} />
@@ -345,7 +347,7 @@ const App: React.FC = () => (
           <Route path="/health/enforcement" element={<HealthLayout><SectorEnforcementPage /></HealthLayout>} />
           <Route path="/health/:companyId" element={<HealthLayout><HealthCompanyProfilePage /></HealthLayout>} />
 
-          {/* Energy section — all wrapped in EnergyLayout (blur-blob bg) */}
+          {/* Energy section - all wrapped in EnergyLayout (blur-blob bg) */}
           <Route path="/energy" element={<EnergyLayout><EnergyDashboardPage /></EnergyLayout>} />
           <Route path="/energy/companies" element={<EnergyLayout><EnergyCompaniesPage /></EnergyLayout>} />
           <Route path="/energy/compare" element={<EnergyLayout><EnergyComparePage /></EnergyLayout>} />
@@ -354,7 +356,7 @@ const App: React.FC = () => (
           <Route path="/energy/enforcement" element={<EnergyLayout><SectorEnforcementPage /></EnergyLayout>} />
           <Route path="/energy/:companyId" element={<EnergyLayout><EnergyCompanyProfilePage /></EnergyLayout>} />
 
-          {/* Transportation section — all wrapped in TransportationLayout */}
+          {/* Transportation section - all wrapped in TransportationLayout */}
           <Route path="/transportation" element={<TransportationLayout><TransportationDashboardPage /></TransportationLayout>} />
           <Route path="/transportation/companies" element={<TransportationLayout><TransportationCompaniesPage /></TransportationLayout>} />
           <Route path="/transportation/compare" element={<TransportationLayout><TransportationComparePage /></TransportationLayout>} />
@@ -363,7 +365,7 @@ const App: React.FC = () => (
           <Route path="/transportation/enforcement" element={<TransportationLayout><SectorEnforcementPage /></TransportationLayout>} />
           <Route path="/transportation/:companyId" element={<TransportationLayout><TransportationCompanyProfilePage /></TransportationLayout>} />
 
-          {/* Defense section — all wrapped in DefenseLayout */}
+          {/* Defense section - all wrapped in DefenseLayout */}
           <Route path="/defense" element={<DefenseLayout><DefenseDashboardPage /></DefenseLayout>} />
           <Route path="/defense/companies" element={<DefenseLayout><DefenseCompaniesPage /></DefenseLayout>} />
           <Route path="/defense/compare" element={<DefenseLayout><DefenseComparePage /></DefenseLayout>} />
@@ -372,7 +374,7 @@ const App: React.FC = () => (
           <Route path="/defense/enforcement" element={<DefenseLayout><SectorEnforcementPage /></DefenseLayout>} />
           <Route path="/defense/:companyId" element={<DefenseLayout><DefenseCompanyProfilePage /></DefenseLayout>} />
 
-          {/* Chemicals section — all wrapped in ChemicalsLayout */}
+          {/* Chemicals section - all wrapped in ChemicalsLayout */}
           <Route path="/chemicals" element={<ChemicalsLayout><ChemicalsDashboardPage /></ChemicalsLayout>} />
           <Route path="/chemicals/companies" element={<ChemicalsLayout><ChemicalsCompaniesPage /></ChemicalsLayout>} />
           <Route path="/chemicals/compare" element={<ChemicalsLayout><ChemicalsComparePage /></ChemicalsLayout>} />
@@ -381,7 +383,7 @@ const App: React.FC = () => (
           <Route path="/chemicals/enforcement" element={<ChemicalsLayout><SectorEnforcementPage /></ChemicalsLayout>} />
           <Route path="/chemicals/:companyId" element={<ChemicalsLayout><ChemicalsCompanyProfilePage /></ChemicalsLayout>} />
 
-          {/* Agriculture section — all wrapped in AgricultureLayout */}
+          {/* Agriculture section - all wrapped in AgricultureLayout */}
           <Route path="/agriculture" element={<AgricultureLayout><AgricultureDashboardPage /></AgricultureLayout>} />
           <Route path="/agriculture/companies" element={<AgricultureLayout><AgricultureCompaniesPage /></AgricultureLayout>} />
           <Route path="/agriculture/compare" element={<AgricultureLayout><AgricultureComparePage /></AgricultureLayout>} />
@@ -390,7 +392,7 @@ const App: React.FC = () => (
           <Route path="/agriculture/enforcement" element={<AgricultureLayout><SectorEnforcementPage /></AgricultureLayout>} />
           <Route path="/agriculture/:companyId" element={<AgricultureLayout><AgricultureCompanyProfilePage /></AgricultureLayout>} />
 
-          {/* Telecommunications section — all wrapped in TelecomLayout */}
+          {/* Telecommunications section - all wrapped in TelecomLayout */}
           <Route path="/telecom" element={<TelecomLayout><TelecomDashboardPage /></TelecomLayout>} />
           <Route path="/telecom/companies" element={<TelecomLayout><TelecomCompaniesPage /></TelecomLayout>} />
           <Route path="/telecom/compare" element={<TelecomLayout><TelecomComparePage /></TelecomLayout>} />
@@ -399,7 +401,7 @@ const App: React.FC = () => (
           <Route path="/telecom/enforcement" element={<TelecomLayout><SectorEnforcementPage /></TelecomLayout>} />
           <Route path="/telecom/:companyId" element={<TelecomLayout><TelecomCompanyProfilePage /></TelecomLayout>} />
 
-          {/* Education section — all wrapped in EducationLayout */}
+          {/* Education section - all wrapped in EducationLayout */}
           <Route path="/education" element={<EducationLayout><EducationDashboardPage /></EducationLayout>} />
           <Route path="/education/companies" element={<EducationLayout><EducationCompaniesPage /></EducationLayout>} />
           <Route path="/education/compare" element={<EducationLayout><EducationComparePage /></EducationLayout>} />
@@ -419,7 +421,7 @@ const App: React.FC = () => (
           <Route path="/civic/badges" element={<BadgesPage />} />
           <Route path="/civic/verify" element={<CivicVerifyPage />} />
 
-          {/* Stories — moved to the Journal site */}
+          {/* Stories - moved to the Journal site */}
           <Route path="/stories" element={<MovedToJournalPage />} />
           <Route path="/stories/:slug" element={<MovedToJournalPage />} />
 
@@ -467,3 +469,5 @@ const App: React.FC = () => (
 );
 
 export default App;
+
+
