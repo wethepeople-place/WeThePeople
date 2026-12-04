@@ -1,0 +1,142 @@
+from services.promises.pilot_backfill import (
+    OfficialSiteCrawler,
+    PilotCandidate,
+    SourceDocument,
+    build_review_artifact,
+    content_hash,
+    validate_commitments,
+)
+
+
+HOME = """
+<html><body><nav><a href='/contact'>Contact</a></nav>
+<a href='/issues'>Issues</a><a href='https://elsewhere.example/issues'>Other</a>
+</body></html>
+"""
+
+ISSUES = """
+<html><head><title>Issues</title></head><body><main>
+<h1>Issues</h1><p>Our work focuses on health care and clean water for every family.</p>
+<a href='/issues/health-care'>Health Care</a>
+<a href='/issues/clean-water'>Clean Water</a>
+""" + ("<p>Policy overview and constituent information.</p>" * 35) + "</main></body></html>"
+
+HEALTH = """
+<html><head><title>Health Care</title></head><body><main><h1>Health Care</h1>
+<p>I will fight to lower prescription drug prices and protect Medicare.</p>
+""" + ("<p>Affordable care should be available in every community.</p>" * 35) + "</main></body></html>"
+
+WATER = """
+<html><head><title>Clean Water</title></head><body><main><h1>Clean Water</h1>
+<p>I support permanent funding to remove lead pipes from drinking water systems.</p>
+""" + ("<p>Clean water infrastructure protects families and communities.</p>" * 35) + "</main></body></html>"
+
+
+def test_crawler_discovers_only_official_issue_pages():
+    pages = {
+        "https://member.house.gov": HOME,
+        "https://member.house.gov/issues": ISSUES,
+        "https://member.house.gov/issues/health-care": HEALTH,
+        "https://member.house.gov/issues/clean-water": WATER,
+    }
+    crawler = OfficialSiteCrawler(delay_seconds=0, fetcher=lambda url: pages[url])
+    documents, failures = crawler.crawl("https://member.house.gov", max_pages=3)
+
+    assert failures == []
+    assert [document.url for document in documents] == [
+        "https://member.house.gov/issues",
+        "https://member.house.gov/issues/clean-water",
+        "https://member.house.gov/issues/health-care",
+    ]
+
+
+def test_validation_rejects_hallucinated_quotes_and_duplicates():
+    text = "I will fight to lower prescription drug prices and protect Medicare."
+    document = SourceDocument(
+        url="https://member.house.gov/issues/health-care",
+        title="Health Care",
+        text=text,
+        content_hash=content_hash(text),
+    )
+    raw = [
+        {
+            "title": "Lower prescription drug prices",
+            "summary": "Commits to lowering prescription drug prices.",
+            "category": "healthcare",
+            "commitment_type": "specific_promise",
+            "measurable": True,
+            "source_url": document.url,
+            "supporting_quote": text,
+            "confidence": 0.94,
+        },
+        {
+            "title": "Lower prescription drug prices for families",
+            "summary": "Duplicate wording.",
+            "category": "healthcare",
+            "commitment_type": "specific_promise",
+            "measurable": True,
+            "source_url": document.url,
+            "supporting_quote": text,
+            "confidence": 0.91,
+        },
+        {
+            "title": "Create universal coverage",
+            "summary": "Unsupported statement.",
+            "category": "healthcare",
+            "commitment_type": "official_policy_commitment",
+            "measurable": False,
+            "source_url": document.url,
+            "supporting_quote": "I will create universal coverage.",
+            "confidence": 0.99,
+        },
+    ]
+
+    accepted, rejected = validate_commitments(raw, [document])
+    assert [item["title"] for item in accepted] == ["Lower prescription drug prices"]
+    assert {item["reason"] for item in rejected} == {"duplicate", "supporting_quote_not_found"}
+
+
+def test_review_artifact_never_publishes():
+    candidate = PilotCandidate("T000001", "Test Member", "test_member")
+    member = {
+        "id": {"bioguide": "T000001"},
+        "name": {"official_full": "Test Member"},
+        "terms": [{"url": "https://member.house.gov"}],
+    }
+    text = "I support permanent funding to remove lead pipes from drinking water systems."
+    document = SourceDocument(
+        url="https://member.house.gov/issues/clean-water",
+        title="Clean Water",
+        text=text,
+        content_hash=content_hash(text),
+    )
+
+    class FakeCrawler:
+        def crawl(self, official_url, max_pages=6):
+            return [document], []
+
+    def fake_extractor(_candidate, _documents):
+        return [{
+            "title": "Fund lead-pipe removal",
+            "summary": "Supports permanent funding for lead-pipe removal.",
+            "category": "infrastructure",
+            "commitment_type": "official_policy_commitment",
+            "measurable": False,
+            "source_url": document.url,
+            "supporting_quote": text,
+            "confidence": 0.96,
+        }]
+
+    artifact = build_review_artifact(
+        [candidate],
+        current_members={"T000001": member},
+        crawler=FakeCrawler(),
+        extractor=fake_extractor,
+        model="test-model",
+    )
+
+    assert artifact["mode"] == "review_only"
+    assert artifact["commitment_count"] == 1
+    assert artifact["candidates"][0]["commitments"][0]["review_status"] == "needs_review"
+
+
