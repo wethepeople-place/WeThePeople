@@ -1,4 +1,5 @@
-import { getApiBaseUrl } from './client';
+import { apiClient, getApiBaseUrl } from './client';
+import type { PersonActivityEntry, PersonVoteEntry } from './types';
 
 const BASE = getApiBaseUrl();
 
@@ -104,6 +105,25 @@ export function fetchCandidatePromises(personId: string) {
   return apiFetch<{ candidate: PromiseCandidate; items: PromiseItem[] }>(
     `/civic/promises/candidates/${encodeURIComponent(personId)}`,
   );
+}
+
+export interface PromisePublicRecordData {
+  activity: PersonActivityEntry[];
+  votes: PersonVoteEntry[];
+}
+
+export async function fetchPromisePublicRecord(personId: string): Promise<PromisePublicRecordData> {
+  const [activity, firstVotes] = await Promise.all([
+    apiClient.getPersonActivity(personId, { limit: 500 }),
+    apiClient.getPersonVotes(personId, { limit: 200, offset: 0 }),
+  ]);
+  const remainingVotes = firstVotes.total > firstVotes.votes.length
+    ? await apiClient.getPersonVotes(personId, { limit: 200, offset: firstVotes.votes.length })
+    : null;
+  return {
+    activity: activity.entries,
+    votes: remainingVotes ? [...firstVotes.votes, ...remainingVotes.votes] : firstVotes.votes,
+  };
 }
 
 export function createPromise(data: {
