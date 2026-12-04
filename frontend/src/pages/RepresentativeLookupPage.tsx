@@ -931,6 +931,7 @@ function shortDate(value: string | null): string {
 }
 
 type RepresentativeVote = Representative['votes'][number];
+type RepresentativeBill = Representative['bills'][number];
 
 function sentence(value: string): string {
   const trimmed = value.trim();
@@ -938,27 +939,89 @@ function sentence(value: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-function voteExpertContext(rep: Representative, vote: RepresentativeVote): string[] {
-  const subject = vote.bill_title
-    ? `What this was about: ${sentence(vote.bill_title)}`
-    : vote.question
-      ? `What was decided: ${sentence(vote.question)}`
-      : vote.related_bill
-        ? `What was recorded: a roll-call vote connected to ${sentence(vote.related_bill)}`
-        : 'What was recorded: an official congressional roll-call vote.';
+function humanizeRecordValue(value: string | null | undefined): string {
+  const cleaned = String(value || '').trim().replace(/[_-]+/g, ' ');
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
 
-  const normalizedPosition = vote.position.toLowerCase();
-  const positionMeaning = normalizedPosition.includes('yea') || normalizedPosition.includes('aye')
-    ? 'supported the motion, bill, or nomination before the chamber'
-    : normalizedPosition.includes('nay') || normalizedPosition === 'no'
-      ? 'opposed the motion, bill, or nomination before the chamber'
-      : `was officially recorded as ${vote.position}`;
-  const result = vote.result ? ` The chamber result was ${sentence(vote.result)}` : '';
+function normalizedRecordId(value: string | null | undefined): string {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
 
-  return [
-    subject,
-    `Why it matters: ${rep.display_name} ${positionMeaning}.${result}`,
-  ];
+function connectedBillForVote(rep: Representative, vote: RepresentativeVote): RepresentativeBill | null {
+  const related = normalizedRecordId(vote.related_bill);
+  if (!related) return null;
+  return rep.bills.find((bill) => {
+    const id = normalizedRecordId(bill.bill_id);
+    return id.startsWith(related) || related.startsWith(id);
+  }) || null;
+}
+
+function voteContextBullets(rep: Representative, vote: RepresentativeVote): string[] {
+  const question = String(vote.question || '').trim();
+  const normalizedQuestion = question.toLowerCase();
+  const connectedBill = connectedBillForVote(rep, vote);
+  const position = vote.position.toLowerCase();
+  const supported = position.includes('yea') || position.includes('aye') || position === 'yes';
+  const opposed = position.includes('nay') || position === 'no';
+  const bullets: string[] = [];
+
+  if (vote.bill_title) {
+    bullets.push(`Subject: ${sentence(vote.bill_title)}`);
+  } else if (normalizedQuestion.includes('nomination')) {
+    bullets.push('This was a Senate confirmation vote on the nomination identified in the official roll call.');
+  } else if (vote.related_bill) {
+    bullets.push(`This roll call was connected to ${sentence(vote.related_bill)}`);
+  } else if (question) {
+    bullets.push(`The recorded question was ${sentence(question)}`);
+  } else {
+    bullets.push('This was an official congressional roll-call vote.');
+  }
+
+  if (normalizedQuestion.includes('cloture')) {
+    bullets.push('A cloture vote decides whether to end debate and move toward a final decision.');
+  } else if (normalizedQuestion.includes('suspend the rules')) {
+    bullets.push('This expedited House procedure is used to move broadly supported measures and normally requires a two-thirds majority.');
+  } else if (normalizedQuestion.includes('passage') || normalizedQuestion.includes('pass')) {
+    bullets.push('This passage vote decided whether the chamber would approve the measure.');
+  } else if (normalizedQuestion.includes('nomination')) {
+    bullets.push('Confirmation votes determine whether a presidential nominee may take the position.');
+  } else if (connectedBill?.policy_area) {
+    bullets.push(`Policy area: ${sentence(connectedBill.policy_area)}`);
+  }
+
+  const positionMeaning = supported
+    ? 'supporting the motion, bill, or nomination'
+    : opposed
+      ? 'opposing the motion, bill, or nomination'
+      : `with the position recorded as ${vote.position}`;
+  const result = vote.result ? ` Official outcome: ${sentence(humanizeRecordValue(vote.result))}` : '';
+  bullets.push(`${rep.display_name} voted ${vote.position}, ${positionMeaning}.${result}`);
+
+  if (connectedBill?.latest_action && bullets.length < 3) {
+    bullets.push(`Latest connected action: ${sentence(humanizeRecordValue(connectedBill.latest_action))}`);
+  }
+
+  return bullets.slice(0, 3);
+}
+
+function billContextLines(bill: RepresentativeBill): string[] {
+  const lines: string[] = [];
+  if (bill.policy_area) lines.push(`Policy area: ${sentence(bill.policy_area)}`);
+  if (bill.latest_action) {
+    lines.push(`Latest action: ${humanizeRecordValue(bill.latest_action)}${bill.latest_action_date ? ` on ${shortDate(bill.latest_action_date)}` : ''}.`);
+  } else if (bill.status) {
+    lines.push(`Current status: ${sentence(humanizeRecordValue(bill.status))}`);
+  }
+  return lines;
+}
+
+function statusTone(value: string | null | undefined): { background: string; color: string } {
+  const normalized = String(value || '').toLowerCase();
+  if (/signed|passed|agreed|confirmed|enacted/.test(normalized)) return { background: '#123d30', color: '#72f0bd' };
+  if (/failed|rejected|vetoed|withdrawn/.test(normalized)) return { background: '#4a2028', color: '#ffb8c0' };
+  return { background: '#30364a', color: '#c7d2e8' };
 }
 
 function ConnectedRepresentativeRecord({
@@ -981,30 +1044,57 @@ function ConnectedRepresentativeRecord({
     shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 18 } as React.CSSProperties,
     label: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.11em', textTransform: 'uppercase' as const, color: recordText.label },
   };
+  const officeLabel = chamberLabel(rep.chamber) === 'Senate' ? 'U.S. Senate' : 'U.S. House';
+  const locationLabel = `${rep.state}${rep.district ? ` · District ${rep.district}` : ''}`;
+  const committeeSummary = rep.committees.length
+    ? rep.committees.slice(0, 2).map((committee) => committee.committee_name).join(' · ')
+    : 'No committee assignments are connected to this public record yet.';
   return <article aria-label={`Candidate ${candidateIndex} of ${candidateTotal}: ${rep.display_name}`} style={{ borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 22 }}>
-    <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-      <span style={{ display: 'inline-flex', minHeight: 28, alignItems: 'center', borderRadius: 999, background: '#facc15', color: '#231b00', padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase' }}>
+    <div style={{ marginBottom: 18, display: 'flex', alignItems: 'center', gap: 11, flexWrap: 'wrap' }}>
+      <span style={{ display: 'inline-flex', minHeight: 30, alignItems: 'center', borderRadius: 7, background: '#facc15', color: '#231b00', padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 850, letterSpacing: '.08em', textTransform: 'uppercase' }}>
         Candidate {String(candidateIndex).padStart(2, '0')} of {String(candidateTotal).padStart(2, '0')}
       </span>
-      <span aria-hidden="true" style={{ height: 1, flex: 1, background: '#2a323e' }} />
+      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 750, letterSpacing: '.08em', color: '#aebbd1', textTransform: 'uppercase' }}>
+        {officeLabel} · {locationLabel}
+      </span>
+      <span aria-hidden="true" style={{ height: 1, minWidth: 32, flex: 1, background: '#343d52' }} />
+      <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 750, letterSpacing: '.07em', color: rep.is_active ? '#72f0bd' : '#ffb8c0', textTransform: 'uppercase' }}>
+        {rep.is_active ? 'Active member' : 'Former member'}
+      </span>
     </div>
-    <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap', marginBottom: 18 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <RepresentativePortrait rep={rep} size={48} radius={12} />
-        <div>
-          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#f4f7fb', textDecoration: 'none', fontFamily: "'Inter', sans-serif", fontSize: 18, fontWeight: 750 }}>
-            {rep.display_name}
-          </Link>
-          <p style={{ marginTop: 4, fontFamily: "'Inter', sans-serif", fontSize: 14, lineHeight: 1.55, color: recordText.muted }}>
-            ACT, votes, bills, money, and forecasts use this same person record.
-          </p>
+
+    <header style={{ marginBottom: 18, borderRadius: 14, background: '#171d2d', padding: 18 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 18, flexWrap: 'wrap' }}>
+        <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 520px' }}>
+          <RepresentativePortrait rep={rep} size={64} radius={10} />
+          <div style={{ minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+              <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#f5f7fb', textDecoration: 'none', fontFamily: "'Inter', sans-serif", fontSize: 23, lineHeight: 1.25, fontWeight: 820 }}>
+                {rep.display_name}
+              </Link>
+              <span style={{ borderRadius: 999, background: `${partyHex(rep.party)}26`, color: partyToken(rep.party), padding: '5px 9px', fontFamily: "'Inter', sans-serif", fontSize: 12, fontWeight: 800 }}>
+                {partyLabel(rep.party)}
+              </span>
+            </div>
+            <p style={{ marginTop: 7, fontFamily: "'Inter', sans-serif", fontSize: 14, lineHeight: 1.55, color: '#c2ccdd' }}>
+              {committeeSummary}
+            </p>
+            <div style={{ marginTop: 9, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.04em', color: '#9fadc4', textTransform: 'uppercase' }}>
+              <span>{rep.votes.length} recent votes</span>
+              <span aria-hidden="true">·</span>
+              <span>{rep.bills.length} connected bills</span>
+              <span aria-hidden="true">·</span>
+              <span>{rep.sources.length} public sources</span>
+            </div>
+          </div>
         </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} buttonVariant="compact" />
-        <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 40, borderRadius: 10, border: '1px solid #394250', background: '#161b22', padding: '0 14px', color: recordText.link, textDecoration: 'none', fontSize: 13, fontWeight: 700 }}>
-          Full public record <ExternalLink size={12} />
-        </Link>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+          <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} buttonVariant="compact" />
+          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 42, alignItems: 'center', gap: 7, borderRadius: 9, background: '#252d42', padding: '0 14px', color: '#f5f7fb', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
+            Full public record <ExternalLink size={12} />
+          </Link>
+        </div>
       </div>
     </header>
 
@@ -1040,70 +1130,146 @@ function ConnectedRepresentativeRecord({
       </div>
     </section>
 
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
-      <section style={{ ...panels.shell, gridColumn: '1 / -1' }}>
-        <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><VoteIcon size={12} /> Latest votes</p>
-        <p style={{ marginTop: 8, maxWidth: 760, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>
-          Each entry includes the official roll call plus a short expert explanation of what was decided and why the member's position matters.
-        </p>
-        {rep.votes.length ? rep.votes.slice(0, 3).map((vote, index) => (
-          <div key={`${vote.vote_date}-${index}`} style={{ marginTop: 14, borderRadius: 12, border: '1px solid #303845', background: '#10141b', padding: 16 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ display: 'inline-flex', minHeight: 28, alignItems: 'center', borderRadius: 999, background: vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no' ? '#4a2025' : '#193d2d', color: vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no' ? '#ffccd0' : '#c8f4d9', padding: '0 10px', fontSize: 13, fontWeight: 800 }}>{vote.position}</span>
-              <span style={{ fontSize: 12, color: recordText.muted }}>{shortDate(vote.vote_date)}</span>
-            </div>
-            <p style={{ marginTop: 9, fontSize: 16, lineHeight: 1.5, fontWeight: 700, color: recordText.body }}>{vote.bill_title || vote.question || vote.related_bill || 'Congressional roll-call vote'}</p>
-            {vote.related_bill && <p style={{ marginTop: 4, fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: recordText.muted }}>{vote.related_bill}</p>}
-            <div style={{ marginTop: 12, borderLeft: '3px solid #facc15', borderRadius: 8, background: '#181a1c', padding: '12px 14px' }}>
-              <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: '#f7d85f' }}>Expert context</p>
-              <ul style={{ margin: '8px 0 0', paddingLeft: 20, color: recordText.body }}>
-                {voteExpertContext(rep, vote).map((item) => <li key={item} style={{ marginTop: 5, fontSize: 14, lineHeight: 1.55 }}>{item}</li>)}
-              </ul>
-            </div>
-            {vote.source_url && <a href={vote.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 10, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 12, fontWeight: 650 }}>Congress.gov <ExternalLink size={11} /></a>}
+    <div style={{ display: 'grid', gap: 18 }}>
+      <section style={{ ...panels.shell, background: '#171d2d', borderColor: '#343d52' }}>
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+          <div>
+            <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 7, color: '#f4cf3f' }}><VoteIcon size={14} /> Latest votes</p>
+            <p style={{ marginTop: 8, maxWidth: 760, fontSize: 15, lineHeight: 1.65, color: recordText.muted }}>
+              Read the official roll call, what the vote was deciding, and how {rep.display_name}'s position affected the outcome.
+            </p>
           </div>
-        )) : <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>No roll-call votes are available in the connected source yet.</p>}
-      </section>
-
-      <section style={panels.shell}>
-        <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><FileText size={12} /> Bills</p>
-        {rep.bills.length ? rep.bills.slice(0, 3).map((bill, index) => <div key={`${bill.bill_id}-${bill.role}`} style={{ marginTop: 11, paddingTop: index ? 11 : 0, borderTop: index ? '1px solid var(--color-border)' : undefined }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 12, fontWeight: 650, color: recordText.muted, textTransform: 'uppercase' }}>{bill.role}</span>
-            {bill.policy_area && <span style={{ fontSize: 12, color: recordText.muted }}>� {bill.policy_area}</span>}
-          </div>
-          <a href={bill.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 7, display: 'block', color: recordText.body, fontSize: 14, fontWeight: 550, lineHeight: 1.55, textDecoration: 'none' }}>{bill.title}</a>
-          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>{bill.status || 'Status pending'} � {shortDate(bill.latest_action_date)}</p>
-        </div>) : <p style={{ marginTop: 12, fontSize: 14, lineHeight: 1.6, color: recordText.muted }}>No sponsored or cosponsored bills are available in the connected source yet.</p>}
-      </section>
-
-      <section style={panels.shell}>
-        <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><ChartNoAxesCombined size={12} /> Next-election outlook</p>
-        {rep.election_forecasts.length ? rep.election_forecasts.map((forecast) => <div key={forecast.id} style={{ marginTop: 11 }}>
-          <p style={{ fontSize: 14, lineHeight: 1.6, color: recordText.body }}>{forecast.question}</p>
-          <p style={{ marginTop: 6, fontSize: 12, lineHeight: 1.45, color: recordText.muted }}>Closes {shortDate(forecast.closes_at)} � source-backed civic forecast</p>
-          <Link to={forecast.forecast_url} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 9, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 13, fontWeight: 650 }}>Open Bets <ExternalLink size={11} /></Link>
-        </div>) : <div style={{ marginTop: 12 }}>
-          <p style={{ fontSize: 14, lineHeight: 1.65, color: recordText.body }}>No sourced forecast is published for {rep.display_name}'s next election yet. This will connect automatically when a verified contest market is available.</p>
-          <Link to="/forecasts" target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 9, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 13, fontWeight: 650 }}>Browse all sourced forecasts <ExternalLink size={11} /></Link>
-        </div>}
-      </section>
-
-      <section style={panels.shell}>
-        <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 6 }}><Landmark size={12} /> Money & oversight</p>
-        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          {[
-            ['Committees', rep.committees.length],
-            ['Recent trades', rep.trades.length],
-            ['Donor groups', rep.donors.length],
-            ['Alerts', rep.anomalies.length],
-          ].map(([label, value]) => <div key={String(label)} style={{ borderRadius: 10, border: '1px solid #2c3440', background: '#1b2028', padding: '12px' }}>
-            <strong style={{ display: 'block', color: '#f4f7fb', fontSize: 18, fontWeight: 800 }}>{value}</strong>
-            <span style={{ display: 'block', marginTop: 3, fontSize: 12, lineHeight: 1.35, color: recordText.muted }}>{label}</span>
-          </div>)}
+          <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.08em', color: '#9aa8c0', textTransform: 'uppercase' }}>
+            {rep.votes.length ? `${Math.min(rep.votes.length, 3)} recent roll calls` : 'Awaiting records'}
+          </span>
         </div>
-        <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 4, color: recordText.link, fontSize: 13, fontWeight: 650 }}>Inspect sources <ExternalLink size={11} /></Link>
+
+        {rep.votes.length ? (
+          <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
+            {rep.votes.slice(0, 3).map((vote, index) => {
+              const isOpposed = vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no';
+              const isSupported = vote.position.toLowerCase().includes('yea') || vote.position.toLowerCase().includes('aye') || vote.position.toLowerCase() === 'yes';
+              const voteTone = isOpposed
+                ? { background: '#4a2028', color: '#ffc0c7', icon: '×' }
+                : isSupported
+                  ? { background: '#0f4937', color: '#73f2be', icon: '✓' }
+                  : { background: '#343b4f', color: '#d5dbea', icon: '•' };
+              return <div key={`${vote.vote_date}-${index}`} style={{ minHeight: 310, display: 'flex', flexDirection: 'column', borderRadius: 14, border: '1px solid #39435a', background: '#20273a', padding: 18 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ display: 'inline-flex', minHeight: 34, alignItems: 'center', gap: 7, borderRadius: 7, background: voteTone.background, color: voteTone.color, padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 850, letterSpacing: '.06em', textTransform: 'uppercase' }}>
+                    <span aria-hidden="true" style={{ fontSize: 16 }}>{voteTone.icon}</span>{vote.position}
+                  </span>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.06em', color: '#b5c1d6', textTransform: 'uppercase' }}>{shortDate(vote.vote_date)}</span>
+                </div>
+
+                <h3 style={{ marginTop: 15, fontFamily: "'Inter', sans-serif", fontSize: 18, lineHeight: 1.35, fontWeight: 800, color: '#f5f7fb' }}>
+                  {vote.bill_title || vote.question || vote.related_bill || 'Congressional roll-call vote'}
+                </h3>
+                {vote.related_bill && <p style={{ marginTop: 6, fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, color: '#f4cf3f' }}>{vote.related_bill}</p>}
+
+                <ul style={{ margin: '14px 0 0', paddingLeft: 21, color: '#c6d0e3' }}>
+                  {voteContextBullets(rep, vote).map((item) => <li key={item} style={{ marginTop: 7, fontSize: 15, lineHeight: 1.55 }}>{item}</li>)}
+                </ul>
+
+                <div style={{ marginTop: 'auto', paddingTop: 16, borderTop: '1px solid #343d52', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 800, letterSpacing: '.06em', color: statusTone(vote.result).color, textTransform: 'uppercase' }}>
+                    {vote.result ? humanizeRecordValue(vote.result) : 'Result unavailable'}
+                  </span>
+                  {vote.source_url && <a href={vote.source_url} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}>Congress.gov source <ExternalLink size={12} /></a>}
+                </div>
+              </div>;
+            })}
+          </div>
+        ) : <p style={{ marginTop: 14, fontSize: 15, lineHeight: 1.65, color: recordText.muted }}>No roll-call votes are available in the connected source yet.</p>}
       </section>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
+        <section style={{ ...panels.shell, minHeight: 330, display: 'flex', flexDirection: 'column', background: '#171d2d', borderColor: '#343d52' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 7, color: '#f4cf3f' }}><FileText size={14} /> Bills</p>
+            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, color: '#b5c1d6' }}>{rep.bills.length} connected</span>
+          </div>
+
+          {rep.bills.length ? <div style={{ marginTop: 14, display: 'grid', gap: 10 }}>
+            {rep.bills.slice(0, 2).map((bill) => {
+              const tone = statusTone(bill.status || bill.latest_action);
+              return <div key={`${bill.bill_id}-${bill.role}`} style={{ borderRadius: 11, background: '#232b40', padding: 13 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 850, letterSpacing: '.06em', color: '#f4cf3f', textTransform: 'uppercase' }}>{bill.bill_id}</span>
+                  <span style={{ borderRadius: 6, background: tone.background, color: tone.color, padding: '4px 7px', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 800, letterSpacing: '.04em', textTransform: 'uppercase' }}>{humanizeRecordValue(bill.status || bill.latest_action || bill.role)}</span>
+                </div>
+                <a href={bill.source_url} target="_blank" rel="noreferrer" style={{ marginTop: 8, display: 'block', color: '#f5f7fb', fontSize: 15, fontWeight: 750, lineHeight: 1.45, textDecoration: 'none' }}>{bill.title}</a>
+                {billContextLines(bill).map((line) => <p key={line} style={{ marginTop: 6, fontSize: 13, lineHeight: 1.5, color: '#b7c2d7' }}>{line}</p>)}
+              </div>;
+            })}
+          </div> : <p style={{ marginTop: 14, fontSize: 15, lineHeight: 1.65, color: recordText.muted }}>No sponsored or cosponsored bills are available in the connected source yet.</p>}
+
+          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 'auto', paddingTop: 16, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}>
+            View all connected bills <ExternalLink size={12} />
+          </Link>
+        </section>
+
+        <section style={{ ...panels.shell, minHeight: 330, display: 'flex', flexDirection: 'column', background: '#171d2d', borderColor: '#343d52' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 7, color: '#f4cf3f' }}><ChartNoAxesCombined size={14} /> Next-election outlook</p>
+            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, color: '#b5c1d6' }}>{rep.election_forecasts[0]?.closes_at ? shortDate(rep.election_forecasts[0].closes_at) : 'No market yet'}</span>
+          </div>
+
+          {rep.election_forecasts.length ? rep.election_forecasts.slice(0, 1).map((forecast) => <div key={forecast.id} style={{ marginTop: 15, display: 'flex', minHeight: 240, flexDirection: 'column' }}>
+            <div style={{ display: 'grid', gap: 9 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #30394d', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, color: '#aebbd1' }}>Forecast question</span>
+                <strong style={{ maxWidth: '65%', textAlign: 'right', fontSize: 14, lineHeight: 1.45, color: '#f5f7fb' }}>{forecast.question}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #30394d', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, color: '#aebbd1' }}>Tracked candidate</span>
+                <strong style={{ textAlign: 'right', fontSize: 14, color: '#f5f7fb' }}>{forecast.candidate_option?.label || rep.display_name}</strong>
+              </div>
+            </div>
+            <p style={{ marginTop: 14, fontSize: 14, lineHeight: 1.65, color: '#c2ccdd' }}>This verified civic forecast lets people record what they think will happen, then compare the crowd's expectations as the election approaches.</p>
+            <Link to={forecast.forecast_url} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 'auto', paddingTop: 15, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}>Open forecast <ExternalLink size={12} /></Link>
+          </div>) : <div style={{ marginTop: 15, display: 'flex', minHeight: 240, flexDirection: 'column' }}>
+            <div style={{ display: 'grid', gap: 9 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #30394d', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, color: '#aebbd1' }}>Contest market</span>
+                <strong style={{ textAlign: 'right', fontSize: 14, color: '#f5f7fb' }}>Not yet published</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, borderBottom: '1px solid #30394d', paddingBottom: 9 }}>
+                <span style={{ fontSize: 13, color: '#aebbd1' }}>Connection</span>
+                <strong style={{ textAlign: 'right', fontSize: 14, color: '#72f0bd' }}>Automatic when verified</strong>
+              </div>
+            </div>
+            <p style={{ marginTop: 14, fontSize: 14, lineHeight: 1.65, color: '#c2ccdd' }}>No sourced forecast is published for {rep.display_name}'s next election yet. ACT will connect it here when a verified contest becomes available.</p>
+            <Link to="/forecasts" target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 'auto', paddingTop: 15, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}>Browse all forecasts <ExternalLink size={12} /></Link>
+          </div>}
+        </section>
+
+        <section style={{ ...panels.shell, minHeight: 330, display: 'flex', flexDirection: 'column', background: '#171d2d', borderColor: '#343d52' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 7, color: '#f4cf3f' }}><Landmark size={14} /> Money & oversight</p>
+            <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, color: '#b5c1d6' }}>Connected records</span>
+          </div>
+
+          <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
+            {[
+              { label: 'Committees', value: rep.committees.length, color: '#f5f7fb' },
+              { label: 'Recent trades', value: rep.trades.length, color: rep.trades.length ? '#f4cf3f' : '#72f0bd' },
+              { label: 'Donor groups', value: rep.donors.length, color: rep.donors.length ? '#f4cf3f' : '#f5f7fb' },
+              { label: 'Alerts', value: rep.anomalies.length, color: rep.anomalies.length ? '#ff9ca8' : '#72f0bd' },
+            ].map((item) => <div key={item.label} style={{ borderRadius: 10, background: '#232b40', padding: '12px 13px' }}>
+              <strong style={{ display: 'block', color: item.color, fontSize: 19, fontWeight: 850 }}>{item.value}</strong>
+              <span style={{ display: 'block', marginTop: 4, fontSize: 13, lineHeight: 1.35, color: '#b7c2d7' }}>{item.label}</span>
+            </div>)}
+          </div>
+
+          <ul style={{ margin: '14px 0 0', paddingLeft: 20, color: '#c2ccdd' }}>
+            <li style={{ fontSize: 13, lineHeight: 1.55 }}>{rep.committees.length ? `${rep.committees.length} committee assignment${rep.committees.length === 1 ? '' : 's'} connect this member to the policy areas they help oversee.` : 'No committee assignments are connected to this record yet.'}</li>
+            <li style={{ marginTop: 6, fontSize: 13, lineHeight: 1.55 }}>{rep.trades.length ? `${rep.trades.length} recent financial trade disclosure${rep.trades.length === 1 ? '' : 's'} are available for review.` : 'No recent trade disclosures appear in the connected source.'}</li>
+          </ul>
+
+          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ marginTop: 'auto', paddingTop: 15, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}>Inspect money and oversight sources <ExternalLink size={12} /></Link>
+        </section>
+      </div>
     </div>
   </article>;
 }
