@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import BillSummaryPoints, { collectBillSummaryPoints } from '../components/BillSummaryPoints';
 
 describe('BillSummaryPoints', () => {
-  it('shows no more than five short source-faithful points', () => {
+  it('shows no more than four short source-faithful points with visible markers', () => {
     render(
       <BillSummaryPoints
         title="Veterans Access Act"
@@ -13,8 +13,12 @@ describe('BillSummaryPoints', () => {
     );
 
     const list = screen.getByRole('list', { name: 'What this bill does bullet points' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(5);
-    expect(screen.queryByText(/changes another program/i)).toBeNull();
+    expect(within(list).getAllByRole('listitem')).toHaveLength(4);
+    expect(screen.queryByText(/creates a study/i)).toBeNull();
+    expect(list.style.listStyleType).toBe('disc');
+    within(list).getAllByRole('listitem').forEach((item) => {
+      expect(item.textContent!.length).toBeLessThanOrEqual(110);
+    });
   });
 
   it('uses official subjects to fill sparse summaries without inventing claims', () => {

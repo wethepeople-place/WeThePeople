@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from services.issue_jobs import search_issue_jobs
+from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill, SourceDocument, get_db
 from models.issue_models import EvidenceObservation, EvidenceSeries, Issue, IssueBill
@@ -27,6 +28,22 @@ from utils.congress_urls import congress_bill_url
 
 router = APIRouter(prefix="/issues", tags=["issues"])
 ISSUE_BILL_LIMIT = 25
+
+
+def _bill_summary_text(bill: Bill) -> str | None:
+    if bill.summary_text and bill.summary_text.strip():
+        return bill.summary_text.strip()
+    cached = cached_ai_summary(bill)
+    if cached:
+        return cached
+    schedule_summary_generation(bill.bill_id)
+    return None
+
+
+def _bill_summary_source(bill: Bill) -> str:
+    if bill.summary_text and bill.summary_text.strip():
+        return "crs"
+    return "ai" if cached_ai_summary(bill) else "unavailable"
 
 
 def _bill_count(slug: str, db: Session) -> int:
@@ -266,9 +283,9 @@ def get_issue_bills(slug: str, db: Session = Depends(get_db)):
                 row.bill.latest_action_date.isoformat() if row.bill.latest_action_date else None
             ),
             "relevance_note": row.relevance_note,
-            "summary_text": row.bill.summary_text,
+            "summary_text": _bill_summary_text(row.bill),
             "subjects_json": list(row.bill.subjects_json or [])[:5],
-            "summary_source": "crs" if row.bill.summary_text else "unavailable",
+            "summary_source": _bill_summary_source(row.bill),
             "source": _source(row.source),
         }
         for row in reviewed_rows
@@ -304,9 +321,9 @@ def get_issue_bills(slug: str, db: Session = Depends(get_db)):
             "latest_action_text": bill.latest_action_text,
             "latest_action_date": bill.latest_action_date.isoformat() if bill.latest_action_date else None,
             "relevance_note": bill_match_note(slug, bill),
-            "summary_text": bill.summary_text,
+            "summary_text": _bill_summary_text(bill),
             "subjects_json": list(bill.subjects_json or [])[:5],
-            "summary_source": "crs" if bill.summary_text else "unavailable",
+            "summary_source": _bill_summary_source(bill),
             "source": {
                 "url": source_url,
                 "publisher": "Congress.gov",

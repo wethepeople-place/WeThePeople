@@ -542,14 +542,23 @@ export default function IssueDetailPage() {
               summary={bill.summary_text}
               title={bill.title || ''}
               subjects={bill.subjects_json || []}
-              label="What this bill would do"
+              additionalPoints={[
+                bill.policy_area ? `Policy area: ${bill.policy_area}.` : null,
+                bill.status_bucket ? `Current stage: ${bill.status_bucket.replace(/_/g, ' ')}.` : null,
+                bill.latest_action_text ? `Latest official action: ${bill.latest_action_text}` : null,
+              ]}
+              label={bill.summary_text || bill.subjects_json?.length ? 'What this bill would do' : 'Bill at a glance'}
               empty={<p className="mt-2 text-sm leading-6 text-slate-600">A trustworthy plain-language summary is not available yet. Open the bill to review its official text and details.</p>}
               containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
               labelStyle={{ color: '#245b87', letterSpacing: '.12em' }}
               listStyle={{ marginTop: 8, gap: 7, paddingLeft: 20 }}
               itemStyle={{ color: '#1e293b', fontSize: 14, lineHeight: 1.5 }}
             />
-            <p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs' ? 'Official Congressional Research Service summary' : 'No summary added—WeThePeople will not guess'}</p>
+            <p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs'
+              ? 'Official Congressional Research Service summary'
+              : bill.summary_source === 'ai'
+                ? 'Plain-English points generated from official bill text and metadata'
+                : 'Official bill facts shown while a plain-English summary is prepared'}</p>
           </div>
           <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><summary className="cursor-pointer text-sm font-black text-[#164d78]">Status and official details</summary>{bill.relevance_note && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Why it appears here</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.relevance_note}</p></div>}{bill.latest_action_text && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Latest official action{bill.latest_action_date ? ` · ${date(bill.latest_action_date)}` : ''}</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.latest_action_text}</p></div>}</details>
           <BillRepresentativeAction bill={bill} issueSlug={slug} />

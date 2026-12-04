@@ -6,7 +6,7 @@ Why
 Congress.gov publishes a CRS summary for every bill, but only after the
 Congressional Research Service has time to write one. Around 38% of our
 ~39k bills have no CRS summary yet (esp. newly introduced ones).
-`services/bill_ai_summary.py` already generates a Haiku summary on first
+`services/bill_ai_summary.py` already generates a OpenRouter summary on first
 read and caches it on `bills.metadata_json.ai_summary`, but that means the
 first journalist who lands on an unenriched bill page eats a 1.5-3s
 cold-start latency.
@@ -35,7 +35,7 @@ Usage
 
 Env
 ---
-ANTHROPIC_API_KEY must be set or the job no-ops.
+OPENROUTER_API_KEY must be set or the job no-ops.
 """
 
 import argparse
@@ -109,11 +109,11 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="Identify candidates and report counts without calling the model")
     parser.add_argument("--sleep", type=float, default=0.4,
-                        help="Polite delay between Haiku calls (default 0.4s)")
+                        help="Polite delay between OpenRouter calls (default 0.4s)")
     args = parser.parse_args()
 
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        log.error("ANTHROPIC_API_KEY is not set. Aborting.")
+    if not os.getenv("OPENROUTER_API_KEY"):
+        log.error("OPENROUTER_API_KEY is not set. Aborting.")
         return 2
 
     engine = create_engine(DB_URL, echo=False)

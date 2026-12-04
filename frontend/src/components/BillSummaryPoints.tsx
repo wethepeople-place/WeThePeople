@@ -25,8 +25,8 @@ export function collectBillSummaryPoints({
   title = '',
   subjects = [],
   additionalPoints = [],
-  maxPoints = 5,
-  maxCharacters = 180,
+  maxPoints = 4,
+  maxCharacters = 110,
 }: CollectOptions): string[] {
   const sources = [summary, ...subjects, ...additionalPoints];
   const points: string[] = [];
@@ -54,8 +54,8 @@ export default function BillSummaryPoints({
   title = '',
   subjects = [],
   additionalPoints = [],
-  maxPoints = 5,
-  maxCharacters = 180,
+  maxPoints = 4,
+  maxCharacters = 110,
   label = 'What this bill does',
   empty = null,
   className = '',
@@ -103,7 +103,7 @@ export default function BillSummaryPoints({
       </div>
       <ul
         aria-label={`${label} bullet points`}
-        style={{ margin: 0, paddingLeft: 17, display: 'grid', gap: 5, ...listStyle }}
+        style={{ margin: 0, paddingLeft: 19, display: 'grid', gap: 5, listStyleType: 'disc', ...listStyle }}
       >
         {points.map((point, index) => (
           <li

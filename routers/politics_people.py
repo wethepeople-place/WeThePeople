@@ -38,6 +38,7 @@ from connectors.fec import build_finance_profile
 from models.response_schemas import PeopleListResponse, PersonDetailResponse
 from utils.db_compat import extract_year
 from utils.sanitize import escape_like
+from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 
 router = APIRouter(tags=["politics"])
 
@@ -670,7 +671,14 @@ def get_person_activity(
         policy_areas = dict(policy_areas_q.group_by(Bill.policy_area).all())
 
         entries = []
-        for gt, bill in rows:
+        for row_index, (gt, bill) in enumerate(rows):
+            summary = None
+            summary_source = "unavailable"
+            if bill:
+                summary = bill.summary_text or cached_ai_summary(bill)
+                summary_source = "crs" if bill.summary_text else ("ai" if summary else "unavailable")
+                if not summary and row_index < 12:
+                    schedule_summary_generation(bill.bill_id)
             entries.append({
                 "bill_id": gt.bill_id,
                 "role": gt.role,
@@ -685,7 +693,8 @@ def get_person_activity(
                 # Four compact frontend bullets need more than the previous
                 # 300-character teaser, which often ended mid-sentence.
                 # Keep this bounded so the 50-card profile payload stays lean.
-                "summary": bill.summary_text[:1200] if bill and bill.summary_text else None,
+                "summary": summary[:1200] if summary else None,
+                "summary_source": summary_source,
                 "subjects": (
                     [str(subject) for subject in bill.subjects_json[:4] if subject]
                     if bill and isinstance(bill.subjects_json, list)

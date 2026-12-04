@@ -38,7 +38,7 @@ describe('summaryToPoints', () => {
   it('shortens unusually long provisions without cutting in the middle of a word', () => {
     const points = summaryToPoints(`The bill ${'creates a reporting requirement '.repeat(12)}.`);
 
-    expect(points[0].length).toBeLessThanOrEqual(181);
+    expect(points[0].length).toBeLessThanOrEqual(180);
     expect(points[0].endsWith('\u2026')).toBe(true);
     expect(points[0]).not.toContain('requirem\u2026');
   });
