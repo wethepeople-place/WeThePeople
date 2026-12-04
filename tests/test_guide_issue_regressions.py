@@ -296,3 +296,50 @@ def test_long_prose_is_rendered_as_short_bullet_points():
     assert all(line.startswith("- ") for line in lines)
     assert all(len(line[2:].split()) <= 22 for line in lines)
     assert "dense" not in formatted
+
+
+def test_explicit_bill_number_and_congress_resolve_to_canonical_id():
+    assert guide_tools._exact_bill_id_from_query(
+        "Did H.R. 2347 in the 119th Congress pass the Senate?"
+    ) == "hr2347-119"
+    assert guide_tools._exact_bill_id_from_query("hr2347-119") == "hr2347-119"
+    assert guide_tools._exact_bill_id_from_query("What happened to H.R. 2347?") is None
+
+
+def test_explicit_bill_question_gets_link_even_before_tool_results():
+    links = guide._evidence_links(
+        "What happens next for H.R. 2347 in the 119th Congress?",
+        [],
+    )
+
+    assert links[0] == {
+        "path": "/politics/bill/hr2347-119",
+        "label": "View H.R. 2347",
+    }
+
+
+def test_bullet_formatter_does_not_split_bill_abbreviations():
+    formatted = guide._concise_bullet_answer(
+        "H.R. 2347 passed the Senate. The House must consider the amendment."
+    )
+
+    assert "H.R. 2347 passed the Senate." in formatted
+    assert "\n- 2347" not in formatted
+
+
+def test_exact_bill_search_uses_canonical_bill_id_filter(monkeypatch):
+    session = _FakeSession()
+    monkeypatch.setattr(guide_tools, "SessionLocal", lambda: session)
+
+    guide_tools.search_legislation(
+        "Did H.R. 2347 in the 119th Congress pass the Senate?",
+        limit=3,
+    )
+
+    compiled = " ".join(
+        str(expression.compile(compile_kwargs={"literal_binds": True}))
+        for expression in session.query_object.filters
+    ).casefold()
+
+    assert "hr2347-119" in compiled
+    assert "%senate%" not in compiled
