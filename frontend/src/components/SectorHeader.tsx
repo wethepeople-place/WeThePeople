@@ -320,6 +320,7 @@ const POLITICS_LINKS: NavLink[] = [
   { label: 'Compare', to: '/politics/compare' },
   { label: 'Find Rep', to: '/politics/find-rep' },
   { label: 'Influence Loops', to: '/influence/closed-loops' },
+  { label: 'Promises', to: '/promises' },
 ];
 
 const FINANCE_LINKS: NavLink[] = [
