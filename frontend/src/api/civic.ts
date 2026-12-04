@@ -2,7 +2,7 @@ import { getApiBaseUrl } from './client';
 
 const BASE = getApiBaseUrl();
 
-async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number> }): Promise<T> {
+async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache }): Promise<T> {
   // BASE can be a relative path like "/api" (prod, same-origin) or an absolute
   // URL like "https://api.wethepeople.place" (local dev with VITE_API_BASE_URL).
   // `new URL("/api/...")` without a base throws "Invalid URL" - that's the
@@ -16,8 +16,10 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
       if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     });
   }
+  const method = options?.method || 'GET';
   const res = await fetch(url.toString(), {
-    method: options?.method || 'GET',
+    method,
+    cache: options?.cache,
     headers: {
       'Content-Type': 'application/json',
       ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
@@ -280,7 +282,7 @@ export function fetchDiscussionContinuation() {
 }
 
 export function fetchPublicDiscussion(postId: number) {
-  return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`);
+  return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, { cache: 'no-store' });
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; issue_slug?: string }) {
@@ -341,7 +343,7 @@ export function suggestDiscussionIssue(videoUrl: string) {
 }
 
 export function fetchVideoComments(videoId: string) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`);
+  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`, { cache: 'no-store' });
 }
 
 type CommentImage = { file: File; altText?: string };
