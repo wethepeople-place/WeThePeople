@@ -222,7 +222,7 @@ jobs:
             docker stop "$api_container" > /dev/null
             docker rename "$api_container" "$previous_container"
             rollback_needed=1
-            docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" sh -c 'export WTP_CANONICAL_DB_URL="$WTP_DB_URL"; exec alembic -c alembic-canonical.ini upgrade head'
+            docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python jobs/migrate_discussion_comment_images.py
             docker run --detach               --name "$api_container"               --restart "$restart_policy"               --network "$network_mode"               --publish "$port_spec"               --volumes-from "$previous_container"               --env-file "$env_file"               "$image_tag" > /dev/null
 
             healthy=0
