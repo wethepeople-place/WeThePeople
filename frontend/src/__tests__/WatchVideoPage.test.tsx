@@ -110,8 +110,14 @@ describe('WatchVideoPage civic feed redesign', () => {
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
 
+    document.documentElement.scrollTop = 240;
+    document.body.scrollTop = 240;
+    const scrollSpy = HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
     const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     await screen.findByRole('button', { name: 'Play video' });
+    expect(document.documentElement.scrollTop).toBe(0);
+    expect(document.body.scrollTop).toBe(0);
+    expect(scrollSpy).not.toHaveBeenCalled();
     expect(container.querySelectorAll('iframe')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Play video' }));
     await waitFor(() => expect(container.querySelectorAll('iframe')).toHaveLength(1));
@@ -239,12 +245,12 @@ describe('WatchVideoPage civic feed redesign', () => {
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
-      if (url.includes('cursor=next-page')) return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ video_id: 'community-43', delivery: { ...makeVideo().delivery, provider_video_id: 'next-video' } })], next_cursor: null, has_more: false }) });
+      if (url.includes('cursor=next-page')) return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ video_id: 'community-43', published_at: '2026-12-01T00:00:00Z', delivery: { ...makeVideo().delivery, provider_video_id: 'next-video' } })], next_cursor: null, has_more: false }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: 'next-page', has_more: true }) });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     await screen.findByText(post.body);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/videos?limit=6'))).toBe(true);
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=0') && String(input).includes('limit=4'))).toBe(true);
@@ -254,6 +260,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('cursor=next-page'))).toBe(true));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/discussions') && String(input).includes('offset=1') && String(input).includes('limit=4'))).toBe(true));
     expect(await screen.findByText('Second page community post.')).toBeTruthy();
+    const stableIds = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'))
+      .slice(0, 2)
+      .map((node) => node.dataset.feedPostId ? `post-${node.dataset.feedPostId}` : `video-${node.dataset.videoId}`);
+    expect(stableIds).toEqual(['post-7', 'video-community-42']);
   });
 
   it('turns a pasted TikTok share URL into a thumbnail preview card', async () => {

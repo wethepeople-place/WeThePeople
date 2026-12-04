@@ -76,6 +76,11 @@ function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
   return result;
 }
 
+function resetFeedScroll() {
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
   return <aside className="flex items-center gap-2 rounded-xl bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
@@ -141,7 +146,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     else node.pause();
   }, [active, playRequested, reducedMotion]);
 
-  return <article data-video-id={item.video_id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
+  return <article data-video-id={item.video_id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <FeedTopicPicker currentTopic={item.issue} topics={topics} />
@@ -211,6 +216,8 @@ export default function WatchVideoPage() {
   const selectedIssueSlug = new URLSearchParams(location.search).get('issue') || '';
   const initialVideoId = useRef(videoId || '');
   const initialIssueSlug = useRef(selectedIssueSlug);
+  const initialVideoIds = useRef(new Set<string>());
+  const initialPostIds = useRef(new Set<number>());
   const observerRouteId = useRef('');
   const visibleRouteId = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
@@ -260,8 +267,7 @@ export default function WatchVideoPage() {
   useEffect(() => {
     const controller = new AbortController();
     const loadFeed = async () => {
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+      resetFeedScroll();
       setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
       const [feedResponse, community] = await Promise.all([
@@ -278,6 +284,8 @@ export default function WatchVideoPage() {
         items = [await exactResponse.json() as Video, ...items];
       }
       const communityItems = Array.isArray(community?.items) ? community.items : [];
+      initialVideoIds.current = new Set(items.map((item) => item.video_id));
+      initialPostIds.current = new Set(communityItems.map((item) => item.id));
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems);
       setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
@@ -407,7 +415,13 @@ export default function WatchVideoPage() {
   useEffect(() => {
     if (!loaded || !videoId || !videos.length || observerRouteId.current === videoId) { observerRouteId.current = ''; return; }
     visibleRouteId.current = videoId;
-    Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId)?.scrollIntoView?.({ block: 'start' });
+    const requested = Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId);
+    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
+    if (requested && requested === firstFeedEntry) {
+      resetFeedScroll();
+      return;
+    }
+    requested?.scrollIntoView?.({ block: 'start' });
   }, [loaded, videoId, videos]);
   useEffect(() => {
     if (!loaded || !videoId || videos.some((item) => item.video_id === videoId)) return;
@@ -428,13 +442,36 @@ export default function WatchVideoPage() {
     const routeId = `post-${postId}`;
     if (observerRouteId.current === routeId) { observerRouteId.current = ''; return; }
     visibleRouteId.current = routeId;
-    document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`)?.scrollIntoView?.({ block: 'start' });
+    const requested = document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`);
+    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
+    if (requested && requested === firstFeedEntry) {
+      resetFeedScroll();
+      return;
+    }
+    requested?.scrollIntoView?.({ block: 'start' });
   }, [loaded, location.search, posts]);
 
-  const mixedItems = useMemo(() => [
-    ...posts.map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
-    ...videos.map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
-  ].sort((a, b) => b.time - a.time), [posts, videos]);
+  const mixedItems = useMemo(() => {
+    const initialItems = [
+      ...posts
+        .filter((item) => initialPostIds.current.has(item.id))
+        .map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
+      ...videos
+        .filter((item) => initialVideoIds.current.has(item.video_id))
+        .map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
+    ].sort((a, b) => b.time - a.time);
+    const appendedItems = [
+      ...posts
+        .filter((item) => !initialPostIds.current.has(item.id))
+        .map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
+      ...videos
+        .filter((item) => !initialVideoIds.current.has(item.video_id))
+        .map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
+    ];
+    // Keep continuation records below the reader. Re-sorting them into the
+    // existing feed changes the height above the viewport and causes jumping.
+    return [...initialItems, ...appendedItems];
+  }, [posts, videos]);
   const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
 
   if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#0D131F] p-8 text-center text-[#F1F5F9]" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></main>;
@@ -451,7 +488,7 @@ export default function WatchVideoPage() {
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
-        <section ref={continuationSentinel} className="py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
+        <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
       </div>
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}

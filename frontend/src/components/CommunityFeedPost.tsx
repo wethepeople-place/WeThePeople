@@ -72,7 +72,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
       : null;
 
   return <>
-    <article data-feed-post-id={item.id} className="overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+    <article data-feed-post-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
