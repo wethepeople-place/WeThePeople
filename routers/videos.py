@@ -11,7 +11,7 @@ import secrets
 from datetime import datetime, timezone
 from html import escape, unescape
 from pathlib import Path
-from urllib.parse import quote, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import and_, or_
@@ -35,6 +35,8 @@ CURSOR_SECRET = os.getenv("WTP_VIDEO_CURSOR_SECRET", "development-only-watch-cur
 WATCH_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "watch_housing_rent.json"
 COMMUNITY_VIDEO_ID = re.compile(r"^community-([1-9][0-9]*)$")
 PROVIDER_LABELS = {"youtube": "YouTube", "tiktok": "TikTok", "facebook": "Facebook", "instagram": "Instagram"}
+YOUTUBE_PAGE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 TIKTOK_PAGE_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"}
 TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu.com", "byteimg.com", "ibytedtos.com")
 TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
@@ -351,6 +353,46 @@ def list_saved_videos(limit: int = Query(25, ge=1, le=25), user: User = Depends(
     }
 
 
+def _youtube_video_id(raw_url: str) -> str:
+    parsed = urlparse(raw_url.strip())
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+        or host not in YOUTUBE_PAGE_HOSTS
+    ):
+        raise ValueError("Untrusted YouTube URL")
+    parts = [part for part in parsed.path.split("/") if part]
+    video_id = None
+    if host == "youtu.be":
+        video_id = parts[0] if len(parts) == 1 else None
+    elif parsed.path == "/watch":
+        video_id = parse_qs(parsed.query).get("v", [None])[0]
+    elif len(parts) == 2 and parts[0] in {"shorts", "embed"}:
+        video_id = parts[1]
+    if not video_id or not YOUTUBE_ID.fullmatch(video_id):
+        raise ValueError("Invalid YouTube URL")
+    return video_id
+
+
+def _fetch_youtube_poster(video_id: str) -> tuple[bytes, str]:
+    if not YOUTUBE_ID.fullmatch(video_id):
+        raise ValueError("Invalid YouTube video ID")
+    response = requests.get(
+        f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
+        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+        timeout=(2, 5),
+        allow_redirects=False,
+    )
+    response.raise_for_status()
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+    if media_type != "image/jpeg" or len(response.content) > 1_500_000:
+        raise ValueError("Invalid YouTube thumbnail")
+    return response.content, media_type
+
+
 def _validated_tiktok_page_url(raw_url: str) -> str:
     parsed = urlparse(raw_url)
     if (
@@ -437,6 +479,22 @@ def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
     return response.content, media_type
 
 
+@router.get("/youtube/poster", include_in_schema=False)
+def get_youtube_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
+    try:
+        content, media_type = _fetch_youtube_poster(_youtube_video_id(url))
+    except (requests.RequestException, ValueError):
+        raise HTTPException(status_code=404, detail="YouTube poster unavailable") from None
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
 @router.get("/tiktok/poster", include_in_schema=False)
 def get_tiktok_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
     try:
@@ -478,16 +536,7 @@ def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
             content, media_type = _fetch_tiktok_poster(row[1].canonical_url)
             cache_control = "public, max-age=1800, stale-while-revalidate=21600"
         else:
-            response = requests.get(
-                f"https://i.ytimg.com/vi/{row[1].provider_video_id}/hqdefault.jpg",
-                headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
-                timeout=(2, 5),
-                allow_redirects=False,
-            )
-            response.raise_for_status()
-            if len(response.content) > 1_500_000:
-                raise ValueError
-            content, media_type = response.content, "image/jpeg"
+            content, media_type = _fetch_youtube_poster(row[1].provider_video_id)
             cache_control = "public, max-age=86400, stale-while-revalidate=604800"
     except (requests.RequestException, ValueError):
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
