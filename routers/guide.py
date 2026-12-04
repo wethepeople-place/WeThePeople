@@ -14,7 +14,11 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from services.auth import get_client_ip
-from services.guide_tools import GUIDE_TOOL_SCHEMAS, execute_guide_tool
+from services.guide_tools import (
+    GUIDE_TOOL_SCHEMAS,
+    _exact_bill_id_from_query,
+    execute_guide_tool,
+)
 from services.rate_limit_store import check_rate_limit
 
 
@@ -346,7 +350,10 @@ def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
             continue
         units.extend(
             part.strip()
-            for part in re.split(r"(?<=[.!?;])\s+", line)
+            for part in re.split(
+                r"(?<=[!?;])\s+|(?<=\.)\s+(?=[A-Z])",
+                line,
+            )
             if part.strip()
         )
 
@@ -380,6 +387,13 @@ def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
     def add(path, label):
         if path:
             candidates.append({"path": path, "label": label})
+
+    explicit_bill_id = _exact_bill_id_from_query(question)
+    if explicit_bill_id:
+        add(
+            f"/politics/bill/{explicit_bill_id}",
+            _bill_link_label(explicit_bill_id),
+        )
 
     for result in reversed(tool_results):
         if not isinstance(result, dict):
