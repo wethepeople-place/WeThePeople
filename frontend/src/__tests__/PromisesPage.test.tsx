@@ -6,6 +6,7 @@ import PromisesPage from '../pages/PromisesPage';
 const api = vi.hoisted(() => ({
   fetchPromiseCandidates: vi.fn(),
   fetchCandidatePromises: vi.fn(),
+  fetchPromisePublicRecord: vi.fn(),
 }));
 
 vi.mock('../api/civic', async () => {
@@ -27,6 +28,8 @@ const chris = {
 beforeEach(() => {
   api.fetchPromiseCandidates.mockReset();
   api.fetchCandidatePromises.mockReset();
+  api.fetchPromisePublicRecord.mockReset();
+  api.fetchPromisePublicRecord.mockResolvedValue({ activity: [], votes: [] });
 });
 
 describe('PromisesPage', () => {
@@ -40,6 +43,21 @@ describe('PromisesPage', () => {
   });
 
   it('prepopulates the selected candidate and labels an undated issue-page record as a policy commitment', async () => {
+    api.fetchPromisePublicRecord.mockResolvedValue({
+      activity: [{
+        bill_id: 's971-119', role: 'sponsor', congress: 119, bill_type: 'S', bill_number: 971,
+        title: 'Chesapeake Bay Conservation Acceleration Act of 2025', policy_area: 'Environmental Protection',
+        status: 'in_committee', latest_action: 'Referred to committee', latest_action_date: '2025-03-12',
+        summary: 'Supports Chesapeake Bay conservation.', congress_url: null,
+      }],
+      votes: [{
+        vote_id: 600, congress: 119, chamber: 'Senate', roll_number: 270, vote_date: '2026-11-19',
+        question: 'On Passage of H.R. 2347', result: 'Bill Passed', position: 'Nay',
+        related_bill_congress: 119, related_bill_type: 'HR', related_bill_number: 2347,
+        bill_title: 'Bipartisan American Affordability and Jobs Act of 2026',
+        bill_summary: 'Changes Clean Water Act protections affecting the Chesapeake Bay.', ai_summary: null,
+      }],
+    });
     api.fetchCandidatePromises.mockResolvedValue({
       candidate: chris,
       items: [{
@@ -67,6 +85,9 @@ describe('PromisesPage', () => {
     expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
     expect(screen.getByText('Official policy commitment')).toBeTruthy();
     expect(screen.getByText(/Not scored yet/)).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'Related public record' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
+    expect(screen.getByText('Nay')).toBeTruthy();
     expect(screen.getByRole('link', { name: /View evidence/i }).getAttribute('href')).toBe('/promises/chris_van_hollen/42');
   });
 });

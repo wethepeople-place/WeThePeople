@@ -3,10 +3,14 @@ import { ArrowLeft, ChevronRight, ExternalLink, Search, ShieldCheck, Target, Use
 import { Link, useParams } from 'react-router-dom';
 import {
   fetchCandidatePromises,
+  fetchPromisePublicRecord,
   fetchPromiseCandidates,
   PromiseCandidate,
   PromiseItem,
+  PromisePublicRecordData,
 } from '../api/civic';
+import PromisePublicRecord from '../components/PromisePublicRecord';
+import { matchPromiseEvidence } from '../lib/promiseEvidence';
 
 const STATUS_META: Record<string, { label: string; classes: string }> = {
   pending: { label: 'Documented', classes: 'border-slate-500/35 bg-slate-500/10 text-slate-300' },
@@ -90,14 +94,19 @@ function CandidateDirectory() {
   </main>;
 }
 
-function CommitmentCard({ promise }: { promise: PromiseItem }) {
+function CommitmentCard({ promise, publicRecord, recordLoading }: { promise: PromiseItem; publicRecord: PromisePublicRecordData | null; recordLoading: boolean }) {
   const meta = STATUS_META[promise.status] || STATUS_META.pending;
   const showProgress = promise.progress > 0 || promise.status !== 'pending' || promise.milestones.length > 0;
+  const evidence = useMemo(
+    () => publicRecord ? matchPromiseEvidence(promise, publicRecord.activity, publicRecord.votes) : null,
+    [promise, publicRecord],
+  );
   return <article className="rounded-2xl border border-white/10 bg-[#0d1420] p-5 sm:p-6">
     <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-amber-300/25 bg-amber-300/[.08] px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] text-amber-200">{promise.promise_date ? 'Documented promise' : 'Official policy commitment'}</span><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[.1em] ${meta.classes}`}>{meta.label}</span>{promise.category && <span className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">{promise.category.replace(/_/g, ' ')}</span>}</div>
     <h3 className="mt-4 text-xl font-black leading-7 text-white">{promise.title}</h3>
     {promise.description && <p className="mt-3 text-sm leading-6 text-slate-300">{promise.description}</p>}
     {showProgress ? <div className="mt-5"><div className="mb-2 flex justify-between text-xs font-bold text-slate-400"><span>Documented progress</span><span>{promise.progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/[.07]"><div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(0, Math.min(100, promise.progress))}%` }} /></div></div> : <p className="mt-4 rounded-xl bg-white/[.04] px-3 py-2 text-xs leading-5 text-slate-400">Not scored yet. A measurable outcome and sourced evidence are required before this receives a kept or broken judgment.</p>}
+    <PromisePublicRecord evidence={evidence} loading={recordLoading} compact />
     <div className="mt-5 flex flex-wrap gap-3"><Link to={`/promises/${encodeURIComponent(promise.person_id)}/${promise.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0a84ff] px-4 text-sm font-black text-white no-underline">View evidence <ChevronRight className="h-4 w-4" /></Link>{promise.source_url && <a href={promise.source_url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-slate-200 no-underline hover:border-white/25">Original source <ExternalLink className="h-4 w-4" /></a>}</div>
   </article>;
 }
@@ -105,6 +114,8 @@ function CommitmentCard({ promise }: { promise: PromiseItem }) {
 function CandidatePromises({ personId }: { personId: string }) {
   const [candidate, setCandidate] = useState<PromiseCandidate | null>(null);
   const [promises, setPromises] = useState<PromiseItem[]>([]);
+  const [publicRecord, setPublicRecord] = useState<PromisePublicRecordData | null>(null);
+  const [recordLoading, setRecordLoading] = useState(true);
   const [status, setStatus] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -112,10 +123,16 @@ function CandidatePromises({ personId }: { personId: string }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setRecordLoading(true);
+    setPublicRecord(null);
     fetchCandidatePromises(personId)
       .then((response) => { if (!cancelled) { setCandidate(response.candidate); setPromises(response.items); } })
       .catch((reason) => { if (!cancelled) setError(reason instanceof Error ? reason.message : 'Candidate promises could not be loaded.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
+    fetchPromisePublicRecord(personId)
+      .then((response) => { if (!cancelled) setPublicRecord(response); })
+      .catch(() => { if (!cancelled) setPublicRecord(null); })
+      .finally(() => { if (!cancelled) setRecordLoading(false); });
     return () => { cancelled = true; };
   }, [personId]);
 
@@ -134,7 +151,7 @@ function CandidatePromises({ personId }: { personId: string }) {
 
       <div className="mt-6 flex gap-2 overflow-x-auto pb-2">{[['all', 'All'], ['pending', 'Documented'], ['in_progress', 'In progress'], ['partially_fulfilled', 'Partially kept'], ['fulfilled', 'Kept'], ['broken', 'Broken']].map(([value, label]) => <button key={value} onClick={() => setStatus(value)} className={`min-h-10 shrink-0 rounded-full px-4 text-xs font-black ${status === value ? 'bg-white text-slate-950' : 'border border-white/10 bg-white/[.03] text-slate-300'}`}>{label}</button>)}</div>
 
-      {promises.length === 0 ? <section className="mt-5 rounded-2xl border border-white/10 bg-[#0d1420] p-8 text-center"><Target className="mx-auto h-8 w-8 text-slate-500" /><h2 className="mt-4 text-xl font-black">No sourced commitment documented yet</h2><p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-400">This candidate still has a public-record page. A promise appears here only after an official source is attached; WeThePeople will not guess.</p><Link to={`/politics/people/${encodeURIComponent(candidate.person_id)}`} className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-[#0a84ff] px-5 text-sm font-black text-white no-underline">View public record</Link></section> : visiblePromises.length === 0 ? <p className="mt-5 rounded-2xl border border-white/10 bg-[#0d1420] p-6 text-center text-slate-400">No commitments match this status.</p> : <div className="mt-5 space-y-4">{visiblePromises.map((promise) => <CommitmentCard key={promise.id} promise={promise} />)}</div>}
+      {promises.length === 0 ? <section className="mt-5 rounded-2xl border border-white/10 bg-[#0d1420] p-8 text-center"><Target className="mx-auto h-8 w-8 text-slate-500" /><h2 className="mt-4 text-xl font-black">No sourced commitment documented yet</h2><p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-slate-400">This candidate still has a public-record page. A promise appears here only after an official source is attached; WeThePeople will not guess.</p><Link to={`/politics/people/${encodeURIComponent(candidate.person_id)}`} className="mt-5 inline-flex min-h-11 items-center rounded-xl bg-[#0a84ff] px-5 text-sm font-black text-white no-underline">View public record</Link></section> : visiblePromises.length === 0 ? <p className="mt-5 rounded-2xl border border-white/10 bg-[#0d1420] p-6 text-center text-slate-400">No commitments match this status.</p> : <div className="mt-5 space-y-4">{visiblePromises.map((promise) => <CommitmentCard key={promise.id} promise={promise} publicRecord={publicRecord} recordLoading={recordLoading} />)}</div>}
     </div>
   </main>;
 }
