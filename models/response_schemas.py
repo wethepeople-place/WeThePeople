@@ -573,8 +573,10 @@ class VideoItem(BaseModel):
     bills: List[VideoBillLink]
     discussion_post_id: Optional[int] = None
     like_count: int = 0
+    dislike_count: int = 0
     discussion_count: int = 0
     liked: bool = False
+    disliked: bool = False
     saved: bool = False
     viewer_is_author: bool = False
     summary_points: List[str] = Field(default_factory=list)
@@ -583,8 +585,10 @@ class VideoItem(BaseModel):
 class VideoInteractionState(BaseModel):
     video_id: str
     like_count: int
+    dislike_count: int
     discussion_count: int
     liked: bool
+    disliked: bool
     saved: bool
 
 class VideoInteractionUpdate(BaseModel):
