@@ -1,4 +1,4 @@
-import { BriefcaseBusiness, ChevronDown, ExternalLink, Filter, Search } from 'lucide-react';
+import { BriefcaseBusiness, Filter, Search } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -6,9 +6,9 @@ import {
   fetchFederalJobsDirectory,
   fetchIssueAgenda,
   type AgendaIssue,
-  type FederalJob,
   type FederalJobsDirectory,
 } from '../api/issues';
+import FederalJobCard from '../components/FederalJobCard';
 
 type SortChoice = 'newest' | 'oldest' | 'closing' | 'title';
 
@@ -21,51 +21,6 @@ function timestamp(value: string) {
   return Number.isNaN(result) ? null : result;
 }
 
-function salary(job: FederalJob) {
-  const minimum = Number(job.salary_min);
-  const maximum = Number(job.salary_max);
-  if (!Number.isFinite(minimum) && !Number.isFinite(maximum)) return 'Not listed';
-  const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
-  const range = Number.isFinite(minimum) && Number.isFinite(maximum)
-    ? `${money.format(minimum)}-${money.format(maximum)}`
-    : money.format(Number.isFinite(minimum) ? minimum : maximum);
-  return job.salary_frequency ? `${range} · ${job.salary_frequency}` : range;
-}
-
-function JobCard({ job, topicLabel }: { job: FederalJob; topicLabel: string }) {
-  const posted = timestamp(job.start_date);
-  const closes = timestamp(job.end_date);
-  return <article className="rounded-[1.35rem] border border-slate-200 bg-white p-5 shadow-[0_14px_36px_rgba(15,23,42,.07)] sm:p-6">
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{job.organization_name || job.department_name || 'Federal agency'}</p>
-        <h2 className="mt-2 text-xl font-black leading-tight text-slate-950 sm:text-2xl">{job.position_title}</h2>
-        <p className="mt-2 text-sm text-slate-600">{job.location || 'Location listed on USAJOBS'}</p>
-      </div>
-      <span className="rounded-full bg-[#e8f3fc] px-3 py-1 text-xs font-black text-[#164d78]">{topicLabel}</span>
-    </div>
-
-    <div className="mt-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-      <div className="rounded-xl border border-sky-200 bg-sky-50 p-3"><p className="text-[11px] font-black uppercase tracking-[.12em] text-slate-500">Pay</p><p className="mt-1 text-sm font-black text-[#005a9c]">{salary(job)}</p></div>
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] font-black uppercase tracking-[.12em] text-slate-500">Posted</p><p className="mt-1 text-sm font-black text-slate-900">{posted ? date(job.start_date) : 'Not listed'}</p></div>
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] font-black uppercase tracking-[.12em] text-slate-500">Apply by</p><p className="mt-1 text-sm font-black text-slate-900">{closes ? date(job.end_date) : 'Not listed'}</p></div>
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[11px] font-black uppercase tracking-[.12em] text-slate-500">Work schedule</p><p className="mt-1 text-sm font-black text-slate-900">{job.schedule_type || 'Not listed'}</p></div>
-    </div>
-
-    <details className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-sm font-black text-[#164d78]">View job requirements and details <ChevronDown className="h-4 w-4 shrink-0" aria-hidden="true" /></summary>
-      <div className="mt-4 space-y-4 text-sm leading-6 text-slate-700">
-        {job.job_summary && <div><h3 className="font-black text-slate-950">Job summary</h3><p className="mt-1 whitespace-pre-line">{job.job_summary}</p></div>}
-        {job.qualifications && <div><h3 className="font-black text-slate-950">Qualifications</h3><p className="mt-1 whitespace-pre-line">{job.qualifications}</p></div>}
-        {job.education && <div><h3 className="font-black text-slate-950">Education requirements</h3><p className="mt-1 whitespace-pre-line">{job.education}</p></div>}
-        {!job.job_summary && !job.qualifications && !job.education && <p>Open the official listing for complete qualifications and education requirements.</p>}
-      </div>
-    </details>
-
-    <a className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#245b87] px-4 text-sm font-black text-white outline-none hover:bg-[#164d78] focus-visible:ring-4 focus-visible:ring-sky-200" href={job.url || job.apply_url} target="_blank" rel="noreferrer">View official listing <ExternalLink className="h-4 w-4" aria-hidden="true" /></a>
-  </article>;
-}
-
 export default function JobsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedTopic = searchParams.get('topic') || '';
@@ -76,6 +31,7 @@ export default function JobsPage() {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<SortChoice>('newest');
   const [visible, setVisible] = useState(20);
+  const [openJobKey, setOpenJobKey] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = 'Federal Jobs | WeThePeople';
@@ -87,6 +43,7 @@ export default function JobsPage() {
     setLoading(true);
     setError('');
     setVisible(20);
+    setOpenJobKey(null);
     fetchFederalJobsDirectory(selectedTopic || undefined)
       .then((value) => { if (active) setDirectory(value); })
       .catch(() => { if (active) { setDirectory(null); setError('USAJOBS is temporarily unavailable. Please try again shortly.'); } })
@@ -138,7 +95,17 @@ export default function JobsPage() {
       {loading && <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-8 text-center font-bold text-slate-600" role="status">Loading current USAJOBS listings.</div>}
       {error && <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm font-bold text-amber-950" role="alert">{error}</div>}
       {!loading && !error && jobs.length === 0 && <div className="mt-5 rounded-2xl border border-slate-200 bg-white p-8 text-center"><p className="font-black">No loaded jobs match these filters.</p><p className="mt-2 text-sm text-slate-600">Try another topic or clear the search.</p></div>}
-      {!loading && !error && jobs.length > 0 && <div className="mt-5 space-y-4">{jobs.slice(0, visible).map((job) => <JobCard key={`${job.control_number}-${job.url}`} job={job} topicLabel={topicLabel} />)}</div>}
+      {!loading && !error && jobs.length > 0 && <div className="mt-5 space-y-4">{jobs.slice(0, visible).map((job, index) => {
+        const jobKey = job.control_number || job.announcement_number || job.url || `job-${index}`;
+        return <FederalJobCard
+          key={jobKey}
+          job={job}
+          expanded={openJobKey === jobKey}
+          onToggle={() => setOpenJobKey((current) => current === jobKey ? null : jobKey)}
+          topicLabel={topicLabel}
+          showPosted
+        />;
+      })}</div>}
       {visible < jobs.length && <button type="button" onClick={() => setVisible((current) => current + 20)} className="mt-5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 font-black text-[#164d78] outline-none hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-sky-200">Show 20 more jobs</button>}
       {directory?.source && <p className="mt-5 text-xs leading-5 text-slate-600">Listings are provided by <a className="font-black text-[#164d78] underline" href={directory.source.url} target="_blank" rel="noreferrer">USAJOBS</a>. Always confirm qualifications, closing dates, and application instructions on the official listing.</p>}
     </div>
