@@ -40,6 +40,64 @@ import {
 } from '../api/health';
 
 type TabKey = 'lobbying' | 'contracts' | 'enforcement' | 'trials' | 'payments' | 'recalls';
+type LoadMoreKey = TabKey | 'filings';
+
+function mergeRecords<T extends { id: number }>(current: T[], incoming: T[]): T[] {
+  const seen = new Set(current.map((record) => record.id));
+  return [...current, ...incoming.filter((record) => !seen.has(record.id))];
+}
+
+function LoadMoreButton({
+  loaded,
+  total,
+  loading,
+  onClick,
+}: {
+  loaded: number;
+  total: number;
+  loading: boolean;
+  onClick: () => void;
+}) {
+  if (loaded >= total) return null;
+  const remaining = total - loaded;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      style={{
+        width: '100%',
+        marginTop: '14px',
+        padding: '12px 16px',
+        borderRadius: '10px',
+        border: '1px solid rgba(235,229,213,0.12)',
+        background: 'rgba(235,229,213,0.04)',
+        color: 'var(--color-text-1)',
+        fontFamily: 'var(--font-mono)',
+        fontSize: '12px',
+        fontWeight: 700,
+        cursor: loading ? 'wait' : 'pointer',
+        opacity: loading ? 0.65 : 1,
+      }}
+    >
+      {loading ? 'Loading…' : `Show more · ${remaining.toLocaleString()} remaining`}
+    </button>
+  );
+}
+
+function DataCoverageNote({ children }: { children: string }) {
+  return (
+    <div style={{
+      marginBottom: '14px',
+      color: 'var(--color-text-3)',
+      fontFamily: 'var(--font-mono)',
+      fontSize: '11px',
+      lineHeight: 1.55,
+    }}>
+      {children}
+    </div>
+  );
+}
 
 function recallAccent(cls: string | null): string {
   if (!cls) return 'var(--color-text-3)';
@@ -93,9 +151,12 @@ export default function HealthCompanyProfilePage() {
   const [recallsLoaded, setRecallsLoaded] = useState(false);
 
   const [payments, setPayments] = useState<PaymentItem[]>([]);
+  const [paymentTotal, setPaymentTotal] = useState(0);
   const [paymentSummary, setPaymentSummary] = useState<PaymentSummary | null>(null);
   const [filings, setFilings] = useState<HealthFiling[]>([]);
+  const [filingTotal, setFilingTotal] = useState(0);
   const [paymentsLoaded, setPaymentsLoaded] = useState(false);
+  const [loadingMore, setLoadingMore] = useState<LoadMoreKey | null>(null);
 
   useEffect(() => {
     if (!companyId) return;
@@ -156,17 +217,60 @@ export default function HealthCompanyProfilePage() {
     }
     if (activeTab === 'payments' && !paymentsLoaded) {
       Promise.all([
-        getHealthCompanyPayments(companyId, { limit: 50 }),
+        getHealthCompanyPayments(companyId, { limit: 100 }),
         getHealthCompanyPaymentSummary(companyId).catch(() => null),
-        getHealthCompanyFilings(companyId, { limit: 20 }),
+        getHealthCompanyFilings(companyId, { limit: 100 }),
       ]).then(([p, s, f]) => {
         setPayments(p.payments || []);
+        setPaymentTotal(p.total);
         if (s) setPaymentSummary(s);
         setFilings(f.filings || []);
+        setFilingTotal(f.total);
         setPaymentsLoaded(true);
       }).catch((err) => { console.warn('[HealthCompanyProfilePage] fetch failed:', err); });
     }
   }, [activeTab, companyId, lobbyingLoaded, contractsLoaded, enforcementLoaded, trialsLoaded, recallsLoaded, paymentsLoaded]);
+
+  async function loadMore(kind: LoadMoreKey) {
+    if (!companyId || loadingMore) return;
+    setLoadingMore(kind);
+    try {
+      if (kind === 'lobbying') {
+        const response = await getHealthCompanyLobbying(companyId, { limit: 100, offset: lobbying.length });
+        setLobbying((current) => mergeRecords(current, response.filings || []));
+        setLobbyTotal(response.total);
+      } else if (kind === 'contracts') {
+        const response = await getHealthCompanyContracts(companyId, { limit: 100, offset: contracts.length });
+        setContracts((current) => mergeRecords(current, response.contracts || []));
+        setContractTotal(response.total);
+      } else if (kind === 'enforcement') {
+        const response = await getHealthCompanyEnforcement(companyId, { limit: 100, offset: enforcement.length });
+        setEnforcement((current) => mergeRecords(current, response.actions || []));
+        setEnforcementTotal(response.total);
+        setTotalPenalties(response.total_penalties || 0);
+      } else if (kind === 'trials') {
+        const response = await getHealthCompanyTrials(companyId, { limit: 100, offset: trials.length });
+        setTrials((current) => mergeRecords(current, response.trials || []));
+        setTrialTotal(response.total);
+      } else if (kind === 'recalls') {
+        const response = await getHealthCompanyRecalls(companyId, { limit: 100, offset: recalls.length });
+        setRecalls((current) => mergeRecords(current, response.recalls || []));
+        setRecallTotal(response.total);
+      } else if (kind === 'payments') {
+        const response = await getHealthCompanyPayments(companyId, { limit: 100, offset: payments.length });
+        setPayments((current) => mergeRecords(current, response.payments || []));
+        setPaymentTotal(response.total);
+      } else if (kind === 'filings') {
+        const response = await getHealthCompanyFilings(companyId, { limit: 100, offset: filings.length });
+        setFilings((current) => mergeRecords(current, response.filings || []));
+        setFilingTotal(response.total);
+      }
+    } catch (err) {
+      console.warn('[HealthCompanyProfilePage] load more failed:', err);
+    } finally {
+      setLoadingMore(null);
+    }
+  }
 
   const profileDetail = detail ? {
     company_id: detail.company_id,
@@ -187,14 +291,23 @@ export default function HealthCompanyProfilePage() {
     profit_margin: stock.profit_margin,
   } : null;
 
+  const lobbyCount = lobbyingLoaded ? lobbyTotal : (detail?.lobbying_count ?? 0);
+  const contractCount = contractsLoaded ? contractTotal : (detail?.contract_count ?? 0);
+  const enforcementCount = enforcementLoaded ? enforcementTotal : (detail?.enforcement_count ?? 0);
+  const trialCount = trialsLoaded ? trialTotal : (detail?.trial_count ?? 0);
+  const recallCount = recallsLoaded ? recallTotal : (detail?.recall_count ?? 0);
+  const paymentCount = paymentsLoaded ? paymentTotal : (detail?.payment_count ?? 0);
+  const filingCount = paymentsLoaded ? filingTotal : (detail?.filing_count ?? 0);
+
   const tabs = [
     {
       key: 'lobbying',
       label: 'Lobbying',
       icon: Scale,
-      count: lobbyTotal,
+      count: lobbyCount,
       render: () => (
-        <ProfileSection title="Lobbying Filings" icon={Scale} count={lobbyTotal} accent={accent}>
+        <ProfileSection title="Lobbying Filings" icon={Scale} count={lobbyCount} accent={accent}>
+          <DataCoverageNote>Senate LDA filings since 2020 · exact parent and verified subsidiary matches</DataCoverageNote>
           {lobbySummary && (
             <ProfileSummaryGrid accent={accent} items={[
               { label: 'Total Filings', value: fmtNum(lobbySummary.total_filings) },
@@ -219,6 +332,14 @@ export default function HealthCompanyProfilePage() {
               />
             ))}
           />
+          {lobbyingLoaded && (
+            <LoadMoreButton
+              loaded={lobbying.length}
+              total={lobbyCount}
+              loading={loadingMore === 'lobbying'}
+              onClick={() => loadMore('lobbying')}
+            />
+          )}
         </ProfileSection>
       ),
     },
@@ -226,11 +347,12 @@ export default function HealthCompanyProfilePage() {
       key: 'contracts',
       label: 'Contracts',
       icon: Landmark,
-      count: contractTotal,
+      count: contractCount,
       render: () => (
-        <ProfileSection title="Government Contracts" icon={Landmark} count={contractTotal} accent={accent}>
+        <ProfileSection title="Government Contracts" icon={Landmark} count={contractCount} accent={accent}>
+          <DataCoverageNote>USAspending contract awards since 2015 · parent and verified legal entities</DataCoverageNote>
           <ProfileRecordList
-            empty="No contracts found"
+            empty="No matched USAspending contracts found"
             records={contracts.map((c) => (
               <ProfileRecordCard
                 key={c.id}
@@ -247,6 +369,14 @@ export default function HealthCompanyProfilePage() {
               />
             ))}
           />
+          {contractsLoaded && (
+            <LoadMoreButton
+              loaded={contracts.length}
+              total={contractCount}
+              loading={loadingMore === 'contracts'}
+              onClick={() => loadMore('contracts')}
+            />
+          )}
         </ProfileSection>
       ),
     },
@@ -254,9 +384,10 @@ export default function HealthCompanyProfilePage() {
       key: 'enforcement',
       label: 'Enforcement',
       icon: AlertTriangle,
-      count: enforcementTotal,
+      count: enforcementCount,
       render: () => (
-        <ProfileSection title="Enforcement Actions" icon={AlertTriangle} count={enforcementTotal} accent={accent}>
+        <ProfileSection title="Enforcement Actions" icon={AlertTriangle} count={enforcementCount} accent={accent}>
+          <DataCoverageNote>Official DOJ and FDA records plus matched Federal Register enforcement actions</DataCoverageNote>
           {enforcementLoaded && (
             <ProfileSummaryGrid accent={accent} items={[
               { label: 'Actions', value: fmtNum(enforcementTotal), accent: 'var(--color-red)' },
@@ -282,6 +413,14 @@ export default function HealthCompanyProfilePage() {
               />
             ))}
           />
+          {enforcementLoaded && (
+            <LoadMoreButton
+              loaded={enforcement.length}
+              total={enforcementCount}
+              loading={loadingMore === 'enforcement'}
+              onClick={() => loadMore('enforcement')}
+            />
+          )}
         </ProfileSection>
       ),
     },
@@ -289,9 +428,9 @@ export default function HealthCompanyProfilePage() {
       key: 'trials',
       label: 'Drug Pipeline',
       icon: Activity,
-      count: trialTotal,
+      count: trialCount,
       render: () => (
-        <ProfileSection title="Clinical Trials" icon={Activity} count={trialTotal} accent={accent}>
+        <ProfileSection title="Clinical Trials" icon={Activity} count={trialCount} accent={accent}>
           <ProfileRecordList
             empty="No clinical trials on record"
             records={trials.map((t) => (
@@ -310,6 +449,14 @@ export default function HealthCompanyProfilePage() {
               />
             ))}
           />
+          {trialsLoaded && (
+            <LoadMoreButton
+              loaded={trials.length}
+              total={trialCount}
+              loading={loadingMore === 'trials'}
+              onClick={() => loadMore('trials')}
+            />
+          )}
         </ProfileSection>
       ),
     },
@@ -317,10 +464,11 @@ export default function HealthCompanyProfilePage() {
       key: 'payments',
       label: 'Payments & Filings',
       icon: FileText,
-      count: payments.length + filings.length,
+      count: paymentCount + filingCount,
       render: () => (
         <>
-          <ProfileSection title="CMS Open Payments" icon={FileText} count={payments.length} accent={accent}>
+          <ProfileSection title="CMS Open Payments" icon={FileText} count={paymentCount} accent={accent}>
+            <DataCoverageNote>CMS General Payments · program years 2019–2025 · verified reporting companies</DataCoverageNote>
             {paymentSummary && (
               <ProfileSummaryGrid accent={accent} items={[
                 { label: 'Total Payments', value: fmtNum(paymentSummary.total_payments) },
@@ -331,7 +479,7 @@ export default function HealthCompanyProfilePage() {
             )}
             <ProfileRecordList
               empty="No payment records found"
-              records={payments.slice(0, 30).map((p) => (
+              records={payments.map((p) => (
                 <ProfileRecordCard
                   key={p.id}
                   accent={accent}
@@ -347,8 +495,16 @@ export default function HealthCompanyProfilePage() {
                 />
               ))}
             />
+            {paymentsLoaded && (
+              <LoadMoreButton
+                loaded={payments.length}
+                total={paymentCount}
+                loading={loadingMore === 'payments'}
+                onClick={() => loadMore('payments')}
+              />
+            )}
           </ProfileSection>
-          <ProfileSection title="SEC Filings" icon={FileText} count={filings.length} accent={accent}>
+          <ProfileSection title="SEC Filings" icon={FileText} count={filingCount} accent={accent}>
             <ProfileRecordList
               empty="No SEC filings found"
               records={filings.map((f) => (
@@ -364,6 +520,14 @@ export default function HealthCompanyProfilePage() {
                 />
               ))}
             />
+            {paymentsLoaded && (
+              <LoadMoreButton
+                loaded={filings.length}
+                total={filingCount}
+                loading={loadingMore === 'filings'}
+                onClick={() => loadMore('filings')}
+              />
+            )}
           </ProfileSection>
         </>
       ),
@@ -372,11 +536,12 @@ export default function HealthCompanyProfilePage() {
       key: 'recalls',
       label: 'Recalls',
       icon: Pill,
-      count: recallTotal,
+      count: recallCount,
       render: () => (
-        <ProfileSection title="FDA Recalls" icon={Pill} count={recallTotal} accent={accent}>
+        <ProfileSection title="FDA Recalls" icon={Pill} count={recallCount} accent={accent}>
+          <DataCoverageNote>FDA drug and medical-device recalls · parent and verified subsidiary names</DataCoverageNote>
           <ProfileRecordList
-            empty="No FDA recalls on record"
+            empty="No matched FDA drug or device recalls found"
             records={recalls.map((r) => (
               <ProfileRecordCard
                 key={r.id}
@@ -393,6 +558,14 @@ export default function HealthCompanyProfilePage() {
               />
             ))}
           />
+          {recallsLoaded && (
+            <LoadMoreButton
+              loaded={recalls.length}
+              total={recallCount}
+              loading={loadingMore === 'recalls'}
+              onClick={() => loadMore('recalls')}
+            />
+          )}
         </ProfileSection>
       ),
     },
