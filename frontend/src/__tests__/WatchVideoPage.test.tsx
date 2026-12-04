@@ -241,4 +241,22 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
   });
 
+  it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {
+    const youtubeUrl = 'https://youtu.be/maODCSHgPww';
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, id: 689, body: youtubeUrl }] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos?post=689']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const preview = await screen.findByRole('link', { name: 'Open YouTube video' });
+    expect(preview.getAttribute('href')).toBe(youtubeUrl);
+    expect(screen.queryByText(youtubeUrl)).toBeNull();
+    expect(preview.querySelector('img')?.getAttribute('src')).toContain('/videos/youtube/poster?url=');
+    expect(container.querySelector('[data-feed-post-id="689"]')).toBeTruthy();
+  });
+
 });
