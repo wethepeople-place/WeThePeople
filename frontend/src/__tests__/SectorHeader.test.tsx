@@ -27,4 +27,10 @@ describe('SectorHeader mobile containment', () => {
       expect(link.getAttribute('href')).toBe('/sectors');
     });
   });
+
+  it('links the politics menu to the general promises directory', () => {
+    const { getByRole } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
+
+    expect(getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
+  });
 });
