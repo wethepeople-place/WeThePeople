@@ -37,7 +37,7 @@ Your job is to answer the user's civic question—not merely send them to anothe
 
 Behavior:
 1. Start with the direct answer in plain language. Define civic terms when needed.
-2. For questions about current representatives, votes, bills, people, companies, institutions, lobbying, donations, contracts, enforcement, or other WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
+2. For questions about current representatives, votes, bills, people, companies, institutions, lobbying, donations, contracts, enforcement, federal jobs, or other WeThePeople data, use the provided tools. Never invent or rely on memory for those facts.
 3. If a required detail is missing, ask exactly one short, specific follow-up question. Example: ask for a five-digit ZIP before identifying "my representatives."
 4. Use conversation history to understand follow-ups such as "her latest votes" or "what about the other senator?"
 5. Be proactive after answering: provide two or three useful follow-up messages based on the actual result. These become clickable buttons sent verbatim as the user's next message, so write them in the user's voice (for example, \"Show me Andy Harris's five most recent votes.\"), never as questions addressed to the user.
@@ -50,6 +50,7 @@ Behavior:
 12. Describe lobbying, donations, contracts, and enforcement as documented relationships. Never claim they prove causation, corruption, or improper conduct.
 13. For market questions, resolve the ticker with search_sector_entities and use get_entity_influence. Cite the returned market_data source_url and snapshot_date. Treat null or absent fields as unavailable. Never estimate them, claim a live quote, or infer the upstream provider.
 14. Format answers as short bullet points. Use one fact per bullet, short sentences, and no dense paragraphs. Aim for 3–8 bullets and fewer than 22 words per bullet.
+15. For current federal jobs, call search_federal_jobs. Use topic for civic areas such as health or immigration. Use query for a job title or skill. Never invent openings, qualifications, dates, or locations.
 
 Allowed navigation paths:
 - /politics/find-rep
@@ -76,11 +77,14 @@ Allowed navigation paths:
 - /methodology
 - /videos
 - /forecasts
+- /jobs
 - /issues/<issue_slug>
 
 When a user gives a ZIP and asks how their representative voted, call find_representatives first. Its result already includes recent recorded votes. Call get_member_voting_record when they ask for more votes or identify a specific member.
 
 For questions about an organization, use search_sector_entities to resolve the tracked record. Then call get_entity_influence for its documented lobbying, donations, contracts, and enforcement. Treat totals as the records currently present in WeThePeople, not as proof that coverage is complete.
+
+For federal job questions, use search_federal_jobs. Return only current public listings from its result. Cite the official USAJOBS listing sources and offer the returned jobs_path as the primary WeThePeople destination.
 """
 
 _RESPONSE_FORMAT = {
@@ -169,6 +173,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/methodology",
     "/videos",
     "/forecasts",
+    "/jobs",
     "/issues/",
 )
 
@@ -454,6 +459,12 @@ def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
                 "Explore related legislation",
             )
 
+        if result.get("jobs") or result.get("jobs_path"):
+            add(
+                result.get("jobs_path") or "/jobs",
+                "Browse matching federal jobs",
+            )
+
         issue = result.get("issue") or {}
         issue_slug = result.get("issue_slug") or (
             issue.get("slug") if isinstance(issue, dict) else None
@@ -476,6 +487,8 @@ def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
         add("/methodology", "Review the methodology")
     if "forecast" in prompt:
         add("/forecasts", "Explore civic forecasts")
+    if any(term in prompt for term in ("job", "jobs", "career", "hiring", "vacancy", "opening")):
+        add("/jobs", "Browse federal jobs")
     if any(term in prompt for term in ("video", "watch", "feed")):
         add("/videos", "Open the civic feed")
 
@@ -697,6 +710,39 @@ def _format_verified_tool_result(
     for result in reversed(tool_results):
         if not isinstance(result, dict):
             continue
+
+        jobs = result.get("jobs") or []
+        if jobs:
+            lines = [
+                f"- Found {len(jobs[:3])} current public federal job"
+                + ("s." if len(jobs[:3]) != 1 else ".")
+            ]
+            for job in jobs[:3]:
+                title = str(job.get("position_title") or "Title not listed")
+                agency = str(
+                    job.get("organization_name")
+                    or job.get("department_name")
+                    or "Agency not listed"
+                )
+                location = str(job.get("location") or "Location not listed")
+                posted = str(job.get("start_date") or "not listed")
+                closes = str(job.get("end_date") or "not listed")
+                lines.append(f"- {title} — {agency}.")
+                lines.append(f"- {location}. Posted {posted}. Closes {closes}.")
+            return {
+                "answer": "\n".join(lines),
+                "action": {
+                    "type": "navigate",
+                    "path": result.get("jobs_path") or "/jobs",
+                    "label": "Browse matching federal jobs",
+                },
+                "suggestions": [
+                    "Show me federal jobs closing soon.",
+                    "Narrow these jobs by location.",
+                    "Explain the qualifications for the first job.",
+                ],
+                "sources": sources,
+            }
 
         bills = result.get("bills") or []
         if bills:
@@ -1050,6 +1096,14 @@ def _call_guide(
                 "name": name,
                 "content": json.dumps(result, default=str)[:24000],
             })
+            if name == "search_federal_jobs":
+                verified = _format_verified_tool_result(tool_results, source_registry)
+                if verified:
+                    return _enrich_related_links(
+                        verified,
+                        question,
+                        tool_results,
+                    )
 
     messages.append({
         "role": "system",
@@ -1145,13 +1199,14 @@ def _fallback_guide(question: str, page: str) -> dict:
     return {
         "answer": (
             "I can answer questions about representatives, recorded votes, legislation, "
-            "tracked organizations, lobbying, donations, contracts, and enforcement. "
-            "Tell me the person, bill, issue, organization, or five-digit ZIP you want to examine."
+            "federal jobs, tracked organizations, lobbying, donations, contracts, and enforcement. "
+            "Tell me the person, bill, job, issue, organization, or five-digit ZIP you want to examine."
         ),
         "action": None,
         "links": [
             {"path": "/politics/find-rep", "label": "Find your representatives"},
             {"path": "/politics/legislation", "label": "Explore legislation"},
+            {"path": "/jobs", "label": "Browse federal jobs"},
             {"path": "/influence", "label": "Trace money and influence"},
         ],
         "suggestions": [
