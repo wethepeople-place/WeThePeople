@@ -278,11 +278,15 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                 "medication",
                 "pharmaceutical",
                 "pharmacy",
+                "medicare",
             )
             affordability_terms = (
                 "price",
                 "cost",
                 "afford",
+                "lower",
+                "reduce",
+                "cap",
                 "negotia",
                 "out-of-pocket",
                 "rebate",
