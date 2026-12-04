@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import re
 from typing import Any
+from urllib.parse import urlencode
 
 from fastapi import HTTPException
 from sqlalchemy import and_, desc, func, or_
@@ -20,6 +21,7 @@ from services.guide_influence_tools import (
     get_entity_influence,
     search_sector_entities,
 )
+from services.issue_jobs import search_issue_jobs
 
 
 def _exact_bill_id_from_query(query: str) -> str | None:
@@ -466,6 +468,156 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
         db.close()
 
 
+
+_JOB_TOPIC_ALIASES = {
+    "agriculture": "agriculture",
+    "climate": "climate-environment",
+    "defense": "defense",
+    "economy": "economy",
+    "education": "education-student-debt",
+    "energy": "energy",
+    "environment": "climate-environment",
+    "finance": "finance",
+    "health": "health-care-reform",
+    "healthcare": "health-care-reform",
+    "housing": "housing-rent",
+    "immigration": "immigration",
+    "jobs": "jobs-unemployment",
+    "technology": "technology",
+    "transportation": "transportation",
+}
+
+
+def _job_topic_slug(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "-", str(value or "").casefold()).strip("-")
+    return _JOB_TOPIC_ALIASES.get(normalized, normalized)
+
+
+def _job_text(job: dict[str, Any]) -> str:
+    fields = (
+        "position_title", "organization_name", "department_name", "location",
+        "job_summary", "major_duties", "qualifications", "education",
+    )
+    return " ".join(str(job.get(field) or "") for field in fields).casefold()
+
+
+def search_federal_jobs(
+    query: str,
+    topic: str,
+    location: str,
+    sort: str,
+    limit: int,
+) -> dict[str, Any]:
+    """Search the same current public USAJOBS listings used by the Jobs page."""
+    from connectors.usajobs import search_jobs
+
+    query = str(query or "").strip()[:100]
+    topic = str(topic or "").strip()[:80]
+    location = str(location or "").strip()[:80]
+    sort = str(sort or "newest").strip().casefold()
+    if sort not in {"newest", "closing"}:
+        raise ValueError("sort must be newest or closing")
+    limit = max(1, min(int(limit), 8))
+
+    topic_slug = _job_topic_slug(topic)
+    if not topic_slug and query:
+        issue_slug = "guide-job-search"
+        issue_title = query
+    else:
+        issue_slug = topic_slug or "jobs-unemployment"
+        issue_title = topic.replace("-", " ").strip().title() or "Jobs & unemployment"
+
+    def located_search(**kwargs):
+        if location:
+            kwargs["location"] = location
+        return search_jobs(**kwargs)
+
+    candidate_limit = min(60, max(18, limit * 6))
+    result = search_issue_jobs(
+        issue_slug,
+        issue_title,
+        limit=candidate_limit,
+        searcher=located_search,
+    )
+    if result.get("error"):
+        return {
+            "error": result["error"],
+            "query": query,
+            "topic": topic_slug,
+            "location": location,
+            "jobs": [],
+            "jobs_path": "/jobs",
+            "sources": [{"label": "USAJOBS", "url": "https://www.usajobs.gov/"}],
+        }
+
+    jobs = [dict(job) for job in result.get("jobs", ()) if isinstance(job, dict)]
+    if query and topic_slug:
+        tokens = {
+            token for token in re.findall(r"[a-z0-9]+", query.casefold())
+            if len(token) > 2 and token not in {"jobs", "job", "federal", "current", "show", "find"}
+        }
+        if tokens:
+            jobs = [job for job in jobs if any(token in _job_text(job) for token in tokens)]
+
+    def date_key(job: dict[str, Any], field: str, missing: str) -> str:
+        return str(job.get(field) or missing)
+
+    if sort == "closing":
+        jobs.sort(key=lambda job: date_key(job, "end_date", "9999-12-31"))
+    else:
+        jobs.sort(
+            key=lambda job: date_key(job, "start_date", "0000-00-00"),
+            reverse=True,
+        )
+    jobs = jobs[:limit]
+
+    projected = []
+    sources = []
+    for job in jobs:
+        source_url = str(job.get("url") or job.get("apply_url") or "").strip()
+        projected.append({
+            key: job.get(key)
+            for key in (
+                "control_number", "announcement_number", "position_title",
+                "organization_name", "department_name", "location", "locations",
+                "salary_min", "salary_max", "salary_frequency", "start_date",
+                "end_date", "job_summary", "major_duties", "qualifications",
+                "education", "who_may_apply", "url", "apply_url",
+            )
+        })
+        projected[-1]["source_url"] = source_url
+        projected[-1]["source_name"] = (
+            f"USAJOBS — {job.get('position_title') or 'Federal job'}"
+        )
+        if source_url:
+            sources.append({
+                "label": projected[-1]["source_name"][:100],
+                "url": source_url,
+            })
+
+    params = {}
+    if topic_slug and topic_slug != "jobs-unemployment":
+        params["topic"] = topic_slug
+    jobs_path = "/jobs"
+    if params:
+        jobs_path += "?" + urlencode(params)
+
+    return {
+        "query": query,
+        "topic": topic_slug,
+        "location": location,
+        "sort": sort,
+        "total": result.get("total", len(projected)),
+        "jobs": projected,
+        "jobs_path": jobs_path,
+        "selection": result.get("selection"),
+        "sources": sources[:8] or [{
+            "label": "USAJOBS",
+            "url": "https://www.usajobs.gov/",
+        }],
+    }
+
+
 GUIDE_TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -547,6 +699,31 @@ GUIDE_TOOL_SCHEMAS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "search_federal_jobs",
+            "description": (
+                "Search current public federal openings from the same USAJOBS data used "
+                "by WeThePeople's Jobs page. Use it for job titles, agencies, locations, "
+                "qualifications, posted dates, or closing dates. Use an empty string for "
+                "any filter the user did not provide."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "maxLength": 100},
+                    "topic": {"type": "string", "maxLength": 80},
+                    "location": {"type": "string", "maxLength": 80},
+                    "sort": {"type": "string", "enum": ["newest", "closing"]},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": ["query", "topic", "location", "sort", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
 ]
 
 
@@ -558,6 +735,7 @@ _TOOL_HANDLERS = {
     "search_people": search_people,
     "get_member_voting_record": get_member_voting_record,
     "search_legislation": search_legislation,
+    "search_federal_jobs": search_federal_jobs,
     "search_sector_entities": search_sector_entities,
     "get_entity_influence": get_entity_influence,
 }
