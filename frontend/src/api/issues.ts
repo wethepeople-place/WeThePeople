@@ -115,5 +115,3 @@ export async function fetchIssueDetail(slug: string) {
 }
 
 
-
-
