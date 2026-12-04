@@ -569,6 +569,37 @@ def _format_verified_tool_result(
         if not isinstance(result, dict):
             continue
 
+        bills = result.get("bills") or []
+        if bills:
+            lines = ["Here are the most recent matching bills in WeThePeople:"]
+            for bill in bills[:5]:
+                bill_id = str(bill.get("bill_id") or "Bill number unavailable")
+                title = str(bill.get("title") or "Untitled bill")
+                date = str(bill.get("latest_action_date") or "Date not listed")
+                status = str(bill.get("status") or "").strip()
+                lines.append(f"- {bill_id} — {title}")
+                detail = f"  Latest action: {date}"
+                if status:
+                    detail += f" ({status})"
+                lines.append(detail)
+                summary = str(bill.get("summary") or "").strip()
+                if summary:
+                    lines.append(f"  {summary[:420]}")
+            return {
+                "answer": "\n".join(lines),
+                "action": {
+                    "type": "navigate",
+                    "path": result.get("legislation_path") or "/politics/legislation",
+                    "label": "Explore related legislation",
+                },
+                "suggestions": [
+                    "Explain the first bill in plain language.",
+                    "Compare the first three bills.",
+                    "Show me which members sponsored these bills.",
+                ],
+                "sources": sources,
+            }
+
         votes = result.get("votes") or []
         name = str(result.get("name") or "").strip()
         if name and votes:
@@ -604,17 +635,23 @@ def _format_verified_tool_result(
             ]
             for representative in representatives[:6]:
                 representative_name = str(representative.get("name") or "Representative")
+                party = str(representative.get("party") or "party not listed")
+                chamber = str(representative.get("chamber") or "chamber not listed").title()
                 recent_votes = representative.get("latest_votes") or []
-                lines.append(f"{representative_name}:")
+                lines.append(f"{representative_name} ({party}, {chamber}):")
                 if not recent_votes:
                     lines.append("- No recent recorded votes were returned.")
                     continue
                 for vote in recent_votes[:3]:
-                    lines.append(
+                    outcome = str(vote.get("result") or "").strip()
+                    line = (
                         f"- {vote.get('date') or 'Date not listed'} — "
                         f"{vote.get('position') or 'Position not listed'}: "
                         f"{vote.get('bill_title') or vote.get('question') or 'Recorded roll call'}"
                     )
+                    if outcome:
+                        line += f" ({outcome})"
+                    lines.append(line)
             return {
                 "answer": "\n".join(lines),
                 "action": None,
@@ -769,6 +806,16 @@ def _call_guide(
         )
         tool_results.append(result)
         _register_sources(result, source_registry)
+
+        if any(term in question.casefold() for term in ("vote", "voted", "voting")):
+            verified = _format_verified_tool_result(tool_results, source_registry)
+            if verified:
+                return _enrich_related_links(
+                    verified,
+                    question,
+                    tool_results,
+                )
+
         messages.append({
             "role": "system",
             "content": (
@@ -793,6 +840,35 @@ def _call_guide(
             source_registry,
             tool_results,
         )
+
+    prompt = question.casefold()
+    asks_about_legislation = any(
+        term in prompt for term in ("bill", "bills", "legislation", "law", "laws")
+    )
+    asks_about_drug_prices = (
+        any(term in prompt for term in ("prescription", "drug", "medication", "pharmaceutical"))
+        and any(
+            term in prompt
+            for term in (
+                "price", "cost", "afford", "negotia", "out-of-pocket",
+                "rebate", "discount", "spending", "expense",
+            )
+        )
+    )
+    if asks_about_legislation and asks_about_drug_prices:
+        result = execute_guide_tool(
+            "search_legislation",
+            {"query": question[:160], "limit": 8},
+        )
+        tool_results.append(result)
+        _register_sources(result, source_registry)
+        verified = _format_verified_tool_result(tool_results, source_registry)
+        if verified:
+            return _enrich_related_links(
+                verified,
+                question,
+                tool_results,
+            )
 
     # Permit two read-only tool rounds, then force a final answer from the
     # gathered evidence. This bounds latency, cost, and accidental loops.
