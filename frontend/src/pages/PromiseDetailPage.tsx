@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Target, CheckCircle2, XCircle, Clock, ThumbsUp, ThumbsDown, ExternalLink } from 'lucide-react';
 import { fetchPromise, fetchPromisePublicRecord, castVote, PromiseItem, PromisePublicRecordData } from '../api/civic';
 import PromisePublicRecord from '../components/PromisePublicRecord';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { matchPromiseEvidence } from '../lib/promiseEvidence';
 
 // ── Status token map ──
@@ -73,7 +74,7 @@ const backLink: React.CSSProperties = {
 
 // ── Page ──
 
-export default function PromiseDetailPage() {
+function PromiseDetailContent() {
   const { promiseId } = useParams<{ promiseId: string }>();
   const [promise, setPromise] = useState<PromiseItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -515,4 +516,11 @@ export default function PromiseDetailPage() {
       </div>
     </main>
   );
+}
+
+export default function PromiseDetailPage() {
+  return <>
+    <PoliticsSectorHeader />
+    <PromiseDetailContent />
+  </>;
 }
