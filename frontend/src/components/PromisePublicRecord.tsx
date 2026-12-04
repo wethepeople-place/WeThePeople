@@ -31,7 +31,7 @@ export default function PromisePublicRecord({ evidence, loading = false, compact
     <div className="border-b border-white/10 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2"><Scale className="h-4 w-4 text-sky-300" /><h4 className="m-0 text-sm font-black text-white">Related public record</h4></div>
-        <span className="text-xs font-bold text-slate-400">{evidence.bills.length} {evidence.bills.length === 1 ? 'bill' : 'bills'} � {evidence.votes.length} recorded {evidence.votes.length === 1 ? 'vote' : 'votes'}</span>
+        <span className="text-xs font-bold text-slate-400">{evidence.bills.length} {evidence.bills.length === 1 ? 'bill' : 'bills'} / {evidence.votes.length} recorded {evidence.votes.length === 1 ? 'vote' : 'votes'}</span>
       </div>
       {!compact && <p className="mb-0 mt-2 text-xs leading-5 text-slate-400">These records document action connected to the commitment. Sponsorship or a vote does not by itself determine whether the promise was kept.</p>}
     </div>
