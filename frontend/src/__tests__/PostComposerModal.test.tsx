@@ -9,8 +9,15 @@ vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: t
 vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({ items: [{ slug: 'immigration', title: 'Immigration' }] }) }));
 vi.mock('../api/civic', () => ({ createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 
+it('shows the video link field as soon as the composer opens', () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+
+  expect(screen.getByRole('textbox', { name: /Video link/ })).toBeTruthy();
+});
+
 it('keeps Publish disabled until the required civic issue is explicitly confirmed', async () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'A sourced community update.' } });
   await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
   fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
