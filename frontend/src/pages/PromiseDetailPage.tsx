@@ -1,7 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Target, CheckCircle2, XCircle, Clock, ThumbsUp, ThumbsDown, ExternalLink } from 'lucide-react';
-import { fetchPromise, castVote, PromiseItem } from '../api/civic';
+import { fetchPromise, fetchPromisePublicRecord, castVote, PromiseItem, PromisePublicRecordData } from '../api/civic';
+import PromisePublicRecord from '../components/PromisePublicRecord';
+import { matchPromiseEvidence } from '../lib/promiseEvidence';
 
 // ── Status token map ──
 
@@ -77,6 +79,8 @@ export default function PromiseDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [voting, setVoting] = useState(false);
+  const [publicRecord, setPublicRecord] = useState<PromisePublicRecordData | null>(null);
+  const [recordLoading, setRecordLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,6 +91,23 @@ export default function PromiseDetailPage() {
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [promiseId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!promise?.person_id) return;
+    setRecordLoading(true);
+    setPublicRecord(null);
+    fetchPromisePublicRecord(promise.person_id)
+      .then((response) => { if (!cancelled) setPublicRecord(response); })
+      .catch(() => { if (!cancelled) setPublicRecord(null); })
+      .finally(() => { if (!cancelled) setRecordLoading(false); });
+    return () => { cancelled = true; };
+  }, [promise?.person_id]);
+
+  const publicEvidence = useMemo(
+    () => promise && publicRecord ? matchPromiseEvidence(promise, publicRecord.activity, publicRecord.votes) : null,
+    [promise, publicRecord],
+  );
 
   const handleVote = async (value: 1 | -1) => {
     if (!promise || voting) return;
@@ -262,6 +283,8 @@ export default function PromiseDetailPage() {
           </a>
         )}
 
+        <PromisePublicRecord evidence={publicEvidence} loading={recordLoading} />
+
         {/* Progress */}
         <div
           style={{
@@ -269,6 +292,7 @@ export default function PromiseDetailPage() {
             borderRadius: '14px',
             border: '1px solid rgba(235,229,213,0.08)',
             background: 'var(--color-surface)',
+            marginTop: '24px',
             marginBottom: '24px',
           }}
         >
