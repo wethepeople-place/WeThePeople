@@ -439,10 +439,16 @@ def test_legislation_and_influence_answers_get_topic_specific_links():
         }],
     )
 
-    assert legislation["links"][0] == {
-        "path": "/politics/legislation",
-        "label": "Explore related legislation",
-    }
+    assert legislation["links"][:2] == [
+        {
+            "path": "/politics/bill/hr123-119",
+            "label": "View H.R. 123",
+        },
+        {
+            "path": "/politics/legislation",
+            "label": "Explore related legislation",
+        },
+    ]
     assert influence["links"] == [
         {"path": "/defense/companies/boeing", "label": "View Boeing"},
         {"path": "/influence", "label": "Trace money and influence"},
