@@ -48,9 +48,23 @@ export type IssueVideo = {
   issue: { slug: string; title: string };
 };
 export type FederalJob = {
+  control_number: string; announcement_number: string;
   position_title: string; organization_name: string; department_name: string;
-  salary_min: string; salary_max: string; location: string; grade: string;
-  schedule_type: string; start_date: string; end_date: string; url: string;
+  salary_min: string; salary_max: string; salary_frequency: string;
+  location: string; locations: string[]; remote: boolean;
+  pay_plan: string; grade_low: string; grade_high: string; promotion_potential: string;
+  schedule_type: string; appointment_type: string; service_type: string;
+  start_date: string; end_date: string; closing_type: string; position_status: string;
+  who_may_apply: string; hiring_paths: string[]; openings: string;
+  job_categories: Array<{ name: string; code: string }>; job_series: string[];
+  travel_required: string; telework_eligible: boolean | null;
+  security_clearance: string; supervisory: boolean | null;
+  drug_test_required: boolean | null; relocation_reimbursed: boolean | null;
+  job_summary: string; major_duties: string; qualifications: string;
+  education: string; requirements: string; key_requirements: string[];
+  evaluations: string; required_documents: string; benefits: string; benefits_url: string;
+  how_to_apply: string; what_to_expect_next: string; other_information: string;
+  video_url: string; apply_url: string; url: string;
 };
 
 async function read<T>(path: string): Promise<T> {
@@ -87,3 +101,5 @@ export async function fetchIssueDetail(slug: string) {
     availability: { evidence: evidence.available, money: money.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
   };
 }
+
+
