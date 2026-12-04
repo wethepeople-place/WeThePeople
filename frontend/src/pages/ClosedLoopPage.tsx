@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { getApiBaseUrl } from '../api/client';
 import { fmtMoney as formatCurrency } from '../utils/format';
 
@@ -246,8 +247,10 @@ export default function ClosedLoopPage() {
   }, [stats]);
 
   return (
-    <main id="main-content" style={pageShell}>
-      <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 40px 96px' }}>
+    <div style={pageShell}>
+      <PoliticsSectorHeader />
+      <main id="main-content">
+        <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 40px 96px' }}>
         <Link
           to="/influence"
           style={{
@@ -1085,7 +1088,8 @@ export default function ClosedLoopPage() {
             </button>
           </div>
         )}
-      </div>
-    </main>
+        </div>
+      </main>
+    </div>
   );
 }
