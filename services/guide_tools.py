@@ -22,6 +22,47 @@ from services.guide_influence_tools import (
 )
 
 
+def _exact_bill_id_from_query(query: str) -> str | None:
+    """Resolve an explicit bill number plus Congress from natural language."""
+    text = str(query or "").casefold()
+    canonical = re.search(
+        r"\b(hr|s|hjres|sjres|hconres|sconres|hres|sres)(\d+)-(\d+)\b",
+        re.sub(r"[^a-z0-9-]", "", text),
+    )
+    if canonical:
+        return (
+            f"{canonical.group(1)}{canonical.group(2)}-"
+            f"{canonical.group(3)}"
+        )
+
+    type_patterns = (
+        ("hjres", r"h\s*\.?\s*j\s*\.?\s*res\s*\.?"),
+        ("sjres", r"s\s*\.?\s*j\s*\.?\s*res\s*\.?"),
+        ("hconres", r"h\s*\.?\s*con\s*\.?\s*res\s*\.?"),
+        ("sconres", r"s\s*\.?\s*con\s*\.?\s*res\s*\.?"),
+        ("hres", r"h\s*\.?\s*res\s*\.?"),
+        ("sres", r"s\s*\.?\s*res\s*\.?"),
+        ("hr", r"h\s*\.?\s*r\s*\.?"),
+        ("s", r"s\s*\.?"),
+    )
+    bill_type = None
+    bill_number = None
+    for key, pattern in type_patterns:
+        match = re.search(rf"\b(?:{pattern})\s*(\d+)\b", text)
+        if match:
+            bill_type = key
+            bill_number = match.group(1)
+            break
+
+    congress_match = re.search(
+        r"\b(\d{3})(?:st|nd|rd|th)?\s+congress\b",
+        text,
+    )
+    if not bill_type or not bill_number or not congress_match:
+        return None
+    return f"{bill_type}{bill_number}-{congress_match.group(1)}"
+
+
 def _bill_source_url(bill: Bill) -> str:
     type_paths = {
         "hr": "house-bill",
@@ -257,7 +298,10 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
     try:
         q = db.query(Bill).filter(Bill.title.isnot(None))
         asks_about_drug_prices = False
-        if term:
+        exact_bill_id = _exact_bill_id_from_query(term)
+        if exact_bill_id:
+            q = q.filter(func.lower(Bill.bill_id) == exact_bill_id)
+        elif term:
             normalized = re.sub(r"[^a-z0-9]+", " ", term.casefold()).strip()
             searchable_fields = (
                 Bill.title,
