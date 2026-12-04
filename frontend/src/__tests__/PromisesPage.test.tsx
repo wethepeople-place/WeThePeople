@@ -87,7 +87,12 @@ describe('PromisesPage', () => {
     expect(screen.getByText(/Not scored yet/)).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Related public record' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Key points for Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
+    expect(screen.getByText('Supports Chesapeake Bay conservation.')).toBeTruthy();
+    expect(screen.getByText('Promise connection: the Chesapeake Bay and conservation.')).toBeTruthy();
     expect(screen.getByText('Nay')).toBeTruthy();
+    expect(screen.getByRole('list', { name: 'Key points for On Passage of H.R. 2347' })).toBeTruthy();
+    expect(screen.getByText('Van Hollen voted Nay; the official result was Bill Passed.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /View evidence/i }).getAttribute('href')).toBe('/promises/chris_van_hollen/42');
   });
 });
