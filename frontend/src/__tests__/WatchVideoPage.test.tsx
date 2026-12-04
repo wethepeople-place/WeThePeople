@@ -13,7 +13,9 @@ const makeVideo = (overrides: Record<string, unknown> = {}) => ({
   delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'maODCSHgPww', canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'PBS NewsHour', poster_url: '/videos/community/42/poster', development_only: false },
   accessibility: null, source: { url: 'https://www.youtube.com/watch?v=maODCSHgPww', publisher: 'PBS NewsHour' },
   issue: { slug: 'housing-rent', title: 'Housing & Rent' }, bills: [{ bill_id: 'hr2041', title: 'Housing bill' }], discussion_post_id: 42,
-  like_count: 8, discussion_count: 1, liked: false, saved: false, ...overrides,
+  like_count: 8, discussion_count: 1, liked: false, saved: false,
+  summary_points: ['Federal debt is the total amount the government owes.', 'Annual deficits add to the national debt.', 'Interest costs take up part of the federal budget.', 'Debt choices affect future budgets.'],
+  summary_status: 'ready', ...overrides,
 });
 
 const post = {
@@ -130,6 +132,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Main points' })).toBeTruthy();
+    expect(screen.getByText('Federal debt is the total amount the government owes.')).toBeTruthy();
+    expect(screen.queryByText('Debt choices affect future budgets.')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 more' }));
+    expect(screen.getByText('Debt choices affect future budgets.')).toBeTruthy();
     expect(container.querySelector('[data-video-autoplay-id="community-42"]')?.className).toContain('aspect-video');
     expect(screen.getByRole('button', { name: /Like video, 8 likes/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comments, 1' })).toBeTruthy();
