@@ -151,7 +151,8 @@ export default function PromiseDetailPage() {
     <main id="main-content" style={pageShell}>
       <div style={contentWrap}>
         <Link
-          to={`/promises/${encodeURIComponent(promise.person_id)}`}\n          style={backLink}
+          to={`/promises/${encodeURIComponent(promise.person_id)}`}
+          style={backLink}
           onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-text)'; }}
           onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
         >
