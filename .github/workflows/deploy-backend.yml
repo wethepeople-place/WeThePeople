@@ -146,7 +146,9 @@ jobs:
               echo "::warning::Production checkout history diverged; deploying the clean commit fetched from origin/main"
             fi
             short_target="$(printf '%s' "$target" | cut -c1-7)"
-            release="/opt/wethepeople/releases/$short_target"
+            # Release directories are immutable. Use the full SHA so an old
+            # seven-character directory can never collide with a new release.
+            release="/opt/wethepeople/releases/$target"
             image_tag="wethepeople-api:$short_target"
             test ! -e "$release"
             mkdir "$release"
