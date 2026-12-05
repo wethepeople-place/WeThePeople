@@ -455,6 +455,83 @@ def test_legislation_and_influence_answers_get_topic_specific_links():
     ]
 
 
+def test_legislation_results_include_three_verified_actionable_bill_cards():
+    bills = []
+    for number in range(1, 5):
+        bill_id = f"hr{number}-119"
+        bills.append({
+            "bill_id": bill_id,
+            "bill_number": f"H.R. {number}",
+            "title": f"Example bill {number}",
+            "policy_area": "Agriculture and Food",
+            "status": "in_committee",
+            "latest_action": "Referred to committee.",
+            "latest_action_date": "2026-12-01",
+            "introduced_date": "2026-11-20",
+            "summary": "This bill changes a federal hemp rule and sets a compliance deadline.",
+            "subjects": ["Hemp", "Agriculture"],
+            "sponsor": {
+                "display_name": "Example Sponsor",
+                "party": "I",
+                "state": "MD",
+                "person_id": "example-sponsor",
+            },
+            "cosponsor_count": 2,
+            "source_url": (
+                f"https://www.congress.gov/bill/119th-congress/house-bill/{number}"
+            ),
+            "detail_path": f"/politics/bill/{bill_id}",
+            "contact_path": (
+                "/politics/find-rep?issue=hemp-cannabis"
+                f"&bill_id={bill_id}&bill_number=H.R.+{number}"
+                f"&bill_title=Example+bill+{number}"
+            ),
+        })
+
+    result = guide._enrich_related_links(
+        {"answer": "I found matching bills.", "action": None, "links": []},
+        "Show me current federal hemp bills.",
+        [{"bills": bills, "legislation_path": "/politics/legislation"}],
+    )
+
+    assert len(result["bill_cards"]) == 3
+    first = result["bill_cards"][0]
+    assert first["bill_id"] == "hr1-119"
+    assert first["sponsor"]["display_name"] == "Example Sponsor"
+    assert first["cosponsor_count"] == 2
+    assert first["contact_path"].startswith(
+        "/politics/find-rep?issue=hemp-cannabis"
+    )
+    assert first["source_url"].startswith("https://www.congress.gov/")
+
+
+def test_legislation_cards_reject_untrusted_sources_and_contact_paths():
+    result = guide._enrich_related_links(
+        {"answer": "I found a bill.", "action": None, "links": []},
+        "Show me a bill.",
+        [{
+            "bills": [{
+                "bill_id": "hr1-119",
+                "bill_number": "H.R. 1",
+                "title": "Unsafe card",
+                "source_url": "https://malicious.example/bill",
+                "detail_path": "/politics/bill/hr1-119",
+                "contact_path": "https://malicious.example/contact",
+            }],
+        }],
+    )
+
+    assert result.get("bill_cards") is None
+
+
+def test_hemp_legislation_uses_existing_issue_journey():
+    from services.guide_tools import _legislation_issue_slug
+
+    assert _legislation_issue_slug(
+        "Tell me about current federal hemp and cannabis bills."
+    ) == "hemp-cannabis"
+
+
 def test_long_conversation_history_is_bounded_before_model(monkeypatch):
     calls = []
 
