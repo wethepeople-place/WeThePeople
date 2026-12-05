@@ -18,6 +18,31 @@ export interface GuideSource {
   url: string;
 }
 
+export interface GuideBillSponsor {
+  display_name: string;
+  party?: string | null;
+  state?: string | null;
+  person_id?: string | null;
+}
+
+export interface GuideBillCard {
+  bill_id: string;
+  bill_number: string;
+  title: string;
+  policy_area?: string | null;
+  status?: string | null;
+  latest_action?: string | null;
+  latest_action_date?: string | null;
+  introduced_date?: string | null;
+  summary?: string | null;
+  subjects: string[];
+  sponsor?: GuideBillSponsor | null;
+  cosponsor_count: number;
+  source_url: string;
+  detail_path: string;
+  contact_path: string;
+}
+
 export interface GuideHistoryMessage {
   role: 'user' | 'assistant';
   content: string;
@@ -29,6 +54,7 @@ export interface GuideResponse {
   links: GuideLink[];
   suggestions: string[];
   sources: GuideSource[];
+  billCards: GuideBillCard[];
   cached: boolean;
 }
 
@@ -68,6 +94,7 @@ export async function askGuide(
     links: Array.isArray(payload.links) ? payload.links : [],
     suggestions: Array.isArray(payload.suggestions) ? payload.suggestions : [],
     sources: Array.isArray(payload.sources) ? payload.sources : [],
+    billCards: Array.isArray(payload.bill_cards) ? payload.bill_cards : [],
   };
 }
 
