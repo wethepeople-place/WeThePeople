@@ -1,0 +1,55 @@
+name: Inspect production backend
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    name: Inspect Hetzner production layout
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Hetzner SSH key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust production host key
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H api.wethepeople.place >> ~/.ssh/known_hosts
+
+      - name: Inspect deployment layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh root@api.wethepeople.place bash -s <<'REMOTE'
+          set -euo pipefail
+          echo "== container =="
+          docker ps --filter name='^wtp-api$' --format 'name={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}'
+          docker inspect -f 'image={{.Config.Image}} workdir={{.Config.WorkingDir}} entrypoint={{json .Config.Entrypoint}} cmd={{json .Config.Cmd}}' wtp-api
+          echo "== labels =="
+          docker inspect -f '{{range $key, $value := .Config.Labels}}{{$key}}={{$value}}{{println}}{{end}}' wtp-api | sort
+          echo "== mounts =="
+          docker inspect -f '{{range .Mounts}}{{.Type}} source={{.Source}} destination={{.Destination}} rw={{.RW}}{{println}}{{end}}' wtp-api
+          echo "== restart and network =="
+          docker inspect -f 'restart={{.HostConfig.RestartPolicy.Name}} network={{.HostConfig.NetworkMode}} ports={{json .HostConfig.PortBindings}}' wtp-api
+          echo "== candidate source trees =="
+          for directory in /opt/wethepeople /opt/wethepeople/app /home/dshon/wethepeople-backend /srv/wethepeople; do
+            if [ -d "$directory" ]; then
+              echo "directory=$directory"
+              find "$directory" -maxdepth 2 -type f \( -name 'docker-compose*.yml' -o -name 'docker-compose*.yaml' -o -name Dockerfile \) -print 2>/dev/null | sort
+              if [ -d "$directory/.git" ]; then
+                echo "git_remote=$(git -C "$directory" remote get-url origin 2>/dev/null || true)"
+                echo "git_branch=$(git -C "$directory" branch --show-current 2>/dev/null || true)"
+                echo "git_head=$(git -C "$directory" rev-parse HEAD 2>/dev/null || true)"
+                echo "git_dirty_count=$(git -C "$directory" status --porcelain 2>/dev/null | wc -l)"
+              fi
+            fi
+          done
+          echo "== disk =="
+          df -h / /opt/wethepeople 2>/dev/null || df -h /
+          REMOTE
