@@ -286,3 +286,54 @@ def test_recent_actions_include_cached_ai_bill_summary(client, db_session):
         db_session.delete(bill)
         db_session.commit()
 
+
+def test_recent_legislative_activity_combines_bill_actions_and_votes(client, db_session):
+    """The public activity feed is chronological congressional events, not sponsorship rows."""
+    from datetime import date, datetime, timezone
+    from models.database import Bill, BillAction, Vote
+
+    bill = Bill(
+        bill_id="hr99993-119", congress=119, bill_type="hr", bill_number=99993,
+        title="Unified Activity Test Act", status_bucket="passed_house",
+        summary_text="This bill establishes the test program.", needs_enrichment=0,
+    )
+    db_session.add(bill)
+    db_session.flush()
+    action = BillAction(
+        bill_id=bill.bill_id,
+        action_date=datetime(2026, 12, 4, tzinfo=timezone.utc),
+        action_text="Referred to the Committee on Oversight and Accountability.",
+        action_code="H11100", chamber="House",
+        committee="Committee on Oversight and Accountability",
+        dedupe_hash="activity-feed-test-action",
+    )
+    vote = Vote(
+        congress=119, chamber="house", vote_session=2, roll_number=9998,
+        vote_date=date(2026, 12, 5),
+        question="On Passage of the Unified Activity Test Act", result="Passed",
+        related_bill_congress=119, related_bill_type="HR", related_bill_number=99993,
+        yea_count=220, nay_count=210, present_count=0, not_voting_count=5,
+        source_url="https://clerk.house.gov/Votes/20269998",
+    )
+    db_session.add_all([action, vote])
+    db_session.commit()
+
+    try:
+        response = client.get("/politics/activity/recent?limit=200")
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["auto_refresh_seconds"] == 300
+        assert {source["job"] for source in payload["sources"]} == {
+            "sync_congress_legislation", "sync_votes", "sync_senate_votes",
+        }
+        relevant = [event for event in payload["events"] if event.get("bill_number") == 99993]
+        assert [event["event_type"] for event in relevant[:2]] == ["vote", "bill_action"]
+        assert relevant[0]["result"] == "Passed"
+        assert relevant[0]["yea_count"] == 220
+        assert relevant[1]["summary"] == "Referred to the Committee on Oversight and Accountability."
+        assert relevant[1]["bill_summary"] == "This bill establishes the test program."
+    finally:
+        db_session.delete(vote)
+        db_session.delete(action)
+        db_session.delete(bill)
+        db_session.commit()
