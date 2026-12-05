@@ -26,6 +26,8 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
+import { Search } from 'lucide-react';
+import { openGlobalSearch } from './searchBus';
 
 type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
 
@@ -163,11 +165,23 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           </span>
         </a>
 
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button
+            type="button"
+            onClick={openGlobalSearch}
+            aria-label="Search WeThePeople"
+            title="Search (Ctrl+K)"
+            className="flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white sm:px-3"
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden text-xs font-semibold sm:inline">Search</span>
+            <kbd className="hidden rounded border border-white/10 bg-black/20 px-1.5 py-0.5 text-[9px] text-white/35 lg:inline">Ctrl K</kbd>
+          </button>
+
         {/* Authentication controls stay in the same position on every page. */}
         <div
           className="hidden md:flex"
           style={{
-            marginLeft: 'auto',
             alignItems: 'center',
             gap: 16,
           }}
@@ -212,6 +226,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
               </a>
             </div>
           )}
+        </div>
         </div>
       </nav>
     </>

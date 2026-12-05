@@ -64,23 +64,8 @@ export default function CivicGuide() {
     };
   }, []);
 
-  // Listen for external open events (e.g. GlobalSearch click)
+  // Listen for external open events.
   useEffect(() => subscribeToChatOpen(() => setOpen(true)), []);
-
-  // Ctrl+K shortcut
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
-        e.preventDefault();
-        setOpen((prev) => {
-          if (prev) setFullScreen(false);
-          return !prev;
-        });
-      }
-    }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
 
   // Escape restores the compact panel first, then closes it on a second press.
   useEffect(() => {
@@ -261,9 +246,6 @@ export default function CivicGuide() {
               <div className="flex items-center gap-3">
                 <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#5a616c] to-[#30343a] text-sm font-black text-slate-100 shadow-lg shadow-black/20">W</span>
                 <div><span className="block text-sm font-semibold text-white">Civic Guide</span><span className="block text-[11px] text-slate-500">Here to help you take action</span></div>
-                <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 rounded bg-white/[0.07] border border-white/10 text-[10px] font-mono text-white/30 ml-1">
-                  {navigator.platform?.includes("Mac") ? "\u2318K" : "Ctrl+K"}
-                </kbd>
               </div>
               <div className="flex items-center gap-1">
                 <button

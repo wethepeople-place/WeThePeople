@@ -1,5 +1,5 @@
 """
-Global search endpoint — searches across politicians, companies (all sectors).
+Global search endpoints for every public entity indexed by the site.
 """
 
 import logging
@@ -29,6 +29,19 @@ import threading
 import time as _time
 
 router = APIRouter(prefix="/search", tags=["search"])
+
+_FAST_SEARCH_TYPES = {
+    "politician",
+    "state_legislator",
+    "company",
+    "bill",
+    "story",
+    "issue",
+    "promise",
+    "video",
+    "discussion",
+    "solution",
+}
 
 # Global search runs 23 ILIKE queries (politicians + 11 sector tables × 2
 # columns). Cache by query for 60 seconds to absorb autocomplete spam and
@@ -412,7 +425,7 @@ def global_search(
 def fast_search(
     q: str = Query(..., min_length=2, max_length=200),
     types: str = Query(
-        "politician,company,bill,story,state_legislator",
+        ",".join(sorted(_FAST_SEARCH_TYPES)),
         description="Comma-separated entity_type filter",
     ),
     limit: int = Query(20, ge=1, le=100),
@@ -445,9 +458,13 @@ def fast_search(
         return {"query": _html.escape(q), "results": []}
     match_expr = " ".join(t + "*" for t in tokens)
 
-    type_set = {
+    requested_types = {
         s.strip().lower() for s in types.split(",") if s.strip()
-    } or {"politician", "company", "bill", "story", "state_legislator"}
+    }
+    type_set = requested_types & _FAST_SEARCH_TYPES or _FAST_SEARCH_TYPES
+    ordered_types = sorted(type_set)
+    type_params = {f"type_{index}": value for index, value in enumerate(ordered_types)}
+    type_placeholders = ", ".join(f":type_{index}" for index in range(len(ordered_types)))
 
     # FTS5 returns a synthetic `rank` column when ORDER BY rank is
     # used. Lower rank = better match.
@@ -456,9 +473,10 @@ def fast_search(
             text(
                 "SELECT entity_type, entity_id, title, body, sector, url, rank "
                 "FROM entity_search WHERE entity_search MATCH :q "
+                f"AND entity_type IN ({type_placeholders}) "
                 "ORDER BY rank LIMIT :limit"
             ),
-            {"q": match_expr, "limit": limit * 4},  # over-fetch then filter
+            {"q": match_expr, "limit": limit, **type_params},
         ).fetchall()
     except Exception as exc:
         # FTS table may not exist yet (migration not applied) —
@@ -472,8 +490,6 @@ def fast_search(
 
     out = []
     for r in rows:
-        if r[0] not in type_set:
-            continue
         out.append({
             "entity_type": r[0],
             "entity_id": r[1],

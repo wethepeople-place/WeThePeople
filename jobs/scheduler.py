@@ -638,7 +638,7 @@ JOB_REGISTRY: List[JobDef] = [
         script="jobs/rebuild_search_index.py",
         interval_hours=1,
         timeout_sec=120,
-        description="Rebuild FTS5 entity_search from politicians/companies/bills/stories",
+        description="Rebuild the site-wide FTS5 search index from all public content",
     ),
 
     # ── Daily story-outcome refresh (Phase 3) ──────────────────────

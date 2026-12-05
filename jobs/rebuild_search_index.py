@@ -10,6 +10,11 @@ Sources:
     bills                Bill
     stories              Story
     companies            Tracked* across all sectors
+    issues               Issue
+    promises             Promise
+    videos               Video
+    discussions          DiscussionPost
+    solutions            Proposal
 
 Usage:
     python jobs/rebuild_search_index.py
@@ -35,6 +40,9 @@ from sqlalchemy import text
 
 from models.database import SessionLocal, TrackedMember, Bill
 from models.stories_models import Story
+from models.civic_models import Promise, Proposal
+from models.issue_models import Issue, Video
+from models.social_models import DiscussionPost
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("rebuild_search_index")
@@ -99,6 +107,88 @@ def _story_rows(db):
             body[:1000],
             s.sector,
             f"https://journal.wethepeople.place/story/{s.slug}",
+        )
+
+
+def _issue_rows(db):
+    for issue in db.query(Issue).all():
+        yield (
+            "issue",
+            issue.slug or "",
+            issue.title or issue.slug or "",
+            (issue.summary or "")[:1500],
+            "civic",
+            f"/issues/{issue.slug}",
+        )
+
+
+def _promise_rows(db):
+    for promise in db.query(Promise).filter(Promise.status != "retired").all():
+        body = " ".join(filter(None, [
+            promise.person_name,
+            promise.description,
+            promise.category,
+            promise.status,
+        ]))
+        yield (
+            "promise",
+            str(promise.id),
+            promise.title or "Campaign promise",
+            body[:1500],
+            promise.category or "politics",
+            f"/promises/{promise.person_id}/{promise.id}",
+        )
+
+
+def _video_rows(db):
+    for video in db.query(Video).all():
+        caption = (video.caption or "").strip()
+        title = caption[:140] if caption else f"Video from {video.creator_label}"
+        body = " ".join(filter(None, [video.creator_label, caption, video.transcript]))
+        yield (
+            "video",
+            video.video_id or "",
+            title,
+            body[:2000],
+            "civic",
+            f"/videos/{video.video_id}",
+        )
+
+
+def _discussion_rows(db):
+    for post in db.query(DiscussionPost).filter(DiscussionPost.moderation_status == "published").all():
+        body = (post.body or "").strip()
+        title = body[:120] if body else f"Discussion by {post.author_label}"
+        yield (
+            "discussion",
+            str(post.id),
+            title,
+            f"{post.author_label} {body}"[:2000],
+            "community",
+            f"/discuss/{post.id}",
+        )
+
+
+def _solution_rows(db):
+    for proposal in db.query(Proposal).filter(Proposal.status.in_(["published", "closed"])).all():
+        body = " ".join(filter(None, [
+            proposal.summary,
+            proposal.body,
+            proposal.category,
+            proposal.sector,
+        ]))
+        url = (
+            f"/issues/{proposal.issue_slug}/solutions/{proposal.id}"
+            if proposal.issue_slug
+            else "/civic/proposals"
+        )
+        yield (
+            "solution",
+            str(proposal.id),
+            proposal.title or "Citizen solution",
+            body[:2000],
+            proposal.sector or proposal.category or "civic",
+            url,
         )
 
 
@@ -184,6 +274,11 @@ def rebuild(counts_only: bool = False) -> int:
         _ingest("bills",              _bill_rows(db))
         _ingest("stories",            _story_rows(db))
         _ingest("companies",          _company_rows(db))
+        _ingest("issues",             _issue_rows(db))
+        _ingest("promises",           _promise_rows(db))
+        _ingest("videos",             _video_rows(db))
+        _ingest("discussions",        _discussion_rows(db))
+        _ingest("solutions",          _solution_rows(db))
 
         if not counts_only:
             db.commit()
