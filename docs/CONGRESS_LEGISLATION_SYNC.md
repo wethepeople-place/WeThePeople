@@ -53,3 +53,17 @@ The initial backfill may checkpoint because Congress.gov limits API use to
 5,000 requests per hour. The six-hour schedule prioritizes recently changed
 bills and safely completes the backlog over repeated runs. Steady-state runs
 only enrich bills whose Congress.gov `updateDate` changed.
+
+Unless `--congress` or `WTP_CURRENT_CONGRESS` explicitly overrides it, the job
+calculates the Congress in session and changes over on January 3 of each
+odd-numbered year. January 1-2 remain assigned to the outgoing Congress.
+
+## Production monitoring
+
+`jobs/check_congress_legislation_sync.py` reads the database-backed
+`pipeline_runs` manifest and exits non-zero when the latest run failed, is
+partial, never ran, or is more than eight hours old. The scheduled GitHub
+Actions monitor runs every six hours and also requires the production systemd
+timer to be both enabled and active. A failed monitor creates a visible failed
+workflow notification without exposing API keys or database credentials.
+
