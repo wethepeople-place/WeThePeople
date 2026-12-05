@@ -349,14 +349,28 @@ export default function ActivityFeedPage() {
                           >
                             {action.title}
                           </div>
-                          {action.summary && (action.bill_type && action.bill_number ? (
-                            <BillSummaryPoints
-                              summary={action.summary}
-                              title={action.bill_title || action.title}
-                              label="What this legislation did"
-                              maxPoints={5}
-                            />
-                          ) : (
+                          {action.bill_type && action.bill_number ? (
+                            action.bill_summary ? (
+                              <BillSummaryPoints
+                                summary={action.bill_summary}
+                                title={action.bill_title || action.title}
+                                label="What this legislation did"
+                                maxPoints={5}
+                              />
+                            ) : action.summary ? (
+                              <div
+                                style={{
+                                  marginTop: 4,
+                                  fontFamily: "'Inter', sans-serif",
+                                  fontSize: 12,
+                                  color: 'var(--color-text-3)',
+                                  lineHeight: 1.5,
+                                }}
+                              >
+                                {action.summary}
+                              </div>
+                            ) : null
+                          ) : action.summary ? (
                             <div
                               style={{
                                 marginTop: 4,
@@ -372,7 +386,7 @@ export default function ActivityFeedPage() {
                             >
                               {action.summary}
                             </div>
-                          ))}
+                          ) : null}
                         </div>
                         <div style={{ flexShrink: 0, textAlign: 'right' }}>
                           <div

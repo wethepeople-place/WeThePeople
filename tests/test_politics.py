@@ -202,3 +202,43 @@ def test_congress_pagination_failure_is_not_silently_treated_as_complete(monkeyp
     monkeypatch.setattr(congress, "robust_get", lambda *_args, **_kwargs: FailedResponse())
     with pytest.raises(RuntimeError, match="pagination failed"):
         congress.fetch_paged("https://api.congress.gov/v3/member/test", "bills")
+
+def test_recent_actions_include_official_bill_summary(client, db_session):
+    """Activity cards should receive the bill explanation, not just the action note."""
+    from datetime import datetime, timezone
+    from models.database import Action, Bill
+
+    bill = Bill(
+        bill_id="hr99991-119",
+        congress=119,
+        bill_type="hr",
+        bill_number=99991,
+        title="Example Act",
+        summary_text="This bill expands eligibility for the example federal program.",
+        needs_enrichment=0,
+    )
+    action = Action(
+        person_id="test-senator",
+        title="Example Act",
+        summary="Cosponsored bill: HR 99991",
+        date=datetime(2026, 12, 5, tzinfo=timezone.utc),
+        action_type="Cosponsored",
+        bill_congress=119,
+        bill_type="hr",
+        bill_number=99991,
+    )
+    db_session.add_all([bill, action])
+    db_session.commit()
+    action_id = action.id
+
+    try:
+        response = client.get("/politics/actions/recent?limit=200")
+        assert response.status_code == 200
+        item = next(row for row in response.json() if row["id"] == action_id)
+        assert item["summary"] == "Cosponsored bill: HR 99991"
+        assert item["bill_summary"] == "This bill expands eligibility for the example federal program."
+    finally:
+        db_session.delete(action)
+        db_session.delete(bill)
+        db_session.commit()
+

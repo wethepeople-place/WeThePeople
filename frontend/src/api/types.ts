@@ -258,6 +258,7 @@ export interface RecentAction {
   bill_number: string | null;
   bill_status: string | null;
   bill_title: string | null;
+  bill_summary: string | null;
 }
 
 // /ledger/summary response

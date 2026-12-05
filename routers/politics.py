@@ -179,6 +179,7 @@ def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(g
             "bill_number": a.bill_number,
             "bill_status": None,
             "bill_title": None,
+            "bill_summary": None,
         }
         # Attach bill status + title from pre-fetched map
         if a.bill_congress and a.bill_type and a.bill_number:
@@ -186,6 +187,8 @@ def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(g
             if bill:
                 item["bill_status"] = getattr(bill, "status_bucket", None)
                 item["bill_title"] = getattr(bill, "title", None)
+                summary_text = getattr(bill, "summary_text", None)
+                item["bill_summary"] = summary_text.strip() if summary_text and summary_text.strip() else None
         results.append(item)
     return results
 
