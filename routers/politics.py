@@ -188,7 +188,11 @@ def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(g
                 item["bill_status"] = getattr(bill, "status_bucket", None)
                 item["bill_title"] = getattr(bill, "title", None)
                 summary_text = getattr(bill, "summary_text", None)
-                item["bill_summary"] = summary_text.strip() if summary_text and summary_text.strip() else None
+                summary_text = summary_text.strip() if summary_text and summary_text.strip() else None
+                if not summary_text:
+                    from services.bill_ai_summary import cached_ai_summary
+                    summary_text = cached_ai_summary(bill)
+                item["bill_summary"] = summary_text
         results.append(item)
     return results
 
