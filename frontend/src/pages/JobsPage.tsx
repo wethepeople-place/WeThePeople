@@ -106,6 +106,10 @@ function JobCard({ job }: { job: FederalJob }) {
   const responsibilities = bullets(job.major_duties || job.job_summary, 4);
   const qualifications = bullets(job.qualifications, 4);
   const education = bullets(job.education, 3);
+  const requirements = bullets(job.requirements, 4);
+  const requiredDocuments = bullets(job.required_documents, 4);
+  const benefits = bullets(job.benefits, 4);
+  const howToApply = bullets(job.how_to_apply, 4);
   const officialUrl = job.url || job.apply_url || 'https://www.usajobs.gov/';
 
   return <article className="rounded-xl border border-[#414754] bg-[#161c25] p-4 transition-colors duration-150 hover:bg-[#1a2029] sm:p-6">
@@ -150,8 +154,12 @@ function JobCard({ job }: { job: FederalJob }) {
             <DetailList title="Responsibilities" items={responsibilities} />
             <DetailList title="Qualifications" items={qualifications} />
             <DetailList title="Education" items={education} />
+            <DetailList title="Requirements" items={requirements} />
+            <DetailList title="Required documents" items={requiredDocuments} />
+            <DetailList title="Benefits" items={benefits} />
+            <DetailList title="How to apply" items={howToApply} />
           </div>
-          {appointment.length === 0 && responsibilities.length === 0 && qualifications.length === 0 && education.length === 0 && <p className="text-sm leading-6 text-[#c0c6d6]">Open the official listing for complete qualifications, education requirements, and application instructions.</p>}
+          {appointment.length === 0 && responsibilities.length === 0 && qualifications.length === 0 && education.length === 0 && requirements.length === 0 && requiredDocuments.length === 0 && benefits.length === 0 && howToApply.length === 0 && <p className="text-sm leading-6 text-[#c0c6d6]">Open the official listing for complete qualifications, education requirements, and application instructions.</p>}
         </div>
       </details>
 

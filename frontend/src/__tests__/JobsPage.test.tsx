@@ -63,4 +63,35 @@ it('loads topic-specific jobs when the topic filter changes', async () => {
   await waitFor(() => expect(fetchFederalJobsDirectory).toHaveBeenLastCalledWith('immigration'));
 });
 
+it('keeps complete USAJOBS details available inside the Stitch job card', async () => {
+  fetchFederalJobsDirectory.mockResolvedValueOnce({
+    topic: { slug: 'immigration', title: 'Immigration' },
+    total: 1,
+    selection: 'topic-relevance',
+    source: { url: 'https://www.usajobs.gov/', publisher: 'USAJOBS', retrieved_at: '2026-12-04T00:00:00Z' },
+    jobs: [{
+      ...job('Immigration Services Officer', '2026-12-01'),
+      major_duties: 'Review immigration benefit applications. Interview applicants and document decisions.',
+      qualifications: 'One year of specialized experience.',
+      education: 'A bachelor degree may substitute for experience.',
+      requirements: 'You must be a U.S. citizen. A background investigation is required.',
+      required_documents: 'Resume. Supporting transcripts when using education.',
+      benefits: 'Federal health, retirement, and leave benefits are available.',
+      how_to_apply: 'Apply through USAJOBS and upload every required document.',
+    }],
+  });
+
+  render(<MemoryRouter initialEntries={['/jobs?topic=immigration']}><JobsPage /></MemoryRouter>);
+
+  expect(await screen.findByText('Immigration Services Officer')).toBeTruthy();
+  fireEvent.click(screen.getByText('Job details'));
+  expect(screen.getByRole('heading', { name: 'Responsibilities' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Qualifications' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Education' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Requirements' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Required documents' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Benefits' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'How to apply' })).toBeTruthy();
+});
+
 
