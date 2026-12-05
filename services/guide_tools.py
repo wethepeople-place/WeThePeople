@@ -8,6 +8,7 @@ bounded projection of existing WeThePeople data with primary-source links.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 import re
 from typing import Any
 from urllib.parse import urlencode
@@ -15,7 +16,14 @@ from urllib.parse import urlencode
 from fastapi import HTTPException
 from sqlalchemy import and_, desc, func, or_
 
-from models.database import Bill, MemberVote, SessionLocal, TrackedMember, Vote
+from models.database import (
+    Bill,
+    MemberBillGroundTruth,
+    MemberVote,
+    SessionLocal,
+    TrackedMember,
+    Vote,
+)
 from services.guide_influence_tools import (
     INFLUENCE_TOOL_SCHEMAS,
     get_entity_influence,
@@ -81,6 +89,136 @@ def _bill_source_url(bill: Bill) -> str:
         f"https://www.congress.gov/bill/{bill.congress}th-congress/"
         f"{type_paths.get(bill_type, 'house-bill')}/{bill.bill_number}"
     )
+
+
+_BILL_TYPE_LABELS = {
+    "hr": "H.R.",
+    "s": "S.",
+    "hjres": "H.J.Res.",
+    "sjres": "S.J.Res.",
+    "hconres": "H.Con.Res.",
+    "sconres": "S.Con.Res.",
+    "hres": "H.Res.",
+    "sres": "S.Res.",
+}
+
+
+def _bill_number_label(bill: Bill) -> str:
+    label = _BILL_TYPE_LABELS.get((bill.bill_type or "").lower(), (bill.bill_type or "").upper())
+    return f"{label} {bill.bill_number}".strip()
+
+
+def _metadata_sponsors(bill: Bill) -> list[dict[str, Any]]:
+    metadata = bill.metadata_json
+    if isinstance(metadata, str):
+        try:
+            metadata = json.loads(metadata)
+        except (TypeError, ValueError):
+            return []
+    if not isinstance(metadata, dict):
+        return []
+
+    rows = metadata.get("sponsors") or []
+    if not isinstance(rows, list):
+        return []
+
+    sponsors = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        bioguide_id = str(row.get("bioguideId") or row.get("bioguide_id") or "").strip()
+        if not bioguide_id:
+            continue
+        sponsors.append({
+            "bioguide_id": bioguide_id,
+            "role": "sponsor",
+            "person_id": None,
+            "display_name": str(row.get("fullName") or bioguide_id).strip(),
+            "party": row.get("party"),
+            "state": row.get("state"),
+        })
+    return sponsors
+
+
+def _bill_sponsors(db, bills: list[Bill]) -> dict[str, list[dict[str, Any]]]:
+    bill_ids = [bill.bill_id for bill in bills]
+    if not bill_ids:
+        return {}
+
+    rows = (
+        db.query(MemberBillGroundTruth, TrackedMember)
+        .outerjoin(
+            TrackedMember,
+            TrackedMember.bioguide_id == MemberBillGroundTruth.bioguide_id,
+        )
+        .filter(MemberBillGroundTruth.bill_id.in_(bill_ids))
+        .all()
+    )
+    by_bill: dict[str, list[dict[str, Any]]] = {}
+    for ground_truth, member in rows:
+        raw_role = str(ground_truth.role or "").strip().casefold()
+        role = "sponsor" if raw_role in ("sponsor", "sponsored") else "cosponsor"
+        by_bill.setdefault(ground_truth.bill_id, []).append({
+            "bioguide_id": ground_truth.bioguide_id,
+            "role": role,
+            "person_id": member.person_id if member else None,
+            "display_name": (
+                member.display_name if member else ground_truth.bioguide_id
+            ),
+            "party": member.party if member else None,
+            "state": member.state if member else None,
+        })
+
+    for bill in bills:
+        metadata_sponsors = _metadata_sponsors(bill)
+        current = by_bill.setdefault(bill.bill_id, [])
+        primary = next((row for row in current if row["role"] == "sponsor"), None)
+        metadata_primary = metadata_sponsors[0] if metadata_sponsors else None
+        if primary is None and metadata_primary:
+            current.insert(0, metadata_primary)
+        elif (
+            primary
+            and metadata_primary
+            and primary.get("display_name") == primary.get("bioguide_id")
+        ):
+            primary.update({
+                "display_name": metadata_primary.get("display_name"),
+                "party": metadata_primary.get("party"),
+                "state": metadata_primary.get("state"),
+            })
+    return by_bill
+
+
+def _legislation_issue_slug(query: str) -> str:
+    prompt = str(query or "").casefold()
+    aliases = (
+        (("hemp", "cannabis", "marijuana"), "hemp-cannabis"),
+        (("immigration", "border", "asylum"), "immigration"),
+        (("health care", "healthcare", "medicare", "medicaid", "prescription"), "health-care-reform"),
+        (("economy", "inflation", "tax", "wage"), "economy"),
+        (("housing", "homeless", "poverty", "hunger"), "poverty-hunger-homelessness"),
+        (("climate", "environment", "emission"), "climate-change"),
+        (("education", "school", "student loan"), "education"),
+        (("gun", "firearm"), "gun-policy"),
+        (("abortion", "reproductive"), "abortion"),
+        (("defense", "military", "veteran"), "defense"),
+        (("artificial intelligence", " ai ", "technology", "privacy"), "technology"),
+    )
+    padded = f" {prompt} "
+    for terms, slug in aliases:
+        if any(term in padded for term in terms):
+            return slug
+    return "uncategorized"
+
+
+def _bill_contact_path(bill: Bill, issue_slug: str) -> str:
+    params = urlencode({
+        "issue": issue_slug,
+        "bill_id": bill.bill_id,
+        "bill_number": _bill_number_label(bill),
+        "bill_title": str(bill.title or "")[:500],
+    })
+    return f"/politics/find-rep?{params}"
 
 
 def _clean_zip(value: Any) -> str:
@@ -441,13 +579,24 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                 )
 
             rows = sorted(rows, key=relevance, reverse=True)[:limit]
+        sponsors_by_bill = _bill_sponsors(db, rows)
+        issue_slug = _legislation_issue_slug(term)
         bills = []
         sources = []
         for bill in rows:
             source_url = _bill_source_url(bill)
+            sponsors = sponsors_by_bill.get(bill.bill_id, [])
+            primary_sponsor = next(
+                (sponsor for sponsor in sponsors if sponsor.get("role") == "sponsor"),
+                None,
+            )
+            cosponsor_count = sum(
+                1 for sponsor in sponsors if sponsor.get("role") == "cosponsor"
+            )
             sources.append({"label": f"Congress.gov — {bill.bill_id}", "url": source_url})
             bills.append({
                 "bill_id": bill.bill_id,
+                "bill_number": _bill_number_label(bill),
                 "title": bill.title,
                 "policy_area": bill.policy_area,
                 "status": bill.status_bucket,
@@ -455,11 +604,20 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
                 "latest_action_date": (
                     bill.latest_action_date.isoformat() if bill.latest_action_date else None
                 ),
-                "summary": bill.summary_text[:900] if bill.summary_text else None,
+                "introduced_date": (
+                    bill.introduced_date.isoformat() if bill.introduced_date else None
+                ),
+                "summary": bill.summary_text[:1200] if bill.summary_text else None,
+                "subjects": list(bill.subjects_json or [])[:5],
+                "sponsor": primary_sponsor,
+                "cosponsor_count": cosponsor_count,
                 "source_url": source_url,
+                "detail_path": f"/politics/bill/{bill.bill_id}",
+                "contact_path": _bill_contact_path(bill, issue_slug),
             })
         return {
             "query": term,
+            "issue_slug": issue_slug,
             "bills": bills,
             "legislation_path": "/politics/legislation",
             "sources": sources,
