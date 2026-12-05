@@ -98,12 +98,10 @@ def bill_match_note(slug: str, bill: Bill) -> str:
     rule = BILL_RULES[slug]
     if rule.title_terms:
         return (
-            f"Automatically connected from Congress.gov policy area "{bill.policy_area}" "
+            f"Automatically connected from Congress.gov policy area “{bill.policy_area}” "
             "and a topic-specific title match; not an editorial endorsement."
         )
     return (
-        f"Automatically connected from the official Congress.gov policy area "{bill.policy_area}"; "
+        f"Automatically connected from the official Congress.gov policy area “{bill.policy_area}”; "
         "not an editorial endorsement."
     )
-
-

@@ -142,7 +142,7 @@ function MainPoints({ item, onQueued }: { item: Video; onQueued: () => void }) {
     {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
     {!points.length && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
     {uploadEligible && <label className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#F8C21A]/70 px-4 font-bold text-[#F8C21A] hover:bg-[#F8C21A]/10">
-      <Upload className="h-4 w-4" />{uploading ? 'Uploading.' : 'Upload video for summary'}
+      <Upload className="h-4 w-4" />{uploading ? 'Uploading…' : 'Upload video for summary'}
       <input type="file" className="sr-only" disabled={uploading} accept="video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp4,audio/wav" onChange={(event) => void uploadFallback(event.target.files?.[0])} />
     </label>}
     {uploadError && <p className="mt-2 text-[#FCA5A5]" role="alert">{uploadError}</p>}
@@ -577,8 +577,6 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => void insertPublishedItem(postId, kind)} />
   </>;
 }
-
-
 
 
 
