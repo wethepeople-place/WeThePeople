@@ -72,8 +72,8 @@ function bullets(value?: string, limit = 4) {
   if (!value) return [];
   const normalized = value
     .replace(/\r/g, '')
-    .replace(/[???]/g, '\n')
-    .replace(/\n\s*[---]\s*/g, '\n')
+    .replace(/[\u2022\u25cf\u25aa\u25e6]/g, '\n')
+    .replace(/\n\s*[-\u2013\u2014]\s*/g, '\n')
     .trim();
   if (!normalized) return [];
   let parts = normalized.split(/\n+/).map((item) => item.trim()).filter(Boolean);
@@ -249,7 +249,7 @@ export default function JobsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#414754] bg-[#242a34] px-3 py-1.5 text-xs font-semibold text-[#4fdbc8]">
             <BadgeCheck className="h-4 w-4" aria-hidden="true" />
-            Official Federal Openings ? USAJOBS
+            Official Federal Openings &middot; USAJOBS
           </span>
           <span className="inline-flex items-center gap-2 text-xs text-[#c0c6d6]" style={monoFont}>
             <span className="h-2 w-2 rounded-full bg-[#4fdbc8]" aria-hidden="true" />
@@ -296,7 +296,7 @@ export default function JobsPage() {
           <h2 className="text-xl font-semibold text-[#dde2f0]" style={headlineFont}>{topicLabel}</h2>
           {!loading && !error && <span className="inline-flex min-w-7 items-center justify-center rounded-full border border-[#414754] bg-[#242a34] px-2 py-1 text-xs text-[#eac249]" style={monoFont}>{jobs.length.toLocaleString()}</span>}
         </div>
-        {directory && <p className="text-xs text-[#c0c6d6]">Showing {shownCount.toLocaleString()} of {jobs.length.toLocaleString()} loaded listings ? {directory.total.toLocaleString()} current public openings</p>}
+        {directory && <p className="text-xs text-[#c0c6d6]">Showing {shownCount.toLocaleString()} of {jobs.length.toLocaleString()} loaded listings{' \u00b7 '}{directory.total.toLocaleString()} current public openings</p>}
       </div>
 
       {loading && <div className="rounded-xl border border-[#414754] bg-[#161c25] p-8 text-center text-sm font-semibold text-[#c0c6d6]" role="status">Loading current USAJOBS listings.</div>}
@@ -309,5 +309,4 @@ export default function JobsPage() {
     </div>
   </main>;
 }
-
 
