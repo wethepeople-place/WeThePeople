@@ -9,6 +9,7 @@ import {
   type FederalJobsDirectory,
 } from '../api/issues';
 import FederalJobCard from '../components/FederalJobCard';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 type SortChoice = 'newest' | 'oldest' | 'closing' | 'title';
 
@@ -75,7 +76,9 @@ export default function JobsPage() {
     setSearchParams(next);
   }
 
-  return <main className="min-h-screen bg-[#f3f6f9] px-4 pb-32 pt-8 text-slate-950 sm:px-6 lg:px-8">
+  return <div className="min-h-screen bg-[#f3f6f9] text-slate-950">
+    <PoliticsSectorHeader />
+    <main className="px-4 pb-32 pt-8 sm:px-6 lg:px-8">
     <div className="mx-auto max-w-5xl">
       <header className="overflow-hidden rounded-[2rem] bg-[#081525] px-6 py-8 text-white shadow-[0_24px_70px_rgba(8,21,37,.24)] sm:px-9 sm:py-10">
         <div className="flex items-start gap-4"><span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-sky-400/15 text-sky-300"><BriefcaseBusiness className="h-6 w-6" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.18em] text-sky-300">Official federal openings</p><h1 className="mt-2 text-3xl font-black sm:text-5xl">Find federal jobs</h1><p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">Browse current public USAJOBS listings. Narrow by civic topic, search the loaded listings, and sort by the date posted or application deadline.</p></div></div>
@@ -109,5 +112,6 @@ export default function JobsPage() {
       {visible < jobs.length && <button type="button" onClick={() => setVisible((current) => current + 20)} className="mt-5 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-4 font-black text-[#164d78] outline-none hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-sky-200">Show 20 more jobs</button>}
       {directory?.source && <p className="mt-5 text-xs leading-5 text-slate-600">Listings are provided by <a className="font-black text-[#164d78] underline" href={directory.source.url} target="_blank" rel="noreferrer">USAJOBS</a>. Always confirm qualifications, closing dates, and application instructions on the official listing.</p>}
     </div>
-  </main>;
+    </main>
+  </div>;
 }
