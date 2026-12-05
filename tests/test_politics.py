@@ -242,3 +242,47 @@ def test_recent_actions_include_official_bill_summary(client, db_session):
         db_session.delete(bill)
         db_session.commit()
 
+def test_recent_actions_include_cached_ai_bill_summary(client, db_session):
+    """Activity cards should reuse the same cached AI bullets as bill pages."""
+    from datetime import datetime, timezone
+    from models.database import Action, Bill
+
+    points = [
+        "Expands eligibility for the example federal program.",
+        "Directs the agency to publish updated enrollment guidance.",
+        "Requires annual reporting on participation and outcomes.",
+    ]
+    bill = Bill(
+        bill_id="hr99992-119",
+        congress=119,
+        bill_type="hr",
+        bill_number=99992,
+        title="Cached Summary Example Act",
+        summary_text=None,
+        metadata_json={"ai_summary_points": points},
+        needs_enrichment=0,
+    )
+    action = Action(
+        person_id="test-senator",
+        title="Cached Summary Example Act",
+        summary="Cosponsored bill: HR 99992",
+        date=datetime(2026, 12, 5, tzinfo=timezone.utc),
+        action_type="Cosponsored",
+        bill_congress=119,
+        bill_type="hr",
+        bill_number=99992,
+    )
+    db_session.add_all([bill, action])
+    db_session.commit()
+    action_id = action.id
+
+    try:
+        response = client.get("/politics/actions/recent?limit=200")
+        assert response.status_code == 200
+        item = next(row for row in response.json() if row["id"] == action_id)
+        assert item["bill_summary"] == "\n".join(points)
+    finally:
+        db_session.delete(action)
+        db_session.delete(bill)
+        db_session.commit()
+
