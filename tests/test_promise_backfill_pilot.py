@@ -220,3 +220,41 @@ def test_review_artifact_never_publishes():
     assert artifact["candidates"][0]["commitments"][0]["review_status"] == "needs_review"
 
 
+def test_robots_4xx_is_unavailable_not_blanket_disallow():
+    class FakeResponse:
+        status_code = 403
+        text = ""
+
+        def raise_for_status(self):
+            raise AssertionError("4xx robots responses must not be raised")
+
+    class FakeSession:
+        headers = {}
+
+        def get(self, _url, timeout):
+            assert timeout == 15
+            return FakeResponse()
+
+    crawler = OfficialSiteCrawler(session=FakeSession(), delay_seconds=0)
+
+    assert crawler._allowed("https://member.senate.gov/issues") is True
+
+
+def test_robots_server_error_fails_closed():
+    class FakeResponse:
+        status_code = 503
+        text = ""
+
+        def raise_for_status(self):
+            raise RuntimeError("server unavailable")
+
+    class FakeSession:
+        headers = {}
+
+        def get(self, _url, timeout):
+            assert timeout == 15
+            return FakeResponse()
+
+    crawler = OfficialSiteCrawler(session=FakeSession(), delay_seconds=0)
+
+    assert crawler._allowed("https://member.senate.gov/issues") is False

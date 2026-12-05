@@ -258,15 +258,16 @@ class OfficialSiteCrawler:
                 # Fetch with our transparent project user agent instead, then
                 # let RobotFileParser evaluate the returned rules.
                 response = self.session.get(robots_url, timeout=15)
-                if response.status_code in (401, 403):
-                    parser.disallow_all = True
-                elif 400 <= response.status_code < 500:
+                if 400 <= response.status_code < 500:
+                    # RFC 9309 section 2.3.1.3 defines 4xx robots responses
+                    # as unavailable and permits access to other resources.
                     parser.allow_all = True
                 else:
                     response.raise_for_status()
                     parser.parse(response.text.splitlines())
             except Exception:
-                # Fail closed when the site publishes no readable policy.
+                # RFC 9309 section 2.3.1.4 requires complete disallow when
+                # robots.txt is unreachable because of server/network errors.
                 parser.disallow_all = True
             self._robots[origin] = parser
         try:
