@@ -154,3 +154,44 @@ def test_auth_api_key_list(client):
     assert isinstance(data, list)
     assert len(data) >= 1
     assert data[0]["name"] == "test-key"
+
+def test_watchlist_accepts_bill_with_null_sector(client):
+    """Bill follows must not fail when the bill has no sector value."""
+    email = "bill-follow@example.com"
+    password = "securepassword123"
+    register_r = client.post("/auth/register", json={
+        "email": email,
+        "password": password,
+        "display_name": "Bill Follow Test",
+    })
+    assert register_r.status_code == 201
+
+    login_r = client.post("/auth/login", json={
+        "email": email,
+        "password": password,
+    })
+    assert login_r.status_code == 200
+    token = login_r.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    follow_r = client.post("/auth/watchlist", json={
+        "entity_type": "bill",
+        "entity_id": "hr6500-119",
+        "entity_name": "H.R. 6500",
+        "sector": None,
+    }, headers=headers)
+    assert follow_r.status_code == 201
+    follow_data = follow_r.json()
+    assert follow_data["status"] == "added"
+    assert isinstance(follow_data["id"], int)
+
+    check_r = client.get(
+        "/auth/watchlist/check?entity_type=bill&entity_id=hr6500-119",
+        headers=headers,
+    )
+    assert check_r.status_code == 200
+    assert check_r.json() == {
+        "watching": True,
+        "item_id": follow_data["id"],
+    }
+
