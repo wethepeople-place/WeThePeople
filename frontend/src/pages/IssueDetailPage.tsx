@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
+  fetchIssueBills,
   fetchIssueDetail,
   type EvidenceSeries,
   type FederalJob,
@@ -433,6 +434,44 @@ export default function IssueDetailPage() {
   }, [slug]);
 
   useEffect(() => {
+    if (!data?.availability.bills || !data.bills.some((bill) => !bill.summary_text?.trim())) return;
+
+    let active = true;
+    let timer: number | undefined;
+    const refreshSummaries = async (attempt: number) => {
+      try {
+        const response = await fetchIssueBills(slug);
+        if (!active) return;
+
+        const updates = new Map(response.bills.map((bill) => [bill.bill_id, bill]));
+        setData((current) => current ? {
+          ...current,
+          billTotal: response.total || current.billTotal,
+          bills: current.bills.map((bill) => {
+            const updated = updates.get(bill.bill_id);
+            return updated?.summary_text?.trim() ? { ...bill, ...updated } : bill;
+          }),
+        } : current);
+
+        const stillPreparing = response.bills.some((bill) => !bill.summary_text?.trim());
+        if (stillPreparing && attempt < 12) {
+          timer = window.setTimeout(() => { void refreshSummaries(attempt + 1); }, 4000);
+        }
+      } catch {
+        if (active && attempt < 12) {
+          timer = window.setTimeout(() => { void refreshSummaries(attempt + 1); }, 4000);
+        }
+      }
+    };
+
+    void refreshSummaries(1);
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [slug, data?.availability.bills]);
+
+  useEffect(() => {
     if (!data) return;
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
     else window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -538,27 +577,25 @@ export default function IssueDetailPage() {
         <div className="mt-5 space-y-4">{data.bills.slice(0, showAllBills ? data.bills.length : 3).map((bill) => <article key={bill.bill_id} className="rounded-[1.4rem] border border-white/90 bg-white/82 p-5 shadow-[0_16px_45px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-xl sm:p-6">
           <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} · {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
           <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4">
-            <BillSummaryPoints
-              summary={bill.summary_text}
-              title={bill.title || ''}
-              subjects={bill.subjects_json || []}
-              additionalPoints={[
-                bill.policy_area ? `Policy area: ${bill.policy_area}.` : null,
-                bill.status_bucket ? `Current stage: ${bill.status_bucket.replace(/_/g, ' ')}.` : null,
-                bill.latest_action_text ? `Latest official action: ${bill.latest_action_text}` : null,
-              ]}
-              label={bill.summary_text || bill.subjects_json?.length ? 'What this bill would do' : 'Bill at a glance'}
-              empty={<p className="mt-2 text-sm leading-6 text-slate-600">A trustworthy plain-language summary is not available yet. Open the bill to review its official text and details.</p>}
-              containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
-              labelStyle={{ color: '#245b87', letterSpacing: '.12em' }}
-              listStyle={{ marginTop: 8, gap: 7, paddingLeft: 20 }}
-              itemStyle={{ color: '#1e293b', fontSize: 14, lineHeight: 1.5 }}
-            />
-            <p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs'
-              ? 'Official Congressional Research Service summary'
-              : bill.summary_source === 'ai'
-                ? 'Plain-English points generated from official bill text and metadata'
-                : 'Official bill facts shown while a plain-English summary is prepared'}</p>
+            {bill.summary_text?.trim() ? <>
+              <BillSummaryPoints
+                summary={bill.summary_text}
+                title={bill.title || ''}
+                subjects={bill.subjects_json || []}
+                label="What this bill would do"
+                containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
+                labelStyle={{ color: '#245b87', letterSpacing: '.12em' }}
+                listStyle={{ marginTop: 8, gap: 7, paddingLeft: 20 }}
+                itemStyle={{ color: '#1e293b', fontSize: 14, lineHeight: 1.5 }}
+              />
+              <p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs'
+                ? 'Official Congressional Research Service summary'
+                : 'Plain-English points generated from official bill text and metadata'}</p>
+            </> : <div role="status" className="py-1">
+              <p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">What this bill would do</p>
+              <p className="mt-2 text-sm leading-6 text-slate-600">Preparing a plain-English summary from the official bill text.</p>
+              <p className="mt-1 text-[11px] font-bold text-slate-500">This card will update automatically.</p>
+            </div>}
           </div>
           <details className="mt-3 rounded-xl border border-slate-200 bg-white px-4 py-3"><summary className="cursor-pointer text-sm font-black text-[#164d78]">Status and official details</summary>{bill.relevance_note && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Why it appears here</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.relevance_note}</p></div>}{bill.latest_action_text && <div className="mt-3"><p className="text-xs font-black uppercase tracking-[.12em] text-slate-500">Latest official action{bill.latest_action_date ? ` · ${date(bill.latest_action_date)}` : ''}</p><p className="mt-1 text-sm leading-6 text-slate-700">{bill.latest_action_text}</p></div>}</details>
           <BillRepresentativeAction bill={bill} issueSlug={slug} />
