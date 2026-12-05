@@ -12,6 +12,7 @@ import {
   type ExternalForecastMarket,
   type ForecastMarket,
 } from '../api/civic';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 type Filter = 'all' | 'bill' | 'election';
 type Source = 'community' | 'polymarket';
@@ -176,7 +177,9 @@ export default function ForecastDiscoveryPage() {
 
   const returnTo = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
 
-  return <main className="min-h-screen bg-[#070d17] pb-28 text-slate-100 md:pb-16">
+  return <div className="min-h-screen bg-[#070d17] text-slate-100">
+    <PoliticsSectorHeader />
+    <main className="pb-28 md:pb-16">
     <header className="border-b border-slate-800 bg-[#070d17] px-5 py-7 text-white"><div className="mx-auto max-w-3xl">
       <p className="text-xs font-black uppercase tracking-[.18em] text-blue-300">Civic Forecasts</p>
       <h1 className="mt-1 text-3xl font-black sm:text-5xl">Make your call. Then compare.</h1>
@@ -269,7 +272,8 @@ export default function ForecastDiscoveryPage() {
 
       <Link to="/act" className="mt-8 flex min-h-12 items-center justify-center rounded-xl border border-blue-500 font-bold text-blue-300">Back to ACT</Link>
     </div>
-  </main>;
+    </main>
+  </div>;
 }
 
 
