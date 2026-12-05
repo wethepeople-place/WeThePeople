@@ -40,6 +40,10 @@ ISSUE_JOB_PROFILES: dict[str, IssueJobProfile] = {
     "trade-tariffs": IssueJobProfile(("international trade", "trade"), ("trade", "international", "customs", "import", "export", "tariff")),
     # Common sector identities can also appear as feed topics outside the
     # twenty-item public-priorities Agenda.
+    "hemp-cannabis": IssueJobProfile(
+        ("hemp", "cannabis policy"),
+        ("hemp", "cannabis", "marijuana", "agriculture", "drug policy", "regulatory"),
+    ),
     "health": IssueJobProfile(("public health", "healthcare"), ("health", "medical", "nurse", "physician", "hospital")),
     "defense": IssueJobProfile(("defense", "military"), ("defense", "military", "security", "logistics", "intelligence")),
     "finance": IssueJobProfile(("financial analyst", "bank examiner"), ("financial", "bank", "accounting", "economist", "securities")),
@@ -153,3 +157,5 @@ def search_issue_jobs(
         "jobs": jobs,
         "selection": "topic-relevance",
     }
+
+

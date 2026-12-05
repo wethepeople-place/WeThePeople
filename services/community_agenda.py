@@ -1,0 +1,30 @@
+"""Supplemental civic agendas and the posting intake topic.
+
+These topics are intentionally separate from the sourced AP-NORC priority ranking.
+"""
+
+HEMP_CANNABIS_TOPIC = {
+    "slug": "hemp-cannabis",
+    "title": "Hemp & Cannabis",
+    "summary": (
+        "Federal and state policy on hemp, cannabis legalization and decriminalization, "
+        "medical access, banking, taxation, public health, criminal justice, and regulation."
+    ),
+}
+
+UNCATEGORIZED_TOPIC = {
+    "slug": "uncategorized",
+    "title": "New / Uncategorized",
+    "summary": (
+        "A temporary home for posts and videos that introduce a civic agenda not yet listed. "
+        "Items can be reviewed and moved to a dedicated agenda later."
+    ),
+}
+
+ADDITIONAL_AGENDA_TOPICS: tuple[dict[str, str], ...] = (HEMP_CANNABIS_TOPIC,)
+POSTING_TOPICS: tuple[dict[str, str], ...] = (
+    HEMP_CANNABIS_TOPIC,
+    UNCATEGORIZED_TOPIC,
+)
+
+

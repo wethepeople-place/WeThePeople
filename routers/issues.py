@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from services.issue_jobs import search_issue_jobs
+from services.community_agenda import ADDITIONAL_AGENDA_TOPICS, POSTING_TOPICS
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill, SourceDocument, get_db
@@ -44,6 +45,17 @@ def _bill_summary_source(bill: Bill) -> str:
     if bill.summary_text and bill.summary_text.strip():
         return "crs"
     return "ai" if cached_ai_summary(bill) else "unavailable"
+
+
+def _available_topics(db: Session, definitions: tuple[dict[str, str], ...]) -> list[dict[str, str | None]]:
+    """Return only supplemental topics that have been installed in the canonical issue table."""
+    slugs = [item["slug"] for item in definitions]
+    issues = {issue.slug: issue for issue in db.query(Issue).filter(Issue.slug.in_(slugs)).all()}
+    return [
+        {"slug": issue.slug, "title": issue.title, "summary": issue.summary}
+        for definition in definitions
+        if (issue := issues.get(definition["slug"])) is not None
+    ]
 
 
 def _bill_count(slug: str, db: Session) -> int:
@@ -127,6 +139,8 @@ def list_issue_agenda(db: Session = Depends(get_db)):
             "updated_at": methodology["survey_end"],
         },
         "items": items,
+        "additional_items": _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
+        "posting_topics": _available_topics(db, POSTING_TOPICS),
     }
 
 
@@ -355,3 +369,5 @@ def get_issue_federal_jobs(slug: str, db: Session = Depends(get_db)):
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
         },
     }
+
+

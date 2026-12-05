@@ -32,6 +32,10 @@ BILL_RULES: dict[str, BillRule] = {
     "government-corruption": BillRule(("Government Operations and Politics", "Congress"), ("ethic", "fraud", "corrupt", "accountab", "inspect", "transparen")),
     "health-care-costs": BillRule(("Health",), ("cost", "price", "insurance", "medicare", "medicaid", "drug")),
     "health-care-reform": BillRule(("Health",)),
+    "hemp-cannabis": BillRule(
+        ("Agriculture and Food", "Crime and Law Enforcement", "Health"),
+        ("cannabis", "marijuana", "marihuana", "hemp"),
+    ),
     "housing-rent": BillRule(("Housing and Community Development",)),
     "immigration": BillRule(("Immigration",)),
     "inflation": BillRule(("Economics and Public Finance",), ("inflation", "price", "purchasing power")),

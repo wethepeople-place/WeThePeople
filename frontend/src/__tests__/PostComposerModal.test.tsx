@@ -6,7 +6,13 @@ import { createDiscussion } from '../api/civic';
 import PostComposerModal from '../components/PostComposerModal';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
-vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({ items: [{ slug: 'immigration', title: 'Immigration' }] }) }));
+vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
+  items: [{ slug: 'immigration', title: 'Immigration' }],
+  posting_topics: [
+    { slug: 'hemp-cannabis', title: 'Hemp & Cannabis' },
+    { slug: 'uncategorized', title: 'New / Uncategorized' },
+  ],
+}) }));
 vi.mock('../api/civic', () => ({ createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 
 it('shows the video link field as soon as the composer opens', () => {
@@ -38,3 +44,17 @@ it('identifies a published video so the feed can open it directly', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video'));
 });
+
+
+it('offers a temporary uncategorized agenda for genuinely new civic topics', async () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'This introduces a new civic agenda.' } });
+  await waitFor(() => expect(screen.getByRole('option', { name: 'New / Uncategorized' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'uncategorized' } });
+  expect(screen.getByText(/introduces a civic agenda that is not listed yet/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under New \/ Uncategorized/ }));
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
+});
+
+

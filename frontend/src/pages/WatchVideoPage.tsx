@@ -319,7 +319,10 @@ export default function WatchVideoPage() {
     const controller = new AbortController();
     void authedFetch(`${getApiBaseUrl()}/issues`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('Topics unavailable')))
-      .then((payload: { items?: Topic[] }) => setTopics((payload.items || []).map(({ slug, title }) => ({ slug, title }))))
+      .then((payload: { items?: Topic[]; posting_topics?: Topic[] }) => {
+        const topics = [...(payload.items || []), ...(payload.posting_topics || [])];
+        setTopics(topics.filter((topic, index) => topics.findIndex((item) => item.slug === topic.slug) === index).map(({ slug, title }) => ({ slug, title })));
+      })
       .catch((reason) => { if (reason?.name !== 'AbortError') setTopics([]); });
     return () => controller.abort();
   }, [authedFetch]);

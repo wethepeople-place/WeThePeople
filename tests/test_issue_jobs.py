@@ -77,3 +77,21 @@ def test_feed_topic_combines_deduplicates_and_ranks_related_jobs():
     ]
     assert result["total"] == 3
     assert result["selection"] == "topic-relevance"
+
+
+def test_hemp_cannabis_topic_uses_specific_public_job_searches():
+    calls = []
+
+    def searcher(**kwargs):
+        calls.append(kwargs)
+        return {"total": 0, "jobs": []}
+
+    result = search_issue_jobs("hemp-cannabis", "Hemp & Cannabis", searcher=searcher)
+
+    assert calls == [
+        {"keyword": "hemp", "limit": 24},
+        {"keyword": "cannabis policy", "limit": 24},
+    ]
+    assert result["selection"] == "topic-relevance"
+
+
