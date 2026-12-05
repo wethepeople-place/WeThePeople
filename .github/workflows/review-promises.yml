@@ -42,7 +42,7 @@ jobs:
           ready=false
           for attempt in {1..60}; do
             if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from services.promises.pilot_backfill import REVIEW_BATCH_CANDIDATES; assert len(REVIEW_BATCH_CANDIDATES) == 25'"; then
+              "docker exec wtp-api python -c 'from services.promises.pilot_backfill import READER_PREFIX, REVIEW_BATCH_CANDIDATES; assert len(REVIEW_BATCH_CANDIDATES) == 25; assert READER_PREFIX == \"https://r.jina.ai/\"'"; then
               ready=true
               break
             fi
