@@ -1251,7 +1251,7 @@ class WatchlistAddRequest(BaseModel):
     entity_type: str  # politician, company, bill, sector
     entity_id: str
     entity_name: str = ""
-    sector: str = ""
+    sector: Optional[str] = None
 
 
 @router.post("/watchlist", status_code=201, response_model=WatchlistAddResponse)
