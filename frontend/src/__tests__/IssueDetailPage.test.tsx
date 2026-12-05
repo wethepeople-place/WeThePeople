@@ -25,15 +25,18 @@ function renderIssue(path = '/issues/immigration') {
   return render(<MemoryRouter initialEntries={[path]}><Routes><Route path="/issues/:slug" element={<IssueDetailPage />} /><Route path="*" element={<LocationProbe />} /></Routes></MemoryRouter>);
 }
 
-function mockIssueFetch({ evidence = [], moneySeries = defaultMoneySeries, bills = [], videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
-  evidence?: unknown[]; moneySeries?: unknown; bills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
+function mockIssueFetch({ evidence = [], moneySeries = defaultMoneySeries, bills = [], refreshedBills, videos = [], federalJobs = [], billTotal = bills.length, videoTotal = videos.length, federalJobTotal = federalJobs.length }: {
+  evidence?: unknown[]; moneySeries?: unknown; bills?: unknown[]; refreshedBills?: unknown[]; videos?: unknown[]; federalJobs?: unknown[]; billTotal?: number; videoTotal?: number; federalJobTotal?: number;
 } = {}) {
+  let billRequestCount = 0;
   vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
     const url = String(input);
+    const isBillsRequest = url.includes('/bills');
+    const billItems = isBillsRequest && billRequestCount++ > 0 ? (refreshedBills || bills) : bills;
     const payload = url.includes('/discussions/videos/') ? { items: [] }
       : url.includes('/evidence') ? { issue_slug: 'immigration', series: evidence }
       : url.includes('/money') ? { issue_slug: 'immigration', series: moneySeries }
-      : url.includes('/bills') ? { issue_slug: 'immigration', total: billTotal, bills }
+      : isBillsRequest ? { issue_slug: 'immigration', total: billTotal, bills: billItems }
         : url.includes('/federal-jobs') ? { issue_slug: 'immigration', total: federalJobTotal, jobs: federalJobs, source }
           : url.includes('/videos') ? { total: videoTotal, videos }
             : { slug: 'immigration', title: 'Immigration', summary: 'Immigration, border policy, DACA, family separation, and ICE.' };
@@ -196,12 +199,37 @@ describe('IssueDetailPage guided issue journey', () => {
 
     await waitFor(() => expect(screen.getAllByRole('link', { name: /View bill/ })).toHaveLength(3));
     expect(screen.getAllByText('What this bill would do')).toHaveLength(3);
-    expect(screen.getAllByText(/A trustworthy plain-language summary/)).toHaveLength(3);
+    expect(screen.getAllByText(/Preparing a plain-English summary/)).toHaveLength(3);
+    expect(screen.queryByText('Bill at a glance')).toBeNull();
     expect(screen.getAllByText('Status and official details')).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: 'Contact your reps about this bill' })).toHaveLength(3);
     expect(screen.getByText('Showing 5 recent bills from 689 connected through the official Congress.gov policy area. Relevance is not an endorsement.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Show 2 more bills' }));
     expect(screen.getAllByRole('link', { name: /View bill/ })).toHaveLength(5);
+  });
+
+  it('replaces loading copy with the same useful summary shown on the bill page', async () => {
+    const bill = {
+      bill_id: 'hr11163-119', congress: 119, bill_type: 'hr', bill_number: 11163,
+      title: 'MediKids Act', policy_area: 'Health', phase: 'current', status_bucket: 'in_committee',
+      latest_action_text: 'Referred to the Committee on Energy and Commerce.', summary_source: 'unavailable', source,
+    };
+    mockIssueFetch({
+      bills: [bill],
+      refreshedBills: [{
+        ...bill,
+        summary_text: 'Makes all individuals under 26 automatically eligible for Medicaid.\nRequires states to auto-enroll eligible children.',
+        summary_source: 'ai',
+      }],
+    });
+    renderIssue('/issues/health-care-reform');
+
+    await waitFor(() => expect(screen.getByText('Makes all individuals under 26 automatically eligible for Medicaid.')).toBeTruthy());
+    expect(screen.getByText('Requires states to auto-enroll eligible children.')).toBeTruthy();
+    expect(screen.getByText('Plain-English points generated from official bill text and metadata')).toBeTruthy();
+    expect(screen.queryByText(/Policy area: Health/)).toBeNull();
+    expect(screen.queryByText(/Preparing a plain-English summary/)).toBeNull();
+    expect(screen.queryByText('Bill at a glance')).toBeNull();
   });
 
   it('carries the selected bill and ZIP from any issue guide into Find Your Rep', async () => {

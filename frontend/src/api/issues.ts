@@ -37,6 +37,9 @@ export type IssueBill = {
   latest_action_date: string | null; relevance_note: string | null;
   summary_text?: string | null; subjects_json?: string[]; summary_source?: 'crs' | 'ai' | 'unavailable' | null; source: IssueSource;
 };
+export type IssueBillsResponse = {
+  issue_slug: string; total: number; bills: IssueBill[];
+};
 export type IssueVideo = {
   video_id: string; content_origin: 'reviewed' | 'community'; caption: string; creator_label: string;
   transcript?: string | null; media_url?: string; published_at?: string;
@@ -95,13 +98,17 @@ export async function fetchFederalJobsDirectory(topic?: string) {
   return response.json() as Promise<FederalJobsDirectory>;
 }
 
+export function fetchIssueBills(slug: string) {
+  return read<IssueBillsResponse>(`/issues/${encodeURIComponent(slug)}/bills`);
+}
+
 export async function fetchIssueDetail(slug: string) {
   const safeSlug = encodeURIComponent(slug);
   const summary = await read<IssueSummary>(`/issues/${safeSlug}`);
   const [evidence, money, bills, feed, federalJobs] = await Promise.all([
     read<{ issue_slug: string; total: number; series: EvidenceSeries[] }>(`/issues/${safeSlug}/evidence`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: [] as EvidenceSeries[] }, available: false })),
     read<{ issue_slug: string; series: EvidenceSeries }>(`/issues/${safeSlug}/money`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: null as EvidenceSeries | null }, available: false })),
-    read<{ issue_slug: string; total: number; bills: IssueBill[] }>(`/issues/${safeSlug}/bills`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, bills: [] as IssueBill[] }, available: false })),
+    fetchIssueBills(slug).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, bills: [] as IssueBill[] }, available: false })),
     read<{ total: number; videos: IssueVideo[] }>(`/videos?limit=25&issue_slug=${safeSlug}`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, videos: [] as IssueVideo[] }, available: false })),
     read<{ total: number; jobs: FederalJob[]; source: IssueSource }>(`/issues/${safeSlug}/federal-jobs`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: false })),
   ]);
