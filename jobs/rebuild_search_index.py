@@ -48,6 +48,21 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 log = logging.getLogger("rebuild_search_index")
 
 
+def _ensure_index(db) -> None:
+    """Create the FTS table when a production database predates its migration."""
+    db.execute(text("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS entity_search USING fts5(
+            entity_type UNINDEXED,
+            entity_id UNINDEXED,
+            title,
+            body,
+            sector UNINDEXED,
+            url UNINDEXED,
+            tokenize = 'porter unicode61 remove_diacritics 1'
+        )
+    """))
+
+
 # Each entry: (entity_type, model_class, id_field, title_field, body_fields, sector, url_template)
 # url_template is .format()ed with kwargs from the row.
 
@@ -246,6 +261,7 @@ def rebuild(counts_only: bool = False) -> int:
         # rows expected). For larger sets, switch to upsert with a
         # last_updated guard.
         if not counts_only:
+            _ensure_index(db)
             db.execute(text("DELETE FROM entity_search"))
 
         bucket_counts: dict = {}
