@@ -21,6 +21,11 @@ const mockAgenda = () => {
       total: 20,
       methodology: { kind: 'public_priorities_poll', label: '2026 public priorities', description: 'Ranked by a national poll.', community_ranked: false, sample_size: 1146, survey_start: '2025-12-04', survey_end: '2025-12-08', margin_of_error_points: 4, source_url: 'https://apnorc.org/example', publisher: 'AP-NORC', question: 'Name up to five.', tie_break: 'Published category order.', updated_at: '2025-12-08' },
       items,
+      additional_items: [{ slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Policy on hemp and cannabis.' }],
+      posting_topics: [
+        { slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Policy on hemp and cannabis.' },
+        { slug: 'uncategorized', title: 'New / Uncategorized', summary: 'A temporary home for new civic agendas.' },
+      ],
     }),
   }));
 };
@@ -31,10 +36,12 @@ it('renders all 20 sourced public-priority issues by default', async () => {
 
   expect(await screen.findByRole('heading', { name: 'Immigration' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Hemp & Cannabis' })).toBeTruthy();
   expect(screen.getByText(/1,146 U.S. adults/)).toBeTruthy();
   expect(screen.getByText(/Respondents could name up to five priorities/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: /Show .* more issues/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'Open Housing & Rent issue page' }).getAttribute('href')).toBe('/issues/housing-rent');
+  expect(screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' }).getAttribute('href')).toBe('/issues/hemp-cannabis');
   expect(screen.getByRole('link', { name: 'Immigration videos' }).getAttribute('href')).toBe('/issues/immigration#watch');
   expect(screen.getByRole('link', { name: 'Immigration bills' }).getAttribute('href')).toBe('/issues/immigration#legislation');
   expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
@@ -50,11 +57,17 @@ it('searches and filters agenda priorities', async () => {
   fireEvent.change(screen.getByRole('searchbox', { name: 'Search priorities' }), { target: { value: 'Housing' } });
   expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Immigration' })).toBeNull();
-  expect(screen.getByText('1 priority found')).toBeTruthy();
+  expect(screen.getByText('1 agenda item found')).toBeTruthy();
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search priorities' }), { target: { value: 'hemp' } });
+  expect(screen.getByRole('heading', { name: 'Hemp & Cannabis' })).toBeTruthy();
+  expect(screen.getByText('1 agenda item found')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
   fireEvent.click(screen.getByRole('button', { name: 'Health & well-being' }));
   expect(screen.getByRole('heading', { name: 'Health Care' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Housing & Rent' })).toBeNull();
 });
+
+
 

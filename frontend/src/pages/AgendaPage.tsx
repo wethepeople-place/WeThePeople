@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { fetchIssueAgenda, type AgendaIssue, type IssueAgenda } from '../api/issues';
+import { fetchIssueAgenda, type AgendaIssue, type AgendaTopic, type IssueAgenda } from '../api/issues';
 import { openChatAgent } from '../components/chatAgentBus';
 
 type AgendaFilter = 'all' | 'economy' | 'health' | 'governance';
@@ -31,7 +31,7 @@ const formatSurveyDates = (start: string, end: string) => {
   return `${formatter.format(new Date(`${start}T00:00:00Z`))} to ${formatter.format(new Date(`${end}T00:00:00Z`))}`;
 };
 
-const categoryFor = (item: AgendaIssue): Exclude<AgendaFilter, 'all'> => {
+const categoryFor = (item: Pick<AgendaIssue, 'slug' | 'title'>): Exclude<AgendaFilter, 'all'> => {
   const value = `${item.slug} ${item.title}`.toLowerCase();
   if (/health|medicare|medicaid|drug|hunger|poverty|homeless|social-security|environment|climate/.test(value)) return 'health';
   if (/econom|inflation|cost|housing|rent|education|student|job|employment|tax|food|budget|debt|wage|trade|tariff/.test(value)) return 'economy';
@@ -45,7 +45,7 @@ const rankStyle = (rank: number) => {
   return 'bg-[#E9EEF8] text-[#30415E]';
 };
 
-function IssueActions({ item, compact = false }: { item: AgendaIssue; compact?: boolean }) {
+function IssueActions({ item, compact = false }: { item: Pick<AgendaIssue, 'slug' | 'title'>; compact?: boolean }) {
   const shared = compact ? 'min-h-10 flex-1 px-2 text-[11px] sm:text-xs' : 'min-h-11 flex-1 px-3 text-xs';
   return <div className="flex gap-2" aria-label={`${item.title} actions`}>
     <Link to={`/issues/${item.slug}#watch`} aria-label={`${item.title} videos`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#CCD5E3] bg-white font-bold text-[#26354D] transition hover:border-[#0037B0] hover:text-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200`}>
@@ -105,6 +105,20 @@ function RankedIssueRow({ item }: { item: AgendaIssue }) {
   </article>;
 }
 
+function AdditionalAgendaCard({ item }: { item: AgendaTopic }) {
+  return <article className="flex h-full flex-col rounded-lg border border-[#9DB7E4] bg-white p-5 shadow-[0_2px_10px_rgba(31,52,88,0.06)]">
+    <span className="w-fit rounded-full bg-[#E8EEFB] px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[.14em] text-[#0037B0]">Community-added agenda</span>
+    <h3 className="mt-4 font-display text-2xl font-black leading-tight text-[#182337]">{item.title}</h3>
+    <p className="mt-2 text-sm leading-6 text-[#5B677B]">{item.summary || 'This civic agenda is ready for community posts, videos, bills, and action.'}</p>
+    <div className="mt-auto pt-5">
+      <IssueActions item={item} />
+      <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+        View full agenda <ArrowRight className="h-4 w-4" aria-hidden="true" />
+      </Link>
+    </div>
+  </article>;
+}
+
 export default function AgendaPage() {
   const [agenda, setAgenda] = useState<IssueAgenda | null>(null);
   const [error, setError] = useState('');
@@ -129,8 +143,18 @@ export default function AgendaPage() {
     });
   }, [activeFilter, agenda, normalizedQuery]);
 
+  const matchingAdditionalItems = useMemo(() => {
+    const items = agenda?.additional_items || [];
+    return items.filter((item) => {
+      const matchesCategory = activeFilter === 'all' || categoryFor(item) === activeFilter;
+      const searchable = `${item.title} ${item.summary || ''}`.toLowerCase();
+      return matchesCategory && (!normalizedQuery || searchable.includes(normalizedQuery));
+    });
+  }, [activeFilter, agenda, normalizedQuery]);
+
   const featuredItems = !isFiltering ? (agenda?.items.slice(0, 3) || []) : [];
   const listItems = isFiltering ? matchingItems : (agenda?.items.slice(3) || []);
+  const resultCount = matchingItems.length + matchingAdditionalItems.length;
   const clearFilters = () => { setQuery(''); setActiveFilter('all'); };
 
   return <main id="main-content" className="min-h-screen bg-[#F7F9FD] pb-32 text-[#182337] md:pb-20">
@@ -139,7 +163,7 @@ export default function AgendaPage() {
         <div>
           <p className="font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">We the People / 2026 Agenda</p>
           <h1 className="mt-3 max-w-3xl font-display text-4xl font-black leading-[1.04] tracking-tight text-[#17243A] sm:text-5xl md:text-6xl">What Americans want government to work on.</h1>
-          <p className="mt-5 max-w-2xl text-base leading-7 text-[#536078] sm:text-lg">Twenty issues named by Americans, ranked by public priority and connected to the videos, bills, evidence, and actions that move each issue forward.</p>
+          <p className="mt-5 max-w-2xl text-base leading-7 text-[#536078] sm:text-lg">Twenty survey-ranked priorities, plus community-added civic agendas, connected to the videos, bills, evidence, and actions that move each issue forward.</p>
         </div>
         <div className="space-y-3">
           <section aria-labelledby="agenda-methodology" className="rounded-lg border border-[#CAD4E4] bg-white p-5 shadow-[0_3px_14px_rgba(31,52,88,0.07)]">
@@ -197,16 +221,25 @@ export default function AgendaPage() {
             {filterOptions.map((filter) => <button key={filter.id} type="button" onClick={() => setActiveFilter(filter.id)} aria-pressed={activeFilter === filter.id} className={`min-h-10 shrink-0 rounded-full border px-4 text-xs font-black transition focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200 ${activeFilter === filter.id ? 'border-[#0037B0] bg-[#0037B0] text-white' : 'border-[#C6D0E0] bg-white text-[#40506A] hover:border-[#8091AD]'}`}>{filter.label}</button>)}
           </div>
         </div>
-        <p className="mt-4 font-mono text-xs font-bold text-[#667288]" aria-live="polite">{isFiltering ? `${matchingItems.length} ${matchingItems.length === 1 ? 'priority' : 'priorities'} found` : `Ranks 4-${agenda?.total || 20}`}</p>
+        <p className="mt-4 font-mono text-xs font-bold text-[#667288]" aria-live="polite">{isFiltering ? `${resultCount} ${resultCount === 1 ? 'agenda item' : 'agenda items'} found` : `Ranks 4-${agenda?.total || 20}`}</p>
         <div className="mt-3 space-y-3">
           {!agenda && !error && [1, 2, 3, 4].map((item) => <div key={item} className="h-36 animate-pulse rounded-lg border border-[#D8DFEA] bg-white md:h-28" />)}
           {listItems.map((item) => <RankedIssueRow key={item.slug} item={item} />)}
         </div>
-        {agenda && listItems.length === 0 && <div className="mt-4 rounded-lg border border-dashed border-[#B8C4D7] bg-white p-8 text-center">
+        {agenda && listItems.length === 0 && matchingAdditionalItems.length === 0 && <div className="mt-4 rounded-lg border border-dashed border-[#B8C4D7] bg-white p-8 text-center">
           <h3 className="font-display text-xl font-black">No priorities match that search.</h3><p className="mt-2 text-sm text-[#667288]">Try another phrase or return to the full agenda.</p>
           <button type="button" onClick={clearFilters} className="mt-4 min-h-11 rounded-md bg-[#0037B0] px-5 text-sm font-black text-white focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Show all priorities</button>
         </div>}
       </section>
+
+      {agenda && matchingAdditionalItems.length > 0 && <section aria-labelledby="additional-agendas" className="mt-10">
+        <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Beyond the survey ranking</p>
+        <h2 id="additional-agendas" className="mt-1 font-display text-2xl font-black sm:text-3xl">{isFiltering ? 'Matching community-added agendas' : 'Community-added agendas'}</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-[#667288]">These agendas are available for posts, videos, legislation, and action, but are shown separately because they were not part of the AP-NORC survey ranking.</p>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {matchingAdditionalItems.map((item) => <AdditionalAgendaCard key={item.slug} item={item} />)}
+        </div>
+      </section>}
 
       {agenda && <section id="how-ranking-works" aria-labelledby="ranking-title" className="mt-10 scroll-mt-24 rounded-lg border border-[#D8DFEA] bg-[#EEF3FB] p-5 sm:p-7">
         <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Transparent methodology</p><h2 id="ranking-title" className="mt-1 font-display text-2xl font-black">How this ranking works</h2>
@@ -218,4 +251,6 @@ export default function AgendaPage() {
     </div>
   </main>;
 }
+
+
 

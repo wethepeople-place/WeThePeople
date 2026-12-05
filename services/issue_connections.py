@@ -32,6 +32,10 @@ BILL_RULES: dict[str, BillRule] = {
     "government-corruption": BillRule(("Government Operations and Politics", "Congress"), ("ethic", "fraud", "corrupt", "accountab", "inspect", "transparen")),
     "health-care-costs": BillRule(("Health",), ("cost", "price", "insurance", "medicare", "medicaid", "drug")),
     "health-care-reform": BillRule(("Health",)),
+    "hemp-cannabis": BillRule(
+        ("Agriculture and Food", "Crime and Law Enforcement", "Health"),
+        ("cannabis", "marijuana", "marihuana", "hemp"),
+    ),
     "housing-rent": BillRule(("Housing and Community Development",)),
     "immigration": BillRule(("Immigration",)),
     "inflation": BillRule(("Economics and Public Finance",), ("inflation", "price", "purchasing power")),
@@ -94,10 +98,12 @@ def bill_match_note(slug: str, bill: Bill) -> str:
     rule = BILL_RULES[slug]
     if rule.title_terms:
         return (
-            f"Automatically connected from Congress.gov policy area “{bill.policy_area}” "
+            f"Automatically connected from Congress.gov policy area "{bill.policy_area}" "
             "and a topic-specific title match; not an editorial endorsement."
         )
     return (
-        f"Automatically connected from the official Congress.gov policy area “{bill.policy_area}”; "
+        f"Automatically connected from the official Congress.gov policy area "{bill.policy_area}"; "
         "not an editorial endorsement."
     )
+
+

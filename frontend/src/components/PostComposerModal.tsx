@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { createDiscussion, createImageDiscussion } from '../api/civic';
-import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
+import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
 
 export type ComposerAction = 'photo' | 'video' | 'link' | '';
@@ -20,7 +20,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const [videoUrl, setVideoUrl] = useState('');
   const [issueSlug, setIssueSlug] = useState('');
   const [issueConfirmed, setIssueConfirmed] = useState(false);
-  const [issues, setIssues] = useState<AgendaIssue[]>([]);
+  const [issues, setIssues] = useState<AgendaTopic[]>([]);
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState('');
   const [altText, setAltText] = useState('');
@@ -31,7 +31,10 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     if (!open) return;
     setMode(modeFromAction(initialAction));
     setIssueConfirmed(false);
-    fetchIssueAgenda().then((result) => setIssues(result.items || [])).catch(() => setIssues([]));
+    fetchIssueAgenda().then((result) => {
+      const topics = [...(result.items || []), ...(result.posting_topics || [])];
+      setIssues(topics.filter((topic, index) => topics.findIndex((item) => item.slug === topic.slug) === index));
+    }).catch(() => setIssues([]));
     const priorOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
@@ -113,6 +116,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         <fieldset className="mt-5 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <div className="flex items-center justify-between gap-3"><legend className="text-sm font-bold">Civic issue (Required)</legend><span className="text-[11px] font-bold text-[#F5B800]">Choose and confirm</span></div>
           <select aria-label="Civic issue" required value={issueSlug} onChange={(event) => { setIssueSlug(event.target.value); setIssueConfirmed(false); }} className={`${fieldClass} min-h-12`}><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select>
+          {issueSlug === 'uncategorized' && <p className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">Use this when your post or video introduces a civic agenda that is not listed yet. It can be reviewed and moved into a dedicated agenda later.</p>}
           {issueSlug && <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-5 text-[#DDE2F4]"><input type="checkbox" checked={issueConfirmed} onChange={(event) => setIssueConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>I confirm this post belongs under <strong className="text-white">{selectedIssue?.title || issueSlug}</strong>.</span></label>}
         </fieldset>
 
@@ -122,3 +126,5 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     </section>
   </div>;
 }
+
+

@@ -481,10 +481,17 @@ class IssueAgendaItem(BaseModel):
     priority_note: str
     community_score: Literal[None] = None
 
+class IssueAgendaTopic(BaseModel):
+    slug: str
+    title: str
+    summary: Optional[str] = None
+
 class IssueAgendaResponse(BaseModel):
     total: int
     methodology: IssueAgendaMethodology
     items: List[IssueAgendaItem]
+    additional_items: List[IssueAgendaTopic] = Field(default_factory=list)
+    posting_topics: List[IssueAgendaTopic] = Field(default_factory=list)
 
 class IssueGeography(BaseModel):
     type: str
@@ -611,4 +618,6 @@ class VideoSharePreview(BaseModel):
     description: str
     image_url: Optional[str] = None
     source: IssueSource
+
+
 

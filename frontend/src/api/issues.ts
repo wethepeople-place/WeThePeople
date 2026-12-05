@@ -11,6 +11,9 @@ export type AgendaIssue = {
   latest_evidence_date: string | null; priority_share: number; priority_note: string;
   community_score: null;
 };
+export type AgendaTopic = {
+  slug: string; title: string; summary: string | null;
+};
 export type IssueAgenda = {
   total: number;
   methodology: {
@@ -20,6 +23,8 @@ export type IssueAgenda = {
     question: string; tie_break: string; updated_at: string | null;
   };
   items: AgendaIssue[];
+  additional_items: AgendaTopic[];
+  posting_topics: AgendaTopic[];
 };
 export type EvidenceObservation = {
   date: string; value: number; source_record_id: string | null; source: IssueSource;
@@ -126,5 +131,7 @@ export async function fetchIssueDetail(slug: string) {
     availability: { evidence: evidence.available, money: money.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
   };
 }
+
+
 
 

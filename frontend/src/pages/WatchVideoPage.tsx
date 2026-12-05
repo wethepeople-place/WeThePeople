@@ -142,7 +142,7 @@ function MainPoints({ item, onQueued }: { item: Video; onQueued: () => void }) {
     {points.length > 0 && <ul className="mt-3 list-disc space-y-2 pl-5 leading-6">{visible.map((point) => <li key={point}>{point}</li>)}</ul>}
     {!points.length && <p className="mt-3 text-[#94A3B8]">We couldn't retrieve a transcript for this video, so main points aren't available.</p>}
     {uploadEligible && <label className="mt-3 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-[#F8C21A]/70 px-4 font-bold text-[#F8C21A] hover:bg-[#F8C21A]/10">
-      <Upload className="h-4 w-4" />{uploading ? 'Uploading…' : 'Upload video for summary'}
+      <Upload className="h-4 w-4" />{uploading ? 'Uploading.' : 'Upload video for summary'}
       <input type="file" className="sr-only" disabled={uploading} accept="video/mp4,video/webm,video/quicktime,audio/mpeg,audio/mp4,audio/wav" onChange={(event) => void uploadFallback(event.target.files?.[0])} />
     </label>}
     {uploadError && <p className="mt-2 text-[#FCA5A5]" role="alert">{uploadError}</p>}
@@ -319,7 +319,10 @@ export default function WatchVideoPage() {
     const controller = new AbortController();
     void authedFetch(`${getApiBaseUrl()}/issues`, { signal: controller.signal })
       .then((response) => response.ok ? response.json() : Promise.reject(new Error('Topics unavailable')))
-      .then((payload: { items?: Topic[] }) => setTopics((payload.items || []).map(({ slug, title }) => ({ slug, title }))))
+      .then((payload: { items?: Topic[]; posting_topics?: Topic[] }) => {
+        const topics = [...(payload.items || []), ...(payload.posting_topics || [])];
+        setTopics(topics.filter((topic, index) => topics.findIndex((item) => item.slug === topic.slug) === index).map(({ slug, title }) => ({ slug, title })));
+      })
       .catch((reason) => { if (reason?.name !== 'AbortError') setTopics([]); });
     return () => controller.abort();
   }, [authedFetch]);
@@ -574,6 +577,8 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => void insertPublishedItem(postId, kind)} />
   </>;
 }
+
+
 
 
 

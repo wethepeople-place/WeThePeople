@@ -13,6 +13,7 @@ from jobs.load_agenda_priorities import (
 )
 from models.database import Base, SourceDocument
 from models.issue_models import Issue
+from services.community_agenda import ADDITIONAL_AGENDA_TOPICS, POSTING_TOPICS
 
 
 def _payload():
@@ -59,3 +60,21 @@ def test_agenda_fixture_rejects_rank_and_source_drift():
     payload["methodology"]["topline_url"] = "http://example.com/topline.pdf"
     with pytest.raises(AgendaFixtureValidationError):
         validate_fixture(payload)
+
+
+def test_community_agendas_stay_separate_from_the_sourced_survey_ranking():
+    ranked_slugs = {item["slug"] for item in _payload()["items"]}
+    assert ADDITIONAL_AGENDA_TOPICS == (
+        {
+            "slug": "hemp-cannabis",
+            "title": "Hemp & Cannabis",
+            "summary": (
+                "Federal and state policy on hemp, cannabis legalization and decriminalization, "
+                "medical access, banking, taxation, public health, criminal justice, and regulation."
+            ),
+        },
+    )
+    assert {item["slug"] for item in POSTING_TOPICS} == {"hemp-cannabis", "uncategorized"}
+    assert ranked_slugs.isdisjoint({item["slug"] for item in POSTING_TOPICS})
+
+
