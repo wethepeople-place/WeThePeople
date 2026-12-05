@@ -420,6 +420,7 @@ export default function IssueDetailPage() {
   const videoTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVideoFocusRef = useRef(false);
   const selectedVideoId = new URLSearchParams(location.search).get('video');
+  const loadedSlug = data?.summary.slug;
 
   useEffect(() => {
     let active = true;
@@ -472,10 +473,10 @@ export default function IssueDetailPage() {
   }, [slug, data?.availability.bills]);
 
   useEffect(() => {
-    if (!data) return;
+    if (!loadedSlug) return;
     if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
     else window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [data, hash]);
+  }, [hash, loadedSlug]);
 
   useEffect(() => {
     if (selectedVideoId || !restoreVideoFocusRef.current) return;
