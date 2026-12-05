@@ -24,7 +24,6 @@ from sqlalchemy.orm import Session
 
 from models.database import get_db, DATABASE_URL, engine
 from services.auth import require_press_key
-from services.congress_sync_health import congress_sync_health
 from utils.db_compat import is_sqlite, all_tables_sql, index_count_sql, table_row_count_sql
 from utils.logging import get_logger
 
@@ -245,12 +244,6 @@ def pipeline_health():
         "state_file": str(STATE_FILE),
         "jobs": sorted(jobs, key=lambda j: (not j["overdue"], j["job"])),
     }
-
-
-@router.get("/pipeline/congress-legislation")
-def congress_legislation_pipeline_health(db: Session = Depends(get_db)):
-    """Report the latest dedicated Congress sync run from the database."""
-    return congress_sync_health(db)
 
 
 @router.get("/pipeline/dlq")
