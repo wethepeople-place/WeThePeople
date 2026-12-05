@@ -1,5 +1,5 @@
 """
-Politics sector routes — Main router hub.
+Politics sector routes - Main router hub.
 
 Dashboard stats, claims, global actions are here.
 Sub-routers handle: people, bills, votes, trades, committees.
@@ -9,7 +9,8 @@ import hashlib
 import json
 import logging
 import re
-from datetime import date
+from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Optional, Dict, Any
 
 from fastapi import APIRouter, Query, HTTPException, Request, Depends
@@ -22,14 +23,76 @@ logger = logging.getLogger(__name__)
 from models.database import (
     get_db,
     Action,
+    BillAction,
     SourceDocument,
     Claim,
     ClaimEvaluation,
     Bill,
+    Vote,
     GoldLedgerEntry,
     TrackedMember,
 )
 from utils.congress_urls import congress_bill_url
+
+_ACTIVITY_SOURCE_JOBS = {
+    "sync_congress_legislation": ("Congress.gov bill actions", 6),
+    "sync_votes": ("House roll calls", 24),
+    "sync_senate_votes": ("Senate roll calls", 24),
+}
+
+
+def _activity_source_health() -> list[dict[str, Any]]:
+    """Return a small, public-safe freshness summary for activity sources."""
+    state_path = Path(__file__).resolve().parents[1] / "scheduler_state.json"
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        state = {}
+
+    if isinstance(state, dict):
+        entries = state.items()
+    elif isinstance(state, list):
+        entries = ((item.get("name", "unknown"), item) for item in state if isinstance(item, dict))
+    else:
+        entries = []
+
+    by_name: dict[str, dict[str, Any]] = {}
+    for key, value in entries:
+        if isinstance(value, dict):
+            by_name[str(value.get("job") or key)] = value
+
+    now = datetime.now(timezone.utc)
+    sources: list[dict[str, Any]] = []
+    for job_name, (label, interval_hours) in _ACTIVITY_SOURCE_JOBS.items():
+        value = by_name.get(job_name, {})
+        last_run = value.get("finished_at") or value.get("last_run")
+        last_run_dt = None
+        if last_run:
+            try:
+                last_run_dt = datetime.fromisoformat(str(last_run).replace("Z", "+00:00"))
+                if last_run_dt.tzinfo is None:
+                    last_run_dt = last_run_dt.replace(tzinfo=timezone.utc)
+            except ValueError:
+                last_run_dt = None
+
+        overdue = last_run_dt is None or (now - last_run_dt).total_seconds() > interval_hours * 7200
+        raw_status = str(value.get("status") or "unknown").lower()
+        if raw_status in {"failed", "error", "timeout"}:
+            status = "failed"
+        elif overdue:
+            status = "overdue" if last_run_dt else "unknown"
+        else:
+            status = "healthy"
+
+        sources.append({
+            "job": job_name,
+            "label": label,
+            "status": status,
+            "last_run": last_run_dt.isoformat() if last_run_dt else None,
+            "expected_interval_hours": interval_hours,
+        })
+    return sources
+
 
 # Pattern for the broken legacy congress.gov URLs we ingested before
 # fixing the URL builder. Matches `.../{slug}-bill/{number}` where
@@ -77,7 +140,7 @@ from services.bill_text import format_text_receipt
 from services.auth import require_press_key
 from models.response_schemas import PoliticsDashboardStats
 
-# ── Sub-routers ──
+# �� Sub-routers ��
 from routers.politics_people import router as people_router
 from routers.politics_bills import router as bills_router
 from routers.politics_votes import router as votes_router
@@ -86,7 +149,7 @@ from routers.politics_committees import router as committees_router
 
 router = APIRouter(tags=["politics"])
 
-# Include all sub-routers — they share the same tag and no extra prefix
+# Include all sub-routers - they share the same tag and no extra prefix
 # (all endpoints already use /people, /bills, /votes, etc. paths)
 router.include_router(people_router)
 router.include_router(bills_router)
@@ -95,7 +158,7 @@ router.include_router(trades_router)
 router.include_router(committees_router)
 
 
-# ── Helpers ──
+# �� Helpers ��
 
 def _safe_json_loads(value):
     if not value:
@@ -106,11 +169,11 @@ def _safe_json_loads(value):
         return None
 
 
-# ── Balance of Power (lightweight summary, avoids loading 600 people) ──
+# �� Balance of Power (lightweight summary, avoids loading 600 people) ��
 
 @router.get("/balance-of-power")
 def balance_of_power(db: Session = Depends(get_db)):
-    """Party counts by chamber — used by BalanceOfPowerPage instead of fetching all people."""
+    """Party counts by chamber - used by BalanceOfPowerPage instead of fetching all people."""
     rows = (
         db.query(TrackedMember.chamber, TrackedMember.party, func.count())
         .filter(TrackedMember.is_active == 1)
@@ -138,7 +201,118 @@ def balance_of_power(db: Session = Depends(get_db)):
     return result
 
 
-# ── Actions (global) ──
+# �� Actions (global) ��
+
+@router.get("/activity/recent")
+def recent_legislative_activity(
+    limit: int = Query(100, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    """Chronological Congress feed from authoritative bill actions and votes."""
+    bill_rows = (
+        db.query(BillAction, Bill)
+        .join(Bill, Bill.bill_id == BillAction.bill_id)
+        .order_by(desc(BillAction.action_date), desc(BillAction.id))
+        .limit(limit)
+        .all()
+    )
+    vote_rows = (
+        db.query(Vote)
+        .filter(Vote.vote_date.isnot(None))
+        .order_by(desc(Vote.vote_date), desc(Vote.id))
+        .limit(limit)
+        .all()
+    )
+
+    vote_bill_ids = {
+        f"{vote.related_bill_type.lower()}{vote.related_bill_number}-{vote.related_bill_congress}"
+        for vote in vote_rows
+        if vote.related_bill_congress and vote.related_bill_type and vote.related_bill_number
+    }
+    vote_bills = (
+        {bill.bill_id: bill for bill in db.query(Bill).filter(Bill.bill_id.in_(vote_bill_ids)).all()}
+        if vote_bill_ids else {}
+    )
+
+    from services.bill_ai_summary import cached_ai_summary
+
+    summary_cache: dict[str, str | None] = {}
+
+    def bill_summary(bill: Bill | None) -> str | None:
+        if bill is None:
+            return None
+        if bill.bill_id not in summary_cache:
+            official = (bill.summary_text or "").strip()
+            summary_cache[bill.bill_id] = official or cached_ai_summary(bill)
+        return summary_cache[bill.bill_id]
+
+    events: list[dict[str, Any]] = []
+    for action, bill in bill_rows:
+        events.append({
+            "id": f"bill-action:{action.dedupe_hash or action.id}",
+            "event_type": "bill_action",
+            "date": action.action_date.isoformat(),
+            "title": bill.title or bill.bill_id.upper(),
+            "summary": action.action_text,
+            "source_url": congress_bill_url(bill.congress, bill.bill_type, bill.bill_number),
+            "chamber": action.chamber,
+            "committee": action.committee,
+            "action_code": action.action_code,
+            "bill_congress": bill.congress,
+            "bill_type": bill.bill_type,
+            "bill_number": bill.bill_number,
+            "bill_status": bill.status_bucket,
+            "bill_title": bill.title,
+            "bill_summary": bill_summary(bill),
+            "result": None,
+            "roll_number": None,
+            "yea_count": None,
+            "nay_count": None,
+            "not_voting_count": None,
+            "present_count": None,
+        })
+
+    for vote in vote_rows:
+        bill_id = (
+            f"{vote.related_bill_type.lower()}{vote.related_bill_number}-{vote.related_bill_congress}"
+            if vote.related_bill_congress and vote.related_bill_type and vote.related_bill_number
+            else None
+        )
+        bill = vote_bills.get(bill_id) if bill_id else None
+        events.append({
+            "id": f"vote:{vote.id}",
+            "event_type": "vote",
+            "date": vote.vote_date.isoformat(),
+            "title": vote.question or f"{vote.chamber.title()} roll call {vote.roll_number}",
+            "summary": vote.ai_summary,
+            "source_url": vote.source_url,
+            "chamber": vote.chamber,
+            "committee": None,
+            "action_code": None,
+            "bill_congress": vote.related_bill_congress,
+            "bill_type": vote.related_bill_type,
+            "bill_number": vote.related_bill_number,
+            "bill_status": bill.status_bucket if bill else None,
+            "bill_title": bill.title if bill else None,
+            "bill_summary": bill_summary(bill),
+            "result": vote.result,
+            "roll_number": vote.roll_number,
+            "yea_count": vote.yea_count or 0,
+            "nay_count": vote.nay_count or 0,
+            "not_voting_count": vote.not_voting_count or 0,
+            "present_count": vote.present_count or 0,
+        })
+
+    events.sort(key=lambda item: (item["date"] or "", item["id"]), reverse=True)
+    events = events[:limit]
+    return {
+        "events": events,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "latest_event_at": events[0]["date"] if events else None,
+        "auto_refresh_seconds": 300,
+        "sources": _activity_source_health(),
+    }
+
 
 @router.get("/actions/recent")
 def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(get_db)):
@@ -306,7 +480,7 @@ def get_action_detail(action_id: int, db: Session = Depends(get_db)):
     return response
 
 
-# ── Claims ──
+# �� Claims ��
 
 @router.post("/claims", dependencies=[Depends(require_press_key)])
 def create_claim(
@@ -487,7 +661,7 @@ def match_claim_multi_category(
         # Defensive: the open-source `wtp_core` stub returns an empty
         # profile dict for every category, so `profile["stopwords_extra"]`,
         # `profile["gate_terms"]`, `profile["min_score"]` etc. all
-        # KeyError. When that happens there is no real matcher to run —
+        # KeyError. When that happens there is no real matcher to run -
         # surface that in the response and skip the heavy join instead
         # of 500-ing.
         if not profile:
@@ -597,7 +771,7 @@ def get_claim_evaluation(claim_id: int, db: Session = Depends(get_db)):
     }
 
 
-# ── Dashboard Stats ──
+# �� Dashboard Stats ��
 
 @router.get("/dashboard/stats", response_model=PoliticsDashboardStats)
 def get_dashboard_stats(db: Session = Depends(get_db)):
@@ -619,3 +793,5 @@ def get_dashboard_stats(db: Session = Depends(get_db)):
         "total_actions": total_actions, "total_bills": total_bills,
         "by_tier": by_tier, "match_rate": match_rate,
     }
+
+
