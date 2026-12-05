@@ -224,7 +224,7 @@ def test_recent_actions_include_official_bill_summary(client, db_session):
         date=datetime(2026, 12, 5, tzinfo=timezone.utc),
         action_type="Cosponsored",
         bill_congress=119,
-        bill_type="hr",
+        bill_type="HR",
         bill_number=99991,
     )
     db_session.add_all([bill, action])
@@ -269,7 +269,7 @@ def test_recent_actions_include_cached_ai_bill_summary(client, db_session):
         date=datetime(2026, 12, 5, tzinfo=timezone.utc),
         action_type="Cosponsored",
         bill_congress=119,
-        bill_type="hr",
+        bill_type="HR",
         bill_number=99992,
     )
     db_session.add_all([bill, action])
