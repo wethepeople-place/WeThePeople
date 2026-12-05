@@ -1,8 +1,9 @@
-"""Run a five-member, review-only promise sourcing pilot.
+"""Run a review-only official-site promise sourcing batch.
 
 Examples:
-    python jobs/pilot_promise_backfill.py
-    python jobs/pilot_promise_backfill.py --bioguide S001150 --max-pages 4
+    python jobs/pilot_promise_backfill.py --batch pilot5
+    python jobs/pilot_promise_backfill.py --batch review25 --max-pages 6
+    python jobs/pilot_promise_backfill.py --batch review25 --bioguide S000033
 
 The command requires ``OPENROUTER_API_KEY`` and never writes to the promises
 table.  Its only output is a JSON review artifact.
@@ -22,6 +23,7 @@ import requests  # noqa: E402
 
 from services.promises.pilot_backfill import (  # noqa: E402
     PILOT_CANDIDATES,
+    REVIEW_BATCH_CANDIDATES,
     OfficialSiteCrawler,
     build_review_artifact,
     extract_with_openrouter,
@@ -32,7 +34,13 @@ from services.promises.pilot_backfill import (  # noqa: E402
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bioguide", action="append", default=[], help="Limit the pilot to one or more Bioguide IDs")
+    parser.add_argument(
+        "--batch",
+        choices=("pilot5", "review25"),
+        default="pilot5",
+        help="Use the original five-member pilot or the balanced 25-member review batch",
+    )
+    parser.add_argument("--bioguide", action="append", default=[], help="Limit the selected batch to one or more Bioguide IDs")
     parser.add_argument("--max-pages", type=int, default=6, choices=range(1, 11))
     parser.add_argument("--model", default=os.getenv("PROMISE_BACKFILL_MODEL", "openai/gpt-4.1-mini"))
     parser.add_argument("--output", type=Path)
@@ -47,13 +55,14 @@ def main() -> int:
         print("OPENROUTER_API_KEY is required", file=sys.stderr)
         return 2
 
-    selected = list(PILOT_CANDIDATES)
+    batch_candidates = PILOT_CANDIDATES if args.batch == "pilot5" else REVIEW_BATCH_CANDIDATES
+    selected = list(batch_candidates)
     if args.bioguide:
         wanted = {value.upper() for value in args.bioguide}
         selected = [candidate for candidate in selected if candidate.bioguide_id in wanted]
         missing = wanted - {candidate.bioguide_id for candidate in selected}
         if missing:
-            print(f"Unknown pilot Bioguide IDs: {', '.join(sorted(missing))}", file=sys.stderr)
+            print(f"Unknown {args.batch} Bioguide IDs: {', '.join(sorted(missing))}", file=sys.stderr)
             return 2
 
     session = requests.Session()
@@ -79,7 +88,7 @@ def main() -> int:
         max_pages=args.max_pages,
     )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output = args.output or Path("runtime_data") / "promise_backfill" / f"pilot-{stamp}.json"
+    output = args.output or Path("runtime_data") / "promise_backfill" / f"{args.batch}-{stamp}.json"
     write_review_artifact(artifact, output)
 
     print(f"Wrote {artifact['candidate_count']} candidates and {artifact['commitment_count']} commitments to {output}")
