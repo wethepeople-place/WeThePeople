@@ -44,6 +44,34 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def congress_for_date(moment: datetime | None = None) -> int:
+    """Return the Congress in session for a UTC date.
+
+    A new Congress begins on January 3 of each odd-numbered year.  The
+    January 1-2 boundary matters during rollover: those two days still belong
+    to the outgoing Congress.
+    """
+    moment = moment or utcnow()
+    year = moment.year
+    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
+        year -= 1
+    return ((year - 1789) // 2) + 1
+
+
+def configured_congress(moment: datetime | None = None) -> int:
+    """Honor an explicit override, otherwise roll Congress automatically."""
+    override = (os.getenv("WTP_CURRENT_CONGRESS") or "").strip()
+    if override:
+        try:
+            congress = int(override)
+        except ValueError as exc:
+            raise SystemExit("WTP_CURRENT_CONGRESS must be an integer") from exc
+        if congress < 1:
+            raise SystemExit("WTP_CURRENT_CONGRESS must be positive")
+        return congress
+    return congress_for_date(moment)
+
+
 def parse_date(value: Any) -> datetime | None:
     if not value:
         return None
@@ -342,7 +370,12 @@ def run(db_url: str, client: CongressClient, *, congress: int, refresh_all: bool
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--congress", type=int, default=int(os.getenv("WTP_CURRENT_CONGRESS", "119")))
+    parser.add_argument(
+        "--congress",
+        type=int,
+        default=None,
+        help="Congress number; defaults to WTP_CURRENT_CONGRESS or the current Congress",
+    )
     parser.add_argument("--db-url", default=os.getenv("WTP_DB_URL"))
     parser.add_argument("--max-requests", type=int, default=4500)
     parser.add_argument("--max-bills", type=int)
@@ -352,11 +385,13 @@ def main() -> int:
     enabled = (os.getenv("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC") or "").strip() == "1"
     if environment in {"staging", "production"} and not enabled:
         print("Congress legislation sync disabled; set WTP_ENABLE_CONGRESS_LEGISLATION_SYNC=1")
-        return 0
+        # A zero exit code made a disabled production timer look healthy.
+        return 3
     if not args.db_url:
         raise SystemExit("--db-url or WTP_DB_URL is required")
+    congress = args.congress if args.congress is not None else configured_congress()
     key = os.getenv("API_KEY_CONGRESS") or os.getenv("CONGRESS_API_KEY") or ""
-    report = run(args.db_url, CongressClient(key, max_requests=args.max_requests), congress=args.congress, refresh_all=args.refresh_all, max_bills=args.max_bills)
+    report = run(args.db_url, CongressClient(key, max_requests=args.max_requests), congress=congress, refresh_all=args.refresh_all, max_bills=args.max_bills)
     report_dir = Path(os.getenv("WTP_SYNC_REPORT_DIR") or ROOT / "runtime_data" / "sync_reports")
     report_dir.mkdir(parents=True, exist_ok=True)
     report_path = report_dir / f"congress-legislation-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.json"

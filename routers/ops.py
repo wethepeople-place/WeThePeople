@@ -1,7 +1,7 @@
 """
 Internal ops endpoints for pipeline monitoring and data quality.
 
-NOT public-facing — gated behind require_press_key (same as /ops/runtime).
+NOT public-facing - gated behind require_press_key (same as /ops/runtime).
 Provides visibility into:
   - Scheduler job health (from scheduler_state.json)
   - Dead letter queue (failed items that need retry)
@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from models.database import get_db, DATABASE_URL, engine
 from services.auth import require_press_key
+from services.congress_sync_health import congress_sync_health
 from utils.db_compat import is_sqlite, all_tables_sql, index_count_sql, table_row_count_sql
 from utils.logging import get_logger
 
@@ -107,13 +108,13 @@ def _get_db_path() -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# Job interval map — mirrors scheduler.py JOB_REGISTRY without importing it
+# Job interval map - mirrors scheduler.py JOB_REGISTRY without importing it
 # (to avoid pulling in fcntl/fastscheduler at API import time).
 # We parse the scheduler_state.json which already has last-run timestamps.
 # ---------------------------------------------------------------------------
 
 # Expected interval per job (hours). If a job hasn't run in 2x this, it's overdue.
-# This is a best-effort map — unknown jobs default to 24h.
+# This is a best-effort map - unknown jobs default to 24h.
 from utils.job_intervals import EXPECTED_INTERVALS as _EXPECTED_INTERVALS
 
 
@@ -244,6 +245,12 @@ def pipeline_health():
         "state_file": str(STATE_FILE),
         "jobs": sorted(jobs, key=lambda j: (not j["overdue"], j["job"])),
     }
+
+
+@router.get("/pipeline/congress-legislation")
+def congress_legislation_pipeline_health(db: Session = Depends(get_db)):
+    """Report the latest dedicated Congress sync run from the database."""
+    return congress_sync_health(db)
 
 
 @router.get("/pipeline/dlq")
@@ -428,7 +435,7 @@ def pipeline_quality(db: Session = Depends(get_db)):
     for name, query, threshold in null_checks:
         run_check(name, query, threshold=threshold, check_type="null_rate")
 
-    # 2. Stale data checks — tables that should have recent data
+    # 2. Stale data checks - tables that should have recent data
     if is_sqlite():
         stale_checks = [
             ("votes_staleness_days",
@@ -529,7 +536,7 @@ def db_stats(db: Session = Depends(get_db)):
     except Exception:
         stats["index_count"] = None
 
-    # Disk usage (SQLite only — file-based)
+    # Disk usage (SQLite only - file-based)
     if is_sqlite():
         try:
             db_path = _get_db_path()
@@ -638,7 +645,7 @@ def get_token_usage(
 
 
 # ---------------------------------------------------------------------------
-# Gate 5 — Story Review Queue
+# Gate 5 - Story Review Queue
 # ---------------------------------------------------------------------------
 # Every story that passes Gates 1-4 lands here as status='draft'. A human
 # approves or rejects before it becomes visible to the public. This is the
@@ -688,7 +695,7 @@ class RightToRespondEntry(BaseModel):
 
 class RightToRespondPatch(BaseModel):
     """Whole-checklist update. Sent from the review page form."""
-    # Cap at 200 entries — way more than any realistic story would
+    # Cap at 200 entries - way more than any realistic story would
     # name, but bounded so a malicious POST can't stuff the column
     # with megabytes.
     entries: List[RightToRespondEntry] = Field(..., max_length=200)
@@ -715,7 +722,7 @@ def story_queue(
     except Exception as exc:
         # Previously returned {"total": 0, "stories": []} on error, making the
         # admin UI look like "nothing to review" when the DB was actually
-        # misbehaving — a backlog could silently hide. Surface the error.
+        # misbehaving - a backlog could silently hide. Surface the error.
         logger.error("story queue query failed", exc_info=True)
         raise HTTPException(status_code=500, detail="story-queue query failed")
 
@@ -1060,11 +1067,11 @@ def story_queue_view(
     entities = ", ".join(story.entity_ids or []) if isinstance(story.entity_ids, list) else ""
     sources = ", ".join(story.data_sources or []) if isinstance(story.data_sources, list) else ""
 
-    verification_tier = html.escape(story.verification_tier or "—")
+    verification_tier = html.escape(story.verification_tier or "-")
     verification_score = (
         f"{story.verification_score:.2f}"
         if isinstance(story.verification_score, (int, float))
-        else "—"
+        else "-"
     )
 
     # Implication-review flags + right-to-respond requirement (both
@@ -1110,15 +1117,15 @@ def story_queue_view(
                 return f"<option value='{val}'{sel}>{label}</option>"
 
             options_html = (
-                _opt("pending", "Pending — no action recorded")
-                + _opt("sent", "Sent — comment request sent, awaiting reply")
-                + _opt("received", "Received — entity replied")
-                + _opt("no_reply", "No reply — sent + 24h elapsed")
-                + _opt("skipped", "Skipped — comment request not required")
+                _opt("pending", "Pending - no action recorded")
+                + _opt("sent", "Sent - comment request sent, awaiting reply")
+                + _opt("received", "Received - entity replied")
+                + _opt("no_reply", "No reply - sent + 24h elapsed")
+                + _opt("skipped", "Skipped - comment request not required")
             )
             response_text = html.escape(str(entry.get("response_text") or ""))
             reason = html.escape(str(entry.get("reason") or ""))
-            recorded_at = html.escape(str(entry.get("recorded_at") or "—"))
+            recorded_at = html.escape(str(entry.get("recorded_at") or "-"))
             rows_html += (
                 f"<div style='padding:12px;border:1px solid #fde047;border-radius:6px;background:#fffbea;margin-bottom:10px'>"
                 f"<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:6px'>"
@@ -1264,7 +1271,7 @@ def story_queue_view(
         f"<meta name='robots' content='noindex,nofollow'>"
         f"</head><body style='font-family:system-ui,sans-serif;max-width:780px;margin:32px auto;padding:24px;color:#0f172a'>"
         f"<div style='font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.05em'>"
-        f"Draft #{story.id} · {safe_category} · {safe_sector} · {safe_status}"
+        f"Draft #{story.id} � {safe_category} � {safe_sector} � {safe_status}"
         f"</div>"
         f"<h1 style='font-size:26px;margin:8px 0 12px'>{safe_title}</h1>"
         f"<p style='font-size:15px;color:#475569;font-style:italic;margin:0 0 16px'>{safe_summary}</p>"
@@ -1293,7 +1300,7 @@ def story_queue_approve_get(
     db: Session = Depends(get_db),
     _auth: None = Depends(require_press_key),
 ):
-    """GET version for email link taps — shows a confirmation page first.
+    """GET version for email link taps - shows a confirmation page first.
 
     Two-step: initial GET shows a confirm button (safe against email scanners
     that prefetch links). Only `?confirm=yes` actually publishes.
@@ -1301,7 +1308,7 @@ def story_queue_approve_get(
     Auth passes through ``require_press_key`` which accepts the scoped
     ``?token=`` signed for this (story_id, action), the legacy ``?key=``
     press key, or the header. The confirmation button reuses whichever
-    credential the reviewer arrived with — we never embed the raw press
+    credential the reviewer arrived with - we never embed the raw press
     key in the response HTML.
     """
     from fastapi.responses import HTMLResponse
@@ -1344,7 +1351,7 @@ def story_queue_approve_get(
     if confirm != "yes":
         # Reuse the credential the reviewer arrived with. A signed token is
         # scoped to (story_id, action) and short-lived, so it's safe to echo
-        # back into the HTML. The raw press key is NEVER echoed — if only a
+        # back into the HTML. The raw press key is NEVER echoed - if only a
         # key was supplied, fall back to a header-based flow (operator path).
         if token:
             cred_param = f"token={html.escape(token)}"
@@ -1400,7 +1407,7 @@ def story_queue_approve_get(
             f"</body></html>"
         )
 
-    # Step 2: confirmed — gate on right-to-respond unless explicitly
+    # Step 2: confirmed - gate on right-to-respond unless explicitly
     # overridden in the URL.
     if unresolved_rtr and (override_rtr or "").lower() != "yes":
         return HTMLResponse(
@@ -1417,7 +1424,7 @@ def story_queue_approve_get(
             status_code=409,
         )
 
-    # Step 3: confirmed and right-to-respond resolved (or explicitly overridden) — publish
+    # Step 3: confirmed and right-to-respond resolved (or explicitly overridden) - publish
     story.status = "published"
     story.published_at = datetime.now(timezone.utc)
     try:
@@ -1452,7 +1459,7 @@ def story_queue_reject_get(
     db: Session = Depends(get_db),
     _auth: None = Depends(require_press_key),
 ):
-    """GET version for email link taps — shows confirmation page first.
+    """GET version for email link taps - shows confirmation page first.
 
     Two-step: initial GET shows confirm button. Only `?confirm=yes` retracts.
     See story_queue_approve_get for the credential-handling rationale.
@@ -1508,7 +1515,7 @@ def story_queue_reject_get(
             f"</body></html>"
         )
 
-    # Step 2: confirmed — retract
+    # Step 2: confirmed - retract
     story.status = "retracted"
     try:
         db.commit()
@@ -1532,7 +1539,7 @@ def story_queue_reject(
     decision: Optional[StoryReviewDecision] = None,
     db: Session = Depends(get_db),
 ):
-    """Human rejects a draft story. Sets status='retracted' — retained in DB
+    """Human rejects a draft story. Sets status='retracted' - retained in DB
     for auditing but invisible to the public.
     """
     try:
@@ -1600,7 +1607,7 @@ def story_queue_edit(
     return {"id": story.id, "slug": story.slug, "changed": changed}
 
 
-# ── Draft Quote-Tweet Queue (Gate 5 extension for Twitter monitor) ─────────────
+# �� Draft Quote-Tweet Queue (Gate 5 extension for Twitter monitor) �������������
 
 @router.get("/draft-queue")
 def draft_queue(
@@ -1700,7 +1707,7 @@ def draft_queue_approve_get(
     db: Session = Depends(get_db),
     _auth: None = Depends(require_press_key),
 ):
-    """GET version for email link taps — approves the draft."""
+    """GET version for email link taps - approves the draft."""
     from models.twitter_models import DraftReply
 
     draft = db.query(DraftReply).filter(DraftReply.id == draft_id).first()
@@ -1748,7 +1755,7 @@ def draft_queue_reject_get(
     db: Session = Depends(get_db),
     _auth: None = Depends(require_press_key),
 ):
-    """GET version for email link taps — rejects the draft."""
+    """GET version for email link taps - rejects the draft."""
     from models.twitter_models import DraftReply
 
     draft = db.query(DraftReply).filter(DraftReply.id == draft_id).first()
@@ -1861,7 +1868,7 @@ def tips_queue_view(
     }
     count_row = (
         "<div style='font-size:12px;color:#475569;margin-bottom:12px;font-family:monospace;'>"
-        + " · ".join(f"{s}: <b>{counts[s]}</b>" for s in _TIP_STATUSES)
+        + " � ".join(f"{s}: <b>{counts[s]}</b>" for s in _TIP_STATUSES)
         + "</div>"
     )
 
@@ -1873,18 +1880,18 @@ def tips_queue_view(
             subj = html.escape(t.subject or "(no subject)")
             preview = html.escape((t.body or "")[:200])
             if t.body and len(t.body) > 200:
-                preview += "…"
+                preview += "."
             contact = html.escape(t.contact_email or t.contact_name or "anonymous")
             sector = html.escape(t.hint_sector or "")
             related = html.escape(t.related_story_slug or "")
             created = (
                 t.created_at.strftime("%Y-%m-%d %H:%M") if t.created_at else "?"
             )
-            sector_html = (" · sector: " + sector) if sector else ""
+            sector_html = (" � sector: " + sector) if sector else ""
             related_html = ""
             if related:
                 related_html = (
-                    " · related: <a href='https://journal.wethepeople.place/story/"
+                    " � related: <a href='https://journal.wethepeople.place/story/"
                     + related + "' target='_blank' style='color:#b45309;'>"
                     + related + "</a>"
                 )
@@ -1898,7 +1905,7 @@ def tips_queue_view(
                 "<div style='font-size:13px;color:#475569;line-height:1.5;margin-bottom:6px;'>"
                 + preview + "</div>"
                 "<div style='font-size:11px;color:#64748b;font-family:monospace;'>#"
-                + str(t.id) + " · " + created + " · from " + contact
+                + str(t.id) + " � " + created + " � from " + contact
                 + sector_html + related_html + "</div>"
                 "</div>"
             )
@@ -1951,10 +1958,10 @@ def tip_detail_view(
     entity = html.escape(t.hint_entity or "")
     related = html.escape(t.related_story_slug or "")
     notes = html.escape(t.admin_notes or "")
-    ip_str = html.escape(t.submitter_ip or "—")
-    triaged_by = html.escape(t.triaged_by or "—")
+    ip_str = html.escape(t.submitter_ip or "-")
+    triaged_by = html.escape(t.triaged_by or "-")
     triaged_at = (
-        t.triaged_at.strftime("%Y-%m-%d %H:%M %Z") if t.triaged_at else "—"
+        t.triaged_at.strftime("%Y-%m-%d %H:%M %Z") if t.triaged_at else "-"
     )
     created = t.created_at.strftime("%Y-%m-%d %H:%M %Z") if t.created_at else "?"
 
@@ -1997,7 +2004,7 @@ def tip_detail_view(
         )
 
     page = (
-        "<!DOCTYPE html><html><head><title>Tip #" + str(tip_id) + " — "
+        "<!DOCTYPE html><html><head><title>Tip #" + str(tip_id) + " - "
         + subj + "</title>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<style>"
@@ -2016,20 +2023,20 @@ def tip_detail_view(
         "a{color:#b45309;}"
         "a.back{display:inline-block;margin-bottom:12px;font-size:13px;}"
         "</style></head><body>"
-        "<a class='back' href='/ops/tips'>← Back to queue</a>"
+        "<a class='back' href='/ops/tips'> Back to queue</a>"
         + flash_html
         + "<h1>" + subj + " " + _tip_status_badge(t.status) + "</h1>"
-        "<div class='meta'>#" + str(tip_id) + " · created " + created
-        + " · ip " + ip_str + "</div>"
+        "<div class='meta'>#" + str(tip_id) + " � created " + created
+        + " � ip " + ip_str + "</div>"
         "<div class='card'><div class='card-label'>Body</div>"
         "<div class='body-text'><p>" + body_text + "</p></div></div>"
         "<div class='card'><div class='card-label'>Contributor</div>"
         "<div style='font-size:14px;line-height:1.6;'>"
-        "<div>Name: <b>" + (name or "—") + "</b></div>"
-        "<div>Email: <b>" + (contact or "—") + "</b></div>"
-        "<div>Sector hint: <b>" + (sector or "—") + "</b></div>"
-        "<div>Entity hint: <b>" + (entity or "—") + "</b></div>"
-        "<div>Related story: " + (related_link or "—") + "</div>"
+        "<div>Name: <b>" + (name or "-") + "</b></div>"
+        "<div>Email: <b>" + (contact or "-") + "</b></div>"
+        "<div>Sector hint: <b>" + (sector or "-") + "</b></div>"
+        "<div>Entity hint: <b>" + (entity or "-") + "</b></div>"
+        "<div>Related story: " + (related_link or "-") + "</div>"
         "</div></div>"
         "<div class='card'><div class='card-label'>Status</div>"
         + status_row
@@ -2037,7 +2044,7 @@ def tip_detail_view(
         "last triaged " + triaged_at + " by " + triaged_by + "</div></div>"
         "<div class='card'><div class='card-label'>Admin notes</div>"
         "<form method='post' action='/ops/tips/" + str(tip_id) + "/notes'>"
-        "<textarea name='admin_notes' placeholder='Triage notes — visible only to editors.'>"
+        "<textarea name='admin_notes' placeholder='Triage notes - visible only to editors.'>"
         + notes + "</textarea>"
         "<div style='margin-top:8px;display:flex;justify-content:flex-end;'>"
         "<button type='submit' style='padding:8px 16px;border-radius:6px;"
@@ -2220,7 +2227,7 @@ def ops_dashboard(db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------------------
-# /ops/engagement — Phase 3 thread A
+# /ops/engagement - Phase 3 thread A
 # ---------------------------------------------------------------------------
 # Aggregates the action_clicks table over a rolling window. Three
 # rollups: by action_type, by sector, top stories. Same press-key
@@ -2325,13 +2332,13 @@ def engagement_dashboard(
         "table{width:100%;border-collapse:collapse;}"
         "a:hover{filter:brightness(.97);}"
         "</style></head><body>"
-        "<a href='/ops' style='color:#b45309;font-size:13px;text-decoration:none;'>← Ops dashboard</a>"
+        "<a href='/ops' style='color:#b45309;font-size:13px;text-decoration:none;'> Ops dashboard</a>"
         "<h1 style='margin-top:8px;'>Engagement</h1>"
         "<div class='sub'>"
         "Action Panel CTA clicks, last " + str(window_days) + " days. "
         "Total: <b>" + str(total) + "</b>. "
-        "<a href='?window_days=7' style='color:#b45309;'>7d</a> · "
-        "<a href='?window_days=30' style='color:#b45309;'>30d</a> · "
+        "<a href='?window_days=7' style='color:#b45309;'>7d</a> � "
+        "<a href='?window_days=30' style='color:#b45309;'>30d</a> � "
         "<a href='?window_days=90' style='color:#b45309;'>90d</a>"
         "</div>"
         "<div class='card'>"

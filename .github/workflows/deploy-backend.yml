@@ -195,6 +195,9 @@ jobs:
                   "OPENROUTER_API_KEY=",
                   "USAJOBS_API_KEY=",
                   "USAJOBS_EMAIL=",
+                  # Congress is derived from the date. Drop any inherited
+                  # fixed value so production rolls over automatically.
+                  "WTP_CURRENT_CONGRESS=",
               ))
           ]
           values.append(f"LDA_API_KEY={lda_key}")
@@ -273,9 +276,11 @@ jobs:
             done
             test "$healthy" = "1"
             git -C "$checkout" switch --detach "$target" > /dev/null
-            if systemctl list-unit-files wtp-congress-legislation-sync.timer > /dev/null 2>&1; then
-              systemctl restart wtp-congress-legislation-sync.timer
-            fi
+            # Bill ingestion is production-critical. Do not silently accept a
+            # server where the timer was never installed or has been disabled.
+            systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
+            systemctl restart wtp-congress-legislation-sync.timer
+            systemctl is-active --quiet wtp-congress-legislation-sync.timer
 
             rollback_needed=0
             trap - ERR
