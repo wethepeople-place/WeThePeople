@@ -1,0 +1,95 @@
+name: Publish reviewed promise backfill
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-reviewed-promises.yml"
+      - "jobs/publish_reviewed_promises.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-reviewed-promises
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish 31 reviewed promises
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for reviewed publication code to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.publish_reviewed_promises import REVIEWED_PROMISES; assert len(REVIEWED_PROMISES) == 31'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          if [[ "${ready}" != "true" ]]; then
+            echo "The production API did not receive the reviewed publication code in time." >&2
+            exit 1
+          fi
+
+      - name: Publish idempotent reviewed set
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/publish_reviewed_promises.py"
+
+      - name: Verify all reviewed rows in production
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -c 'from jobs.publish_reviewed_promises import REVIEWED_PROMISES; from models.civic_models import Promise; from models.database import SessionLocal, TrackedMember; db=SessionLocal(); mapping={r.bioguide_id.upper():r.person_id for r in db.query(TrackedMember.person_id, TrackedMember.bioguide_id).all() if r.bioguide_id}; missing=[p[\"title\"] for p in REVIEWED_PROMISES if not db.query(Promise.id).filter(Promise.person_id==mapping[p[\"bioguide_id\"]], Promise.title==p[\"title\"], Promise.status==\"pending\", Promise.progress==0).first()]; db.close(); assert not missing, missing; print(\"Verified 31 pending reviewed promises\")'"
+
+      - name: Verify public API count
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          last_total = None
+          for _ in range(12):
+              with urllib.request.urlopen(
+                  "https://api.wethepeople.place/civic/promises?limit=200&sort=newest",
+                  timeout=30,
+              ) as response:
+                  payload = json.load(response)
+              last_total = payload.get("total")
+              if isinstance(last_total, int) and last_total >= 46:
+                  print(f"Public promises total: {last_total}")
+                  break
+              time.sleep(5)
+          else:
+              raise AssertionError(
+                  f"Public API did not expose the reviewed rows; total={last_total}"
+              )
+          PY
