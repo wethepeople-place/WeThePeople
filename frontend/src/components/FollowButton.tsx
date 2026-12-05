@@ -106,7 +106,7 @@ export default function FollowButton({
           entity_type: entityType,
           entity_id: entityId,
           entity_name: entityName ?? entityId,
-          sector: sector ?? null,
+          sector: sector ?? '',
         }),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
