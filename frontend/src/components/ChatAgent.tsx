@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { askGuide, getGuideRemaining, type GuideAction, type GuideLink, type GuideSource } from "../api/guide";
+import {
+  askGuide,
+  getGuideRemaining,
+  type GuideAction,
+  type GuideBillCard,
+  type GuideLink,
+  type GuideSource,
+} from "../api/guide";
+import BillSummaryPoints from "./BillSummaryPoints";
+import FollowButton from "./FollowButton";
 // globalSearch / SearchResults import was unused — removing.
 
 // Free-form questions are intentionally sent to the backend. Civic Guide can
@@ -17,6 +26,7 @@ interface Message {
   links?: GuideLink[];
   suggestions?: string[];
   sources?: GuideSource[];
+  billCards?: GuideBillCard[];
   loading?: boolean;
 }
 
@@ -31,6 +41,168 @@ const QUICK_ACTIONS = [
   { label: 'Explain this', description: 'Put this page in plain language', prompt: 'Explain what I am looking at on this page in simple terms.' },
   { label: 'What can I do?', description: 'Show me useful next steps', prompt: 'What can I do next from this page?' },
 ];
+
+function formatGuideDate(value?: string | null) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value.slice(0, 10);
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function guideStatusLabel(value?: string | null) {
+  if (!value) return "Status unavailable";
+  return value
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function relatedLinksForMessage(message: Message) {
+  const billPaths = new Set(
+    (message.billCards || []).map((card) => card.detail_path),
+  );
+  return (message.links || []).filter((link) => !billPaths.has(link.path));
+}
+
+function GuideBillCards({
+  cards,
+  fullScreen,
+  onNavigate,
+}: {
+  cards: GuideBillCard[];
+  fullScreen: boolean;
+  onNavigate: (path: string, label: string) => void;
+}) {
+  return (
+    <div className={`mt-3 grid gap-3 ${fullScreen ? "lg:grid-cols-2 2xl:grid-cols-3" : "grid-cols-1"}`}>
+      {cards.map((card) => {
+        const sponsorDetails = [
+          card.sponsor?.party,
+          card.sponsor?.state,
+        ].filter(Boolean).join(" · ");
+
+        return (
+          <article
+            key={card.bill_id}
+            className="rounded-2xl border border-white/10 bg-[#171a20] p-4 shadow-lg shadow-black/10"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="font-mono text-xs font-black uppercase tracking-[0.1em] text-amber-300">
+                  {card.bill_number}
+                </p>
+                {card.policy_area && (
+                  <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">
+                    {card.policy_area}
+                  </p>
+                )}
+              </div>
+              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[10px] font-semibold text-slate-400">
+                {guideStatusLabel(card.status)}
+              </span>
+            </div>
+
+            <h3 className="mt-2 text-sm font-bold leading-5 text-slate-100">
+              {card.title}
+            </h3>
+
+            <BillSummaryPoints
+              summary={card.summary}
+              title={card.title}
+              subjects={card.subjects}
+              maxPoints={3}
+              maxCharacters={140}
+              label="Quick summary"
+              empty={(
+                <p className="mt-3 text-xs text-slate-500">
+                  A plain-language summary is not available yet.
+                </p>
+              )}
+              containerStyle={{
+                margin: "12px 0",
+                borderLeftColor: "#facc15",
+                background: "rgba(250, 204, 21, 0.06)",
+              }}
+              labelStyle={{ color: "#fde047" }}
+              itemStyle={{ color: "#cbd5e1", fontSize: 12 }}
+            />
+
+            <dl className="grid gap-2 border-t border-white/[0.07] pt-3 text-xs">
+              <div>
+                <dt className="font-bold uppercase tracking-[0.08em] text-slate-600">
+                  Introduced by
+                </dt>
+                <dd className="mt-0.5 text-slate-300">
+                  {card.sponsor ? (
+                    <>
+                      {card.sponsor.display_name}
+                      {sponsorDetails ? ` (${sponsorDetails})` : ""}
+                      {card.cosponsor_count > 0
+                        ? ` · ${card.cosponsor_count} cosponsor${card.cosponsor_count === 1 ? "" : "s"}`
+                        : ""}
+                    </>
+                  ) : "Sponsor information is not available yet."}
+                </dd>
+              </div>
+              {(card.introduced_date || card.latest_action_date) && (
+                <div>
+                  <dt className="font-bold uppercase tracking-[0.08em] text-slate-600">
+                    Current progress
+                  </dt>
+                  <dd className="mt-0.5 text-slate-300">
+                    {card.latest_action_date
+                      ? `${formatGuideDate(card.latest_action_date)} — ${card.latest_action || guideStatusLabel(card.status)}`
+                      : `Introduced ${formatGuideDate(card.introduced_date)}`}
+                  </dd>
+                </div>
+              )}
+            </dl>
+
+            <div className="mt-3 border-t border-white/[0.07] pt-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-600">
+                What you can do
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(card.detail_path, "View full bill")}
+                  className="rounded-full border border-sky-400/25 bg-sky-400/[0.08] px-3 py-1.5 text-[11px] font-bold text-sky-200 transition hover:border-sky-300/50 hover:bg-sky-400/[0.14]"
+                >
+                  View full bill
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(card.contact_path, "Contact your representatives")}
+                  className="rounded-full border border-amber-300/30 bg-amber-300/[0.08] px-3 py-1.5 text-[11px] font-bold text-amber-200 transition hover:border-amber-200/55 hover:bg-amber-300/[0.14]"
+                >
+                  Contact your reps
+                </button>
+                <FollowButton
+                  entityType="bill"
+                  entityId={card.bill_id}
+                  entityName={`${card.bill_number} — ${card.title}`}
+                  compact
+                />
+              </div>
+              <a
+                href={card.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-flex text-[11px] font-medium text-slate-500 transition hover:text-slate-300"
+              >
+                Official Congress.gov source ↗
+              </a>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
 
 // ── Chat bubble event bus (so GlobalSearch can open it) ──
 // The bus itself lives in ./chatAgentBus so GlobalSearch can import the
@@ -181,6 +353,7 @@ export default function CivicGuide() {
         links: response.links,
         suggestions: response.suggestions,
         sources: response.sources,
+        billCards: response.billCards,
         loading: false,
       });
 
@@ -308,7 +481,7 @@ export default function CivicGuide() {
                   className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    className={`${msg.billCards?.length ? (fullScreen ? "max-w-[96%]" : "max-w-[95%]") : "max-w-[85%]"} rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                       msg.role === "user"
                         ? "bg-gradient-to-br from-[#3f454f] to-[#292d33] text-slate-100 rounded-br-md shadow-lg shadow-black/10"
                         : "border border-white/[0.07] bg-white/[0.055] text-slate-200 rounded-bl-md"
@@ -323,6 +496,17 @@ export default function CivicGuide() {
                     ) : (
                       <>
                         <p className="whitespace-pre-wrap">{msg.text}</p>
+                        {msg.billCards && msg.billCards.length > 0 && (
+                          <GuideBillCards
+                            cards={msg.billCards}
+                            fullScreen={fullScreen}
+                            onNavigate={(path, label) => handleAction({
+                              type: "navigate",
+                              path,
+                              label,
+                            })}
+                          />
+                        )}
                         {msg.action && msg.action.type === "navigate" && msg.action.path && (
                           <button
                             onClick={() => handleAction(msg.action!)}
@@ -335,11 +519,11 @@ export default function CivicGuide() {
                             {msg.action.label || "Open page"}
                           </button>
                         )}
-                        {msg.links && msg.links.length > 0 && (
+                        {relatedLinksForMessage(msg).length > 0 && (
                           <div className="mt-3 border-t border-white/[0.07] pt-2">
                             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on WeThePeople</span>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
-                              {msg.links.map((link) => (
+                              {relatedLinksForMessage(msg).map((link) => (
                                 <button
                                   key={link.path}
                                   onClick={() => handleAction({ type: "navigate", path: link.path, label: link.label })}
