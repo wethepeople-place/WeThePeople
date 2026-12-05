@@ -1,4 +1,6 @@
 from services.promises.pilot_backfill import (
+    PILOT_CANDIDATES,
+    REVIEW_BATCH_CANDIDATES,
     OfficialSiteCrawler,
     PilotCandidate,
     SourceDocument,
@@ -31,6 +33,20 @@ WATER = """
 <html><head><title>Clean Water</title></head><body><main><h1>Clean Water</h1>
 <p>I support permanent funding to remove lead pipes from drinking water systems.</p>
 """ + ("<p>Clean water infrastructure protects families and communities.</p>" * 35) + "</main></body></html>"
+
+
+def test_review_batch_is_25_unique_members_and_preserves_original_pilot():
+    assert len(PILOT_CANDIDATES) == 5
+    assert len(REVIEW_BATCH_CANDIDATES) == 25
+
+    pilot_ids = {candidate.bioguide_id for candidate in PILOT_CANDIDATES}
+    review_ids = [candidate.bioguide_id for candidate in REVIEW_BATCH_CANDIDATES]
+    person_ids = [candidate.person_id for candidate in REVIEW_BATCH_CANDIDATES]
+
+    assert pilot_ids.issubset(review_ids)
+    assert len(set(review_ids)) == 25
+    assert len(set(person_ids)) == 25
+    assert all(person_ids)
 
 
 def test_crawler_discovers_only_official_issue_pages():
