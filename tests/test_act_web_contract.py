@@ -12,7 +12,7 @@ ROUTES = (ROOT / "frontend" / "scripts" / "generate-spa-routes.mjs").read_text(e
 
 
 def test_act_has_navigation_and_static_deep_link_delivery():
-    assert '<Route path="/act" element={<ActHubPage />} />' in APP
+    assert '<Route path="/act" element={<><PoliticsSectorHeader /><ActHubPage /></>} />' in APP
     assert "{ label: 'ACT', to: '/act' }" in NAV
     assert "await writeRoute(['act'], indexHtml)" in ROUTES
     assert "target_type=video" in ISSUE_ACTIONS and "target_type=issue" in ISSUE_ACTIONS
