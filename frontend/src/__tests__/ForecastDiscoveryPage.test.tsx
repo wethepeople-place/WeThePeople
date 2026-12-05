@@ -16,6 +16,16 @@ const communityMarket = {
   context_source: 'Congress.gov / CRS',
 };
 
+const secondCommunityMarket = {
+  ...communityMarket,
+  id: 3,
+  subject_id: 's2299-119',
+  question: 'Will the Senate vote on S. 2299 before recess?',
+  closes_at: '2026-12-20T00:00:00Z',
+  context_title: 'Second tracked bill',
+  context_bullets: ['A second question keeps forecast discovery compact and navigable.'],
+};
+
 const relatedExternal = {
   id: 2, provider_market_id: 'pm-2', question: 'Will H.R. 2725 become law?',
   outcomes: [{ key: 'yes', label: 'Yes', probability: 61, responses: null, share: null }, { key: 'no', label: 'No', probability: 39, responses: null, share: null }],
@@ -37,7 +47,7 @@ function forecastFetch() {
     if (url.includes('/forecasts/external')) {
       return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 1, items: [relatedExternal] }) });
     }
-    return Promise.resolve({ ok: true, json: async () => ({ privacy_threshold: 5, items: [communityMarket] }) });
+    return Promise.resolve({ ok: true, json: async () => ({ privacy_threshold: 5, items: [communityMarket, secondCommunityMarket] }) });
   });
 }
 
@@ -71,6 +81,20 @@ it('offers a dedicated Polymarket forecast feed and reveals odds only after the 
   expect(screen.getByText(/61%/)).toBeTruthy();
 });
 
+it('keeps one featured community forecast visible and navigates with the compact queue', async () => {
+  vi.stubGlobal('fetch', forecastFetch());
+  render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
+  expect(screen.getByRole('complementary', { name: 'Up next in community forecasts' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: /Will the Senate vote on S\. 2299 before recess\?/ }));
+  expect(await screen.findByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeTruthy();
+  expect(screen.getByText('Forecast 2 of 2')).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Forecasting steps' })).toBeTruthy();
+});
+
 it('does not pretend unrelated forecasts match a representative URL', async () => {
   vi.stubGlobal('fetch', forecastFetch());
   render(<MemoryRouter initialEntries={['/forecasts?person_id=chris_van_hollen']}><ForecastDiscoveryPage /></MemoryRouter>);
@@ -79,5 +103,7 @@ it('does not pretend unrelated forecasts match a representative URL', async () =
   await waitFor(() => expect(screen.getByText(/No open forecast currently names Chris Van Hollen/)).toBeTruthy());
   expect(screen.getByRole('button', { name: 'View all open forecasts' })).toBeTruthy();
 });
+
+
 
 
