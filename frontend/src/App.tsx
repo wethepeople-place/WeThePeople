@@ -233,7 +233,7 @@ const App: React.FC = () => (
               canonical so video scroll/navigation always produces one URL. */}
           <Route path="/" element={<Navigate to="/videos" replace />} />
           <Route path="/sectors" element={<SectorsPage />} />
-          <Route path="/issues/:slug" element={<IssueDetailPage />} />
+          <Route path="/issues/:slug" element={<><PoliticsSectorHeader /><IssueDetailPage /></>} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
