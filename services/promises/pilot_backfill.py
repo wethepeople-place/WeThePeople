@@ -30,6 +30,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 USER_AGENT = "WeThePeople Promise Research/1.0 (+https://wethepeople.place)"
 READER_PREFIX = "https://r.jina.ai/"
 READER_MIN_INTERVAL_SECONDS = 3.2
+READER_TIMEOUT_SECONDS = 25
 
 SUPPORTED_TYPES = {"official_policy_commitment", "specific_promise"}
 DEFAULT_CATEGORIES = {
@@ -351,7 +352,7 @@ class OfficialSiteCrawler:
             time.sleep(wait_seconds)
         response = self.session.get(
             f"{READER_PREFIX}{source_url}",
-            timeout=90,
+            timeout=READER_TIMEOUT_SECONDS,
             allow_redirects=True,
             headers={"Accept": "text/plain"},
         )

@@ -18,10 +18,25 @@ concurrency:
 
 jobs:
   review:
-    name: Crawl and extract 25 review candidates
+    name: Review chunk ${{ matrix.chunk }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     environment: production
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - chunk: "01"
+            bioguides: "S001150 C001035 W000790 L000599 R000606"
+          - chunk: "02"
+            bioguides: "S000033 B001288 M001153 J000294 O000173"
+          - chunk: "03"
+            bioguides: "S001184 G000574 K000394 M000194 D000032"
+          - chunk: "04"
+            bioguides: "B001230 L000577 S001217 F000466 J000298"
+          - chunk: "05"
+            bioguides: "K000377 P000145 G000600 R000614 M001184"
     steps:
       - name: Set up SSH agent
         uses: webfactory/ssh-agent@v0.9.0
@@ -42,7 +57,7 @@ jobs:
           ready=false
           for attempt in {1..60}; do
             if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from services.promises.pilot_backfill import READER_PREFIX, REVIEW_BATCH_CANDIDATES; assert len(REVIEW_BATCH_CANDIDATES) == 25; assert READER_PREFIX == \"https://r.jina.ai/\"'"; then
+              "docker exec wtp-api python -c 'from services.promises.pilot_backfill import READER_PREFIX, READER_TIMEOUT_SECONDS, REVIEW_BATCH_CANDIDATES; assert len(REVIEW_BATCH_CANDIDATES) == 25; assert READER_PREFIX == \"https://r.jina.ai/\"; assert READER_TIMEOUT_SECONDS == 25'"; then
               ready=true
               break
             fi
@@ -50,36 +65,197 @@ jobs:
             sleep 10
           done
           if [[ "${ready}" != "true" ]]; then
-            echo "The production API did not receive the 25-member review code in time." >&2
+            echo "The production API did not receive the chunked review code in time." >&2
             exit 1
           fi
 
-      - name: Run review-only batch
+      - name: Run review-only chunk
         shell: bash
         run: |
           set -euo pipefail
-          remote_output="/tmp/wtp-promise-review25-${GITHUB_RUN_ID}.json"
-          local_output="${RUNNER_TEMP}/promise-review25.json"
-          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "bash -s -- '${GITHUB_RUN_ID}'" <<'REMOTE'
+          remote_output="/tmp/wtp-promise-review-${GITHUB_RUN_ID}-${{ matrix.chunk }}.json"
+          local_output="${RUNNER_TEMP}/promise-review-${{ matrix.chunk }}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "bash -s -- '${GITHUB_RUN_ID}' '${{ matrix.chunk }}' '${{ matrix.bioguides }}'" <<'REMOTE'
             set -Eeuo pipefail
             run_id="$1"
+            chunk="$2"
+            bioguides="$3"
             api_container="wtp-api"
-            container_output="/tmp/promise-review25-${run_id}.json"
-            host_output="/tmp/wtp-promise-review25-${run_id}.json"
-            docker inspect "$api_container" > /dev/null
-            docker exec "$api_container" python jobs/pilot_promise_backfill.py \
+            container_output="/tmp/promise-review-${run_id}-${chunk}.json"
+            host_output="/tmp/wtp-promise-review-${run_id}-${chunk}.json"
+            bioguide_args=()
+            for bioguide in ${bioguides}; do
+              bioguide_args+=(--bioguide "${bioguide}")
+            done
+            docker inspect "${api_container}" > /dev/null
+            docker exec "${api_container}" python jobs/pilot_promise_backfill.py \
               --batch review25 \
               --max-pages 6 \
               --delay-seconds 1.0 \
-              --output "$container_output"
-            docker cp "$api_container:$container_output" "$host_output"
-            docker exec "$api_container" rm -f "$container_output"
-            chmod 600 "$host_output"
+              "${bioguide_args[@]}" \
+              --output "${container_output}"
+            docker cp "${api_container}:${container_output}" "${host_output}"
+            docker exec "${api_container}" rm -f "${container_output}"
+            chmod 600 "${host_output}"
           REMOTE
-          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "$local_output"
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "${local_output}"
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
 
-      - name: Validate review artifact
+      - name: Validate chunk
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-review-${{ matrix.chunk }}.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["candidate_count"] == 5
+          assert len(payload["candidates"]) == 5
+          assert len({candidate["bioguide_id"] for candidate in payload["candidates"]}) == 5
+          print(
+              f"Validated chunk with {payload['candidate_count']} candidates and "
+              f"{payload['commitment_count']} review-only commitments"
+          )
+          PY
+
+      - name: Upload chunk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: promise-review-chunk-${{ matrix.chunk }}
+          path: ${{ runner.temp }}/promise-review-${{ matrix.chunk }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  aggregate:
+    name: Aggregate editorial review
+    needs: review
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download completed chunks
+        uses: actions/download-artifact@v4
+        with:
+          pattern: promise-review-chunk-*
+          path: ${{ runner.temp }}/promise-review-chunks
+          merge-multiple: true
+
+      - name: Merge chunks and print editorial summary
+        id: merge
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-review-chunks" "${RUNNER_TEMP}/promise-review25.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+          from datetime import datetime, timezone
+
+          input_dir = pathlib.Path(sys.argv[1])
+          output_path = pathlib.Path(sys.argv[2])
+          paths = sorted(input_dir.glob("promise-review-*.json"))
+          chunks = [json.loads(path.read_text()) for path in paths]
+          candidates = [
+              candidate
+              for chunk in chunks
+              for candidate in chunk.get("candidates", [])
+          ]
+          payload = {
+              "schema_version": 1,
+              "mode": "review_only",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "model": chunks[0]["model"] if chunks else None,
+              "candidate_count": len(candidates),
+              "commitment_count": sum(
+                  len(candidate.get("commitments", []))
+                  for candidate in candidates
+              ),
+              "candidates": candidates,
+              "completed_chunks": len(chunks),
+          }
+          output_path.write_text(
+              json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+
+          statuses = {}
+          for candidate in candidates:
+              statuses[candidate["status"]] = statuses.get(candidate["status"], 0) + 1
+          summary = {
+              "mode": payload["mode"],
+              "completed_chunks": len(chunks),
+              "candidate_count": payload["candidate_count"],
+              "commitment_count": payload["commitment_count"],
+              "status_counts": statuses,
+              "candidates": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      "status": candidate["status"],
+                      "pages": len(candidate["pages"]),
+                      "reader_pages": sum(
+                          page.get("retrieval_method") == "reader_proxy"
+                          for page in candidate["pages"]
+                      ),
+                      "commitments": len(candidate["commitments"]),
+                      "rejected": len(candidate["rejected"]),
+                      "failures": len(candidate["failures"]),
+                  }
+                  for candidate in candidates
+              ],
+              "review_items": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      **commitment,
+                  }
+                  for candidate in candidates
+                  for commitment in candidate["commitments"]
+              ],
+              "source_failures": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      **failure,
+                  }
+                  for candidate in candidates
+                  for failure in candidate["failures"]
+              ],
+              "rejection_reason_counts": {
+                  reason: sum(
+                      1
+                      for candidate in candidates
+                      for rejected in candidate["rejected"]
+                      if rejected.get("reason") == reason
+                  )
+                  for reason in sorted(
+                      {
+                          rejected.get("reason", "unknown")
+                          for candidate in candidates
+                          for rejected in candidate["rejected"]
+                      }
+                  )
+              },
+          }
+          print("PROMISE_REVIEW25_SUMMARY_BEGIN")
+          print(json.dumps(summary, indent=2, ensure_ascii=False))
+          print("PROMISE_REVIEW25_SUMMARY_END")
+          PY
+
+      - name: Upload aggregate artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: twenty-five-member-promise-review
+          path: ${{ runner.temp }}/promise-review25.json
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Require a complete valid review
         shell: bash
         run: |
           set -euo pipefail
@@ -90,6 +266,7 @@ jobs:
 
           payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
           assert payload["mode"] == "review_only"
+          assert payload["completed_chunks"] == 5
           assert payload["candidate_count"] == 25
           assert len(payload["candidates"]) == 25
           assert len({candidate["bioguide_id"] for candidate in payload["candidates"]}) == 25
@@ -109,80 +286,3 @@ jobs:
               f"{payload['commitment_count']} review-only commitments"
           )
           PY
-
-      - name: Print editorial summary
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - "${RUNNER_TEMP}/promise-review25.json" <<'PY'
-          import json
-          import pathlib
-          import sys
-
-          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
-          statuses = {}
-          for candidate in payload["candidates"]:
-              statuses[candidate["status"]] = statuses.get(candidate["status"], 0) + 1
-          summary = {
-              "mode": payload["mode"],
-              "candidate_count": payload["candidate_count"],
-              "commitment_count": payload["commitment_count"],
-              "status_counts": statuses,
-              "candidates": [
-                  {
-                      "display_name": candidate["display_name"],
-                      "bioguide_id": candidate["bioguide_id"],
-                      "status": candidate["status"],
-                      "pages": len(candidate["pages"]),
-                      "commitments": len(candidate["commitments"]),
-                      "rejected": len(candidate["rejected"]),
-                      "failures": len(candidate["failures"]),
-                  }
-                  for candidate in payload["candidates"]
-              ],
-              "review_items": [
-                  {
-                      "display_name": candidate["display_name"],
-                      "bioguide_id": candidate["bioguide_id"],
-                      **commitment,
-                  }
-                  for candidate in payload["candidates"]
-                  for commitment in candidate["commitments"]
-              ],
-              "source_failures": [
-                  {
-                      "display_name": candidate["display_name"],
-                      "bioguide_id": candidate["bioguide_id"],
-                      **failure,
-                  }
-                  for candidate in payload["candidates"]
-                  for failure in candidate["failures"]
-              ],
-              "rejection_reason_counts": {
-                  reason: sum(
-                      1
-                      for candidate in payload["candidates"]
-                      for rejected in candidate["rejected"]
-                      if rejected.get("reason") == reason
-                  )
-                  for reason in sorted(
-                      {
-                          rejected.get("reason", "unknown")
-                          for candidate in payload["candidates"]
-                          for rejected in candidate["rejected"]
-                      }
-                  )
-              },
-          }
-          print("PROMISE_REVIEW25_SUMMARY_BEGIN")
-          print(json.dumps(summary, indent=2, ensure_ascii=False))
-          print("PROMISE_REVIEW25_SUMMARY_END")
-          PY
-
-      - name: Upload review artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: twenty-five-member-promise-review
-          path: ${{ runner.temp }}/promise-review25.json
-          if-no-files-found: error
-          retention-days: 30
