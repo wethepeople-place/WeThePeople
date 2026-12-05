@@ -266,9 +266,10 @@ function SectorHeader({
       >
         {links.map((link) => {
           const active =
-            link.to === '/'
+            (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
+            (link.to === '/'
               ? pathname === '/'
-              : pathname === link.to || pathname.startsWith(link.to + '/');
+              : pathname === link.to || pathname.startsWith(link.to + '/'));
           return (
             <Link
               key={link.label}
