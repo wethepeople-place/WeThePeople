@@ -138,6 +138,39 @@ jobs:
                   }
                   for candidate in payload["candidates"]
               ],
+              "review_items": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      **commitment,
+                  }
+                  for candidate in payload["candidates"]
+                  for commitment in candidate["commitments"]
+              ],
+              "source_failures": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      **failure,
+                  }
+                  for candidate in payload["candidates"]
+                  for failure in candidate["failures"]
+              ],
+              "rejection_reason_counts": {
+                  reason: sum(
+                      1
+                      for candidate in payload["candidates"]
+                      for rejected in candidate["rejected"]
+                      if rejected.get("reason") == reason
+                  )
+                  for reason in sorted(
+                      {
+                          rejected.get("reason", "unknown")
+                          for candidate in payload["candidates"]
+                          for rejected in candidate["rejected"]
+                      }
+                  )
+              },
           }
           print("PROMISE_REVIEW25_SUMMARY_BEGIN")
           print(json.dumps(summary, indent=2, ensure_ascii=False))
