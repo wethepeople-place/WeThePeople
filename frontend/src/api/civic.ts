@@ -204,8 +204,8 @@ export interface ExternalForecastMarket {
   context_title?: string | null; context_bullets?: string[]; context_source?: string | null;
 }
 
-export function fetchExternalForecasts(limit = 50) {
-  return apiFetch<{ provider: 'polymarket'; total: number; items: ExternalForecastMarket[] }>('/forecasts/external', { params: { limit } });
+export function fetchExternalForecasts(limit = 50, offset = 0) {
+  return apiFetch<{ provider: 'polymarket'; total: number; limit: number; offset: number; items: ExternalForecastMarket[] }>('/forecasts/external', { params: { limit, offset } });
 }
 
 export function setExternalForecast(externalMarketId: number, optionKey: string) {
