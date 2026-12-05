@@ -1,15 +1,15 @@
-import { ArrowRight, BarChart3, Bookmark, BriefcaseBusiness, ExternalLink, Image as ImageIcon, MessageCircle, Play, SquarePen, ThumbsDown, ThumbsUp, Upload, Video as VideoIcon, Zap } from 'lucide-react';
+import { ArrowRight, BarChart3, BriefcaseBusiness, ExternalLink, Image as ImageIcon, Play, SquarePen, Upload, Video as VideoIcon, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
 import { fetchPublicDiscussions, uploadVideoSummaryFallback, type PublicDiscussionPost } from '../api/civic';
 import CommunityFeedPost from '../components/CommunityFeedPost';
+import FeedActionBar from '../components/FeedActionBar';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
 import PostOptionsMenu from '../components/PostOptionsMenu';
-import ShareButton from '../components/ShareButton';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { getOfficialEmbedUrl } from '../features/watch/providers';
@@ -107,16 +107,9 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
       onChange({ ...item, ...await response.json() });
     } finally { setBusy(''); }
   };
-  const action = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
     <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${item.issue.slug}`} aria-label={`View ${item.issue.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg bg-[#F5B800] px-2 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-2 text-xs font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link><Link to="/forecasts" aria-label={`Forecast ${item.issue.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#22C55E]/55 bg-[#102A1A] px-2 text-xs font-bold text-[#86EFAC] outline-none hover:bg-[#173924] focus-visible:ring-2 focus-visible:ring-[#22C55E] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{item.issue.title}</span></Link></div>
-    <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2" aria-label="Video actions">
-      <button type="button" disabled={busy === 'like'} onClick={() => void toggle('like')} aria-label={`${item.liked ? 'Unlike' : 'Like'} video, ${item.like_count} likes`} className={`${action} ${item.liked ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F8C21A]' : ''}`}><ThumbsUp className={`h-4 w-4 ${item.liked ? 'fill-current' : ''}`} /><span>Like</span><span>{item.like_count}</span></button>
-      <button type="button" disabled={busy === 'dislike'} onClick={() => void toggle('dislike')} aria-label={`${item.disliked ? 'Remove dislike from' : 'Dislike'} video, ${item.dislike_count} dislikes`} className={`${action} ${item.disliked ? 'border-[#F87171] bg-[#7F1D1D]/20 text-[#FCA5A5]' : ''}`}><ThumbsDown className={`h-4 w-4 ${item.disliked ? 'fill-current' : ''}`} /><span>Dislike</span><span>{item.dislike_count}</span></button>
-      <button type="button" onClick={onComments} aria-label={`Comments, ${item.discussion_count}`} className={action}><MessageCircle className="h-4 w-4" /><span>Comments</span><span>{item.discussion_count}</span></button>
-      <button type="button" disabled={busy === 'save'} onClick={() => void toggle('save')} aria-label={item.saved ? 'Remove video from saved' : 'Save video'} className={`${action} ${item.saved ? 'border-[#38BDF8] bg-[#0C4A6E]/20 text-[#7DD3FC]' : ''}`}><Bookmark className={`h-4 w-4 ${item.saved ? 'fill-current' : ''}`} /><span>{item.saved ? 'Saved' : 'Save'}</span></button>
-      <span className="[&>button]:min-h-11 [&>button]:border-[#334155] [&>button]:bg-[#0D131F] [&>button]:px-3 [&>button]:font-semibold [&>button]:text-[#CBD5E1]"><ShareButton ariaLabel="Share this video" url={`${window.location.origin}/videos/${item.video_id}`} title={item.caption} text={item.caption} /></span>
-    </div>
+    <FeedActionBar contentType="video" likeCount={item.like_count} dislikeCount={item.dislike_count} commentCount={item.discussion_count} liked={item.liked} disliked={item.disliked} saved={item.saved} likeBusy={busy === 'like'} dislikeBusy={busy === 'dislike'} saveBusy={busy === 'save'} onLike={() => void toggle('like')} onDislike={() => void toggle('dislike')} onComments={onComments} onSave={() => void toggle('save')} shareUrl={`${window.location.origin}/videos/${item.video_id}`} shareTitle={item.caption} shareText={item.caption} />
   </div>;
 }
 
