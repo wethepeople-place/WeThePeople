@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromisesPage from '../pages/PromisesPage';
@@ -25,6 +25,17 @@ const chris = {
   promise_counts: { total: 1, pending: 1, in_progress: 0, partially_fulfilled: 0, fulfilled: 0, broken: 0, retired: 0 },
 };
 
+const aaron = {
+  ...chris,
+  person_id: 'aaron_bean',
+  bioguide_id: 'B001298',
+  display_name: 'Aaron Bean',
+  chamber: 'house',
+  state: 'FL',
+  party: 'R',
+  promise_counts: { ...chris.promise_counts, total: 0, pending: 0 },
+};
+
 beforeEach(() => {
   api.fetchPromiseCandidates.mockReset();
   api.fetchCandidatePromises.mockReset();
@@ -37,10 +48,21 @@ describe('PromisesPage', () => {
     api.fetchPromiseCandidates.mockResolvedValue({ total: 1, limit: 600, offset: 0, items: [chris] });
     render(<MemoryRouter initialEntries={['/promises']}><Routes><Route path="/promises" element={<PromisesPage />} /></Routes></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
-    expect(screen.getByRole('link', { name: /Chris Van Hollen/i }).getAttribute('href')).toBe('/promises/chris_van_hollen');
+    expect((await screen.findAllByRole('heading', { name: 'Chris Van Hollen' })).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: /View promises for Chris Van Hollen/i }).getAttribute('href')).toBe('/promises/chris_van_hollen');
     expect(screen.getByText('1 sourced commitment')).toBeTruthy();
+    expect(screen.getByText('Officials tracked')).toBeTruthy();
+    expect(screen.getByText('Sourced pledges')).toBeTruthy();
+  });
+
+  it('filters the directory to candidates with sourced commitments', async () => {
+    api.fetchPromiseCandidates.mockResolvedValue({ total: 2, limit: 600, offset: 0, items: [aaron, chris] });
+    render(<MemoryRouter initialEntries={['/promises']}><Routes><Route path="/promises" element={<PromisesPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: 'Aaron Bean' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Has sourced commitments' }));
+    expect(screen.queryByRole('heading', { name: 'Aaron Bean' })).toBeNull();
+    expect(screen.getByRole('link', { name: /View promises for Chris Van Hollen/i })).toBeTruthy();
   });
 
   it('prepopulates the selected candidate and labels an undated issue-page record as a policy commitment', async () => {
@@ -84,7 +106,6 @@ describe('PromisesPage', () => {
     render(<MemoryRouter initialEntries={['/promises/chris_van_hollen']}><Routes><Route path="/promises/:personId" element={<PromisesPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
     expect(screen.getByText('Official policy commitment')).toBeTruthy();
     expect(screen.getByText(/Not scored yet/)).toBeTruthy();
     expect(await screen.findByRole('region', { name: 'Related public record' })).toBeTruthy();
