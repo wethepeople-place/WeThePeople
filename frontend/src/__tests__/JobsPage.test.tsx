@@ -14,7 +14,6 @@ vi.mock('../api/issues', async () => {
   const actual = await vi.importActual('../api/issues');
   return { ...actual, fetchIssueAgenda, fetchFederalJobsDirectory };
 });
-
 function job(title: string, posted: string): FederalJob {
   return {
     control_number: title, announcement_number: title, position_title: title,
@@ -47,14 +46,14 @@ beforeEach(() => {
 it('opens a dedicated jobs directory and sorts loaded listings by date posted', async () => {
   render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
 
-  expect(await screen.findByRole('heading', { name: 'Find federal jobs' })).toBeTruthy();
-  const headings = await screen.findAllByRole('heading');
+  expect(await screen.findByRole('heading', { name: 'Find work that serves the public.' })).toBeTruthy();
+  const headings = await screen.findAllByRole('heading', { level: 3 });
   expect(headings.findIndex((node) => node.textContent === 'Newer role')).toBeLessThan(headings.findIndex((node) => node.textContent === 'Older role'));
 
   fireEvent.change(screen.getByRole('combobox', { name: 'Sort jobs' }), { target: { value: 'oldest' } });
-  const reordered = screen.getAllByRole('heading');
+  const reordered = screen.getAllByRole('heading', { level: 3 });
   expect(reordered.findIndex((node) => node.textContent === 'Older role')).toBeLessThan(reordered.findIndex((node) => node.textContent === 'Newer role'));
-  expect(screen.getByText('10,000 current public listings. 2 loaded for browsing.')).toBeTruthy();
+  expect(screen.getByText('Showing 2 of 2 loaded listings ? 10,000 current public openings')).toBeTruthy();
 });
 
 it('loads topic-specific jobs when the topic filter changes', async () => {
@@ -64,18 +63,17 @@ it('loads topic-specific jobs when the topic filter changes', async () => {
   await waitFor(() => expect(fetchFederalJobsDirectory).toHaveBeenLastCalledWith('immigration'));
 });
 
-it('formats complete job details into readable dropdowns and bullet points', async () => {
+it('keeps complete USAJOBS details available inside the Stitch job card', async () => {
   fetchFederalJobsDirectory.mockResolvedValueOnce({
     topic: { slug: 'immigration', title: 'Immigration' },
     total: 1,
-    selection: 'topic-match',
+    selection: 'topic-relevance',
     source: { url: 'https://www.usajobs.gov/', publisher: 'USAJOBS', retrieved_at: '2026-12-04T00:00:00Z' },
     jobs: [{
       ...job('Immigration Services Officer', '2026-12-01'),
-      job_summary: 'Help administer lawful immigration services for the public.',
       major_duties: 'Review immigration benefit applications. Interview applicants and document decisions.',
-      qualifications: 'Minimum qualifications: One year of specialized experience. Desired qualifications: Experience reviewing federal records.',
-      education: 'A bachelor degree may substitute for experience at the qualifying grade.',
+      qualifications: 'One year of specialized experience.',
+      education: 'A bachelor degree may substitute for experience.',
       requirements: 'You must be a U.S. citizen. A background investigation is required.',
       required_documents: 'Resume. Supporting transcripts when using education.',
       benefits: 'Federal health, retirement, and leave benefits are available.',
@@ -85,19 +83,15 @@ it('formats complete job details into readable dropdowns and bullet points', asy
 
   render(<MemoryRouter initialEntries={['/jobs?topic=immigration']}><JobsPage /></MemoryRouter>);
 
-  expect(await screen.findByText('Dec 1, 2026')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'View full job details' }));
-  expect(screen.getByRole('heading', { name: 'Quick plain-language highlights' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Major duties' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Qualifications and experience' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Education' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Required documents' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Benefits' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'How to apply' })).toBeTruthy();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Qualifications and experience' }));
-  const qualifications = screen.getByLabelText('Qualifications and experience official text');
-  expect(qualifications.querySelectorAll('h5')).toHaveLength(2);
-  expect(qualifications.querySelectorAll('p')).toHaveLength(2);
-  expect(qualifications.querySelectorAll('span[aria-hidden="true"]')).toHaveLength(2);
+  expect(await screen.findByText('Immigration Services Officer')).toBeTruthy();
+  fireEvent.click(screen.getByText('Job details'));
+  expect(screen.getByRole('heading', { name: 'Responsibilities' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Qualifications' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Education' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Requirements' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Required documents' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Benefits' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'How to apply' })).toBeTruthy();
 });
+
+
