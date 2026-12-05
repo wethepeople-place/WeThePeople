@@ -17,6 +17,8 @@ import { PoliticsSectorHeader } from '../components/SectorHeader';
 type Source = 'community' | 'polymarket';
 type ExternalTopic = 'all' | 'geopolitics' | 'economy' | 'climate' | 'civic';
 
+const EXTERNAL_PAGE_SIZE = 100;
+
 const EXTERNAL_TOPICS: Array<{ key: ExternalTopic; label: string }> = [
   { key: 'all', label: 'All topics' },
   { key: 'geopolitics', label: 'Geopolitics' },
@@ -135,7 +137,10 @@ export default function ForecastDiscoveryPage() {
   const [markets, setMarkets] = useState<ForecastMarket[]>([]);
   const [external, setExternal] = useState<ExternalForecastMarket[]>([]);
   const [externalTotal, setExternalTotal] = useState(0);
+  const [externalOffset, setExternalOffset] = useState(0);
   const [visibleExternal, setVisibleExternal] = useState(10);
+  const [externalLoadingMore, setExternalLoadingMore] = useState(false);
+  const [externalLoadMoreError, setExternalLoadMoreError] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [externalError, setExternalError] = useState(false);
@@ -154,9 +159,10 @@ export default function ForecastDiscoveryPage() {
   }, []);
 
   useEffect(() => {
-    fetchExternalForecasts(50).then((data) => {
+    fetchExternalForecasts(EXTERNAL_PAGE_SIZE).then((data) => {
       setExternal(data.items.filter((item) => Array.isArray(item.outcomes)));
       setExternalTotal(data.total);
+      setExternalOffset((data.offset ?? 0) + data.items.length);
       setExternalError(false);
     }).catch(() => { setExternal([]); setExternalTotal(0); setExternalError(true); });
   }, []);
@@ -226,11 +232,68 @@ export default function ForecastDiscoveryPage() {
     scrollForecastIntoView(communityForecastRef.current);
   };
   const showExternalForecast = (index: number) => {
+    setVisibleExternal((current) => Math.max(current, index + 1));
     setActiveExternalIndex(index);
     scrollForecastIntoView(externalForecastRef.current);
   };
   const nextCommunity = () => showCommunityForecast(filteredMarkets.length ? (activeCommunity + 1) % filteredMarkets.length : 0);
-  const nextExternal = () => showExternalForecast(visibleExternalMarkets.length ? (activeExternal + 1) % visibleExternalMarkets.length : 0);
+  const matchesSelectedExternalMarket = (market: ExternalForecastMarket) => {
+    const matchesPerson = !personId || showAllPeople || includesPerson(market.question, personId);
+    return matchesPerson && (externalTopicFilter === 'all' || externalTopic(market) === externalTopicFilter);
+  };
+  const nextExternal = async () => {
+    if (externalLoadingMore) return;
+    const nextIndex = activeExternal + 1;
+    if (nextIndex < filteredExternal.length) {
+      showExternalForecast(nextIndex);
+      return;
+    }
+    if (externalOffset >= externalTotal) {
+      if (filteredExternal.length > 1) showExternalForecast(0);
+      return;
+    }
+
+    setExternalLoadingMore(true);
+    setExternalLoadMoreError('');
+    let offset = externalOffset;
+    let total = externalTotal;
+    const collected: ExternalForecastMarket[] = [];
+    let foundMatch = false;
+    try {
+      while (offset < total && !foundMatch) {
+        const data = await fetchExternalForecasts(EXTERNAL_PAGE_SIZE, offset);
+        const page = data.items.filter((item) => Array.isArray(item.outcomes));
+        collected.push(...page);
+        foundMatch = page.some(matchesSelectedExternalMarket);
+        total = data.total;
+        const nextOffset = (data.offset ?? offset) + data.items.length;
+        if (nextOffset <= offset) break;
+        offset = nextOffset;
+      }
+
+      setExternal((current) => {
+        const existingIds = new Set(current.map((item) => item.id));
+        return [...current, ...collected.filter((item) => !existingIds.has(item.id))];
+      });
+      setExternalTotal(total);
+      setExternalOffset(offset);
+      if (foundMatch) {
+        const newIndex = filteredExternal.length;
+        setVisibleExternal((current) => Math.max(current, newIndex + 1));
+        setActiveExternalIndex(newIndex);
+        scrollForecastIntoView(externalForecastRef.current);
+      } else if (filteredExternal.length > 1) {
+        showExternalForecast(0);
+      } else {
+        setExternalLoadMoreError('No more forecasts match this topic right now.');
+      }
+    } catch {
+      setExternalLoadMoreError('The next Polymarket forecast could not be loaded. Please try again.');
+    } finally {
+      setExternalLoadingMore(false);
+    }
+  };
+  const hasNextExternal = filteredExternal.length > 1 || externalOffset < externalTotal;
 
   const returnTo = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
 
@@ -329,7 +392,7 @@ export default function ForecastDiscoveryPage() {
         {!externalError && personExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No matching external markets currently pass the automated quality checks.</p>}
         {!externalError && personExternal.length > 0 && <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div aria-label="Polymarket topics" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={externalTopicFilter === item.key} onClick={() => setExternalTopicFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${externalTopicFilter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0]'}`}>{item.label}</button>)}</div>
-          {visibleExternalMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeExternal + 1} of {filteredExternal.length}</p>}
+          {visibleExternalMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeExternal + 1} of {filteredExternal.length}{externalOffset < externalTotal ? '+' : ''}</p>}
         </div>}
         {!externalError && personExternal.length > 0 && filteredExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No external forecasts match this topic right now.</p>}
         <div className="mt-4 grid gap-6 lg:grid-cols-12 lg:items-start">
@@ -354,11 +417,12 @@ export default function ForecastDiscoveryPage() {
                 <p className="forecast-mono mt-4 text-xs leading-5 text-[#C3C6D7]">Volume ${Math.round(market.volume).toLocaleString()} � Liquidity ${Math.round(market.liquidity).toLocaleString()} � Closes {closeLabel(market.closes_at)}</p>
                 <p className="mt-2 text-xs text-[#C3C6D7]">{market.response_count === null ? `WeThePeople community totals unlock after ${market.privacy_threshold} participants.` : `${market.response_count} WeThePeople responses � community threshold met`}</p>
             </section> : <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#434655] bg-[#060E20] px-4 py-3 text-sm text-[#C3C6D7]"><span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#8D90A0]" />Market probabilities and community totals are hidden so you can form an independent view first.</span><span className="shrink-0 text-xs font-semibold text-[#8D90A0]">Blind call</span></div>}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.</p><a href={market.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">Market details and resolution rules <ExternalLink className="h-3.5 w-3.5" /></a></div>{visibleExternalMarkets.length > 1 && <button type="button" onClick={nextExternal} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB]">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.</p><a href={market.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">Market details and resolution rules <ExternalLink className="h-3.5 w-3.5" /></a></div>{hasNextExternal && <button type="button" disabled={externalLoadingMore} onClick={() => { void nextExternal(); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB] disabled:cursor-wait disabled:opacity-70">{externalLoadingMore ? 'Loading next forecast...' : 'Next forecast'} <ArrowRight className="h-4 w-4" /></button>}</div>
+            {externalLoadMoreError && <p role="status" className="mt-3 text-sm font-semibold text-[#F7BE1D]">{externalLoadMoreError}</p>}
           </article>;
         })}</div>
         {visibleExternalMarkets.length > 1 && <aside aria-label="Up next in Polymarket forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
-          <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h3><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredExternal.length} questions</span></div>
+          <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h3><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredExternal.length}{externalOffset < externalTotal ? '+' : ''} questions</span></div>
           <div className="mt-3 grid max-h-[42rem] gap-2 overflow-y-auto pr-1">{visibleExternalMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeExternal} onClick={() => showExternalForecast(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeExternal ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
             <span className="flex items-center justify-between gap-2 text-xs font-semibold"><span className={index === activeExternal ? 'text-[#B4C5FF]' : 'text-[#C3C6D7]'}>{topicLabel(market)}</span><span className="forecast-mono text-[#4FDBC8]">{market.response_count === null ? 'Blind call' : `${market.response_count} calls`}</span></span>
             <span className="mt-2 block text-sm font-semibold leading-5 text-[#DAE2FD]">{market.question}</span>
