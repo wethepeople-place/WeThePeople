@@ -155,6 +155,7 @@ def test_auth_api_key_list(client):
     assert len(data) >= 1
     assert data[0]["name"] == "test-key"
 
+
 def test_watchlist_accepts_bill_with_null_sector(client):
     """Bill follows must not fail when the bill has no sector value."""
     email = "bill-follow@example.com"
