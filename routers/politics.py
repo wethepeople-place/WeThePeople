@@ -154,16 +154,16 @@ def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(g
     bill_keys = set()
     for a, _url in rows:
         if a.bill_congress and a.bill_type and a.bill_number:
-            bill_keys.add((a.bill_congress, a.bill_type, a.bill_number))
+            bill_keys.add((a.bill_congress, a.bill_type.strip().lower(), a.bill_number))
 
     bill_map: Dict[tuple, Bill] = {}
     if bill_keys:
         from sqlalchemy import tuple_
         bills = db.query(Bill).filter(
-            tuple_(Bill.congress, Bill.bill_type, Bill.bill_number).in_(list(bill_keys))
+            tuple_(Bill.congress, func.lower(Bill.bill_type), Bill.bill_number).in_(list(bill_keys))
         ).all()
         for b in bills:
-            bill_map[(b.congress, b.bill_type, b.bill_number)] = b
+            bill_map[(b.congress, (b.bill_type or "").strip().lower(), b.bill_number)] = b
 
     results = []
     for a, url in rows:
@@ -183,7 +183,7 @@ def recent_actions(limit: int = Query(10, ge=1, le=200), db: Session = Depends(g
         }
         # Attach bill status + title from pre-fetched map
         if a.bill_congress and a.bill_type and a.bill_number:
-            bill = bill_map.get((a.bill_congress, a.bill_type, a.bill_number))
+            bill = bill_map.get((a.bill_congress, a.bill_type.strip().lower(), a.bill_number))
             if bill:
                 item["bill_status"] = getattr(bill, "status_bucket", None)
                 item["bill_title"] = getattr(bill, "title", None)
