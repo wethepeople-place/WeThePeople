@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, BarChart3, CalendarDays, CheckCircle2, ExternalLink, Landmark, ShieldCheck, Sparkles, Users, Vote } from 'lucide-react';
+import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck, Sparkles, Users, Vote } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
@@ -14,12 +14,11 @@ import {
 } from '../api/civic';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
-type Filter = 'all' | 'bill' | 'election';
 type Source = 'community' | 'polymarket';
 type ExternalTopic = 'all' | 'geopolitics' | 'economy' | 'climate' | 'civic';
 
 const EXTERNAL_TOPICS: Array<{ key: ExternalTopic; label: string }> = [
-  { key: 'all', label: 'All markets' },
+  { key: 'all', label: 'All topics' },
   { key: 'geopolitics', label: 'Geopolitics' },
   { key: 'economy', label: 'Economy' },
   { key: 'climate', label: 'Climate' },
@@ -60,6 +59,16 @@ const externalTopic = (market: ExternalForecastMarket): Exclude<ExternalTopic, '
 
 const topicLabel = (market: ExternalForecastMarket) => EXTERNAL_TOPICS.find((item) => item.key === externalTopic(market))?.label || 'Geopolitics';
 
+const communityTopic = (market: ForecastMarket): Exclude<ExternalTopic, 'all'> => {
+  const value = `${market.question} ${market.context_title || ''} ${(market.context_bullets || []).join(' ')}`.toLowerCase();
+  if (/climate|energy|emission|weather|temperature|carbon|oil|gas/.test(value)) return 'climate';
+  if (/rate|inflation|economy|gdp|tax|crypto|market|recession|fed|tariff|jobs|housing/.test(value)) return 'economy';
+  if (market.market_type === 'election' || /ukraine|russia|china|israel|iran|foreign|international/.test(value)) return 'geopolitics';
+  return 'civic';
+};
+
+const communityTopicLabel = (market: ForecastMarket) => EXTERNAL_TOPICS.find((item) => item.key === communityTopic(market))?.label || 'Civic policy';
+
 const relevanceScore = (external: ExternalForecastMarket, market: ForecastMarket) => {
   if (external.matched_market_id === market.id) return 100;
   const localWords = words(`${market.question} ${market.options.map((option) => option.label).join(' ')}`);
@@ -70,16 +79,9 @@ const relevanceScore = (external: ExternalForecastMarket, market: ForecastMarket
 };
 
 const optionClasses = (key: string, selected: boolean) => {
-  const normalized = key.toLowerCase();
-  if (normalized === 'yes') return selected
-    ? 'border-emerald-400 bg-emerald-700 text-white ring-4 ring-emerald-950'
-    : 'border-emerald-700 bg-[#0b2b20] text-emerald-300 hover:bg-[#103a2a]';
-  if (normalized === 'no') return selected
-    ? 'border-rose-400 bg-rose-700 text-white ring-4 ring-rose-950'
-    : 'border-rose-700 bg-[#35131a] text-rose-300 hover:bg-[#481923]';
   return selected
-    ? 'border-blue-300 bg-[#174f80] text-white ring-4 ring-blue-950'
-    : 'border-[#315f8c] bg-[#10243b] text-blue-200 hover:bg-[#17324f]';
+    ? 'border-[#B4C5FF] bg-[#2563EB] text-[#EEEFFF] ring-2 ring-[#B4C5FF]/30'
+    : 'border-[#434655] bg-[#222A3D] text-[#DAE2FD] hover:border-[#8D90A0] hover:bg-[#2D3449]';
 };
 
 function SavedMoment({ label }: { label: string }) {
@@ -89,33 +91,33 @@ function SavedMoment({ label }: { label: string }) {
       initial={{ opacity: 0, y: 8, scale: .97 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0 }}
-      className="relative mt-4 overflow-hidden rounded-2xl border border-emerald-700 bg-[#0b2b20] px-4 py-3 text-emerald-100"
+      className="relative mt-4 overflow-hidden rounded-lg border border-[#4FDBC8]/50 bg-[#131B2E] px-4 py-3 text-[#DAE2FD]"
     >
       <motion.span aria-hidden="true" initial={{ y: 20, opacity: 0 }} animate={{ y: -18, opacity: [0, 1, 0] }} transition={{ duration: .9 }} className="absolute right-12 top-4 h-2 w-2 rounded-full bg-[#dda91f]" />
       <motion.span aria-hidden="true" initial={{ y: 18, opacity: 0 }} animate={{ y: -15, opacity: [0, 1, 0] }} transition={{ duration: 1, delay: .08 }} className="absolute right-6 top-6 h-2 w-2 rounded-full bg-emerald-500" />
-      <p className="flex items-center gap-2 font-black"><CheckCircle2 className="h-5 w-5" />You forecast {label}</p>
-      <p className="mt-1 text-sm">Saved privately. You can change your choice until this forecast closes.</p>
+      <p className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-5 w-5 text-[#4FDBC8]" />You forecast {label}</p>
+      <p className="mt-1 text-sm text-[#C3C6D7]">Saved privately. You can change your choice until this forecast closes.</p>
     </motion.div>
   </AnimatePresence>;
 }
 
 function ExpertQuickRead({ title, bullets, source }: { title?: string | null; bullets?: string[]; source?: string | null }) {
   if (!bullets?.length) return null;
-  return <section aria-label="Expert quick read" className="mt-4 rounded-2xl border border-[#294264] bg-[#111f34] p-4">
-    <p className="text-xs font-black uppercase tracking-[.15em] text-blue-300">Expert quick read</p>
-    {title && <h3 className="mt-1 font-black text-white">{title}</h3>}
-    <ul className="mt-2 space-y-2 text-sm leading-6 text-slate-200">{bullets.slice(0, 5).map((bullet, index) => <li key={`${index}-${bullet}`} className="flex gap-2"><span aria-hidden="true" className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#dda91f]" /><span>{bullet}</span></li>)}</ul>
-    {source && <p className="mt-3 text-xs font-semibold text-slate-400">Source: {source}</p>}
+  return <section aria-label="Expert quick read" className="mt-4 rounded-xl border border-[#434655] bg-[#131B2E] p-4">
+    <p className="flex items-center gap-2 text-sm font-semibold text-[#F7BE1D]"><Sparkles className="h-4 w-4" />Expert quick read</p>
+    {title && <h3 className="mt-1 font-semibold text-[#DAE2FD]">{title}</h3>}
+    <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-5 text-[#C3C6D7]">{bullets.slice(0, 5).map((bullet, index) => <li key={`${index}-${bullet}`}>{bullet}</li>)}</ul>
+    {source && <p className="mt-2 text-xs font-medium text-[#8D90A0]">Source: {source}</p>}
   </section>;
 }
 
 function ForecastFlow({ revealed }: { revealed: boolean }) {
   const steps = ['Read', 'Predict', 'Reveal', 'Compare', 'Next'];
-  return <ol aria-label="Forecasting steps" className="mb-5 grid grid-cols-5 gap-1 rounded-2xl border border-slate-700 bg-[#091321] p-2">
+  return <ol aria-label="Forecasting steps" className="mb-4 grid grid-cols-5 gap-1 rounded-xl border border-[#434655] bg-[#131B2E] p-2">
     {steps.map((step, index) => {
       const complete = index < 2 || (revealed && index < 4);
-      return <li key={step} className={`rounded-xl px-1 py-2 text-center text-[10px] font-black uppercase tracking-wide sm:text-xs ${complete ? 'bg-[#173e66] text-blue-100' : index === 4 ? 'text-blue-300' : 'text-slate-500'}`}>
-        <span className="block text-[9px] font-bold text-slate-400">{index + 1}</span>{step}
+      return <li key={step} className={`rounded px-1 py-2 text-center text-[11px] font-semibold sm:text-xs ${index === 1 && !revealed ? 'bg-[#2563EB] text-[#EEEFFF]' : complete ? 'bg-[#222A3D] text-[#DAE2FD]' : 'text-[#8D90A0]'}`}>
+        <span className="sr-only">Step {index + 1}: </span>{step}
       </li>;
     })}
   </ol>;
@@ -126,7 +128,7 @@ export default function ForecastDiscoveryPage() {
   const personId = searchParams.get('person_id') || '';
   const personName = searchParams.get('person_name') || (personId ? personNameFromSlug(personId) : '');
   const [source, setSource] = useState<Source>(searchParams.get('source') === 'polymarket' ? 'polymarket' : 'community');
-  const [filter, setFilter] = useState<Filter>('all');
+  const [filter, setFilter] = useState<ExternalTopic>('all');
   const [externalTopicFilter, setExternalTopicFilter] = useState<ExternalTopic>('all');
   const [activeCommunityIndex, setActiveCommunityIndex] = useState(0);
   const [activeExternalIndex, setActiveExternalIndex] = useState(0);
@@ -161,7 +163,7 @@ export default function ForecastDiscoveryPage() {
     `${market.question} ${market.options.map((option) => option.label).join(' ')}`, personId,
   )), [markets, personId, showAllPeople]);
 
-  const filteredMarkets = useMemo(() => personMarkets.filter((market) => filter === 'all' || market.market_type === filter), [personMarkets, filter]);
+  const filteredMarkets = useMemo(() => personMarkets.filter((market) => filter === 'all' || communityTopic(market) === filter), [personMarkets, filter]);
   const personExternal = useMemo(() => !personId || showAllPeople ? external : external.filter((market) => includesPerson(market.question, personId)), [external, personId, showAllPeople]);
   const filteredExternal = useMemo(() => personExternal.filter((market) => externalTopicFilter === 'all' || externalTopic(market) === externalTopicFilter), [personExternal, externalTopicFilter]);
 
@@ -217,44 +219,50 @@ export default function ForecastDiscoveryPage() {
 
   const returnTo = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
 
-  return <div className="min-h-screen bg-[#070d17] text-slate-100">
+  return <div className="forecast-page min-h-screen bg-[#0B1326] text-[#DAE2FD]">
+    <style>{`@import url('https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap');
+      .forecast-page { font-family: 'Instrument Sans', sans-serif; }
+      .forecast-page .forecast-display, .forecast-page .forecast-headline { font-family: 'Alata', sans-serif; }
+      .forecast-page .forecast-mono { font-family: 'Spline Sans Mono', monospace; font-variant-numeric: tabular-nums; }
+    `}</style>
     <PoliticsSectorHeader />
     <main className="pb-28 md:pb-16">
-    <header className="border-b border-slate-800 bg-[#070d17] px-5 py-7 text-white"><div className="mx-auto max-w-5xl">
-      <p className="text-xs font-black uppercase tracking-[.18em] text-blue-300">Civic Forecasts</p>
-      <h1 className="mt-1 text-3xl font-black sm:text-5xl">Make your call. Then compare.</h1>
-      <p className="mt-3 max-w-2xl leading-7 text-slate-300">Forecast what happens next, see where the community stands, and compare your view with live Polymarket probabilities.</p>
-    </div></header>
-
-    <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6">
-      {personId && <section className="mb-4 rounded-2xl border border-[#294264] bg-[#111f34] p-4">
-        <p className="text-xs font-black uppercase tracking-[.16em] text-blue-300">Representative forecast trail</p>
-        <h2 className="mt-1 text-xl font-black">Forecasts involving {personName}</h2>
-        {!showAllPeople && personMarkets.length === 0 && personExternal.length === 0 && <p className="mt-2 text-sm text-slate-300">No open forecast currently names {personName}. We will not pretend unrelated questions are a match.</p>}
-        {!showAllPeople && <button type="button" onClick={() => setShowAllPeople(true)} className="mt-3 min-h-11 rounded-xl bg-[#174f80] px-4 font-bold text-white">View all open forecasts</button>}
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <h1 className="forecast-display text-[32px] leading-[38px] text-[#DAE2FD] sm:text-[40px] sm:leading-[46px]">Make your call. Then compare.</h1>
+            <p className="mt-1 text-base leading-6 text-[#C3C6D7]">Record a private Yes or No prediction before seeing external market odds, then compare your stance with fellow citizens and Polymarket.</p>
+          </div>
+          <div aria-label="Forecast source" className="inline-flex shrink-0 gap-1 rounded-lg border border-[#434655] bg-[#060E20] p-1">
+            <button type="button" aria-pressed={source === 'community'} onClick={() => selectSource('community')} className={`min-h-10 rounded px-3.5 text-xs font-semibold transition ${source === 'community' ? 'bg-[#2563EB] text-[#EEEFFF]' : 'text-[#C3C6D7] hover:text-[#DAE2FD]'}`}>WeThePeople forecasts</button>
+            <button type="button" aria-pressed={source === 'polymarket'} onClick={() => selectSource('polymarket')} className={`min-h-10 rounded px-3.5 text-xs font-semibold transition ${source === 'polymarket' ? 'bg-[#2563EB] text-[#EEEFFF]' : 'text-[#C3C6D7] hover:text-[#DAE2FD]'}`}>Polymarket external markets <span className="forecast-mono ml-1 opacity-70">{externalTotal}</span></button>
+          </div>
+        </div>
+      </section>
+      {personId && <section className="mt-4 rounded-xl border border-[#434655] bg-[#131B2E] p-4">
+        <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#B4C5FF]">Representative forecast trail</p>
+        <h2 className="forecast-headline mt-1 text-xl">Forecasts involving {personName}</h2>
+        {!showAllPeople && personMarkets.length === 0 && personExternal.length === 0 && <p className="mt-2 text-sm text-[#C3C6D7]">No open forecast currently names {personName}. We will not pretend unrelated questions are a match.</p>}
+        {!showAllPeople && <button type="button" onClick={() => setShowAllPeople(true)} className="mt-3 min-h-10 rounded bg-[#2563EB] px-4 text-sm font-semibold text-[#EEEFFF]">View all open forecasts</button>}
       </section>}
 
-      <section className="rounded-2xl border border-[#29384d] bg-[#0d1726] p-5 shadow-sm"><div className="flex items-start gap-3">
-        <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-emerald-400" />
-        <div><h2 className="font-bold text-white">Your choice stays private</h2><p className="mt-1 text-sm leading-6 text-slate-300">Community totals appear only after five people participate. Forecasts are not polls, endorsements, official results, or voting advice. Polymarket prices are external market signals, not facts or WeThePeople results.</p></div>
+      <section className="mt-4 rounded-xl border border-[#434655] bg-[#131B2E] px-4 py-3"><div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 shrink-0 text-[#4FDBC8]" /><p className="text-sm leading-5 text-[#DAE2FD]"><strong className="font-semibold text-[#4FDBC8]">Private by default.</strong> Individual predictions are never public. Community totals unlock once five participants weigh in. Forecasts are not polls, endorsements, official results, or voting advice.</p></div>
+        <span className="forecast-mono shrink-0 text-xs text-[#4FDBC8]">Nonpartisan � Blind-call</span>
       </div></section>
-
-      <div aria-label="Forecast source" className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-[#0b1421] p-1.5">
-        <button type="button" aria-pressed={source === 'community'} onClick={() => selectSource('community')} className={`min-h-12 rounded-xl px-3 font-black transition ${source === 'community' ? 'bg-[#174f80] text-white shadow-sm' : 'text-slate-300'}`}><span className="inline-flex items-center gap-2"><Users className="h-4 w-4" />WeThePeople <span className="rounded-full bg-black/20 px-2 py-0.5 text-xs">{markets.length}</span></span></button>
-        <button type="button" aria-pressed={source === 'polymarket'} onClick={() => selectSource('polymarket')} className={`min-h-12 rounded-xl px-3 font-black transition ${source === 'polymarket' ? 'bg-[#174f80] text-white shadow-sm' : 'text-slate-300'}`}><span className="inline-flex items-center gap-2"><BarChart3 className="h-4 w-4" />Polymarket <span className="rounded-full bg-black/20 px-2 py-0.5 text-xs">{externalTotal}</span></span></button>
-      </div>
 
       {source === 'community' && <>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div aria-label="Forecast type" className="flex gap-2 overflow-x-auto pb-1">{(['all', 'bill', 'election'] as const).map((item) => <button key={item} type="button" aria-pressed={filter === item} onClick={() => setFilter(item)} className={`min-h-11 shrink-0 rounded-full px-5 font-bold ${filter === item ? 'bg-[#174f80] text-white' : 'border border-slate-700 bg-[#0d1726] text-blue-300'}`}>{item === 'all' ? 'All open' : item === 'bill' ? 'Bills' : 'Elections'}</button>)}</div>
-          {!loading && !error && filteredMarkets.length > 0 && <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Forecast {activeCommunity + 1} of {filteredMarkets.length}</p>}
+          <div aria-label="Forecast type" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${filter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0] hover:text-[#DAE2FD]'}`}>{item.label}</button>)}</div>
+          {!loading && !error && filteredMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeCommunity + 1} of {filteredMarkets.length}</p>}
         </div>
-        {loading && <p role="status" className="mt-8 text-slate-300">Loading open civic questions.</p>}
-        {error && <p role="alert" className="mt-8 rounded-xl border border-rose-900 bg-[#35131a] p-4 text-rose-200">Forecast discovery is temporarily unavailable. No choices or participation data were exposed.</p>}
-        {!loading && !error && filteredMarkets.length === 0 && <section className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-[#0d1726] p-8 text-center"><h2 className="text-xl font-bold">No matching open forecasts</h2><p className="mt-2 text-slate-300">Try another category or view all open forecasts.</p></section>}
+        {loading && <p role="status" className="mt-8 text-[#C3C6D7]">Loading open civic questions.</p>}
+        {error && <p role="alert" className="mt-8 rounded-xl border border-[#FFB4AB]/50 bg-[#93000A]/35 p-4 text-[#FFDAD6]">Forecast discovery is temporarily unavailable. No choices or participation data were exposed.</p>}
+        {!loading && !error && filteredMarkets.length === 0 && <section className="mt-6 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-8 text-center"><h2 className="forecast-headline text-xl">No matching open forecasts</h2><p className="mt-2 text-[#C3C6D7]">Try another category or view all open forecasts.</p></section>}
 
-        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,.75fr)] lg:items-start">
-        <section aria-label="Open forecasts" className="min-w-0">{filteredMarkets.slice(activeCommunity, activeCommunity + 1).map((market) => {
+        <div className="mt-5 grid gap-6 lg:grid-cols-12 lg:items-start">
+        <section aria-label="Open forecasts" className="min-w-0 lg:col-span-8">{filteredMarkets.slice(activeCommunity, activeCommunity + 1).map((market) => {
           const index = activeCommunity;
           const visible = market.response_count !== null;
           const selected = market.options.find((option) => option.key === market.current_user_choice);
@@ -262,92 +270,97 @@ export default function ForecastDiscoveryPage() {
           const related = external.map((item) => ({ item, score: relevanceScore(item, market) })).filter(({ score }) => score >= 2).sort((a, b) => b.score - a.score).slice(0, 3).map(({ item }) => item);
           const key = `community-${market.id}`;
           const notice = notices[key];
-          return <article id={`community-card-${index}`} key={market.id} className="scroll-mt-24 rounded-3xl border border-[#2a3a52] bg-[#0d1726] p-5 shadow-sm sm:p-6">
+          return <article id={`community-card-${index}`} key={market.id} className="scroll-mt-24 rounded-2xl border border-[#434655] bg-[#171F33] p-5 sm:p-6">
             <ForecastFlow revealed={Boolean(selected)} />
-            <div className="flex flex-wrap items-center justify-between gap-3"><span className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-widest text-blue-300">{market.market_type === 'bill' ? <Landmark aria-hidden="true" className="h-4 w-4" /> : <Vote aria-hidden="true" className="h-4 w-4" />}{market.market_type}</span><span className="inline-flex items-center gap-1 text-xs text-slate-400"><CalendarDays aria-hidden="true" className="h-4 w-4" />Closes {closeLabel(market.closes_at)}</span></div>
-            <h2 className="mt-3 text-2xl font-black leading-8">{market.question}</h2>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><span className="rounded-full border border-[#434655] bg-[#222A3D] px-2.5 py-1 text-xs font-semibold text-[#B4C5FF]">{communityTopicLabel(market)}</span><span className="rounded-full border border-[#434655] bg-[#131B2E] px-2.5 py-1 text-xs font-semibold text-[#C3C6D7]">WeThePeople</span></div><span className="forecast-mono text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}</span></div>
+            <h2 className="forecast-headline mt-3 text-[24px] leading-8 text-[#DAE2FD] sm:text-[28px] sm:leading-[34px]">{market.question}</h2>
+            <div className="mt-2 flex items-center justify-between gap-4"><span className="flex items-center gap-2 text-sm text-[#C3C6D7]"><Users className="h-4 w-4 text-[#4FDBC8]" />{visible ? `${market.response_count} participants � community threshold met` : `Community totals unlock after ${market.privacy_threshold} participants`}</span><div className="h-2 w-28 overflow-hidden rounded-full bg-[#060E20]"><div className="h-full rounded-full bg-[#4FDBC8]" style={{ width: visible ? '100%' : '0%' }} /></div></div>
             <ExpertQuickRead title={market.context_title} bullets={market.context_bullets} source={market.context_source} />
-            <p className="mt-2 text-sm text-slate-300">Make your forecast before seeing related market odds.</p>
-            <div role="group" aria-label={`Predict: ${market.question}`} aria-busy={savingKey === key} className={`mt-5 grid gap-3 ${market.options.length === 2 ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>
-              {market.options.map((option) => <motion.button whileTap={{ scale: .96 }} key={option.key} type="button" aria-label={`Predict ${option.label}`} aria-pressed={market.current_user_choice === option.key} disabled={savingKey === key} onClick={() => chooseCommunity(market, option.key)} className={`min-h-14 rounded-2xl border-2 px-4 text-base font-black transition disabled:cursor-wait disabled:opacity-70 ${optionClasses(option.key, market.current_user_choice === option.key)}`}>{option.label}{option.party ? ` - ${option.party}` : ''}</motion.button>)}
+            <div className="mt-5 flex items-center justify-between gap-3"><p className="text-xs font-semibold text-[#C3C6D7]">Your private prediction</p><span className="forecast-mono text-xs text-[#8D90A0]">{selected ? `You chose ${selected.label}` : 'Odds hidden until you predict'}</span></div>
+            <div role="group" aria-label={`Predict: ${market.question}`} aria-busy={savingKey === key} className={`mt-2 grid gap-3 ${market.options.length === 2 ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>
+              {market.options.map((option) => <motion.button whileTap={{ scale: .97 }} key={option.key} type="button" aria-label={`Predict ${option.label}`} aria-pressed={market.current_user_choice === option.key} disabled={savingKey === key} onClick={() => chooseCommunity(market, option.key)} className={`min-h-[52px] rounded-lg border px-4 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-70 ${optionClasses(option.key, market.current_user_choice === option.key)}`}>{option.key.toLowerCase() === 'yes' ? <CheckCircle2 className="mr-2 inline h-5 w-5" /> : <Vote className="mr-2 inline h-5 w-5" />}Predict {option.label}{option.party ? ` � ${option.party}` : ''}</motion.button>)}
             </div>
             {selected && <SavedMoment label={selected.label} />}
-            {notice && notice !== 'saved' && <p role="status" className="mt-3 rounded-xl border border-amber-800 bg-[#2b2411] p-3 text-sm font-semibold text-amber-200">{notice} {notice.startsWith('Sign in') && <Link className="underline" to={`/login?next=${returnTo}`}>Sign in</Link>}</p>}
-            {selected ? <section aria-label="Forecast comparison" className="mt-5 rounded-2xl bg-slate-950 p-4 text-white sm:p-5">
-              <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[.16em] text-slate-300"><Sparkles className="h-4 w-4 text-[#dda91f]" />Now compare</p>
+            {notice && notice !== 'saved' && <p role="status" className="mt-3 rounded-xl border border-[#F7BE1D]/50 bg-[#8A6800]/20 p-3 text-sm font-semibold text-[#FFEED1]">{notice} {notice.startsWith('Sign in') && <Link className="underline" to={`/login?next=${returnTo}`}>Sign in</Link>}</p>}
+            {selected ? <section aria-label="Forecast comparison" className="mt-5 rounded-xl border border-[#B4C5FF] bg-[#060E20] p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#B4C5FF]"><Sparkles className="h-4 w-4" />Comparison revealed</p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-xl bg-white/10 p-4"><p className="text-xs font-bold uppercase tracking-wider text-slate-300">WeThePeople community</p>{visible ? <div className="mt-3 space-y-2">{market.options.map((option) => <div key={option.key} className="flex justify-between gap-4"><span>{option.label}</span><strong>{option.share}%</strong></div>)}</div> : <p className="mt-2 text-sm leading-6 text-slate-200">Still private. Totals unlock after {market.privacy_threshold} participants.</p>}</div>
-                <div className="rounded-xl bg-white/10 p-4"><p className="text-xs font-bold uppercase tracking-wider text-slate-300">Related Polymarket odds</p>{related[0] ? <><p className="mt-2 text-sm font-bold leading-5">{related[0].question}</p><div className="mt-3 flex flex-wrap gap-2">{related[0].outcomes.map((outcome) => <span key={outcome.key} className="rounded-full bg-white px-3 py-1 text-xs font-black text-slate-950">{outcome.label} {outcome.probability}%</span>)}</div></> : <p className="mt-2 text-sm leading-6 text-slate-200">No trustworthy related Polymarket question is currently available.</p>}</div>
+                <div className="rounded-lg border border-[#434655] bg-[#131B2E] p-4"><p className="text-xs font-semibold text-[#4FDBC8]">WeThePeople community</p>{visible ? <div className="mt-3 space-y-2">{market.options.map((option) => <div key={option.key} className="flex justify-between gap-4 text-sm"><span>{option.label}</span><strong className="forecast-mono">{option.share}%</strong></div>)}</div> : <p className="mt-2 text-sm leading-5 text-[#C3C6D7]">Still private. Totals unlock after {market.privacy_threshold} participants.</p>}</div>
+                <div className="rounded-lg border border-[#434655] bg-[#131B2E] p-4"><p className="text-xs font-semibold text-[#C3C6D7]">Polymarket probability</p>{related[0] ? <><p className="mt-2 text-sm font-semibold leading-5">{related[0].question}</p><div className="mt-3 flex flex-wrap gap-2">{related[0].outcomes.map((outcome) => <span key={outcome.key} className="forecast-mono rounded-full border border-[#434655] bg-[#222A3D] px-3 py-1 text-xs text-[#DAE2FD]">{outcome.label} {outcome.probability}%</span>)}</div></> : <p className="mt-2 text-sm leading-5 text-[#C3C6D7]">No trustworthy related Polymarket question is currently available.</p>}</div>
               </div>
-              {related.length > 1 && <div className="mt-4 border-t border-white/15 pt-4"><p className="text-xs font-bold uppercase tracking-wider text-slate-300">More related questions</p>{related.slice(1).map((item) => <button key={item.id} type="button" onClick={() => { selectSource('polymarket'); setVisibleExternal(Math.max(visibleExternal, external.indexOf(item) + 1)); }} className="mt-2 flex w-full items-center justify-between gap-3 rounded-xl bg-white/10 px-3 py-3 text-left text-sm font-bold hover:bg-white/15"><span>{item.question}</span><ArrowRight className="h-4 w-4 shrink-0" /></button>)}</div>}
-            </section> : related.length > 0 && <p className="mt-4 flex items-center gap-2 rounded-xl border border-amber-800 bg-[#2b2411] px-3 py-2 text-sm font-bold text-amber-200"><Sparkles className="h-4 w-4" />Related Polymarket odds are ready after your forecast.</p>}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 pt-4">{market.market_type === 'bill' ? <Link to={destination} className="inline-flex min-h-11 items-center font-bold text-[#ffc84a] underline">Open tracked bill</Link> : <a href={destination} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold text-[#ffc84a] underline">Official election source <ExternalLink className="h-4 w-4" /></a>}{filteredMarkets.length > 1 && <button type="button" onClick={nextCommunity} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#174f80] px-4 font-bold text-white">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
+              {related.length > 1 && <div className="mt-4 border-t border-[#434655] pt-4"><p className="text-xs font-semibold text-[#C3C6D7]">More related questions</p>{related.slice(1).map((item) => <button key={item.id} type="button" onClick={() => { selectSource('polymarket'); setVisibleExternal(Math.max(visibleExternal, external.indexOf(item) + 1)); }} className="mt-2 flex w-full items-center justify-between gap-3 rounded-lg bg-[#222A3D] px-3 py-3 text-left text-sm font-semibold hover:bg-[#2D3449]"><span>{item.question}</span><ArrowRight className="h-4 w-4 shrink-0" /></button>)}</div>}
+            </section> : <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#434655] bg-[#060E20] px-4 py-3 text-sm text-[#C3C6D7]"><span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#8D90A0]" />Market probabilities and community totals are hidden so you can form an independent view first.</span><span className="shrink-0 text-xs font-semibold text-[#8D90A0]">Blind call</span></div>}
+            {!selected && related.length > 0 && <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#F7BE1D]"><Sparkles className="h-4 w-4" />Related Polymarket odds are ready after your forecast.</p>}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.</p>{market.market_type === 'bill' ? <Link to={destination} className="mt-2 inline-flex text-xs font-semibold text-[#F7BE1D] underline">Open tracked bill</Link> : <a href={destination} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">Official election source <ExternalLink className="h-3.5 w-3.5" /></a>}</div>{filteredMarkets.length > 1 && <button type="button" onClick={nextCommunity} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB]">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
           </article>;
         })}</section>
-        {filteredMarkets.length > 1 && <aside aria-label="Up next in community forecasts" className="rounded-3xl border border-[#2a3a52] bg-[#0b1421] p-4 lg:sticky lg:top-24">
-          <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-black">Up next</h2><span className="rounded-full bg-[#173e66] px-2.5 py-1 text-xs font-bold text-blue-100">{filteredMarkets.length} questions</span></div>
-          <div className="mt-3 grid gap-2">{filteredMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeCommunity} onClick={() => setActiveCommunityIndex(index)} className={`rounded-2xl border p-3 text-left transition ${index === activeCommunity ? 'border-blue-400 bg-[#173e66]' : 'border-slate-700 bg-[#111f34] hover:border-slate-500'}`}>
-            <span className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-blue-300"><span>{market.market_type}</span><span>{market.response_count === null ? `${market.privacy_threshold}+ to reveal` : `${market.response_count} calls`}</span></span>
-            <span className="mt-2 block text-sm font-bold leading-5 text-white">{market.question}</span>
-            <span className="mt-2 block text-xs text-slate-400">Closes {closeLabel(market.closes_at)}</span>
+        {filteredMarkets.length > 1 && <aside aria-label="Up next in community forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
+          <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h2><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredMarkets.length} questions</span></div>
+          <div className="mt-3 grid gap-2">{filteredMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeCommunity} onClick={() => setActiveCommunityIndex(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeCommunity ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
+            <span className="flex items-center justify-between gap-2 text-xs font-semibold"><span className={index === activeCommunity ? 'text-[#B4C5FF]' : 'text-[#C3C6D7]'}>{communityTopicLabel(market)}</span><span className="forecast-mono text-[#4FDBC8]">{market.response_count === null ? `${market.privacy_threshold}+ to reveal` : `${market.response_count} calls`}</span></span>
+            <span className="mt-2 block text-sm font-semibold leading-5 text-[#DAE2FD]">{market.question}</span>
+            <span className="forecast-mono mt-2 block text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}{index === activeCommunity ? ' � Active' : ''}</span>
           </button>)}</div>
+          <div className="mt-3 rounded-xl border border-[#434655] bg-[#131B2E] p-4"><div className="flex items-center justify-between"><span className="text-xs font-semibold text-[#DAE2FD]">External market feed</span><span className="forecast-mono text-xs text-[#4FDBC8]">{externalError ? 'Unavailable' : 'Synced'}</span></div><p className="mt-2 text-sm leading-5 text-[#C3C6D7]">Live Polymarket reference odds update regularly. Your private calls remain stored only with WeThePeople.</p></div>
         </aside>}
         </div>
       </>}
 
       {source === 'polymarket' && <section className="mt-5" aria-labelledby="external-forecast-heading">
-        <p className="text-xs font-black uppercase tracking-[.18em] text-blue-300">External market signal</p>
-        <h2 id="external-forecast-heading" className="mt-1 text-2xl font-black">Forecast first. Then reveal the odds.</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-300">Your WeThePeople choice is private and involves no money. After you choose, we reveal Polymarket's current trading probability so you can compare.</p>
-        {externalError && <p className="mt-4 rounded-xl border border-amber-800 bg-[#2b2411] p-4 text-sm text-amber-200">External market data is temporarily unavailable. Community Forecasts are unaffected.</p>}
-        {!externalError && personExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-slate-700 bg-[#0d1726] p-5 text-slate-300">No matching external markets currently pass the automated quality checks.</p>}
+        <p className="text-xs font-semibold uppercase tracking-[.14em] text-[#B4C5FF]">External market signal</p>
+        <h2 id="external-forecast-heading" className="forecast-headline mt-1 text-[28px] leading-[34px]">Forecast first. Then reveal the odds.</h2>
+        <p className="mt-2 text-sm leading-6 text-[#C3C6D7]">Your WeThePeople choice is private and involves no money. After you choose, we reveal Polymarket's current trading probability so you can compare.</p>
+        {externalError && <p className="mt-4 rounded-xl border border-[#F7BE1D]/50 bg-[#8A6800]/20 p-4 text-sm text-[#FFEED1]">External market data is temporarily unavailable. Community Forecasts are unaffected.</p>}
+        {!externalError && personExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No matching external markets currently pass the automated quality checks.</p>}
         {!externalError && personExternal.length > 0 && <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div aria-label="Polymarket topics" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={externalTopicFilter === item.key} onClick={() => setExternalTopicFilter(item.key)} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-bold ${externalTopicFilter === item.key ? 'bg-[#174f80] text-white' : 'border border-slate-700 bg-[#0d1726] text-blue-300'}`}>{item.label}</button>)}</div>
-          {visibleExternalMarkets.length > 0 && <p className="text-xs font-bold uppercase tracking-wider text-slate-400">Forecast {activeExternal + 1} of {filteredExternal.length}</p>}
+          <div aria-label="Polymarket topics" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={externalTopicFilter === item.key} onClick={() => setExternalTopicFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${externalTopicFilter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0]'}`}>{item.label}</button>)}</div>
+          {visibleExternalMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeExternal + 1} of {filteredExternal.length}</p>}
         </div>}
-        {!externalError && personExternal.length > 0 && filteredExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-slate-700 bg-[#0d1726] p-5 text-slate-300">No external forecasts match this topic right now.</p>}
-        <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(280px,.75fr)] lg:items-start">
-        <div className="min-w-0">{visibleExternalMarkets.slice(activeExternal, activeExternal + 1).map((market) => {
+        {!externalError && personExternal.length > 0 && filteredExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No external forecasts match this topic right now.</p>}
+        <div className="mt-4 grid gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="min-w-0 lg:col-span-8">{visibleExternalMarkets.slice(activeExternal, activeExternal + 1).map((market) => {
           const index = activeExternal;
           const selected = market.outcomes.find((outcome) => outcome.key === market.current_user_choice);
           const key = `external-${market.id}`;
           const notice = notices[key];
-          return <article id={`external-card-${index}`} key={market.id} className="scroll-mt-24 rounded-3xl border border-[#2a3a52] bg-[#0d1726] p-5 shadow-sm sm:p-6">
+          return <article id={`external-card-${index}`} key={market.id} className="scroll-mt-24 rounded-2xl border border-[#434655] bg-[#171F33] p-5 sm:p-6">
             <ForecastFlow revealed={Boolean(selected)} />
-              <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs font-black uppercase tracking-widest text-blue-300">Polymarket - external odds</span><span className="text-xs text-slate-400">Checked {observedLabel(market.observed_at)}</span></div>
-            <div className="mt-3 flex flex-wrap items-center gap-2"><span className="rounded-full border border-slate-600 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-slate-300">{topicLabel(market)}</span><span className="text-xs text-slate-400">Closes {closeLabel(market.closes_at)}</span></div>
-            <h3 className="mt-3 text-2xl font-black leading-8">{market.question}</h3>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><span className="rounded-full border border-[#434655] bg-[#222A3D] px-2.5 py-1 text-xs font-semibold text-[#B4C5FF]">{topicLabel(market)}</span><span className="rounded-full border border-[#434655] bg-[#131B2E] px-2.5 py-1 text-xs font-semibold text-[#C3C6D7]">Polymarket</span></div><span className="forecast-mono text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}</span></div>
+            <h3 className="forecast-headline mt-3 text-[24px] leading-8 text-[#DAE2FD] sm:text-[28px] sm:leading-[34px]">{market.question}</h3>
+            <p className="forecast-mono mt-2 text-xs text-[#8D90A0]">Checked {observedLabel(market.observed_at)}</p>
             <ExpertQuickRead title={market.context_title} bullets={market.context_bullets} source={market.context_source} />
-            <p className="mt-4 text-xs font-black uppercase tracking-wider text-slate-300">Your WeThePeople forecast</p>
-            <div role="group" aria-label={`Predict: ${market.question}`} aria-busy={savingKey === key} className={`mt-2 grid gap-3 ${market.outcomes.length === 2 ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>{market.outcomes.map((outcome) => <motion.button whileTap={{ scale: .96 }} key={outcome.key} type="button" aria-label={`Predict ${outcome.label}: ${market.question}`} aria-pressed={market.current_user_choice === outcome.key} disabled={savingKey === key} onClick={() => chooseExternal(market, outcome.key)} className={`min-h-14 rounded-2xl border-2 px-4 text-base font-black transition disabled:cursor-wait disabled:opacity-70 ${optionClasses(outcome.key, market.current_user_choice === outcome.key)}`}>{outcome.label}</motion.button>)}</div>
+            <div className="mt-5 flex items-center justify-between gap-3"><p className="text-xs font-semibold text-[#C3C6D7]">Your private prediction</p><span className="forecast-mono text-xs text-[#8D90A0]">{selected ? `You chose ${selected.label}` : 'Odds hidden until you predict'}</span></div>
+            <div role="group" aria-label={`Predict: ${market.question}`} aria-busy={savingKey === key} className={`mt-2 grid gap-3 ${market.outcomes.length === 2 ? 'grid-cols-2' : 'sm:grid-cols-2'}`}>{market.outcomes.map((outcome) => <motion.button whileTap={{ scale: .97 }} key={outcome.key} type="button" aria-label={`Predict ${outcome.label}: ${market.question}`} aria-pressed={market.current_user_choice === outcome.key} disabled={savingKey === key} onClick={() => chooseExternal(market, outcome.key)} className={`min-h-[52px] rounded-lg border px-4 text-sm font-semibold transition disabled:cursor-wait disabled:opacity-70 ${optionClasses(outcome.key, market.current_user_choice === outcome.key)}`}>{outcome.key.toLowerCase() === 'yes' ? <CheckCircle2 className="mr-2 inline h-5 w-5" /> : <Vote className="mr-2 inline h-5 w-5" />}Predict {outcome.label}</motion.button>)}</div>
             {selected && <SavedMoment label={selected.label} />}
-            {notice && notice !== 'saved' && <p role="status" className="mt-3 rounded-xl border border-amber-800 bg-[#2b2411] p-3 text-sm font-semibold text-amber-200">{notice} {notice.startsWith('Sign in') && <Link className="underline" to={`/login?next=${returnTo}`}>Sign in</Link>}</p>}
-            {selected ? <section aria-label="Polymarket comparison" className="mt-5 rounded-2xl bg-slate-950 p-4 text-white sm:p-5">
-              <p className="flex items-center gap-2 text-xs font-black uppercase tracking-[.16em] text-slate-300"><Sparkles className="h-4 w-4 text-[#dda91f]" />Market odds revealed</p>
-              <div className="mt-4 space-y-3">{market.outcomes.map((outcome) => <div key={outcome.key}><div className="flex justify-between gap-4 text-sm"><strong>{outcome.label}</strong><span className="font-black">{outcome.probability}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-white/15"><motion.div initial={{ width: 0 }} animate={{ width: `${outcome.probability}%` }} transition={{ duration: .55 }} className={`h-full rounded-full ${outcome.key === 'no' ? 'bg-rose-500' : 'bg-emerald-500'}`} /></div></div>)}</div>
-                <p className="mt-4 text-xs leading-5 text-slate-300">Volume ${Math.round(market.volume).toLocaleString()} | Liquidity ${Math.round(market.liquidity).toLocaleString()} | Closes {closeLabel(market.closes_at)}</p>
-                <p className="mt-2 text-xs text-slate-300">{market.response_count === null ? `WeThePeople community totals unlock after ${market.privacy_threshold} participants.` : `${market.response_count} WeThePeople responses - community threshold met`}</p>
-            </section> : <p className="mt-4 rounded-xl border border-slate-700 bg-[#111f34] px-3 py-3 text-center text-sm font-bold text-slate-300">Choose first to reveal the current market probabilities.</p>}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-700 pt-4"><a href={market.source_url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 font-bold text-[#ffc84a] underline">Market details and resolution rules <ExternalLink className="h-4 w-4" /></a>{visibleExternalMarkets.length > 1 && <button type="button" onClick={nextExternal} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[#174f80] px-4 font-bold text-white">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
+            {notice && notice !== 'saved' && <p role="status" className="mt-3 rounded-xl border border-[#F7BE1D]/50 bg-[#8A6800]/20 p-3 text-sm font-semibold text-[#FFEED1]">{notice} {notice.startsWith('Sign in') && <Link className="underline" to={`/login?next=${returnTo}`}>Sign in</Link>}</p>}
+            {selected ? <section aria-label="Polymarket comparison" className="mt-5 rounded-xl border border-[#B4C5FF] bg-[#060E20] p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold text-[#B4C5FF]"><Sparkles className="h-4 w-4" />Market odds revealed</p>
+              <div className="mt-4 space-y-3">{market.outcomes.map((outcome) => <div key={outcome.key}><div className="flex justify-between gap-4 text-sm"><strong>{outcome.label}</strong><span className="forecast-mono font-semibold">{outcome.probability}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#2D3449]"><motion.div initial={{ width: 0 }} animate={{ width: `${outcome.probability}%` }} transition={{ duration: .24 }} className={`h-full rounded-full ${outcome.key === 'no' ? 'bg-[#2563EB]' : 'bg-[#C3C6D7]'}`} /></div></div>)}</div>
+                <p className="forecast-mono mt-4 text-xs leading-5 text-[#C3C6D7]">Volume ${Math.round(market.volume).toLocaleString()} � Liquidity ${Math.round(market.liquidity).toLocaleString()} � Closes {closeLabel(market.closes_at)}</p>
+                <p className="mt-2 text-xs text-[#C3C6D7]">{market.response_count === null ? `WeThePeople community totals unlock after ${market.privacy_threshold} participants.` : `${market.response_count} WeThePeople responses � community threshold met`}</p>
+            </section> : <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#434655] bg-[#060E20] px-4 py-3 text-sm text-[#C3C6D7]"><span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#8D90A0]" />Market probabilities and community totals are hidden so you can form an independent view first.</span><span className="shrink-0 text-xs font-semibold text-[#8D90A0]">Blind call</span></div>}
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.</p><a href={market.source_url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">Market details and resolution rules <ExternalLink className="h-3.5 w-3.5" /></a></div>{visibleExternalMarkets.length > 1 && <button type="button" onClick={nextExternal} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB]">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
           </article>;
         })}</div>
-        {visibleExternalMarkets.length > 1 && <aside aria-label="Up next in Polymarket forecasts" className="rounded-3xl border border-[#2a3a52] bg-[#0b1421] p-4 lg:sticky lg:top-24">
-          <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-black">Up next</h3><span className="rounded-full bg-[#173e66] px-2.5 py-1 text-xs font-bold text-blue-100">{filteredExternal.length} questions</span></div>
-          <div className="mt-3 grid max-h-[42rem] gap-2 overflow-y-auto pr-1">{visibleExternalMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeExternal} onClick={() => setActiveExternalIndex(index)} className={`rounded-2xl border p-3 text-left transition ${index === activeExternal ? 'border-blue-400 bg-[#173e66]' : 'border-slate-700 bg-[#111f34] hover:border-slate-500'}`}>
-            <span className="flex items-center justify-between gap-2 text-[11px] font-black uppercase tracking-wider text-blue-300"><span>{topicLabel(market)}</span><span>{market.response_count === null ? 'Blind call' : `${market.response_count} calls`}</span></span>
-            <span className="mt-2 block text-sm font-bold leading-5 text-white">{market.question}</span>
-            <span className="mt-2 block text-xs text-slate-400">Closes {closeLabel(market.closes_at)}</span>
+        {visibleExternalMarkets.length > 1 && <aside aria-label="Up next in Polymarket forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
+          <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h3><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredExternal.length} questions</span></div>
+          <div className="mt-3 grid max-h-[42rem] gap-2 overflow-y-auto pr-1">{visibleExternalMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeExternal} onClick={() => setActiveExternalIndex(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeExternal ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
+            <span className="flex items-center justify-between gap-2 text-xs font-semibold"><span className={index === activeExternal ? 'text-[#B4C5FF]' : 'text-[#C3C6D7]'}>{topicLabel(market)}</span><span className="forecast-mono text-[#4FDBC8]">{market.response_count === null ? 'Blind call' : `${market.response_count} calls`}</span></span>
+            <span className="mt-2 block text-sm font-semibold leading-5 text-[#DAE2FD]">{market.question}</span>
+            <span className="forecast-mono mt-2 block text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}{index === activeExternal ? ' � Active' : ''}</span>
           </button>)}</div>
-          {visibleExternal < filteredExternal.length && <button type="button" onClick={() => setVisibleExternal((current) => current + 10)} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-xl border border-blue-500 font-bold text-blue-300">Show 10 more</button>}
+          {visibleExternal < filteredExternal.length && <button type="button" onClick={() => setVisibleExternal((current) => current + 10)} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-lg border border-[#B4C5FF] text-sm font-semibold text-[#B4C5FF]">Show 10 more</button>}
         </aside>}
         </div>
       </section>}
 
-      <Link to="/act" className="mt-8 flex min-h-12 items-center justify-center rounded-xl border border-blue-500 font-bold text-blue-300">Back to ACT</Link>
+      <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-[#434655] pt-6"><p className="text-sm text-[#C3C6D7]">WeThePeople Civic Forecasts � Nonpartisan public-interest engagement. Not a betting or financial trading platform.</p><Link to="/act" className="text-sm font-semibold text-[#B4C5FF] hover:underline">Back to ACT</Link></footer>
     </div>
     </main>
   </div>;
 }
+
+
 
 
 
