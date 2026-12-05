@@ -312,6 +312,10 @@ function SectorHeader({
 const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/politics' },
+  { label: 'Feed', to: '/videos' },
+  { label: 'Agenda', to: '/agenda' },
+  { label: 'Jobs', to: '/jobs' },
+  { label: 'ACT', to: '/act' },
   { label: 'People', to: '/politics/people' },
   { label: 'Legislation', to: '/politics/legislation' },
   { label: 'Committees', to: '/politics/committees' },
@@ -320,7 +324,6 @@ const POLITICS_LINKS: NavLink[] = [
   { label: 'Compare', to: '/politics/compare' },
   { label: 'Find Rep', to: '/politics/find-rep' },
   { label: 'Influence Loops', to: '/influence/closed-loops' },
-  { label: 'Jobs', to: '/jobs' },
   { label: 'Forecasts', to: '/forecasts' },
   { label: 'Promises', to: '/promises' },
 ];
