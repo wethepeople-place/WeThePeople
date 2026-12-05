@@ -238,7 +238,7 @@ const App: React.FC = () => (
           <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/issues/:slug" element={<><PoliticsSectorHeader /><IssueDetailPage /></>} />
-          <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/jobs" element={<><PoliticsSectorHeader /><JobsPage /></>} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
           <Route path="/discuss" element={<DiscussionsPage />} />
