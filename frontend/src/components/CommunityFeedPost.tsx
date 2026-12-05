@@ -1,11 +1,11 @@
-import { BarChart3, Bookmark, BriefcaseBusiness, Expand, Heart, MessageCircle, Play, X, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, Expand, Play, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { setDiscussionBookmark, setDiscussionReaction, type PublicDiscussionPost } from '../api/civic';
 import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
-import ShareButton from './ShareButton';
+import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import PostOptionsMenu from './PostOptionsMenu';
 
@@ -43,6 +43,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
   const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
+  const disliked = item.viewer_reactions?.includes('disagree');
   const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
   const socialVideo = socialVideoFrom(item);
@@ -50,12 +51,14 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
   const socialPosterUrl = socialVideo ? `${getApiBaseUrl()}/videos/${socialVideo.posterPath}/poster?url=${encodeURIComponent(socialVideo.url)}` : '';
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
 
-  const toggleLike = async () => {
+  const toggleReaction = async (reaction: 'like' | 'disagree') => {
     if (!isAuthenticated) { requireLogin(); return; }
-    setBusy('like');
+    setBusy(reaction);
     try {
-      const result = await setDiscussionReaction(item.id, 'like', !liked);
-      onChange({ ...item, reactions: result.reactions, viewer_reactions: result.enabled ? [...item.viewer_reactions.filter((value) => value !== 'like'), 'like'] : item.viewer_reactions.filter((value) => value !== 'like') });
+      const enabled = reaction === 'like' ? !liked : !disliked;
+      const result = await setDiscussionReaction(item.id, reaction, enabled);
+      const remaining = item.viewer_reactions.filter((value) => value !== reaction);
+      onChange({ ...item, reactions: result.reactions, viewer_reactions: result.enabled ? [...remaining, reaction] : remaining });
     } finally { setBusy(''); }
   };
   const toggleSave = async () => {
@@ -110,12 +113,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
           {action && issue ? <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${issue.reference_id}`} aria-label={`View ${issue.label || issue.reference_id} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg bg-[#F5B800] px-2 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{issue.label || issue.reference_id}</span></Link><Link to={`/issues/${issue.reference_id}#federal-jobs`} aria-label={`View ${issue.label || issue.reference_id} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#38BDF8]/55 bg-[#0D2538] px-2 text-xs font-bold text-[#7DD3FC] outline-none hover:bg-[#12324a] focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{issue.label || issue.reference_id}</span></Link><Link to="/forecasts" aria-label={`Forecast ${issue.label || issue.reference_id}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-[#22C55E]/55 bg-[#102A1A] px-2 text-xs font-bold text-[#86EFAC] outline-none hover:bg-[#173924] focus-visible:ring-2 focus-visible:ring-[#22C55E] sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight opacity-75 sm:text-[11px]">{issue.label || issue.reference_id}</span></Link></div> : action ? <Link to={action.to} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#F5B800] px-4 text-xs font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Zap className="h-4 w-4 fill-current" />{action.label}</Link> : <span />}
-          <div className="ml-auto flex items-center gap-1" aria-label="Post actions">
-            <button type="button" disabled={busy === 'like'} onClick={() => void toggleLike()} aria-label={`${liked ? 'Unlike' : 'Like'} post`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Heart className={`h-4 w-4 ${liked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} />{item.reactions?.like || 0}</button>
-            <button type="button" onClick={onComments} aria-label={`Comments, ${item.reply_count}`} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-2 text-xs text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><MessageCircle className="h-4 w-4" />{item.reply_count}</button>
-            <button type="button" disabled={busy === 'save'} onClick={() => void toggleSave()} aria-label={item.viewer_bookmarked ? 'Remove saved post' : 'Save post'} className="grid min-h-11 min-w-11 place-items-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Bookmark className={`h-4 w-4 ${item.viewer_bookmarked ? 'fill-[#F5B800] text-[#F5B800]' : ''}`} /></button>
-            <ShareButton quiet ariaLabel="Share this post" url={shareUrl} title={item.body.slice(0, 80) || 'Community post'} text={item.body} />
-          </div>
+          <FeedActionBar contentType="post" likeCount={item.reactions?.like || 0} dislikeCount={item.reactions?.disagree || 0} commentCount={item.reply_count} liked={Boolean(liked)} disliked={Boolean(disliked)} saved={item.viewer_bookmarked} likeBusy={busy === 'like'} dislikeBusy={busy === 'disagree'} saveBusy={busy === 'save'} onLike={() => void toggleReaction('like')} onDislike={() => void toggleReaction('disagree')} onComments={onComments} onSave={() => void toggleSave()} shareUrl={shareUrl} shareTitle={item.body.slice(0, 80) || 'Community post'} shareText={item.body} />
         </div>
       </div>
     </article>

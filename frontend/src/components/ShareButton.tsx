@@ -7,10 +7,11 @@ interface ShareButtonProps {
   text?: string;
   rail?: boolean;
   quiet?: boolean;
+  feedAction?: boolean;
   ariaLabel?: string;
 }
 
-export default function ShareButton({ url, title, text, rail = false, quiet = false, ariaLabel }: ShareButtonProps) {
+export default function ShareButton({ url, title, text, rail = false, quiet = false, feedAction = false, ariaLabel }: ShareButtonProps) {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -57,7 +58,7 @@ export default function ShareButton({ url, title, text, rail = false, quiet = fa
   return (
     <button
       onClick={handleShare}
-      className={rail ? "grid min-h-14 min-w-14 place-items-center gap-1 rounded-full bg-black/65 p-2 text-xs font-bold text-white outline-none transition focus-visible:ring-4 focus-visible:ring-amber-300/70" : quiet ? "grid min-h-11 min-w-11 place-items-center rounded-lg text-[#94A3B8] outline-none transition hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" : "inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/60 transition-all duration-200 hover:bg-white/10 hover:text-white/80 hover:border-white/20 cursor-pointer"}
+      className={rail ? "grid min-h-14 min-w-14 place-items-center gap-1 rounded-full bg-black/65 p-2 text-xs font-bold text-white outline-none transition focus-visible:ring-4 focus-visible:ring-amber-300/70" : feedAction ? "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]" : quiet ? "grid min-h-11 min-w-11 place-items-center rounded-lg text-[#94A3B8] outline-none transition hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" : "inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white/60 transition-all duration-200 hover:bg-white/10 hover:text-white/80 hover:border-white/20 cursor-pointer"}
       aria-label={copied ? 'Link copied' : (ariaLabel || 'Share this video')}
       title={copied ? 'Link copied!' : 'Share'}
     >
