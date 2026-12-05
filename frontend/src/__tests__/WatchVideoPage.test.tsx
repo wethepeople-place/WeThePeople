@@ -67,7 +67,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(feed.className).toContain('pt-0');
     const stickyComposer = composer.closest('.sticky');
     expect(stickyComposer).toBeTruthy();
-    expect(stickyComposer?.className).toContain('top-[52px]');
+    expect(stickyComposer?.className).toContain('top-[104px]');
     expect(stickyComposer?.className).toContain('bg-[#0D131F]');
     expect(stickyComposer?.className).toContain('pt-0');
     expect(stickyComposer?.className).not.toContain('/95');
