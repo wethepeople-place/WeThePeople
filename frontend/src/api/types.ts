@@ -261,6 +261,48 @@ export interface RecentAction {
   bill_summary: string | null;
 }
 
+export type LegislativeActivityEventType = 'bill_action' | 'vote';
+
+export interface LegislativeActivityEvent {
+  id: string;
+  event_type: LegislativeActivityEventType;
+  date: string | null;
+  title: string;
+  summary: string | null;
+  source_url: string | null;
+  chamber: string | null;
+  committee: string | null;
+  action_code: string | null;
+  bill_congress: number | null;
+  bill_type: string | null;
+  bill_number: number | null;
+  bill_status: string | null;
+  bill_title: string | null;
+  bill_summary: string | null;
+  result: string | null;
+  roll_number: number | null;
+  yea_count: number | null;
+  nay_count: number | null;
+  not_voting_count: number | null;
+  present_count: number | null;
+}
+
+export interface ActivitySourceStatus {
+  job: string;
+  label: string;
+  status: 'healthy' | 'overdue' | 'failed' | 'unknown';
+  last_run: string | null;
+  expected_interval_hours: number;
+}
+
+export interface LegislativeActivityResponse {
+  events: LegislativeActivityEvent[];
+  generated_at: string;
+  latest_event_at: string | null;
+  auto_refresh_seconds: number;
+  sources: ActivitySourceStatus[];
+}
+
 // /ledger/summary response
 export interface LedgerSummary {
   total: number;
