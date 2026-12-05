@@ -1,6 +1,12 @@
+import sys
+from datetime import datetime, timezone
+
 from jobs.sync_congress_legislation import (
     CongressClient,
     classify_status,
+    configured_congress,
+    congress_for_date,
+    main,
     run,
 )
 from models.database import Bill, BillAction, MemberBillGroundTruth
@@ -42,6 +48,25 @@ def test_classifies_committee_and_bicameral_passage():
     assert "reported" in reason
     status, _ = classify_status([{"text": "Passed House without objection."}, {"text": "Passed Senate with an amendment."}])
     assert status == "passed_both"
+
+
+def test_congress_rollover_uses_january_third(monkeypatch):
+    monkeypatch.delenv("WTP_CURRENT_CONGRESS", raising=False)
+    assert congress_for_date(datetime(2027, 1, 2, 23, 59, tzinfo=timezone.utc)) == 119
+    assert congress_for_date(datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc)) == 120
+    assert configured_congress(datetime(2028, 6, 1, tzinfo=timezone.utc)) == 120
+
+
+def test_congress_override_wins(monkeypatch):
+    monkeypatch.setenv("WTP_CURRENT_CONGRESS", "121")
+    assert configured_congress(datetime(2027, 1, 3, tzinfo=timezone.utc)) == 121
+
+
+def test_disabled_production_sync_fails_loudly(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["sync_congress_legislation.py"])
+    monkeypatch.setenv("WTP_ENV", "production")
+    monkeypatch.delenv("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC", raising=False)
+    assert main() == 3
 
 
 def test_full_sync_is_authoritative_and_idempotent(tmp_path, monkeypatch):
