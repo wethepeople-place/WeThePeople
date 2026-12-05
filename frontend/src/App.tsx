@@ -241,10 +241,10 @@ const App: React.FC = () => (
           <Route path="/proposals" element={<DiscussionsPage />} />
           <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
           <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
-          <Route path="/watch" element={<WatchVideoPage />} />
-          <Route path="/watch/:videoId" element={<WatchVideoPage />} />
-          <Route path="/videos" element={<WatchVideoPage />} />
-          <Route path="/videos/:videoId" element={<WatchVideoPage />} />
+          <Route path="/watch" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
+          <Route path="/watch/:videoId" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
+          <Route path="/videos" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
+          <Route path="/videos/:videoId" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
           <Route path="/government" element={<GovernmentPage />} />
           <Route path="/courts" element={<CourtsPage />} />
           <Route path="/courts/:caseId" element={<CourtCasePage />} />
@@ -283,7 +283,7 @@ const App: React.FC = () => (
           <Route path="/politics/legislation" element={<PoliticsLayout><LegislationTrackerPage /></PoliticsLayout>} />
           <Route path="/politics/committees" element={<PoliticsLayout><CommitteesPage /></PoliticsLayout>} />
           <Route path="/politics/find-rep" element={<PoliticsLayout><RepresentativeLookupPage /></PoliticsLayout>} />
-          <Route path="/act" element={<ActHubPage />} />
+          <Route path="/act" element={<><PoliticsSectorHeader /><ActHubPage /></>} />
           <Route path="/act/moderation" element={<ActModerationPage />} />
           <Route path="/elections" element={<ElectionsEntry />} />
           <Route path="/forecasts" element={<ForecastDiscoveryPage />} />
@@ -413,7 +413,7 @@ const App: React.FC = () => (
           <Route path="/education/:companyId" element={<EducationLayout><EducationCompanyProfilePage /></EducationLayout>} />
 
           {/* Agenda is canonical; keep /civic as a compatibility redirect. */}
-          <Route path="/agenda" element={<AgendaPage />} />
+          <Route path="/agenda" element={<><PoliticsSectorHeader /><AgendaPage /></>} />
           <Route path="/civic" element={<Navigate to="/agenda" replace />} />
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
           <Route path="/promises" element={<PromisesPage />} />
