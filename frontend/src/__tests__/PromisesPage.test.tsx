@@ -53,6 +53,7 @@ describe('PromisesPage', () => {
     expect(screen.getByText('1 sourced commitment')).toBeTruthy();
     expect(screen.getByText('Officials tracked')).toBeTruthy();
     expect(screen.getByText('Sourced pledges')).toBeTruthy();
+    expect(screen.getAllByText('MD / senate / Democrat').length).toBeGreaterThan(0);
   });
 
   it('filters the directory to candidates with sourced commitments', async () => {
