@@ -35,6 +35,22 @@ const relatedExternal = {
   response_count: null, privacy_threshold: 5, current_user_choice: null, rules: 'No money.',
 };
 
+const economyExternal = {
+  ...relatedExternal,
+  id: 4,
+  provider_market_id: 'pm-economy-1',
+  question: 'Will the Federal Reserve cut interest rates before July 2027?',
+  source_url: 'https://polymarket.com/event/fed-rate-cut',
+};
+
+const secondEconomyExternal = {
+  ...relatedExternal,
+  id: 5,
+  provider_market_id: 'pm-economy-2',
+  question: 'Will US inflation fall below 2% before 2027?',
+  source_url: 'https://polymarket.com/event/us-inflation',
+};
+
 function forecastFetch() {
   return vi.fn((urlValue: string, init?: RequestInit) => {
     const url = String(urlValue);
@@ -79,6 +95,32 @@ it('offers a dedicated Polymarket forecast feed and reveals odds only after the 
   fireEvent.click(screen.getByRole('button', { name: 'Predict Yes: Will H.R. 2725 become law?' }));
   expect(await screen.findByRole('region', { name: 'Polymarket comparison' })).toBeTruthy();
   expect(screen.getByText(/61%/)).toBeTruthy();
+});
+
+it('loads the next Polymarket page when the selected topic has only one loaded forecast', async () => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+  const fetchMock = vi.fn((urlValue: string) => {
+    const url = String(urlValue);
+    if (url.includes('/forecasts/external')) {
+      if (url.includes('offset=1')) {
+        return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 2, limit: 100, offset: 1, items: [secondEconomyExternal] }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 2, limit: 100, offset: 0, items: [economyExternal] }) });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({ privacy_threshold: 5, items: [communityMarket] }) });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<MemoryRouter initialEntries={['/forecasts?source=polymarket']}><ForecastDiscoveryPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: economyExternal.question })).toBeTruthy();
+  expect(screen.getByText('Forecast 1 of 1+')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Next forecast/ }));
+
+  expect(await screen.findByRole('heading', { name: secondEconomyExternal.question })).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('offset=1'), expect.anything());
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
 });
 
 it('keeps one featured community forecast visible and scrolls the next forecast into view', async () => {
