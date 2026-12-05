@@ -31,11 +31,12 @@ function mockIssueFetch({ evidence = [], moneySeries = defaultMoneySeries, bills
   let billRequestCount = 0;
   vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
     const url = String(input);
-    const billItems = billRequestCount++ === 0 ? bills : (refreshedBills || bills);
+    const isBillsRequest = url.includes('/bills');
+    const billItems = isBillsRequest && billRequestCount++ > 0 ? (refreshedBills || bills) : bills;
     const payload = url.includes('/discussions/videos/') ? { items: [] }
       : url.includes('/evidence') ? { issue_slug: 'immigration', series: evidence }
       : url.includes('/money') ? { issue_slug: 'immigration', series: moneySeries }
-      : url.includes('/bills') ? { issue_slug: 'immigration', total: billTotal, bills: billItems }
+      : isBillsRequest ? { issue_slug: 'immigration', total: billTotal, bills: billItems }
         : url.includes('/federal-jobs') ? { issue_slug: 'immigration', total: federalJobTotal, jobs: federalJobs, source }
           : url.includes('/videos') ? { total: videoTotal, videos }
             : { slug: 'immigration', title: 'Immigration', summary: 'Immigration, border policy, DACA, family separation, and ICE.' };
