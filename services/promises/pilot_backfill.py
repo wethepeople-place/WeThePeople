@@ -8,6 +8,7 @@ step can consume the reviewed artifact.
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import re
 import time
@@ -27,6 +28,8 @@ CONGRESS_LEGISLATORS_URL = (
 )
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 USER_AGENT = "WeThePeople Promise Research/1.0 (+https://wethepeople.place)"
+READER_PREFIX = "https://r.jina.ai/"
+READER_MIN_INTERVAL_SECONDS = 3.2
 
 SUPPORTED_TYPES = {"official_policy_commitment", "specific_promise"}
 DEFAULT_CATEGORIES = {
@@ -71,6 +74,7 @@ class SourceDocument:
     title: str
     text: str
     content_hash: str
+    retrieval_method: str = "direct"
 
     @property
     def word_count(self) -> int:
@@ -189,6 +193,7 @@ def _candidate_link_score(label: str, url: str) -> int:
         return -100
     weights = (
         ("issues", 100),
+        ("issue", 100),
         ("priorities", 95),
         ("policy", 90),
         ("what i believe", 90),
@@ -216,8 +221,8 @@ def _extract_links(html: str, page_url: str, official_url: str) -> list[tuple[in
     return sorted(((score, url) for url, score in scored.items()), key=lambda item: (-item[0], item[1]))
 
 
-def _clean_document(html: str, url: str) -> SourceDocument | None:
-    soup = BeautifulSoup(html, "html.parser")
+def _clean_document(html_text: str, url: str) -> SourceDocument | None:
+    soup = BeautifulSoup(html_text, "html.parser")
     title = normalize_space(soup.title.get_text(" ", strip=True) if soup.title else "")
     for element in soup.select("script, style, noscript, svg, form, nav, header, footer, aside"):
         element.decompose()
@@ -229,6 +234,42 @@ def _clean_document(html: str, url: str) -> SourceDocument | None:
     return SourceDocument(url=url, title=title, text=text, content_hash=content_hash(text))
 
 
+def _extract_reader_links(markdown: str, page_url: str, official_url: str) -> list[tuple[int, str]]:
+    scored: dict[str, int] = {}
+    for label, href in re.findall(r"\[([^\]]+)\]\(([^)\s]+)", markdown):
+        absolute = urldefrag(urljoin(page_url, html.unescape(href)))[0]
+        if not absolute.startswith(("http://", "https://")):
+            continue
+        if not _same_official_host(absolute, official_url):
+            continue
+        score = _candidate_link_score(label, absolute)
+        if score > 0:
+            scored[absolute] = max(score, scored.get(absolute, 0))
+    return sorted(((score, url) for url, score in scored.items()), key=lambda item: (-item[0], item[1]))
+
+
+def _clean_reader_document(markdown: str, url: str) -> SourceDocument | None:
+    title_match = re.search(r"^Title:\s*(.+)$", markdown, flags=re.MULTILINE)
+    title = normalize_space(title_match.group(1) if title_match else "")
+    marker = "Markdown Content:"
+    body = markdown.split(marker, 1)[1] if marker in markdown else markdown
+    body = re.sub(r"!\[[^\]]*\]\([^)]+\)", " ", body)
+    body = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", body)
+    body = re.sub(r"(?m)^\s{0,3}#{1,6}\s*", "", body)
+    body = re.sub(r"[|*_~`>]+", " ", body)
+    text = normalize_space(body)
+    if len(text.split()) < 80:
+        return None
+    text = text[:30_000]
+    return SourceDocument(
+        url=url,
+        title=title,
+        text=text,
+        content_hash=content_hash(text),
+        retrieval_method="reader_proxy",
+    )
+
+
 class OfficialSiteCrawler:
     def __init__(
         self,
@@ -236,11 +277,14 @@ class OfficialSiteCrawler:
         *,
         delay_seconds: float = 1.0,
         fetcher: Callable[[str], str] | None = None,
+        reader_min_interval_seconds: float = READER_MIN_INTERVAL_SECONDS,
     ) -> None:
         self.session = session or requests.Session()
         self.session.headers.update({"User-Agent": USER_AGENT})
         self.delay_seconds = max(0.0, delay_seconds)
         self.fetcher = fetcher
+        self.reader_min_interval_seconds = max(0.0, reader_min_interval_seconds)
+        self._last_reader_request_at = 0.0
         self._robots: dict[str, RobotFileParser] = {}
 
     def _allowed(self, url: str) -> bool:
@@ -289,17 +333,101 @@ class OfficialSiteCrawler:
             time.sleep(self.delay_seconds)
         return response.text
 
+    @staticmethod
+    def _reader_eligible(exc: Exception) -> bool:
+        response = getattr(exc, "response", None)
+        return isinstance(exc, requests.HTTPError) and getattr(response, "status_code", None) in {
+            401,
+            403,
+            429,
+        }
+
+    def _fetch_reader(self, source_url: str) -> str:
+        if self.fetcher:
+            raise ValueError("reader fallback is disabled for injected fetchers")
+        elapsed = time.monotonic() - self._last_reader_request_at
+        wait_seconds = self.reader_min_interval_seconds - elapsed
+        if wait_seconds > 0:
+            time.sleep(wait_seconds)
+        response = self.session.get(
+            f"{READER_PREFIX}{source_url}",
+            timeout=90,
+            allow_redirects=True,
+            headers={"Accept": "text/plain"},
+        )
+        self._last_reader_request_at = time.monotonic()
+        response.raise_for_status()
+        return response.text
+
+    def _fetch_page(self, url: str) -> tuple[str, str]:
+        try:
+            return self._fetch(url), "html"
+        except Exception as exc:
+            if not self._reader_eligible(exc):
+                raise
+            return self._fetch_reader(url), "reader"
+
+    def _sitemap_candidates(self, official_url: str) -> list[str]:
+        sitemap_queue = [urljoin(official_url, "/sitemap.xml")]
+        visited: set[str] = set()
+        candidates: dict[str, int] = {}
+
+        while sitemap_queue and len(visited) < 8:
+            sitemap_url = sitemap_queue.pop(0)
+            if sitemap_url in visited:
+                continue
+            visited.add(sitemap_url)
+            try:
+                if self.fetcher:
+                    sitemap_text = self.fetcher(sitemap_url)
+                else:
+                    response = self.session.get(sitemap_url, timeout=30, allow_redirects=True)
+                    if response.status_code in {401, 403, 429}:
+                        sitemap_text = self._fetch_reader(sitemap_url)
+                    else:
+                        response.raise_for_status()
+                        sitemap_text = response.text
+            except Exception:
+                continue
+
+            locations = [
+                html.unescape(value.strip())
+                for value in re.findall(r"<loc>\s*(.*?)\s*</loc>", sitemap_text, flags=re.IGNORECASE)
+            ]
+            for location in locations:
+                if not _same_official_host(location, official_url):
+                    continue
+                if urlparse(location).path.lower().endswith(".xml"):
+                    if location not in visited and location not in sitemap_queue:
+                        sitemap_queue.append(location)
+                    continue
+                score = _candidate_link_score("", location)
+                if score > 0:
+                    candidates[location] = max(score, candidates.get(location, 0))
+
+        return [
+            url
+            for url, _ in sorted(candidates.items(), key=lambda item: (-item[1], item[0]))
+        ]
+
     def crawl(self, official_url: str, *, max_pages: int = 6) -> tuple[list[SourceDocument], list[dict]]:
         documents: list[SourceDocument] = []
         failures: list[dict] = []
         visited: set[str] = set()
 
         try:
-            home_html = self._fetch(official_url)
+            home_body, home_kind = self._fetch_page(official_url)
         except Exception as exc:
             return [], [{"url": official_url, "error": str(exc)[:300]}]
 
-        queue = [url for _, url in _extract_links(home_html, official_url, official_url)]
+        home_links = (
+            _extract_reader_links(home_body, official_url, official_url)
+            if home_kind == "reader"
+            else _extract_links(home_body, official_url, official_url)
+        )
+        queue = [url for _, url in home_links]
+        if not queue:
+            queue.extend(self._sitemap_candidates(official_url))
         # Do not extract commitments from a general homepage unless it is itself
         # labelled as an issues/priorities page.
         if _candidate_link_score("", official_url) > 0:
@@ -311,12 +439,24 @@ class OfficialSiteCrawler:
                 continue
             visited.add(url)
             try:
-                html = home_html if url == official_url else self._fetch(url)
-                document = _clean_document(html, url)
+                if url == official_url:
+                    body, kind = home_body, home_kind
+                else:
+                    body, kind = self._fetch_page(url)
+                document = (
+                    _clean_reader_document(body, url)
+                    if kind == "reader"
+                    else _clean_document(body, url)
+                )
                 if document:
                     documents.append(document)
                 # Issue index pages often link to the useful topic pages.
-                for _, child in _extract_links(html, url, official_url):
+                child_links = (
+                    _extract_reader_links(body, url, official_url)
+                    if kind == "reader"
+                    else _extract_links(body, url, official_url)
+                )
+                for _, child in child_links:
                     if child not in visited and child not in queue:
                         queue.append(child)
             except Exception as exc:
@@ -572,6 +712,7 @@ def build_review_artifact(
                         "title": document.title,
                         "content_hash": document.content_hash,
                         "word_count": document.word_count,
+                        "retrieval_method": document.retrieval_method,
                     }
                     for document in documents
                 ],

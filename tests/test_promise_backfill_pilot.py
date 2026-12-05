@@ -1,3 +1,5 @@
+import requests
+
 from services.promises.pilot_backfill import (
     PILOT_CANDIDATES,
     REVIEW_BATCH_CANDIDATES,
@@ -258,3 +260,92 @@ def test_robots_server_error_fails_closed():
     crawler = OfficialSiteCrawler(session=FakeSession(), delay_seconds=0)
 
     assert crawler._allowed("https://member.senate.gov/issues") is False
+
+
+def test_reader_fallback_preserves_official_source_url():
+    class FakeResponse:
+        def __init__(self, status_code, text, content_type="text/plain"):
+            self.status_code = status_code
+            self.text = text
+            self.headers = {"content-type": content_type}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(
+                    f"{self.status_code} blocked",
+                    response=self,
+                )
+
+    issue_text = (
+        "I will fight to lower health care costs and protect Medicare for every family. "
+        * 35
+    )
+    reader_home = (
+        "Title: Member home\nURL Source: https://member.senate.gov/\n"
+        "Markdown Content:\n[Issues](https://member.senate.gov/issues/health-care)"
+    )
+    reader_issue = (
+        "Title: Health Care\n"
+        "URL Source: https://member.senate.gov/issues/health-care\n"
+        f"Markdown Content:\n# Health Care\n{issue_text}"
+    )
+    responses = {
+        "https://member.senate.gov": FakeResponse(403, ""),
+        "https://member.senate.gov/issues/health-care": FakeResponse(403, ""),
+        "https://r.jina.ai/https://member.senate.gov": FakeResponse(200, reader_home),
+        "https://r.jina.ai/https://member.senate.gov/issues/health-care": FakeResponse(
+            200,
+            reader_issue,
+        ),
+    }
+
+    class FakeSession:
+        headers = {}
+
+        def get(self, url, **_kwargs):
+            return responses[url]
+
+    crawler = OfficialSiteCrawler(
+        session=FakeSession(),
+        delay_seconds=0,
+        reader_min_interval_seconds=0,
+    )
+    crawler._allowed = lambda _url: True
+
+    documents, failures = crawler.crawl("https://member.senate.gov", max_pages=2)
+
+    assert failures == []
+    assert len(documents) == 1
+    assert documents[0].url == "https://member.senate.gov/issues/health-care"
+    assert documents[0].retrieval_method == "reader_proxy"
+    assert "lower health care costs" in documents[0].text
+
+
+def test_sitemap_discovers_issue_pages_when_navigation_has_none():
+    home = "<html><body><main><h1>Member home</h1></main></body></html>"
+    sitemap = (
+        "<?xml version='1.0'?><urlset>"
+        "<url><loc>https://member.house.gov/issue/health-care</loc></url>"
+        "</urlset>"
+    )
+    issue = (
+        "<html><head><title>Health Care</title></head><body><main>"
+        "<h1>Health Care</h1>"
+        "<p>I will fight to lower prescription drug prices and protect Medicare.</p>"
+        + ("<p>Affordable care should be available in every community.</p>" * 35)
+        + "</main></body></html>"
+    )
+    pages = {
+        "https://member.house.gov": home,
+        "https://member.house.gov/sitemap.xml": sitemap,
+        "https://member.house.gov/issue/health-care": issue,
+    }
+    crawler = OfficialSiteCrawler(delay_seconds=0, fetcher=lambda url: pages[url])
+
+    documents, failures = crawler.crawl("https://member.house.gov", max_pages=2)
+
+    assert failures == []
+    assert [document.url for document in documents] == [
+        "https://member.house.gov/issue/health-care"
+    ]
+    assert documents[0].retrieval_method == "direct"
