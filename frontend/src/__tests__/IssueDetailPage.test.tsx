@@ -230,6 +230,7 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.queryByText(/Policy area: Health/)).toBeNull();
     expect(screen.queryByText(/Preparing a plain-English summary/)).toBeNull();
     expect(screen.queryByText('Bill at a glance')).toBeNull();
+    expect(window.scrollTo).toHaveBeenCalledTimes(1);
   });
 
   it('carries the selected bill and ZIP from any issue guide into Find Your Rep', async () => {
