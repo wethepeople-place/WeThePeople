@@ -236,7 +236,7 @@ export default function ForecastDiscoveryPage() {
 
       <section className="rounded-2xl border border-[#29384d] bg-[#0d1726] p-5 shadow-sm"><div className="flex items-start gap-3">
         <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-emerald-400" />
-        <div><h2 className="font-bold text-white">Your choice stays private</h2><p className="mt-1 text-sm leading-6 text-slate-300">Community totals appear only after five people participate. Polymarket prices are external market signals, not polls, facts, endorsements or WeThePeople results.</p></div>
+        <div><h2 className="font-bold text-white">Your choice stays private</h2><p className="mt-1 text-sm leading-6 text-slate-300">Community totals appear only after five people participate. Forecasts are not polls, endorsements, official results, or voting advice. Polymarket prices are external market signals, not facts or WeThePeople results.</p></div>
       </div></section>
 
       <div aria-label="Forecast source" className="mt-5 grid grid-cols-2 gap-2 rounded-2xl border border-slate-800 bg-[#0b1421] p-1.5">
