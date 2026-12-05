@@ -85,6 +85,32 @@ PILOT_CANDIDATES: tuple[PilotCandidate, ...] = (
     PilotCandidate("R000606", "Jamie Raskin", "jamie_raskin"),
 )
 
+# A balanced, review-only expansion batch.  Every added member had zero
+# published promises when selected on 2026-12-05.  The first five entries are
+# the original pilot so comparisons across runs remain possible.
+REVIEW_BATCH_CANDIDATES: tuple[PilotCandidate, ...] = PILOT_CANDIDATES + (
+    PilotCandidate("S000033", "Bernard Sanders", "bernard_sanders"),
+    PilotCandidate("B001288", "Cory A. Booker", "cory_a_booker"),
+    PilotCandidate("M001153", "Lisa Murkowski", "lisa_murkowski"),
+    PilotCandidate("S001184", "Tim Scott", "tim_scott"),
+    PilotCandidate("G000574", "Ruben Gallego", "ruben_gallego"),
+    PilotCandidate("J000294", "Hakeem S. Jeffries", "hakeem_s_jeffries"),
+    PilotCandidate("O000173", "Ilhan Omar", "ilhan_omar"),
+    PilotCandidate("M000194", "Nancy Mace", "nancy_mace"),
+    PilotCandidate("D000032", "Byron Donalds", "byron_donalds"),
+    PilotCandidate("F000466", "Brian K. Fitzpatrick", "brian_k_fitzpatrick"),
+    PilotCandidate("J000298", "Pramila Jayapal", "pramila_jayapal"),
+    PilotCandidate("K000394", "Andy Kim", "andy_kim"),
+    PilotCandidate("B001230", "Tammy Baldwin", "tammy_baldwin"),
+    PilotCandidate("L000577", "Mike Lee", "mike_lee"),
+    PilotCandidate("S001217", "Rick Scott", "rick_scott"),
+    PilotCandidate("K000377", "Mark Kelly", "mark_kelly"),
+    PilotCandidate("P000145", "Alex Padilla", "alex_padilla"),
+    PilotCandidate("G000600", "Marie Gluesenkamp Perez", "marie_gluesenkamp_perez"),
+    PilotCandidate("R000614", "Chip Roy", "chip_roy"),
+    PilotCandidate("M001184", "Thomas Massie", "thomas_massie"),
+)
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()

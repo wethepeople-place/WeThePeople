@@ -1,0 +1,153 @@
+name: Run 25-member promise review batch
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/review-promises.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promise-review-batch-25
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Crawl and extract 25 review candidates
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for review-batch code to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from services.promises.pilot_backfill import REVIEW_BATCH_CANDIDATES; assert len(REVIEW_BATCH_CANDIDATES) == 25'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          if [[ "${ready}" != "true" ]]; then
+            echo "The production API did not receive the 25-member review code in time." >&2
+            exit 1
+          fi
+
+      - name: Run review-only batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_output="/tmp/wtp-promise-review25-${GITHUB_RUN_ID}.json"
+          local_output="${RUNNER_TEMP}/promise-review25.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "bash -s -- '${GITHUB_RUN_ID}'" <<'REMOTE'
+            set -Eeuo pipefail
+            run_id="$1"
+            api_container="wtp-api"
+            container_output="/tmp/promise-review25-${run_id}.json"
+            host_output="/tmp/wtp-promise-review25-${run_id}.json"
+            docker inspect "$api_container" > /dev/null
+            docker exec "$api_container" python jobs/pilot_promise_backfill.py \
+              --batch review25 \
+              --max-pages 6 \
+              --delay-seconds 1.0 \
+              --output "$container_output"
+            docker cp "$api_container:$container_output" "$host_output"
+            docker exec "$api_container" rm -f "$container_output"
+            chmod 600 "$host_output"
+          REMOTE
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "$local_output"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
+
+      - name: Validate review artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-review25.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["candidate_count"] == 25
+          assert len(payload["candidates"]) == 25
+          assert len({candidate["bioguide_id"] for candidate in payload["candidates"]}) == 25
+          for candidate in payload["candidates"]:
+              assert candidate["status"] in {
+                  "needs_review",
+                  "no_supported_commitments",
+                  "source_not_found",
+              }
+              assert len(candidate["commitments"]) <= 8
+              for commitment in candidate["commitments"]:
+                  assert commitment["review_status"] == "needs_review"
+                  assert commitment["supporting_quote"]
+                  assert commitment["source_url"].startswith("https://")
+          print(
+              f"Validated {payload['candidate_count']} candidates and "
+              f"{payload['commitment_count']} review-only commitments"
+          )
+          PY
+
+      - name: Print editorial summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/promise-review25.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          statuses = {}
+          for candidate in payload["candidates"]:
+              statuses[candidate["status"]] = statuses.get(candidate["status"], 0) + 1
+          summary = {
+              "mode": payload["mode"],
+              "candidate_count": payload["candidate_count"],
+              "commitment_count": payload["commitment_count"],
+              "status_counts": statuses,
+              "candidates": [
+                  {
+                      "display_name": candidate["display_name"],
+                      "bioguide_id": candidate["bioguide_id"],
+                      "status": candidate["status"],
+                      "pages": len(candidate["pages"]),
+                      "commitments": len(candidate["commitments"]),
+                      "rejected": len(candidate["rejected"]),
+                      "failures": len(candidate["failures"]),
+                  }
+                  for candidate in payload["candidates"]
+              ],
+          }
+          print("PROMISE_REVIEW25_SUMMARY_BEGIN")
+          print(json.dumps(summary, indent=2, ensure_ascii=False))
+          print("PROMISE_REVIEW25_SUMMARY_END")
+          PY
+
+      - name: Upload review artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: twenty-five-member-promise-review
+          path: ${{ runner.temp }}/promise-review25.json
+          if-no-files-found: error
+          retention-days: 30
