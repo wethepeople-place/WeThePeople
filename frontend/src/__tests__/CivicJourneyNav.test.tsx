@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CivicJourneyNav from '../components/CivicJourneyNav';
+import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 beforeEach(() => {
   Object.defineProperty(window, 'matchMedia', {
@@ -31,4 +32,15 @@ it('keeps the approved seven-item dark mobile navigation', () => {
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
 });
 
+it('removes the sector header gap only when the feed requests a flush layout', () => {
+  const { rerender } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
+  let header = screen.getByRole('button', { name: /politics/i }).closest('nav');
+  expect(header?.className).toContain('mb-8');
+  expect(header?.className).not.toContain('mb-0');
+
+  rerender(<MemoryRouter><PoliticsSectorHeader flushBottom /></MemoryRouter>);
+  header = screen.getByRole('button', { name: /politics/i }).closest('nav');
+  expect(header?.className).toContain('mb-0');
+  expect(header?.className).not.toContain('mb-8');
+});
 

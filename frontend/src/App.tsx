@@ -241,10 +241,10 @@ const App: React.FC = () => (
           <Route path="/proposals" element={<DiscussionsPage />} />
           <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
           <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
-          <Route path="/watch" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
-          <Route path="/watch/:videoId" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
-          <Route path="/videos" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
-          <Route path="/videos/:videoId" element={<><PoliticsSectorHeader /><WatchVideoPage /></>} />
+          <Route path="/watch" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/watch/:videoId" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/videos" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/videos/:videoId" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
           <Route path="/government" element={<GovernmentPage />} />
           <Route path="/courts" element={<CourtsPage />} />
           <Route path="/courts/:caseId" element={<CourtCasePage />} />

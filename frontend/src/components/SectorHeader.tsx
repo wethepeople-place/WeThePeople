@@ -41,6 +41,8 @@ interface SectorHeaderProps {
   accent?: string;
   /** 3-letter mark inside the Logo box. Defaults to "WTP". */
   mark?: string;
+  /** Remove the standard page gap when content provides its own sticky surface. */
+  flushBottom?: boolean;
 }
 
 /**
@@ -61,6 +63,7 @@ function SectorHeader({
   links,
   accent = 'var(--color-accent)',
   mark = 'WTP',
+  flushBottom = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
 
@@ -104,7 +107,7 @@ function SectorHeader({
 
   return (
     <nav
-      className="sticky top-[52px] z-50 mb-8 flex min-w-0 items-center justify-between overflow-visible px-4 sm:px-8"
+      className={`sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-w-0 items-center justify-between overflow-visible px-4 sm:px-8`}
       style={{
         height: 52,
         borderBottom: '1px solid var(--color-border)',
@@ -362,8 +365,8 @@ const TECH_LINKS: NavLink[] = [
   { label: 'Compare', to: '/technology/compare' },
 ];
 
-export function PoliticsSectorHeader() {
-  return <SectorHeader sector="politics" links={POLITICS_LINKS} />;
+export function PoliticsSectorHeader({ flushBottom = false }: { flushBottom?: boolean }) {
+  return <SectorHeader sector="politics" links={POLITICS_LINKS} flushBottom={flushBottom} />;
 }
 
 export function FinanceSectorHeader() {
