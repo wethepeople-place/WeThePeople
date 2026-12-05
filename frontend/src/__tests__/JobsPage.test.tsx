@@ -53,7 +53,7 @@ it('opens a dedicated jobs directory and sorts loaded listings by date posted', 
   fireEvent.change(screen.getByRole('combobox', { name: 'Sort jobs' }), { target: { value: 'oldest' } });
   const reordered = screen.getAllByRole('heading', { level: 3 });
   expect(reordered.findIndex((node) => node.textContent === 'Older role')).toBeLessThan(reordered.findIndex((node) => node.textContent === 'Newer role'));
-  expect(screen.getByText('Showing 2 of 2 loaded listings ? 10,000 current public openings')).toBeTruthy();
+  expect(screen.getByText('Showing 2 of 2 loaded listings \u00b7 10,000 current public openings')).toBeTruthy();
 });
 
 it('loads topic-specific jobs when the topic filter changes', async () => {
@@ -93,5 +93,4 @@ it('keeps complete USAJOBS details available inside the Stitch job card', async 
   expect(screen.getByRole('heading', { name: 'Benefits' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'How to apply' })).toBeTruthy();
 });
-
 
