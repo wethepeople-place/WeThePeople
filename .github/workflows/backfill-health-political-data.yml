@@ -1,0 +1,228 @@
+name: Backfill health political data
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Audit only, or refresh one/both political sources
+        required: true
+        default: audit
+        type: choice
+        options:
+          - audit
+          - contracts
+          - lobbying
+          - both
+      company_ids:
+        description: Optional comma-separated company IDs (overrides batch)
+        required: false
+        default: ""
+        type: string
+      batch_start:
+        description: Zero-based start in alphabetical company order
+        required: true
+        default: "0"
+        type: string
+      batch_size:
+        description: Companies to process (1-102)
+        required: true
+        default: "20"
+        type: string
+      replace_existing:
+        description: Replace only after a complete verified source response
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: ${{ inputs.action }} health political data
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          host="${{ vars.HETZNER_HOST }}"
+          for attempt in 1 2 3 4 5; do
+            if ssh-keyscan -T 15 -H "$host" > known-hosts.tmp 2>/dev/null; then
+              cat known-hosts.tmp >> ~/.ssh/known_hosts
+              exit 0
+            fi
+            sleep "$((attempt * 2))"
+          done
+          echo "Unable to read the production SSH host key after retries." >&2
+          exit 1
+
+      - name: Audit or backfill guarded company batch
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          COMPANY_IDS: ${{ inputs.company_ids }}
+          BATCH_START: ${{ inputs.batch_start }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          REPLACE_EXISTING: ${{ inputs.replace_existing }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTION" =~ ^(audit|contracts|lobbying|both)$ ]]
+          [[ "$BATCH_START" =~ ^[0-9]+$ ]]
+          [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]]
+          (( BATCH_SIZE >= 1 && BATCH_SIZE <= 102 ))
+          [[ "$COMPANY_IDS" =~ ^[a-z0-9,-]*$ ]]
+
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=600 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            env \
+              "ACTION=$ACTION" \
+              "COMPANY_IDS=$COMPANY_IDS" \
+              "BATCH_START=$BATCH_START" \
+              "BATCH_SIZE=$BATCH_SIZE" \
+              "REPLACE_EXISTING=$REPLACE_EXISTING" \
+              bash -s <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+
+          docker exec -i "$api_container" python - <<'PY'
+          from config.health_sources import client_matches_alias, get_source_aliases
+          from jobs import audit_health_political_data
+
+          assert callable(client_matches_alias)
+          assert callable(get_source_aliases)
+          assert callable(audit_health_political_data.build_report)
+          print("Guarded health backfill build is active")
+          PY
+
+          mapfile -t selected < <(
+            docker exec \
+              -e REQUESTED_COMPANY_IDS="$COMPANY_IDS" \
+              -e REQUESTED_BATCH_START="$BATCH_START" \
+              -e REQUESTED_BATCH_SIZE="$BATCH_SIZE" \
+              "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                python - <<"PY"
+          import os
+          from models.database import SessionLocal
+          from models.health_models import TrackedCompany
+
+          requested = [
+              item.strip()
+              for item in os.environ.get("REQUESTED_COMPANY_IDS", "").split(",")
+              if item.strip()
+          ]
+          db = SessionLocal()
+          try:
+              active = {
+                  row[0]
+                  for row in db.query(TrackedCompany.company_id).filter_by(is_active=1).all()
+              }
+              if requested:
+                  missing = sorted(set(requested) - active)
+                  if missing:
+                      raise SystemExit(f"Unknown or inactive company IDs: {missing}")
+                  selected = requested
+              else:
+                  start = int(os.environ["REQUESTED_BATCH_START"])
+                  size = int(os.environ["REQUESTED_BATCH_SIZE"])
+                  selected = sorted(active)[start:start + size]
+              if not selected:
+                  raise SystemExit("The requested batch is empty")
+              print("\n".join(selected))
+          finally:
+              db.close()
+          PY
+              '
+          )
+
+          printf 'Selected %d companies:\n' "${#selected[@]}"
+          printf ' - %s\n' "${selected[@]}"
+
+          audit_args=()
+          for company_id in "${selected[@]}"; do
+            audit_args+=(--company "$company_id")
+          done
+
+          run_audit() {
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m jobs.audit_health_political_data "$@"
+            ' sh "${audit_args[@]}"
+          }
+
+          echo "Coverage before action"
+          run_audit
+          if [[ "$ACTION" == "audit" ]]; then
+            exit 0
+          fi
+
+          replace_flag=()
+          if [[ "$REPLACE_EXISTING" == "true" ]]; then
+            replace_flag+=(--replace-existing)
+          fi
+          failures=()
+
+          for company_id in "${selected[@]}"; do
+            echo "::group::$company_id"
+            if [[ "$ACTION" == "contracts" || "$ACTION" == "both" ]]; then
+              if ! docker exec "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                company_id="$1"
+                shift
+                exec python -m jobs.sync_health_political_data \
+                  --company "$company_id" --skip-lobbying "$@"
+              ' sh "$company_id" "${replace_flag[@]}"; then
+                failures+=("$company_id:contracts")
+              fi
+            fi
+            if [[ "$ACTION" == "lobbying" || "$ACTION" == "both" ]]; then
+              if ! docker exec "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                company_id="$1"
+                shift
+                exec python -m jobs.sync_health_political_data \
+                  --company "$company_id" --skip-contracts "$@"
+              ' sh "$company_id" "${replace_flag[@]}"; then
+                failures+=("$company_id:lobbying")
+              fi
+            fi
+            echo "::endgroup::"
+          done
+
+          echo "Coverage after action"
+          run_audit
+
+          if ((${#failures[@]})); then
+            printf 'Failed source runs:\n' >&2
+            printf ' - %s\n' "${failures[@]}" >&2
+            exit 1
+          fi
+          REMOTE
+
+      - name: Verify public health API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            'https://api.wethepeople.place/health/companies?limit=1' >/dev/null
