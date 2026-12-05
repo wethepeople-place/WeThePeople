@@ -28,7 +28,7 @@ const formatSurveyDates = (start: string, end: string) => {
   const formatter = new Intl.DateTimeFormat('en-US', {
     month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
   });
-  return `${formatter.format(new Date(`${start}T00:00:00Z`))} - ${formatter.format(new Date(`${end}T00:00:00Z`))}`;
+  return `${formatter.format(new Date(`${start}T00:00:00Z`))} to ${formatter.format(new Date(`${end}T00:00:00Z`))}`;
 };
 
 const categoryFor = (item: AgendaIssue): Exclude<AgendaFilter, 'all'> => {
@@ -137,7 +137,7 @@ export default function AgendaPage() {
     <section className="border-b border-[#D7DEEA] bg-[#F0F4FC] px-4 py-8 sm:px-6 md:py-12">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[minmax(0,1.45fr)_minmax(20rem,.75fr)] lg:items-start">
         <div>
-          <p className="font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">We the People � 2026 Agenda</p>
+          <p className="font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">We the People / 2026 Agenda</p>
           <h1 className="mt-3 max-w-3xl font-display text-4xl font-black leading-[1.04] tracking-tight text-[#17243A] sm:text-5xl md:text-6xl">What Americans want government to work on.</h1>
           <p className="mt-5 max-w-2xl text-base leading-7 text-[#536078] sm:text-lg">Twenty issues named by Americans, ranked by public priority and connected to the videos, bills, evidence, and actions that move each issue forward.</p>
         </div>
@@ -212,7 +212,7 @@ export default function AgendaPage() {
         <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Transparent methodology</p><h2 id="ranking-title" className="mt-1 font-display text-2xl font-black">How this ranking works</h2>
         <div className="mt-4 grid gap-5 text-sm leading-6 text-[#536078] md:grid-cols-2">
           <ul className="list-disc space-y-2 pl-5"><li>Respondents could name up to five priorities.</li><li>Percentages are the share who named each issue, not WTP votes.</li><li>Because people could name several issues, the percentages do not sum to 100%.</li></ul>
-          <div><p>{agenda.methodology.description} The sampling margin is �{agenda.methodology.margin_of_error_points.toFixed(1)} points. {agenda.methodology.tie_break}</p><a href={agenda.methodology.source_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-1.5 font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">View {agenda.methodology.publisher} source <ExternalLink className="h-4 w-4" aria-hidden="true" /></a></div>
+          <div><p>{agenda.methodology.description} The sampling margin is +/-{agenda.methodology.margin_of_error_points.toFixed(1)} points. {agenda.methodology.tie_break}</p><a href={agenda.methodology.source_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-10 items-center gap-1.5 font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">View {agenda.methodology.publisher} source <ExternalLink className="h-4 w-4" aria-hidden="true" /></a></div>
         </div>
       </section>}
     </div>
