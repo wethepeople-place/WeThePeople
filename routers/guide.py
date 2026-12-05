@@ -205,12 +205,38 @@ class GuideSource(BaseModel):
     url: str
 
 
+class GuideBillSponsor(BaseModel):
+    display_name: str
+    party: Optional[str] = None
+    state: Optional[str] = None
+    person_id: Optional[str] = None
+
+
+class GuideBillCard(BaseModel):
+    bill_id: str
+    bill_number: str
+    title: str
+    policy_area: Optional[str] = None
+    status: Optional[str] = None
+    latest_action: Optional[str] = None
+    latest_action_date: Optional[str] = None
+    introduced_date: Optional[str] = None
+    summary: Optional[str] = None
+    subjects: list[str] = Field(default_factory=list)
+    sponsor: Optional[GuideBillSponsor] = None
+    cosponsor_count: int = 0
+    source_url: str
+    detail_path: str
+    contact_path: str
+
+
 class GuideResponse(BaseModel):
     answer: str
     action: Optional[GuideAction] = None
     links: list[GuideLink] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)
     sources: list[GuideSource] = Field(default_factory=list)
+    bill_cards: list[GuideBillCard] = Field(default_factory=list)
     cached: bool = False
 
 
@@ -340,6 +366,90 @@ def _bill_link_label(bill_id: str) -> str:
         "sres": "S.Res.",
     }
     return f"View {labels[match.group(1)]} {match.group(2)}"
+
+
+def _bill_cards_from_tool_results(tool_results: list[dict]) -> list[dict]:
+    """Project trusted legislation tool output into bounded, actionable cards."""
+    cards = []
+    seen_ids = set()
+
+    for result in reversed(tool_results):
+        if not isinstance(result, dict):
+            continue
+        for raw_bill in result.get("bills") or []:
+            if not isinstance(raw_bill, dict):
+                continue
+            bill_id = _normalise_bill_id(raw_bill.get("bill_id"))
+            if not bill_id or bill_id in seen_ids:
+                continue
+
+            detail_path = str(raw_bill.get("detail_path") or "")
+            if detail_path != f"/politics/bill/{bill_id}":
+                detail_path = f"/politics/bill/{bill_id}"
+
+            contact_path = str(raw_bill.get("contact_path") or "")
+            if (
+                not contact_path.startswith("/politics/find-rep?")
+                or contact_path.startswith("//")
+            ):
+                continue
+
+            source_url = str(raw_bill.get("source_url") or "")
+            if not source_url.startswith("https://www.congress.gov/"):
+                continue
+
+            sponsor_value = raw_bill.get("sponsor")
+            sponsor = None
+            if isinstance(sponsor_value, dict):
+                display_name = str(sponsor_value.get("display_name") or "").strip()
+                if display_name:
+                    sponsor = {
+                        "display_name": display_name[:160],
+                        "party": str(sponsor_value.get("party") or "").strip()[:20] or None,
+                        "state": str(sponsor_value.get("state") or "").strip()[:20] or None,
+                        "person_id": (
+                            str(sponsor_value.get("person_id") or "").strip()[:100]
+                            or None
+                        ),
+                    }
+
+            subjects = [
+                str(subject).strip()[:120]
+                for subject in (raw_bill.get("subjects") or [])
+                if str(subject).strip()
+            ][:5]
+            cards.append({
+                "bill_id": bill_id,
+                "bill_number": (
+                    str(raw_bill.get("bill_number") or _bill_link_label(bill_id).removeprefix("View ")).strip()[:40]
+                ),
+                "title": str(raw_bill.get("title") or "Untitled bill").strip()[:500],
+                "policy_area": str(raw_bill.get("policy_area") or "").strip()[:120] or None,
+                "status": str(raw_bill.get("status") or "").strip()[:80] or None,
+                "latest_action": (
+                    str(raw_bill.get("latest_action") or "").strip()[:500] or None
+                ),
+                "latest_action_date": (
+                    str(raw_bill.get("latest_action_date") or "").strip()[:40] or None
+                ),
+                "introduced_date": (
+                    str(raw_bill.get("introduced_date") or "").strip()[:40] or None
+                ),
+                "summary": str(raw_bill.get("summary") or "").strip()[:1200] or None,
+                "subjects": subjects,
+                "sponsor": sponsor,
+                "cosponsor_count": max(
+                    0,
+                    min(int(raw_bill.get("cosponsor_count") or 0), 10000),
+                ),
+                "source_url": source_url,
+                "detail_path": detail_path,
+                "contact_path": contact_path[:1000],
+            })
+            seen_ids.add(bill_id)
+            if len(cards) == 3:
+                return cards
+    return cards
 
 
 def _concise_bullet_answer(answer: str, max_words: int = 22) -> str:
@@ -508,6 +618,9 @@ def _enrich_related_links(
         *(enriched.get("links") or []),
     ]
     enriched["links"] = _normalise_links(candidates, action)
+    bill_cards = _bill_cards_from_tool_results(tool_results)
+    if bill_cards:
+        enriched["bill_cards"] = bill_cards
     return enriched
 
 
@@ -746,22 +859,14 @@ def _format_verified_tool_result(
 
         bills = result.get("bills") or []
         if bills:
-            lines = ["Here are the most recent matching bills in WeThePeople:"]
-            for bill in bills[:5]:
-                bill_id = str(bill.get("bill_id") or "Bill number unavailable")
-                title = str(bill.get("title") or "Untitled bill")
-                date = str(bill.get("latest_action_date") or "Date not listed")
-                status = str(bill.get("status") or "").strip()
-                lines.append(f"- {bill_id} — {title}")
-                detail = f"  Latest action: {date}"
-                if status:
-                    detail += f" ({status})"
-                lines.append(detail)
-                summary = str(bill.get("summary") or "").strip()
-                if summary:
-                    lines.append(f"  {summary[:420]}")
+            shown_count = min(len(bills), 3)
             return {
-                "answer": "\n".join(lines),
+                "answer": (
+                    f"I found {shown_count} matching federal bill"
+                    f"{'s' if shown_count != 1 else ''}. "
+                    "The cards show what each bill does, who introduced it, "
+                    "its current status, and what you can do next."
+                ),
                 "action": {
                     "type": "navigate",
                     "path": result.get("legislation_path") or "/politics/legislation",
@@ -1259,6 +1364,9 @@ def ask_guide(body: GuideRequest, request: Request):
         links=[GuideLink(**link) for link in (result.get("links") or [])],
         suggestions=result.get("suggestions") or [],
         sources=[GuideSource(**source) for source in (result.get("sources") or [])],
+        bill_cards=[
+            GuideBillCard(**card) for card in (result.get("bill_cards") or [])
+        ],
     )
 
 
