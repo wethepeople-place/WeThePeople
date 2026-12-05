@@ -24,6 +24,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 // actually navigates somewhere it gets mounted, and even then the
 // initial bundle parse doesn't block on it.
 const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
+const GlobalSearch = React.lazy(() => import("./components/GlobalSearch"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
@@ -32,6 +33,7 @@ import { PoliticsSectorHeader } from "./components/SectorHeader";
 // ── Lazy-loaded pages ──
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
+const SearchPage = React.lazy(() => import("./pages/SearchPage"));
 const IssueDetailPage = React.lazy(() => import("./pages/IssueDetailPage"));
 const JobsPage = React.lazy(() => import("./pages/JobsPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
@@ -201,6 +203,7 @@ const GlobalOverlays: React.FC = () => {
   // as a floating overlay.
   return (
     <Suspense fallback={null}>
+      <GlobalSearch />
       <CivicGuide />
     </Suspense>
   );
@@ -233,6 +236,7 @@ const App: React.FC = () => (
               canonical so video scroll/navigation always produces one URL. */}
           <Route path="/" element={<Navigate to="/videos" replace />} />
           <Route path="/sectors" element={<SectorsPage />} />
+          <Route path="/search" element={<SearchPage />} />
           <Route path="/issues/:slug" element={<><PoliticsSectorHeader /><IssueDetailPage /></>} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />

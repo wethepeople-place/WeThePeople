@@ -30,10 +30,54 @@ export interface SearchResults {
   query: string;
 }
 
+export type SearchEntityType =
+  | 'politician'
+  | 'state_legislator'
+  | 'company'
+  | 'bill'
+  | 'story'
+  | 'issue'
+  | 'promise'
+  | 'video'
+  | 'discussion'
+  | 'solution';
+
+export interface FastSearchResult {
+  entity_type: SearchEntityType;
+  entity_id: string;
+  title: string;
+  snippet: string;
+  sector: string | null;
+  url: string;
+}
+
+export interface FastSearchResponse {
+  query: string;
+  results: FastSearchResult[];
+  warning?: string;
+}
+
 // ── API Function ──
 
 export async function globalSearch(query: string): Promise<SearchResults> {
   const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(query)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+export async function fastSearch(
+  query: string,
+  options: { types?: SearchEntityType[]; limit?: number; signal?: AbortSignal } = {},
+): Promise<FastSearchResponse> {
+  const params = new URLSearchParams({
+    q: query,
+    limit: String(options.limit ?? 30),
+  });
+  if (options.types?.length) params.set('types', options.types.join(','));
+
+  const res = await fetch(`${API_BASE}/search/fast?${params.toString()}`, {
+    signal: options.signal,
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

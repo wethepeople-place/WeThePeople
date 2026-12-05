@@ -179,13 +179,19 @@ function JobCard({ job }: { job: FederalJob }) {
 export default function JobsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedTopic = searchParams.get('topic') || '';
+  const urlJobQuery = searchParams.get('q') || '';
   const [agenda, setAgenda] = useState<AgendaIssue[]>([]);
   const [directory, setDirectory] = useState<FederalJobsDirectory | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => urlJobQuery);
   const [sort, setSort] = useState<SortChoice>('newest');
   const [visible, setVisible] = useState(20);
+
+  useEffect(() => {
+    setQuery(urlJobQuery);
+    setVisible(20);
+  }, [urlJobQuery]);
 
   useEffect(() => {
     document.title = 'Federal Jobs | WeThePeople';
