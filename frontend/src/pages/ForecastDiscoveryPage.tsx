@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck, Sparkles, Users, Vote } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 import {
@@ -142,6 +142,8 @@ export default function ForecastDiscoveryPage() {
   const [savingKey, setSavingKey] = useState('');
   const [notices, setNotices] = useState<Record<string, string>>({});
   const [showAllPeople, setShowAllPeople] = useState(!personId);
+  const communityForecastRef = useRef<HTMLElement | null>(null);
+  const externalForecastRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setLoading(true); setError('');
@@ -214,8 +216,21 @@ export default function ForecastDiscoveryPage() {
   const activeCommunity = Math.min(activeCommunityIndex, Math.max(filteredMarkets.length - 1, 0));
   const visibleExternalMarkets = filteredExternal.slice(0, visibleExternal);
   const activeExternal = Math.min(activeExternalIndex, Math.max(visibleExternalMarkets.length - 1, 0));
-  const nextCommunity = () => setActiveCommunityIndex((current) => filteredMarkets.length ? (current + 1) % filteredMarkets.length : 0);
-  const nextExternal = () => setActiveExternalIndex((current) => visibleExternalMarkets.length ? (current + 1) % visibleExternalMarkets.length : 0);
+  const scrollForecastIntoView = (target: HTMLElement | null) => {
+    const scroll = () => target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(scroll);
+    else window.setTimeout(scroll, 0);
+  };
+  const showCommunityForecast = (index: number) => {
+    setActiveCommunityIndex(index);
+    scrollForecastIntoView(communityForecastRef.current);
+  };
+  const showExternalForecast = (index: number) => {
+    setActiveExternalIndex(index);
+    scrollForecastIntoView(externalForecastRef.current);
+  };
+  const nextCommunity = () => showCommunityForecast(filteredMarkets.length ? (activeCommunity + 1) % filteredMarkets.length : 0);
+  const nextExternal = () => showExternalForecast(visibleExternalMarkets.length ? (activeExternal + 1) % visibleExternalMarkets.length : 0);
 
   const returnTo = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
 
@@ -262,7 +277,7 @@ export default function ForecastDiscoveryPage() {
         {!loading && !error && filteredMarkets.length === 0 && <section className="mt-6 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-8 text-center"><h2 className="forecast-headline text-xl">No matching open forecasts</h2><p className="mt-2 text-[#C3C6D7]">Try another category or view all open forecasts.</p></section>}
 
         <div className="mt-5 grid gap-6 lg:grid-cols-12 lg:items-start">
-        <section aria-label="Open forecasts" className="min-w-0 lg:col-span-8">{filteredMarkets.slice(activeCommunity, activeCommunity + 1).map((market) => {
+        <section ref={communityForecastRef} aria-label="Open forecasts" className="min-w-0 scroll-mt-24 lg:col-span-8">{filteredMarkets.slice(activeCommunity, activeCommunity + 1).map((market) => {
           const index = activeCommunity;
           const visible = market.response_count !== null;
           const selected = market.options.find((option) => option.key === market.current_user_choice);
@@ -296,7 +311,7 @@ export default function ForecastDiscoveryPage() {
         })}</section>
         {filteredMarkets.length > 1 && <aside aria-label="Up next in community forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
           <div className="flex items-center justify-between gap-3"><h2 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h2><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredMarkets.length} questions</span></div>
-          <div className="mt-3 grid gap-2">{filteredMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeCommunity} onClick={() => setActiveCommunityIndex(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeCommunity ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
+          <div className="mt-3 grid gap-2">{filteredMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeCommunity} onClick={() => showCommunityForecast(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeCommunity ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
             <span className="flex items-center justify-between gap-2 text-xs font-semibold"><span className={index === activeCommunity ? 'text-[#B4C5FF]' : 'text-[#C3C6D7]'}>{communityTopicLabel(market)}</span><span className="forecast-mono text-[#4FDBC8]">{market.response_count === null ? `${market.privacy_threshold}+ to reveal` : `${market.response_count} calls`}</span></span>
             <span className="mt-2 block text-sm font-semibold leading-5 text-[#DAE2FD]">{market.question}</span>
             <span className="forecast-mono mt-2 block text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}{index === activeCommunity ? ' � Active' : ''}</span>
@@ -318,7 +333,7 @@ export default function ForecastDiscoveryPage() {
         </div>}
         {!externalError && personExternal.length > 0 && filteredExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No external forecasts match this topic right now.</p>}
         <div className="mt-4 grid gap-6 lg:grid-cols-12 lg:items-start">
-        <div className="min-w-0 lg:col-span-8">{visibleExternalMarkets.slice(activeExternal, activeExternal + 1).map((market) => {
+        <div ref={externalForecastRef} className="min-w-0 scroll-mt-24 lg:col-span-8">{visibleExternalMarkets.slice(activeExternal, activeExternal + 1).map((market) => {
           const index = activeExternal;
           const selected = market.outcomes.find((outcome) => outcome.key === market.current_user_choice);
           const key = `external-${market.id}`;
@@ -344,7 +359,7 @@ export default function ForecastDiscoveryPage() {
         })}</div>
         {visibleExternalMarkets.length > 1 && <aside aria-label="Up next in Polymarket forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
           <div className="flex items-center justify-between gap-3"><h3 className="text-lg font-semibold text-[#DAE2FD]">Up next in queue</h3><span className="forecast-mono text-xs text-[#C3C6D7]">{filteredExternal.length} questions</span></div>
-          <div className="mt-3 grid max-h-[42rem] gap-2 overflow-y-auto pr-1">{visibleExternalMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeExternal} onClick={() => setActiveExternalIndex(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeExternal ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
+          <div className="mt-3 grid max-h-[42rem] gap-2 overflow-y-auto pr-1">{visibleExternalMarkets.map((market, index) => <button key={market.id} type="button" aria-pressed={index === activeExternal} onClick={() => showExternalForecast(index)} className={`rounded-xl border bg-[#131B2E] p-4 text-left transition ${index === activeExternal ? 'border-[#B4C5FF]' : 'border-[#434655] hover:border-[#8D90A0] hover:bg-[#171F33]'}`}>
             <span className="flex items-center justify-between gap-2 text-xs font-semibold"><span className={index === activeExternal ? 'text-[#B4C5FF]' : 'text-[#C3C6D7]'}>{topicLabel(market)}</span><span className="forecast-mono text-[#4FDBC8]">{market.response_count === null ? 'Blind call' : `${market.response_count} calls`}</span></span>
             <span className="mt-2 block text-sm font-semibold leading-5 text-[#DAE2FD]">{market.question}</span>
             <span className="forecast-mono mt-2 block text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}{index === activeExternal ? ' � Active' : ''}</span>

@@ -81,7 +81,10 @@ it('offers a dedicated Polymarket forecast feed and reveals odds only after the 
   expect(screen.getByText(/61%/)).toBeTruthy();
 });
 
-it('keeps one featured community forecast visible and navigates with the compact queue', async () => {
+it('keeps one featured community forecast visible and scrolls the next forecast into view', async () => {
+  const scrollIntoView = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
   vi.stubGlobal('fetch', forecastFetch());
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
 
@@ -89,10 +92,11 @@ it('keeps one featured community forecast visible and navigates with the compact
   expect(screen.getByRole('complementary', { name: 'Up next in community forecasts' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeNull();
 
-  fireEvent.click(screen.getByRole('button', { name: /Will the Senate vote on S\. 2299 before recess\?/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Next forecast' }));
   expect(await screen.findByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeTruthy();
   expect(screen.getByText('Forecast 2 of 2')).toBeTruthy();
   expect(screen.getByRole('list', { name: 'Forecasting steps' })).toBeTruthy();
+  expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
 });
 
 it('does not pretend unrelated forecasts match a representative URL', async () => {
