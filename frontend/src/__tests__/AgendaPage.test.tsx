@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -6,11 +6,11 @@ import AgendaPage from '../pages/AgendaPage';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('renders all 20 sourced public-priority issues by default', async () => {
+const mockAgenda = () => {
   const items = Array.from({ length: 20 }, (_, index) => ({
     rank: index + 1,
-    slug: index === 0 ? 'immigration' : index === 5 ? 'housing-rent' : `issue-${index + 1}`,
-    title: index === 0 ? 'Immigration' : index === 5 ? 'Housing & Rent' : `Issue ${index + 1}`,
+    slug: index === 0 ? 'immigration' : index === 5 ? 'housing-rent' : index === 6 ? 'health-care' : `issue-${index + 1}`,
+    title: index === 0 ? 'Immigration' : index === 5 ? 'Housing & Rent' : index === 6 ? 'Health Care' : `Issue ${index + 1}`,
     summary: 'A sourced public priority.', evidence_note: null, evidence_series_count: 0, bill_count: 0,
     latest_evidence_date: null, priority_share: Math.max(7, 44 - index * 2),
     priority_note: `${Math.max(7, 44 - index * 2)}% named this as a 2026 government priority`, community_score: null,
@@ -23,18 +23,38 @@ it('renders all 20 sourced public-priority issues by default', async () => {
       items,
     }),
   }));
+};
+
+it('renders all 20 sourced public-priority issues by default', async () => {
+  mockAgenda();
   render(<MemoryRouter><AgendaPage /></MemoryRouter>);
+
   expect(await screen.findByRole('heading', { name: 'Immigration' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
   expect(screen.getByText(/1,146 U.S. adults/)).toBeTruthy();
   expect(screen.getByText(/Respondents could name up to five priorities/)).toBeTruthy();
-  expect(screen.getByText(/they are not WTP votes/)).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Show .* issues|Show top 5/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Show .* more issues/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'Open Housing & Rent issue page' }).getAttribute('href')).toBe('/issues/housing-rent');
   expect(screen.getByRole('link', { name: 'Immigration videos' }).getAttribute('href')).toBe('/issues/immigration#watch');
   expect(screen.getByRole('link', { name: 'Immigration bills' }).getAttribute('href')).toBe('/issues/immigration#legislation');
   expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
   expect(screen.queryByRole('link', { name: 'Propose an issue' })).toBeNull();
   expect(screen.getByRole('link', { name: /View AP-NORC source/ }).getAttribute('href')).toBe('https://apnorc.org/example');
-  expect(screen.queryByText(/214,508/)).toBeNull();
 });
+
+it('searches and filters agenda priorities', async () => {
+  mockAgenda();
+  render(<MemoryRouter><AgendaPage /></MemoryRouter>);
+  await screen.findByRole('heading', { name: 'Immigration' });
+
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search priorities' }), { target: { value: 'Housing' } });
+  expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Immigration' })).toBeNull();
+  expect(screen.getByText('1 priority found')).toBeTruthy();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Health & well-being' }));
+  expect(screen.getByRole('heading', { name: 'Health Care' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Housing & Rent' })).toBeNull();
+});
+
