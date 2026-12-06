@@ -1,5 +1,5 @@
 """
-Finance sector routes - Institutions, filings, complaints, FRED, press releases, stock.
+Finance sector routes — Institutions, filings, complaints, FRED, press releases, stock.
 """
 
 import logging
@@ -72,7 +72,7 @@ def _format_filer_name(raw: Optional[str]) -> Optional[str]:
         # but still in LAST FIRST [MI] order (e.g. "Murtagh Nigel J",
         # "Erdoes Mary E.", "Keller Frank"). The earlier version
         # bailed out and rendered these reversed. Apply the same
-        # last-first  first-last swap when the name has 2-4 tokens
+        # last-first → first-last swap when the name has 2-4 tokens
         # and looks like the SEC pattern: tokens are alphabetic words
         # or single letters / single-letter-with-period (middle initials).
         # A 1-token mixed-case name (just "Madonna") falls through
@@ -128,7 +128,7 @@ def get_finance_dashboard_stats(db: Session = Depends(get_db)):
     total_lobbying_spend = db.query(func.sum(lobby_spend(FinanceLobbyingRecord))).scalar() or 0
     total_contracts = db.query(func.count(FinanceGovernmentContract.id)).scalar() or 0
     total_contract_value = db.query(func.sum(FinanceGovernmentContract.award_amount)).scalar() or 0
-    # Legacy Federal Register matches are quarantined.  Do not publish their
+    # Legacy Federal Register matches are quarantined. Do not publish their
     # counts or penalty totals while direct regulator sources are rebuilt.
     total_enforcement = 0
     total_penalties = 0
@@ -360,7 +360,7 @@ def get_finance_comparison(ids: str = Query(..., description="Comma-separated in
     return {"institutions": results}
 
 
-# �� Political data endpoints ����������������������������������������������
+# ── Political data endpoints ──────────────────────────────────────────────
 
 @router.get("/institutions/{institution_id}/lobbying")
 def get_institution_lobbying(institution_id: str, filing_year: Optional[int] = Query(None), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
@@ -436,7 +436,7 @@ def get_institution_donations(institution_id: str, limit: int = Query(50, ge=1, 
     return {"total": total, "total_amount": total_amount, "limit": limit, "offset": offset, "donations": [{"id": d.id, "committee_name": d.committee_name, "committee_id": d.committee_id, "candidate_name": d.candidate_name, "candidate_id": d.candidate_id, "person_id": d.person_id, "amount": d.amount, "cycle": d.cycle, "donation_date": str(d.donation_date) if d.donation_date else None, "source_url": d.source_url} for d in donations]}
 
 
-# �� Trend Data ����������������������������������������������������������
+# ── Trend Data ──────────────────────────────────────────────────────────
 
 @router.get("/institutions/{institution_id}/trends")
 def get_institution_trends(institution_id: str, db: Session = Depends(get_db)):
@@ -461,4 +461,3 @@ def get_institution_trends(institution_id: str, db: Session = Depends(get_db)):
     if not all_years_set: all_years_set = set(range(min_year, current_year + 1))
     years = sorted(all_years_set)
     return {"years": years, "series": {"lobbying": [lobby_by_year.get(y, 0) for y in years], "contracts": [contracts_by_year.get(y, 0) for y in years], "enforcement": [enforcement_by_year.get(y, 0) for y in years]}}
-
