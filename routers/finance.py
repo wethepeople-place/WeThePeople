@@ -1,5 +1,5 @@
 """
-Finance sector routes — Institutions, filings, complaints, FRED, press releases, stock.
+Finance sector routes - Institutions, filings, complaints, FRED, press releases, stock.
 """
 
 import logging
@@ -21,6 +21,10 @@ from models.database import CompanyDonation
 from models.market_models import StockFundamentals
 from utils.db_compat import extract_year, lobby_spend
 from models.response_schemas import FinanceDashboardStats
+from services.finance_enforcement_quality import (
+    FINANCE_ENFORCEMENT_DATA_STATUS,
+    finance_enforcement_quarantine_payload,
+)
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -68,7 +72,7 @@ def _format_filer_name(raw: Optional[str]) -> Optional[str]:
         # but still in LAST FIRST [MI] order (e.g. "Murtagh Nigel J",
         # "Erdoes Mary E.", "Keller Frank"). The earlier version
         # bailed out and rendered these reversed. Apply the same
-        # last-first → first-last swap when the name has 2-4 tokens
+        # last-first  first-last swap when the name has 2-4 tokens
         # and looks like the SEC pattern: tokens are alphabetic words
         # or single letters / single-letter-with-period (middle initials).
         # A 1-token mixed-case name (just "Madonna") falls through
@@ -124,11 +128,13 @@ def get_finance_dashboard_stats(db: Session = Depends(get_db)):
     total_lobbying_spend = db.query(func.sum(lobby_spend(FinanceLobbyingRecord))).scalar() or 0
     total_contracts = db.query(func.count(FinanceGovernmentContract.id)).scalar() or 0
     total_contract_value = db.query(func.sum(FinanceGovernmentContract.award_amount)).scalar() or 0
-    total_enforcement = db.query(func.count(FinanceEnforcement.id)).scalar() or 0
-    total_penalties = db.query(func.sum(FinanceEnforcement.penalty_amount)).scalar() or 0
+    # Legacy Federal Register matches are quarantined.  Do not publish their
+    # counts or penalty totals while direct regulator sources are rebuilt.
+    total_enforcement = 0
+    total_penalties = 0
     total_insider_trades = db.query(func.count(SECInsiderTrade.id)).scalar() or 0
     by_sector = dict(db.query(TrackedInstitution.sector_type, func.count(TrackedInstitution.id)).filter(TrackedInstitution.is_active == 1).group_by(TrackedInstitution.sector_type).all())
-    return {"total_institutions": total_institutions, "total_filings": total_filings, "total_financials": total_financials, "total_complaints": total_complaints, "total_fred_observations": total_fred, "total_press_releases": total_press, "total_lobbying": total_lobbying, "total_lobbying_spend": total_lobbying_spend, "total_contracts": total_contracts, "total_contract_value": total_contract_value, "total_enforcement": total_enforcement, "total_penalties": total_penalties, "total_insider_trades": total_insider_trades, "by_sector": by_sector}
+    return {"total_institutions": total_institutions, "total_filings": total_filings, "total_financials": total_financials, "total_complaints": total_complaints, "total_fred_observations": total_fred, "total_press_releases": total_press, "total_lobbying": total_lobbying, "total_lobbying_spend": total_lobbying_spend, "total_contracts": total_contracts, "total_contract_value": total_contract_value, "total_enforcement": total_enforcement, "total_penalties": total_penalties, "enforcement_data_status": FINANCE_ENFORCEMENT_DATA_STATUS, "total_insider_trades": total_insider_trades, "by_sector": by_sector}
 
 
 @router.get("/companies")
@@ -147,12 +153,11 @@ def get_finance_institutions(limit: int = Query(50, ge=1, le=200), offset: int =
     complaint_counts = dict(db.query(CFPBComplaint.institution_id, func.count(CFPBComplaint.id)).filter(CFPBComplaint.institution_id.in_(inst_ids)).group_by(CFPBComplaint.institution_id).all()) if inst_ids else {}
     lobbying_counts = dict(db.query(FinanceLobbyingRecord.institution_id, func.count(FinanceLobbyingRecord.id)).filter(FinanceLobbyingRecord.institution_id.in_(inst_ids)).group_by(FinanceLobbyingRecord.institution_id).all()) if inst_ids else {}
     contract_counts = dict(db.query(FinanceGovernmentContract.institution_id, func.count(FinanceGovernmentContract.id)).filter(FinanceGovernmentContract.institution_id.in_(inst_ids)).group_by(FinanceGovernmentContract.institution_id).all()) if inst_ids else {}
-    enforcement_counts = dict(db.query(FinanceEnforcement.institution_id, func.count(FinanceEnforcement.id)).filter(FinanceEnforcement.institution_id.in_(inst_ids)).group_by(FinanceEnforcement.institution_id).all()) if inst_ids else {}
     donation_counts = dict(db.query(CompanyDonation.entity_id, func.count(CompanyDonation.id)).filter(CompanyDonation.entity_type == "finance", CompanyDonation.entity_id.in_(inst_ids)).group_by(CompanyDonation.entity_id).all()) if inst_ids else {}
     insider_counts = dict(db.query(SECInsiderTrade.institution_id, func.count(SECInsiderTrade.id)).filter(SECInsiderTrade.institution_id.in_(inst_ids)).group_by(SECInsiderTrade.institution_id).all()) if inst_ids else {}
     institutions = []
     for r in rows:
-        institutions.append({"institution_id": r.institution_id, "display_name": r.display_name, "ticker": r.ticker, "sector_type": r.sector_type, "headquarters": r.headquarters, "logo_url": r.logo_url, "filing_count": filing_counts.get(r.institution_id, 0), "complaint_count": complaint_counts.get(r.institution_id, 0), "lobbying_count": lobbying_counts.get(r.institution_id, 0), "contract_count": contract_counts.get(r.institution_id, 0), "enforcement_count": enforcement_counts.get(r.institution_id, 0), "donation_count": donation_counts.get(r.institution_id, 0), "insider_trade_count": insider_counts.get(r.institution_id, 0)})
+        institutions.append({"institution_id": r.institution_id, "display_name": r.display_name, "ticker": r.ticker, "sector_type": r.sector_type, "headquarters": r.headquarters, "logo_url": r.logo_url, "filing_count": filing_counts.get(r.institution_id, 0), "complaint_count": complaint_counts.get(r.institution_id, 0), "lobbying_count": lobbying_counts.get(r.institution_id, 0), "contract_count": contract_counts.get(r.institution_id, 0), "enforcement_count": 0, "enforcement_data_status": FINANCE_ENFORCEMENT_DATA_STATUS, "donation_count": donation_counts.get(r.institution_id, 0), "insider_trade_count": insider_counts.get(r.institution_id, 0)})
     return {"total": total, "limit": limit, "offset": offset, "institutions": institutions}
 
 
@@ -171,8 +176,8 @@ def get_institution_detail(institution_id: str, db: Session = Depends(get_db)):
     lobbying_spend = db.query(func.sum(lobby_spend(FinanceLobbyingRecord))).filter(FinanceLobbyingRecord.institution_id == institution_id).scalar() or 0.0
     contract_count = db.query(func.count(FinanceGovernmentContract.id)).filter(FinanceGovernmentContract.institution_id == institution_id).scalar() or 0
     contract_value = db.query(func.sum(FinanceGovernmentContract.award_amount)).filter(FinanceGovernmentContract.institution_id == institution_id).scalar() or 0.0
-    enforcement_count = db.query(func.count(FinanceEnforcement.id)).filter(FinanceEnforcement.institution_id == institution_id).scalar() or 0
-    penalty_total = db.query(func.sum(FinanceEnforcement.penalty_amount)).filter(FinanceEnforcement.institution_id == institution_id).scalar() or 0.0
+    enforcement_count = 0
+    penalty_total = 0.0
     donation_count = db.query(func.count(CompanyDonation.id)).filter(CompanyDonation.entity_type == "finance", CompanyDonation.entity_id == institution_id).scalar() or 0
     donation_total = db.query(func.sum(CompanyDonation.amount)).filter(CompanyDonation.entity_type == "finance", CompanyDonation.entity_id == institution_id).scalar() or 0.0
     insider_trade_count = db.query(func.count(SECInsiderTrade.id)).filter(SECInsiderTrade.institution_id == institution_id).scalar() or 0
@@ -180,7 +185,7 @@ def get_institution_detail(institution_id: str, db: Session = Depends(get_db)):
     stock_data = None
     if latest_stock:
         stock_data = {"snapshot_date": str(latest_stock.snapshot_date) if latest_stock.snapshot_date else None, "market_cap": latest_stock.market_cap, "pe_ratio": latest_stock.pe_ratio, "eps": latest_stock.eps, "dividend_yield": latest_stock.dividend_yield, "week_52_high": latest_stock.week_52_high, "week_52_low": latest_stock.week_52_low, "profit_margin": latest_stock.profit_margin}
-    return {"institution_id": inst.institution_id, "display_name": inst.display_name, "ticker": inst.ticker, "sector_type": inst.sector_type, "headquarters": inst.headquarters, "logo_url": inst.logo_url, "sec_cik": inst.sec_cik, "fdic_cert": inst.fdic_cert, "filing_count": filing_count, "financial_count": financial_count, "complaint_count": complaint_count, "fred_count": fred_count, "press_count": press_count, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend, "contract_count": contract_count, "contract_value": contract_value, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "donation_count": donation_count, "donation_total": donation_total, "insider_trade_count": insider_trade_count, "latest_stock": stock_data, "ai_profile_summary": inst.ai_profile_summary, "sanctions_status": inst.sanctions_status}
+    return {"institution_id": inst.institution_id, "display_name": inst.display_name, "ticker": inst.ticker, "sector_type": inst.sector_type, "headquarters": inst.headquarters, "logo_url": inst.logo_url, "sec_cik": inst.sec_cik, "fdic_cert": inst.fdic_cert, "filing_count": filing_count, "financial_count": financial_count, "complaint_count": complaint_count, "fred_count": fred_count, "press_count": press_count, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend, "contract_count": contract_count, "contract_value": contract_value, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "enforcement_data_status": FINANCE_ENFORCEMENT_DATA_STATUS, "donation_count": donation_count, "donation_total": donation_total, "insider_trade_count": insider_trade_count, "latest_stock": stock_data, "ai_profile_summary": inst.ai_profile_summary, "sanctions_status": inst.sanctions_status}
 
 
 @router.get("/institutions/{institution_id}/filings")
@@ -326,8 +331,6 @@ def get_finance_comparison(ids: str = Query(..., description="Comma-separated in
     lobbying_totals = dict(db.query(FinanceLobbyingRecord.institution_id, func.sum(lobby_spend(FinanceLobbyingRecord))).filter(FinanceLobbyingRecord.institution_id.in_(institution_ids)).group_by(FinanceLobbyingRecord.institution_id).all())
     contract_counts = dict(db.query(FinanceGovernmentContract.institution_id, func.count(FinanceGovernmentContract.id)).filter(FinanceGovernmentContract.institution_id.in_(institution_ids)).group_by(FinanceGovernmentContract.institution_id).all())
     contract_totals = dict(db.query(FinanceGovernmentContract.institution_id, func.sum(FinanceGovernmentContract.award_amount)).filter(FinanceGovernmentContract.institution_id.in_(institution_ids)).group_by(FinanceGovernmentContract.institution_id).all())
-    enforcement_counts = dict(db.query(FinanceEnforcement.institution_id, func.count(FinanceEnforcement.id)).filter(FinanceEnforcement.institution_id.in_(institution_ids)).group_by(FinanceEnforcement.institution_id).all())
-    penalty_totals = dict(db.query(FinanceEnforcement.institution_id, func.sum(FinanceEnforcement.penalty_amount)).filter(FinanceEnforcement.institution_id.in_(institution_ids)).group_by(FinanceEnforcement.institution_id).all())
     donation_counts = dict(db.query(CompanyDonation.entity_id, func.count(CompanyDonation.id)).filter(CompanyDonation.entity_type == "finance", CompanyDonation.entity_id.in_(institution_ids)).group_by(CompanyDonation.entity_id).all())
     insider_counts = dict(db.query(SECInsiderTrade.institution_id, func.count(SECInsiderTrade.id)).filter(SECInsiderTrade.institution_id.in_(institution_ids)).group_by(SECInsiderTrade.institution_id).all())
 
@@ -347,8 +350,9 @@ def get_finance_comparison(ids: str = Query(..., description="Comma-separated in
             "lobbying_spend": lobbying_totals.get(iid) or 0.0,
             "contract_count": contract_counts.get(iid, 0),
             "contract_value": contract_totals.get(iid) or 0.0,
-            "enforcement_count": enforcement_counts.get(iid, 0),
-            "penalty_total": penalty_totals.get(iid) or 0.0,
+            "enforcement_count": 0,
+            "penalty_total": 0.0,
+            "enforcement_data_status": FINANCE_ENFORCEMENT_DATA_STATUS,
             "donation_count": donation_counts.get(iid, 0),
             "insider_trade_count": insider_counts.get(iid, 0),
             "total_assets": latest_fin.total_assets if latest_fin else None, "total_deposits": latest_fin.total_deposits if latest_fin else None, "net_income": latest_fin.net_income if latest_fin else None, "net_loans": latest_fin.net_loans if latest_fin else None, "roa": latest_fin.roa if latest_fin else None, "roe": latest_fin.roe if latest_fin else None, "tier1_capital_ratio": latest_fin.tier1_capital_ratio if latest_fin else None, "efficiency_ratio": latest_fin.efficiency_ratio if latest_fin else None, "noncurrent_loan_ratio": latest_fin.noncurrent_loan_ratio if latest_fin else None, "net_charge_off_ratio": latest_fin.net_charge_off_ratio if latest_fin else None, "market_cap": latest_stock.market_cap if latest_stock else None, "pe_ratio": latest_stock.pe_ratio if latest_stock else None, "forward_pe": latest_stock.forward_pe if latest_stock else None, "peg_ratio": latest_stock.peg_ratio if latest_stock else None, "price_to_book": latest_stock.price_to_book if latest_stock else None, "eps": latest_stock.eps if latest_stock else None, "revenue_ttm": latest_stock.revenue_ttm if latest_stock else None, "profit_margin": latest_stock.profit_margin if latest_stock else None, "operating_margin": latest_stock.operating_margin if latest_stock else None, "return_on_equity": latest_stock.return_on_equity if latest_stock else None, "dividend_yield": latest_stock.dividend_yield if latest_stock else None, "dividend_per_share": latest_stock.dividend_per_share if latest_stock else None, "week_52_high": latest_stock.week_52_high if latest_stock else None, "week_52_low": latest_stock.week_52_low if latest_stock else None,
@@ -356,7 +360,7 @@ def get_finance_comparison(ids: str = Query(..., description="Comma-separated in
     return {"institutions": results}
 
 
-# ── Political data endpoints ──────────────────────────────────────────────
+# �� Political data endpoints ����������������������������������������������
 
 @router.get("/institutions/{institution_id}/lobbying")
 def get_institution_lobbying(institution_id: str, filing_year: Optional[int] = Query(None), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
@@ -414,14 +418,10 @@ def get_institution_contract_summary(institution_id: str, db: Session = Depends(
 
 @router.get("/institutions/{institution_id}/enforcement")
 def get_institution_enforcement(institution_id: str, limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
-    """Enforcement actions against an institution (CFPB, SEC, OCC, DOJ)."""
+    """Quarantined finance enforcement response pending source rebuild."""
     inst = db.query(TrackedInstitution).filter_by(institution_id=institution_id).first()
     if not inst: raise HTTPException(status_code=404, detail="Institution not found")
-    query = db.query(FinanceEnforcement).filter_by(institution_id=institution_id)
-    total = query.count()
-    actions = query.order_by(desc(FinanceEnforcement.case_date)).offset(offset).limit(limit).all()
-    total_penalties = db.query(func.sum(FinanceEnforcement.penalty_amount)).filter_by(institution_id=institution_id).scalar() or 0
-    return {"total": total, "total_penalties": total_penalties, "limit": limit, "offset": offset, "actions": [{"id": a.id, "case_title": a.case_title, "case_date": str(a.case_date) if a.case_date else None, "case_url": a.case_url, "enforcement_type": a.enforcement_type, "penalty_amount": a.penalty_amount, "description": a.description, "source": a.source, "ai_summary": a.ai_summary} for a in actions]}
+    return finance_enforcement_quarantine_payload(limit=limit, offset=offset)
 
 
 @router.get("/institutions/{institution_id}/donations")
@@ -436,7 +436,7 @@ def get_institution_donations(institution_id: str, limit: int = Query(50, ge=1, 
     return {"total": total, "total_amount": total_amount, "limit": limit, "offset": offset, "donations": [{"id": d.id, "committee_name": d.committee_name, "committee_id": d.committee_id, "candidate_name": d.candidate_name, "candidate_id": d.candidate_id, "person_id": d.person_id, "amount": d.amount, "cycle": d.cycle, "donation_date": str(d.donation_date) if d.donation_date else None, "source_url": d.source_url} for d in donations]}
 
 
-# ── Trend Data ──────────────────────────────────────────────────────────
+# �� Trend Data ����������������������������������������������������������
 
 @router.get("/institutions/{institution_id}/trends")
 def get_institution_trends(institution_id: str, db: Session = Depends(get_db)):
@@ -454,10 +454,11 @@ def get_institution_trends(institution_id: str, db: Session = Depends(get_db)):
     lobby_by_year = {int(r[0]): r[1] for r in lobby_rows if r[0]}
     contract_rows = db.query(extract_year(FinanceGovernmentContract.start_date).label("yr"), func.count(FinanceGovernmentContract.id)).filter_by(institution_id=institution_id).filter(FinanceGovernmentContract.start_date.isnot(None)).group_by("yr").all()
     contracts_by_year = {int(r[0]): r[1] for r in contract_rows if r[0]}
-    enforcement_rows = db.query(extract_year(FinanceEnforcement.case_date).label("yr"), func.count(FinanceEnforcement.id)).filter_by(institution_id=institution_id).filter(FinanceEnforcement.case_date.isnot(None)).group_by("yr").all()
+    enforcement_rows = []
     enforcement_by_year = {int(r[0]): r[1] for r in enforcement_rows if r[0]}
     all_years_set = set(lobby_by_year) | set(contracts_by_year) | set(enforcement_by_year)
     all_years_set = {y for y in all_years_set if min_year <= y <= current_year}
     if not all_years_set: all_years_set = set(range(min_year, current_year + 1))
     years = sorted(all_years_set)
     return {"years": years, "series": {"lobbying": [lobby_by_year.get(y, 0) for y in years], "contracts": [contracts_by_year.get(y, 0) for y in years], "enforcement": [enforcement_by_year.get(y, 0) for y in years]}}
+
