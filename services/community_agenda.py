@@ -30,6 +30,15 @@ AI_SAFETY_TOPIC = {
     ),
 }
 
+WARS_TOPIC = {
+    "slug": "wars",
+    "title": "Wars",
+    "summary": (
+        "U.S. involvement in wars and armed conflicts, military aid, war powers, "
+        "diplomacy, peace negotiations, civilian protection, and the human and financial costs."
+    ),
+}
+
 UNCATEGORIZED_TOPIC = {
     "slug": "uncategorized",
     "title": "New / Uncategorized",
@@ -43,6 +52,7 @@ ADDITIONAL_AGENDA_TOPICS: tuple[dict[str, str], ...] = (
     HEMP_CANNABIS_TOPIC,
     POLICE_CONDUCT_TOPIC,
     AI_SAFETY_TOPIC,
+    WARS_TOPIC,
 )
 POSTING_TOPICS: tuple[dict[str, str], ...] = (
     *ADDITIONAL_AGENDA_TOPICS,

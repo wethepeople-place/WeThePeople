@@ -48,6 +48,14 @@ def test_community_agendas_and_uncategorized_posting_topic_are_available():
                 title="Artificial Intelligence Safety and Testing Act",
                 policy_area="Science, Technology, Communications",
             ),
+            Bill(
+                bill_id="hr423-119",
+                congress=119,
+                bill_type="hr",
+                bill_number=423,
+                title="War Powers and Armed Conflict Oversight Act",
+                policy_area="International Affairs",
+            ),
         ])
         session.commit()
 
@@ -55,16 +63,19 @@ def test_community_agendas_and_uncategorized_posting_topic_are_available():
             "hemp-cannabis",
             "police-conduct",
             "ai-safety",
+            "wars",
         ]
         assert [item["slug"] for item in _available_topics(session, POSTING_TOPICS)] == [
             "hemp-cannabis",
             "police-conduct",
             "ai-safety",
+            "wars",
             "uncategorized",
         ]
         assert get_issue("hemp-cannabis", session)["title"] == "Hemp & Cannabis"
         assert get_issue("police-conduct", session)["title"] == "Police Conduct"
         assert get_issue("ai-safety", session)["title"] == "AI Safety"
+        assert get_issue("wars", session)["title"] == "Wars"
         assert [bill.bill_id for bill in matched_bills_query(session, "hemp-cannabis").all()] == [
             "hr420-119"
         ]
@@ -73,6 +84,9 @@ def test_community_agendas_and_uncategorized_posting_topic_are_available():
         ]
         assert [bill.bill_id for bill in matched_bills_query(session, "ai-safety").all()] == [
             "hr422-119"
+        ]
+        assert [bill.bill_id for bill in matched_bills_query(session, "wars").all()] == [
+            "hr423-119"
         ]
 
 
@@ -85,7 +99,7 @@ def test_production_migration_installs_topics_idempotently():
         first_inserted, _ = install_community_agenda_topics(connection)
         second_inserted, _ = install_community_agenda_topics(connection)
 
-    assert first_inserted == 4
+    assert first_inserted == 5
     assert second_inserted == 0
 
     with Session() as session:
@@ -100,5 +114,6 @@ def test_production_migration_installs_topics_idempotently():
         "hemp-cannabis": "Hemp & Cannabis",
         "police-conduct": "Police Conduct",
         "ai-safety": "AI Safety",
+        "wars": "Wars",
         "uncategorized": "New / Uncategorized",
     }

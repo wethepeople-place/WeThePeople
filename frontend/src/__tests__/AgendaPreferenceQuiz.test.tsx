@@ -99,6 +99,7 @@ it('includes community agendas in the quiz and complete personal ranking', async
     { rank: 21, slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Hemp and cannabis policy.', evidence_note: null },
     { rank: 22, slug: 'police-conduct', title: 'Police Conduct', summary: 'Police accountability and oversight.', evidence_note: null },
     { rank: 23, slug: 'ai-safety', title: 'AI Safety', summary: 'Safe and accountable artificial intelligence.', evidence_note: null },
+    { rank: 24, slug: 'wars', title: 'Wars', summary: 'War powers, armed conflicts, diplomacy, and peace.', evidence_note: null },
   ];
 
   render(<MemoryRouter><AgendaPreferenceQuiz items={[...items, ...communityItems]} /></MemoryRouter>);
@@ -113,8 +114,9 @@ it('includes community agendas in the quiz and complete personal ranking', async
   }
 
   const stored = JSON.parse(window.localStorage.getItem('wtp_agenda_preferences_v1') || '{}');
-  expect(stored.rankedSlugs).toHaveLength(23);
+  expect(stored.rankedSlugs).toHaveLength(24);
   expect(stored.rankedSlugs).toContain('hemp-cannabis');
   expect(stored.rankedSlugs).toContain('police-conduct');
   expect(stored.rankedSlugs).toContain('ai-safety');
+  expect(stored.rankedSlugs).toContain('wars');
 });
