@@ -837,7 +837,15 @@ export default function LegislationTrackerPage() {
         </div>
       </div>
 
-      <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
+      <style>{`
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @media (max-width: 639px) {
+          .legislation-card-summary {
+            width: calc(100% + 86px);
+            max-width: none;
+          }
+        }
+      `}</style>
     </div>
   );
 }
@@ -973,6 +981,7 @@ function LegislationCard({ bill }: { bill: BillEntry }) {
             </div>
 
             <BillSummaryPoints
+              className="legislation-card-summary"
               summary={bill.summary_text}
               title={bill.title}
               subjects={bill.subjects_json || []}
