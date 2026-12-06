@@ -165,8 +165,8 @@ function InstitutionCard({
               </div>
               <div>
                 <p className="font-mono text-xs text-white/40 mb-1">ENFORCEMENT</p>
-                <p className="font-mono text-lg text-[#FF3366]">
-                  {inst.enforcement_count.toLocaleString()}
+                <p className="font-mono text-xs text-[#FBBF24]">
+                  SOURCE REVIEW
                 </p>
               </div>
             </div>
