@@ -93,4 +93,15 @@ it('reserves header space for the dialog close button when embedded', async () =
   expect(screen.queryByRole('button', { name: 'Close comments' })).toBeNull();
 });
 
+it('uses the full mobile viewport when requested', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) }));
 
+  render(<MemoryRouter><VideoCommentsPanel fullScreenOnMobile videoId="community-42" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
+  await screen.findByText('No comments yet');
+
+  const dialog = screen.getByRole('dialog', { name: 'Comments for Housing video' });
+  expect(dialog.className).toContain('h-[100dvh]');
+  expect(dialog.className).toContain('rounded-none');
+  expect(dialog.className).not.toContain('h-[86vh]');
+  expect(screen.getByRole('button', { name: 'Close comments' })).toBeTruthy();
+});
