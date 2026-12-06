@@ -1,0 +1,274 @@
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Check, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+
+import type { AgendaIssue } from '../api/issues';
+
+const STORAGE_KEY = 'wtp_agenda_preferences_v1';
+const SEEN_KEY = 'wtp_agenda_quiz_seen_v1';
+const QUALIFIER_ROUNDS = 7;
+const TOTAL_ROUNDS = 10;
+
+type StoredPreferences = {
+  version: 1;
+  rankedSlugs: string[];
+  completedAt: string;
+};
+
+type QuizSnapshot = {
+  round: number;
+  qualifierWinners: AgendaIssue[];
+  semiFinalists: AgendaIssue[];
+};
+
+const safeRead = <T,>(key: string): T | null => {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value ? JSON.parse(value) as T : null;
+  } catch {
+    return null;
+  }
+};
+
+const safeWrite = (key: string, value: string) => {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // The quiz still works when storage is blocked; it simply will not persist.
+  }
+};
+
+const uniqueIssues = (items: AgendaIssue[]) => {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    if (seen.has(item.slug)) return false;
+    seen.add(item.slug);
+    return true;
+  });
+};
+
+const fillToThree = (preferred: AgendaIssue[], items: AgendaIssue[]) => {
+  return uniqueIssues([...preferred, ...items]).slice(0, 3);
+};
+
+const buildQualifierGroups = (items: AgendaIssue[]) => {
+  const sorted = [...items].sort((a, b) => a.rank - b.rank).slice(0, 20);
+  const columnSize = Math.ceil(sorted.length / 3);
+  return Array.from({ length: QUALIFIER_ROUNDS }, (_, index) => [
+    sorted[index],
+    sorted[index + columnSize],
+    sorted[index + columnSize * 2],
+  ].filter((item): item is AgendaIssue => Boolean(item)));
+};
+
+const resultItemsFromStorage = (items: AgendaIssue[], stored: StoredPreferences | null) => {
+  if (!stored || stored.version !== 1) return [];
+  return stored.rankedSlugs
+    .map((slug) => items.find((item) => item.slug === slug))
+    .filter((item): item is AgendaIssue => Boolean(item))
+    .slice(0, 3);
+};
+
+export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }) {
+  const [open, setOpen] = useState(false);
+  const [stage, setStage] = useState<'intro' | 'playing' | 'results'>('intro');
+  const [round, setRound] = useState(0);
+  const [qualifierWinners, setQualifierWinners] = useState<AgendaIssue[]>([]);
+  const [semiFinalists, setSemiFinalists] = useState<AgendaIssue[]>([]);
+  const [history, setHistory] = useState<QuizSnapshot[]>([]);
+  const [rankedResults, setRankedResults] = useState<AgendaIssue[]>([]);
+
+  const qualifierGroups = useMemo(() => buildQualifierGroups(items), [items]);
+
+  useEffect(() => {
+    const stored = safeRead<StoredPreferences>(STORAGE_KEY);
+    setRankedResults(resultItemsFromStorage(items, stored));
+    if (items.length > 0 && !safeRead<boolean>(SEEN_KEY)) setOpen(true);
+  }, [items]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const original = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = original; };
+  }, [open]);
+
+  const currentOptions = useMemo(() => {
+    if (round < QUALIFIER_ROUNDS) return qualifierGroups[round] || [];
+    if (round === 7) return fillToThree(qualifierWinners.slice(0, 3), items);
+    if (round === 8) return fillToThree(qualifierWinners.slice(3, 6), items);
+
+    const wildcard = qualifierWinners.find((item) => !semiFinalists.some((finalist) => finalist.slug === item.slug));
+    return fillToThree([...semiFinalists, ...(wildcard ? [wildcard] : [])], qualifierWinners.length ? qualifierWinners : items);
+  }, [items, qualifierGroups, qualifierWinners, round, semiFinalists]);
+
+  const resetQuiz = () => {
+    setStage('intro');
+    setRound(0);
+    setQualifierWinners([]);
+    setSemiFinalists([]);
+    setHistory([]);
+  };
+
+  const closeQuiz = () => {
+    safeWrite(SEEN_KEY, JSON.stringify(true));
+    setOpen(false);
+  };
+
+  const launchQuiz = () => {
+    resetQuiz();
+    setOpen(true);
+  };
+
+  const saveResults = (results: AgendaIssue[]) => {
+    const ranked = uniqueIssues(results).slice(0, 3);
+    setRankedResults(ranked);
+    safeWrite(STORAGE_KEY, JSON.stringify({
+      version: 1,
+      rankedSlugs: ranked.map((item) => item.slug),
+      completedAt: new Date().toISOString(),
+    } satisfies StoredPreferences));
+    safeWrite(SEEN_KEY, JSON.stringify(true));
+    setStage('results');
+  };
+
+  const selectIssue = (item: AgendaIssue) => {
+    setHistory((value) => [...value, { round, qualifierWinners, semiFinalists }]);
+
+    if (round < QUALIFIER_ROUNDS) {
+      setQualifierWinners((value) => [...value, item]);
+      setRound((value) => value + 1);
+      return;
+    }
+
+    if (round < TOTAL_ROUNDS - 1) {
+      setSemiFinalists((value) => [...value, item]);
+      setRound((value) => value + 1);
+      return;
+    }
+
+    saveResults([item, ...currentOptions.filter((option) => option.slug !== item.slug)]);
+  };
+
+  const chooseNone = () => {
+    if (round >= QUALIFIER_ROUNDS) return;
+    setHistory((value) => [...value, { round, qualifierWinners, semiFinalists }]);
+    setRound((value) => value + 1);
+  };
+
+  const undo = () => {
+    const previous = history.at(-1);
+    if (!previous) return;
+    setRound(previous.round);
+    setQualifierWinners(previous.qualifierWinners);
+    setSemiFinalists(previous.semiFinalists);
+    setHistory((value) => value.slice(0, -1));
+  };
+
+  return <>
+    <section aria-labelledby="personal-agenda-title" className="mb-8 rounded-xl border border-[#B9C8E0] bg-gradient-to-br from-white to-[#EEF3FB] p-5 shadow-[0_4px_18px_rgba(31,52,88,0.08)] sm:p-6">
+      {rankedResults.length > 0 ? <>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Your agenda</p>
+            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#182337]">Your top priorities</h2>
+            <p className="mt-1 text-sm text-[#667288]">Your personal ranking is saved on this device.</p>
+          </div>
+          <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#AEBBD0] bg-white px-4 text-sm font-black text-[#0037B0] transition hover:border-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+            <RotateCcw className="h-4 w-4" aria-hidden="true" /> Retake quiz
+          </button>
+        </div>
+        <ol className="mt-5 grid gap-3 md:grid-cols-3">
+          {rankedResults.map((item, index) => <li key={item.slug}>
+            <Link to={`/issues/${item.slug}`} className="group flex min-h-24 items-center gap-3 rounded-lg border border-[#D3DCE9] bg-white p-4 transition hover:border-[#0037B0] hover:shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
+              <span className="min-w-0 flex-1 font-black text-[#182337]">{item.title}</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#0037B0] transition group-hover:translate-x-1" aria-hidden="true" />
+            </Link>
+          </li>)}
+        </ol>
+      </> : <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <span className="rounded-lg bg-[#FFF3C8] p-2.5 text-[#8A6400]"><Sparkles className="h-5 w-5" aria-hidden="true" /></span>
+          <div>
+            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Make it personal</p>
+            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#182337]">What matters most to you?</h2>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-[#667288]">Tap through quick groups of three and reveal your personal top priorities.</p>
+          </div>
+        </div>
+        <button type="button" onClick={launchQuiz} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-md bg-[#E5B842] px-5 font-black text-[#182337] transition hover:bg-[#D6A72A] focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
+          Find my priorities <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>}
+    </section>
+
+    {open && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0B1730]/70 p-3 backdrop-blur-sm sm:p-6" role="presentation">
+      <section role="dialog" aria-modal="true" aria-labelledby="agenda-quiz-title" className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-y-auto rounded-2xl border border-[#CAD4E4] bg-[#F7F9FD] shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
+        <button type="button" onClick={closeQuiz} aria-label="Close priority quiz" className="absolute right-3 top-3 z-10 grid h-11 w-11 place-items-center rounded-full border border-[#D3DCE9] bg-white text-[#52617A] transition hover:text-[#182337] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        {stage === 'intro' && <div className="flex min-h-[34rem] flex-col justify-center p-6 sm:p-10">
+          <div className="mx-auto max-w-xl text-center">
+            <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#FFF1BC] text-[#8A6400]"><Sparkles className="h-7 w-7" aria-hidden="true" /></span>
+            <p className="mt-6 font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">Your voice � Your agenda</p>
+            <h2 id="agenda-quiz-title" className="mt-3 font-display text-4xl font-black leading-tight text-[#182337] sm:text-5xl">What should leaders work on first?</h2>
+            <p className="mx-auto mt-4 max-w-lg text-base leading-7 text-[#5B677B]">Pick one issue from each group. New choices appear automatically, and your strongest three meet in a final round.</p>
+            <button type="button" onClick={() => setStage('playing')} className="mt-8 inline-flex min-h-14 items-center justify-center gap-2 rounded-lg bg-[#E5B842] px-7 text-base font-black text-[#182337] transition hover:bg-[#D6A72A] focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
+              Start - about 20 seconds <ArrowRight className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={closeQuiz} className="mt-4 block min-h-11 w-full text-sm font-bold text-[#667288] hover:text-[#182337]">Maybe later</button>
+          </div>
+        </div>}
+
+        {stage === 'playing' && <div className="flex min-h-[34rem] flex-col p-5 sm:p-8">
+          <div className="pr-12">
+            <div className="flex items-center justify-between gap-3">
+              <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Round {round + 1} of {TOTAL_ROUNDS}</p>
+              <span className="text-xs font-bold text-[#667288]">Tap one</span>
+            </div>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#E0E6F0]" role="progressbar" aria-label="Quiz progress" aria-valuemin={1} aria-valuemax={TOTAL_ROUNDS} aria-valuenow={round + 1}>
+              <div className="h-full rounded-full bg-[#0037B0] transition-all duration-300" style={{ width: `${((round + 1) / TOTAL_ROUNDS) * 100}%` }} />
+            </div>
+          </div>
+
+          <div key={round} className="mt-7 animate-in fade-in slide-in-from-right-3 duration-200">
+            <p className="text-center font-display text-2xl font-black text-[#182337] sm:text-3xl">{round === TOTAL_ROUNDS - 1 ? 'Final choice: which comes first?' : 'Which matters more to you?'}</p>
+            <div className="mt-5 grid gap-3 md:grid-cols-3">
+              {currentOptions.map((item) => <button key={item.slug} type="button" aria-label={`Choose ${item.title}`} onClick={() => selectIssue(item)} className="group flex min-h-36 flex-col items-start rounded-xl border-2 border-[#D3DCE9] bg-white p-5 text-left transition hover:-translate-y-1 hover:border-[#0037B0] hover:shadow-[0_8px_24px_rgba(0,55,176,0.12)] focus:outline-none focus-visible:border-[#0037B0] focus-visible:ring-4 focus-visible:ring-blue-200 active:translate-y-0">
+                <span className="font-display text-xl font-black leading-tight text-[#182337]">{item.title}</span>
+                <span className="mt-2 line-clamp-3 text-sm leading-5 text-[#667288]">{item.summary || item.evidence_note || 'Explore the evidence, legislation, and actions connected to this priority.'}</span>
+                <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-black uppercase tracking-wide text-[#0037B0]">Choose this <Check className="h-4 w-4 opacity-0 transition group-hover:opacity-100" aria-hidden="true" /></span>
+              </button>)}
+              {currentOptions.length < 3 && round < QUALIFIER_ROUNDS && <button type="button" onClick={chooseNone} className="flex min-h-36 flex-col items-start justify-center rounded-xl border-2 border-dashed border-[#B9C4D5] bg-[#F1F4F9] p-5 text-left text-[#52617A] transition hover:border-[#7B8BA6] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+                <span className="font-display text-xl font-black">Neither one</span><span className="mt-2 text-sm">Keep going without choosing from this group.</span>
+              </button>}
+            </div>
+          </div>
+
+          <div className="mt-auto flex items-center justify-between gap-3 pt-6">
+            <button type="button" onClick={undo} disabled={history.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[#CBD5E3] bg-white px-4 text-sm font-black text-[#40506A] transition hover:border-[#8091AD] disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"><Undo2 className="h-4 w-4" aria-hidden="true" /> Undo</button>
+            {round < QUALIFIER_ROUNDS && currentOptions.length === 3 && <button type="button" onClick={chooseNone} className="min-h-11 px-3 text-sm font-bold text-[#667288] hover:text-[#182337]">None of these</button>}
+          </div>
+        </div>}
+
+        {stage === 'results' && <div className="flex min-h-[34rem] flex-col justify-center p-6 sm:p-10">
+          <div className="mx-auto w-full max-w-xl text-center" aria-live="polite">
+            <div className="text-3xl" aria-hidden="true">? ? ?</div>
+            <p className="mt-4 font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">Your top priorities</p>
+            <h2 id="agenda-quiz-title" className="mt-2 font-display text-4xl font-black text-[#182337]">This is your agenda.</h2>
+            <ol className="mt-6 space-y-3 text-left">
+              {rankedResults.map((item, index) => <li key={item.slug} className="flex items-center gap-3 rounded-xl border border-[#D3DCE9] bg-white p-4">
+                <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
+                <span className="font-display text-xl font-black text-[#182337]">{item.title}</span>
+              </li>)}
+            </ol>
+            <button type="button" onClick={closeQuiz} className="mt-7 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-[#0037B0] px-6 font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Explore my agenda <ArrowRight className="h-5 w-5" aria-hidden="true" /></button>
+            <button type="button" onClick={resetQuiz} className="mt-3 inline-flex min-h-11 items-center gap-2 px-4 text-sm font-bold text-[#667288] hover:text-[#182337]"><RotateCcw className="h-4 w-4" aria-hidden="true" /> Start over</button>
+          </div>
+        </div>}
+      </section>
+    </div>}
+  </>;
+}
+
