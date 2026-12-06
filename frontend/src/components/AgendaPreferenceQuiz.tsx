@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 import type { AgendaIssue } from '../api/issues';
 
@@ -70,6 +70,7 @@ const resultItemsFromStorage = (items: AgendaIssue[], stored: StoredPreferences 
 };
 
 export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }) {
+  const location = useLocation();
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<'intro' | 'playing' | 'results'>('intro');
   const [round, setRound] = useState(0);
@@ -83,8 +84,9 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
   useEffect(() => {
     const stored = safeRead<StoredPreferences>(STORAGE_KEY);
     setRankedResults(resultItemsFromStorage(items, stored));
-    if (items.length > 0 && !safeRead<boolean>(SEEN_KEY)) setOpen(true);
-  }, [items]);
+    const requestedByUrl = new URLSearchParams(location.search).get('quiz') === '1';
+    if (items.length > 0 && (requestedByUrl || !safeRead<boolean>(SEEN_KEY))) setOpen(true);
+  }, [items, location.search]);
 
   useEffect(() => {
     if (!open) return undefined;
