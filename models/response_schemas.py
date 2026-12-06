@@ -485,6 +485,7 @@ class IssueAgendaTopic(BaseModel):
     slug: str
     title: str
     summary: Optional[str] = None
+    community_number: Optional[int] = None
 
 class IssueAgendaResponse(BaseModel):
     total: int
