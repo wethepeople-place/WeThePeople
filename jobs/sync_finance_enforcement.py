@@ -2,9 +2,9 @@
 Finance sector enforcement data ingestion.
 
 Fetches enforcement actions from:
-- CFPB (Consumer Financial Protection Bureau) — via Federal Register API
-- SEC (Securities and Exchange Commission) — via Federal Register API
-- OCC (Office of the Comptroller of the Currency) — via Federal Register API
+- CFPB (Consumer Financial Protection Bureau) - via Federal Register API
+- SEC (Securities and Exchange Commission) - via Federal Register API
+- OCC (Office of the Comptroller of the Currency) - via Federal Register API
 
 Usage:
     python jobs/sync_finance_enforcement.py [--institution INSTITUTION_ID]
@@ -73,8 +73,8 @@ def _safe_float(val) -> float:
 
 def extract_penalty(title: str, abstract: str = "") -> float:
     """Try to extract a dollar penalty amount from title or abstract."""
-    MAX_REAL_PENALTY = 5e10  # $50B cap — rejects rulemaking thresholds like "$700B"
-    # sanity: reject > 5e10 — any penalty >$50B is essentially never a real penalty
+    MAX_REAL_PENALTY = 5e10  # $50B cap - rejects rulemaking thresholds like "$700B"
+    # sanity: reject > 5e10 - any penalty >$50B is essentially never a real penalty
     # (the largest ever was ~$20B BofA 2014); values that high are almost always
     # capital thresholds or market-size figures from rulemaking text.
     text = f"{title} {abstract}"
@@ -113,7 +113,7 @@ def classify_enforcement_type(title: str, abstract: str = "") -> str:
     elif "enforcement" in text:
         return "Enforcement Action"
     else:
-        return None  # Federal Register rulemaking — not a real enforcement action
+        return None  # Federal Register rulemaking - not a real enforcement action
 
 
 def fetch_enforcement_from_fr(company_name: str, agency_slug: str, source_label: str, limit: int = 100):
@@ -156,7 +156,7 @@ def fetch_enforcement_from_fr(company_name: str, agency_slug: str, source_label:
                 continue
             seen_doc_numbers.add(doc_num)
             # Federal Register 'Rule' and 'Proposed Rule' types are rulemakings,
-            # not enforcement actions — reject them outright so dollar
+            # not enforcement actions - reject them outright so dollar
             # thresholds inside the rule text aren't mis-stored as penalties.
             doc_type = (doc.get("type") or "").strip()
             if doc_type in ("Rule", "Proposed Rule"):
@@ -230,46 +230,19 @@ def sync_institution_enforcement(session, institution: TrackedInstitution) -> in
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--institution", type=str, help="Sync a specific institution")
-    args = parser.parse_args()
+    """Fail closed until direct-regulator subject matching is available.
 
-    engine = create_engine(DATABASE_URL)
-
-    if is_sqlite():
-        @sa_event.listens_for(engine, "connect")
-        def _set_sqlite_pragmas(dbapi_conn, connection_record):
-            cursor = dbapi_conn.cursor()
-            cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA busy_timeout=60000")
-            cursor.close()
-
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    log.info(f"Database: {DATABASE_URL}")
-
-    if args.institution:
-        inst = session.query(TrackedInstitution).filter_by(institution_id=args.institution).first()
-        if not inst:
-            log.error(f"Institution '{args.institution}' not found")
-            return
-        institutions = [inst]
-    else:
-        institutions = session.query(TrackedInstitution).all()
-
-    log.info(f"Syncing enforcement for {len(institutions)} institutions...")
-    total = 0
-
-    for inst in institutions:
-        log.info(f"\n{'='*60}")
-        log.info(f"Processing: {inst.display_name} ({inst.institution_id})")
-        total += sync_institution_enforcement(session, inst)
-
-    log.info(f"\nDone! Total new enforcement actions: {total}")
-    session.close()
+    The legacy Federal Register search matched company names appearing in
+    unrelated notices. Keeping this entry point disabled prevents an ad-hoc
+    run from repopulating quarantined records.
+    """
+    log.error(
+        "Finance enforcement sync is disabled: legacy Federal Register "
+        "matches are not subject-verified. Use direct regulator sources."
+    )
+    return 2
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
+
