@@ -72,7 +72,7 @@ it('lets a person forecast first and then reveals community and related Polymark
   vi.stubGlobal('fetch', fetchMock);
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
 
-  expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
+  expect(await screen.findAllByRole('heading', { name: 'Will H.R. 2725 become law?' })).toHaveLength(2);
   expect(screen.getByRole('region', { name: 'Open forecasts' }).className).not.toContain('grid-cols-2');
   expect(screen.queryByText(/61%/)).toBeNull();
   expect(screen.getByRole('region', { name: 'Expert quick read' })).toBeTruthy();
@@ -86,11 +86,13 @@ it('lets a person forecast first and then reveals community and related Polymark
   expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/forecasts/bills/hr2725-119'), expect.objectContaining({ method: 'PUT' }));
 });
 
-it('offers a dedicated Polymarket forecast feed and reveals odds only after the user chooses', async () => {
+it('shows WeThePeople and Polymarket forecasts together and reveals external odds only after the user chooses', async () => {
   vi.stubGlobal('fetch', forecastFetch());
   render(<MemoryRouter initialEntries={['/forecasts?source=polymarket']}><ForecastDiscoveryPage /></MemoryRouter>);
 
+  expect(await screen.findByRole('heading', { name: 'Make your private forecast.' })).toBeTruthy();
   expect(await screen.findByRole('heading', { name: 'Forecast first. Then reveal the odds.' })).toBeTruthy();
+  expect(screen.getAllByRole('heading', { name: relatedExternal.question })).toHaveLength(2);
   expect(screen.queryByText(/61%/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Predict Yes: Will H.R. 2725 become law?' }));
   expect(await screen.findByRole('region', { name: 'Polymarket comparison' })).toBeTruthy();
@@ -130,14 +132,14 @@ it('keeps one featured community forecast visible and scrolls the next forecast 
   vi.stubGlobal('fetch', forecastFetch());
   render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
 
-  expect(await screen.findByRole('heading', { name: 'Will H.R. 2725 become law?' })).toBeTruthy();
+  expect(await screen.findAllByRole('heading', { name: 'Will H.R. 2725 become law?' })).toHaveLength(2);
   expect(screen.getByRole('complementary', { name: 'Up next in community forecasts' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: 'Next forecast' }));
   expect(await screen.findByRole('heading', { name: 'Will the Senate vote on S. 2299 before recess?' })).toBeTruthy();
   expect(screen.getByText('Forecast 2 of 2')).toBeTruthy();
-  expect(screen.getByRole('list', { name: 'Forecasting steps' })).toBeTruthy();
+  expect(screen.getAllByRole('list', { name: 'Forecasting steps' })).toHaveLength(2);
   expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
 });
 
@@ -162,8 +164,8 @@ it('scopes agenda forecast routes to the selected issue', async () => {
   render(<MemoryRouter initialEntries={['/forecasts?issue=immigration']}><ForecastDiscoveryPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Immigration forecasts' })).toBeTruthy();
-  expect(screen.getByText('Agenda topic: Immigration')).toBeTruthy();
-  expect(await screen.findByRole('heading', { name: 'No open Immigration forecasts yet' })).toBeTruthy();
+  expect(screen.getAllByText('Agenda topic: Immigration')).toHaveLength(1);
+  expect(await screen.findByRole('heading', { name: 'No open WeThePeople Immigration forecasts yet' })).toBeTruthy();
   await waitFor(() => {
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((url) => url.includes('/forecasts?issue_slug=immigration'))).toBe(true);
