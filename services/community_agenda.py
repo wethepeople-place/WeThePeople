@@ -39,9 +39,13 @@ UNCATEGORIZED_TOPIC = {
     ),
 }
 
-ADDITIONAL_AGENDA_TOPICS: tuple[dict[str, str], ...] = (HEMP_CANNABIS_TOPIC,)
-POSTING_TOPICS: tuple[dict[str, str], ...] = (
+ADDITIONAL_AGENDA_TOPICS: tuple[dict[str, str], ...] = (
     HEMP_CANNABIS_TOPIC,
+    POLICE_CONDUCT_TOPIC,
+    AI_SAFETY_TOPIC,
+)
+POSTING_TOPICS: tuple[dict[str, str], ...] = (
+    *ADDITIONAL_AGENDA_TOPICS,
     UNCATEGORIZED_TOPIC,
 )
 

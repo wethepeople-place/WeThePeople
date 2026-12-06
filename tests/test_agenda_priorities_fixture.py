@@ -64,17 +64,20 @@ def test_agenda_fixture_rejects_rank_and_source_drift():
 
 def test_community_agendas_stay_separate_from_the_sourced_survey_ranking():
     ranked_slugs = {item["slug"] for item in _payload()["items"]}
-    assert ADDITIONAL_AGENDA_TOPICS == (
-        {
-            "slug": "hemp-cannabis",
-            "title": "Hemp & Cannabis",
-            "summary": (
-                "Federal and state policy on hemp, cannabis legalization and decriminalization, "
-                "medical access, banking, taxation, public health, criminal justice, and regulation."
-            ),
-        },
-    )
-    assert {item["slug"] for item in POSTING_TOPICS} == {"hemp-cannabis", "uncategorized"}
+    assert [item["slug"] for item in ADDITIONAL_AGENDA_TOPICS] == [
+        "hemp-cannabis",
+        "police-conduct",
+        "ai-safety",
+    ]
+    assert [item["title"] for item in ADDITIONAL_AGENDA_TOPICS] == [
+        "Hemp & Cannabis",
+        "Police Conduct",
+        "AI Safety",
+    ]
+    assert {item["slug"] for item in POSTING_TOPICS} == {
+        "hemp-cannabis",
+        "police-conduct",
+        "ai-safety",
+        "uncategorized",
+    }
     assert ranked_slugs.isdisjoint({item["slug"] for item in POSTING_TOPICS})
-
-
