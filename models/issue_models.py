@@ -34,6 +34,31 @@ class Issue(Base):
     )
 
 
+class AgendaGuideSnapshot(Base):
+    """Daily, database-backed freshness snapshot used by Civic Guide."""
+
+    __tablename__ = "agenda_guide_snapshots"
+
+    issue_slug = Column(
+        String(100),
+        ForeignKey("issues.slug", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    snapshot_json = Column(Text, nullable=False, server_default="{}")
+    bill_count = Column(Integer, nullable=False, server_default="0")
+    evidence_series_count = Column(Integer, nullable=False, server_default="0")
+    video_count = Column(Integer, nullable=False, server_default="0")
+    latest_bill_action_at = Column(DateTime(timezone=True), nullable=True)
+    refreshed_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+        index=True,
+    )
+
+    issue = relationship("Issue")
+
+
 class EvidenceSeries(Base):
     __tablename__ = "evidence_series"
     __table_args__ = (
