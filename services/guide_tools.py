@@ -24,11 +24,13 @@ from models.database import (
     TrackedMember,
     Vote,
 )
+from models.issue_models import AgendaGuideSnapshot, EvidenceSeries, Issue, IssueBill
 from services.guide_influence_tools import (
     INFLUENCE_TOOL_SCHEMAS,
     get_entity_influence,
     search_sector_entities,
 )
+from services.issue_connections import matched_bills_query
 from services.issue_jobs import search_issue_jobs
 
 
@@ -189,20 +191,31 @@ def _bill_sponsors(db, bills: list[Bill]) -> dict[str, list[dict[str, Any]]]:
     return by_bill
 
 
-def _legislation_issue_slug(query: str) -> str:
+def _legislation_issue_slug(query: str, db=None) -> str:
     prompt = str(query or "").casefold()
+    owns_session = db is None
+    session = db or SessionLocal()
+    try:
+        match = _best_agenda_match(session, prompt)
+        if match is not None:
+            return match.slug
+    finally:
+        if owns_session:
+            session.close()
+
+    # Stable aliases remain useful for broad civic language. Database lookup
+    # runs first, so every newly approved agenda can override these defaults.
     aliases = (
         (("hemp", "cannabis", "marijuana"), "hemp-cannabis"),
+        (("police conduct", "police misconduct", "qualified immunity", "body camera"), "police-conduct"),
+        (("artificial intelligence", " ai ", "deepfake", "foundation model"), "ai-safety"),
         (("immigration", "border", "asylum"), "immigration"),
         (("health care", "healthcare", "medicare", "medicaid", "prescription"), "health-care-reform"),
         (("economy", "inflation", "tax", "wage"), "economy"),
         (("housing", "homeless", "poverty", "hunger"), "poverty-hunger-homelessness"),
-        (("climate", "environment", "emission"), "climate-change"),
-        (("education", "school", "student loan"), "education"),
-        (("gun", "firearm"), "gun-policy"),
-        (("abortion", "reproductive"), "abortion"),
+        (("climate", "environment", "emission"), "climate-environment"),
+        (("education", "school", "student loan"), "education-student-debt"),
         (("defense", "military", "veteran"), "defense"),
-        (("artificial intelligence", " ai ", "technology", "privacy"), "technology"),
     )
     padded = f" {prompt} "
     for terms, slug in aliases:
@@ -219,6 +232,214 @@ def _bill_contact_path(bill: Bill, issue_slug: str) -> str:
         "bill_title": str(bill.title or "")[:500],
     })
     return f"/politics/find-rep?{params}"
+
+
+_AGENDA_QUERY_STOP_WORDS = {
+    "about", "agenda", "agendas", "bill", "bills", "current", "federal",
+    "find", "issue", "issues", "latest", "new", "show", "tell", "the",
+    "today", "update", "updates", "what", "with",
+}
+
+
+def _agenda_score(issue: Issue, query: str) -> int:
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(query or "").casefold()).strip()
+    if not normalized:
+        return 1
+    title = re.sub(r"[^a-z0-9]+", " ", str(issue.title or "").casefold()).strip()
+    slug = str(issue.slug or "").casefold()
+    summary = re.sub(r"[^a-z0-9]+", " ", str(issue.summary or "").casefold()).strip()
+    score = 0
+    if normalized == title or normalized == slug.replace("-", " "):
+        score += 500
+    if title and title in normalized:
+        score += 240
+    if slug and slug.replace("-", " ") in normalized:
+        score += 220
+    if normalized in title or normalized in summary:
+        score += 100
+    query_tokens = {
+        token for token in normalized.split()
+        if len(token) >= 3 and token not in _AGENDA_QUERY_STOP_WORDS
+    }
+    title_tokens = set(title.split())
+    summary_tokens = set(summary.split())
+    score += 30 * len(query_tokens & title_tokens)
+    score += 8 * len(query_tokens & summary_tokens)
+    return score
+
+
+def _agenda_matches(db, query: str, limit: int = 6) -> list[tuple[int, Issue]]:
+    rows = db.query(Issue).filter(Issue.slug != "uncategorized").all()
+    ranked = sorted(
+        ((_agenda_score(issue, query), issue) for issue in rows),
+        key=lambda item: (item[0], str(item[1].title or "")),
+        reverse=True,
+    )
+    return [item for item in ranked if item[0] > 0][:max(1, min(limit, 8))]
+
+
+def _best_agenda_match(db, query: str) -> Issue | None:
+    matches = _agenda_matches(db, query, 1)
+    if not matches:
+        return None
+    score, issue = matches[0]
+    return issue if score >= 30 else None
+
+
+def search_agendas(query: str, limit: int = 6) -> dict[str, Any]:
+    """Resolve live national and community agendas from the canonical issue registry."""
+    term = str(query or "").strip()[:160]
+    limit = max(1, min(int(limit or 6), 8))
+    db = SessionLocal()
+    try:
+        matches = _agenda_matches(db, term, limit)
+        snapshots = {
+            row.issue_slug: row
+            for row in db.query(AgendaGuideSnapshot).filter(
+                AgendaGuideSnapshot.issue_slug.in_([issue.slug for _, issue in matches])
+            ).all()
+        } if matches else {}
+        agendas = []
+        for score, issue in matches:
+            snapshot = snapshots.get(issue.slug)
+            agendas.append({
+                "slug": issue.slug,
+                "title": issue.title,
+                "summary": issue.summary,
+                "agenda_path": f"/issues/{issue.slug}",
+                "relevance_score": score,
+                "last_scanned_at": (
+                    snapshot.refreshed_at.isoformat()
+                    if snapshot and snapshot.refreshed_at
+                    else None
+                ),
+            })
+        return {"query": term, "agendas": agendas}
+    finally:
+        db.close()
+
+
+def get_agenda_context(issue_slug: str, limit: int = 6) -> dict[str, Any]:
+    """Return current, source-backed evidence for any agenda in the database."""
+    safe_slug = re.sub(r"[^a-z0-9-]", "", str(issue_slug or "").casefold())[:100]
+    limit = max(1, min(int(limit or 6), 8))
+    db = SessionLocal()
+    try:
+        issue = db.get(Issue, safe_slug)
+        if issue is None or safe_slug == "uncategorized":
+            raise ValueError("Agenda was not found")
+
+        explicit_ids = [
+            value for value, in db.query(IssueBill.bill_id)
+            .filter(IssueBill.issue_slug == safe_slug)
+            .all()
+        ]
+        explicit = (
+            db.query(Bill).filter(Bill.bill_id.in_(explicit_ids)).all()
+            if explicit_ids else []
+        )
+        automatic = matched_bills_query(db, safe_slug).limit(max(24, limit * 4)).all()
+        merged = {bill.bill_id: bill for bill in [*explicit, *automatic]}
+        rows = sorted(
+            merged.values(),
+            key=lambda bill: (
+                (bill.latest_action_date or bill.introduced_date).isoformat()
+                if (bill.latest_action_date or bill.introduced_date)
+                else "",
+                int(bill.congress or 0),
+                int(bill.bill_number or 0),
+            ),
+            reverse=True,
+        )[:limit]
+
+        sponsors_by_bill = _bill_sponsors(db, rows)
+        bills = []
+        sources = []
+        for bill in rows:
+            source_url = _bill_source_url(bill)
+            sponsors = sponsors_by_bill.get(bill.bill_id, [])
+            bills.append({
+                "bill_id": bill.bill_id,
+                "bill_number": _bill_number_label(bill),
+                "title": bill.title,
+                "policy_area": bill.policy_area,
+                "status": bill.status_bucket,
+                "latest_action": bill.latest_action_text,
+                "latest_action_date": (
+                    bill.latest_action_date.isoformat() if bill.latest_action_date else None
+                ),
+                "introduced_date": (
+                    bill.introduced_date.isoformat() if bill.introduced_date else None
+                ),
+                "summary": bill.summary_text[:1200] if bill.summary_text else None,
+                "subjects": list(bill.subjects_json or [])[:5],
+                "sponsor": next(
+                    (value for value in sponsors if value.get("role") == "sponsor"),
+                    None,
+                ),
+                "cosponsor_count": sum(
+                    1 for value in sponsors if value.get("role") == "cosponsor"
+                ),
+                "source_url": source_url,
+                "detail_path": f"/politics/bill/{bill.bill_id}",
+                "contact_path": _bill_contact_path(bill, safe_slug),
+            })
+            sources.append({
+                "label": f"Congress.gov - {bill.bill_id}",
+                "url": source_url,
+            })
+
+        evidence = []
+        for series in (
+            db.query(EvidenceSeries)
+            .filter(EvidenceSeries.issue_slug == safe_slug)
+            .order_by(EvidenceSeries.updated_at.desc())
+            .limit(6)
+            .all()
+        ):
+            observations = sorted(
+                series.observations or [],
+                key=lambda observation: observation.observation_date,
+                reverse=True,
+            )
+            latest = observations[0] if observations else None
+            source_url = series.source.url if series.source else None
+            evidence.append({
+                "key": series.key,
+                "title": series.title,
+                "unit": series.unit,
+                "latest_value": latest.value if latest else None,
+                "latest_date": (
+                    latest.observation_date.isoformat() if latest else None
+                ),
+                "source_url": source_url,
+            })
+            if source_url:
+                sources.append({
+                    "label": series.source.publisher or series.title,
+                    "url": source_url,
+                })
+
+        snapshot = db.get(AgendaGuideSnapshot, safe_slug)
+        return {
+            "issue_slug": issue.slug,
+            "issue": {
+                "slug": issue.slug,
+                "title": issue.title,
+                "summary": issue.summary,
+            },
+            "agenda_path": f"/issues/{issue.slug}",
+            "last_scanned_at": (
+                snapshot.refreshed_at.isoformat()
+                if snapshot and snapshot.refreshed_at
+                else None
+            ),
+            "bills": bills,
+            "evidence": evidence,
+            "sources": sources[:10],
+        }
+    finally:
+        db.close()
 
 
 def _clean_zip(value: Any) -> str:
@@ -580,7 +801,7 @@ def search_legislation(query: str, limit: int = 6) -> dict[str, Any]:
 
             rows = sorted(rows, key=relevance, reverse=True)[:limit]
         sponsors_by_bill = _bill_sponsors(db, rows)
-        issue_slug = _legislation_issue_slug(term)
+        issue_slug = _legislation_issue_slug(term, db=db)
         bills = []
         sources = []
         for bill in rows:
@@ -885,6 +1106,51 @@ GUIDE_TOOL_SCHEMAS = [
 ]
 
 
+GUIDE_TOOL_SCHEMAS.extend([
+    {
+        "type": "function",
+        "function": {
+            "name": "search_agendas",
+            "description": (
+                "Find current national and community-created WeThePeople agendas from the "
+                "live database. Use this before answering about an agenda, issue, or newly "
+                "added community topic."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "maxLength": 160},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": ["query", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_agenda_context",
+            "description": (
+                "Get the latest database-backed evidence and legislation for an agenda "
+                "returned by search_agendas. Works automatically for approved community agendas."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "issue_slug": {"type": "string", "minLength": 1, "maxLength": 100},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+                },
+                "required": ["issue_slug", "limit"],
+                "additionalProperties": False,
+            },
+        },
+    },
+])
+
+
 GUIDE_TOOL_SCHEMAS.extend(INFLUENCE_TOOL_SCHEMAS)
 
 
@@ -894,6 +1160,8 @@ _TOOL_HANDLERS = {
     "get_member_voting_record": get_member_voting_record,
     "search_legislation": search_legislation,
     "search_federal_jobs": search_federal_jobs,
+    "search_agendas": search_agendas,
+    "get_agenda_context": get_agenda_context,
     "search_sector_entities": search_sector_entities,
     "get_entity_influence": get_entity_influence,
 }
