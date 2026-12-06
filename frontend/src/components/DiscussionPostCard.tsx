@@ -110,7 +110,12 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
       {mode === 'proposal' && proposal && <p className="mt-3 text-xs font-bold uppercase tracking-wider text-accent-text">Proposal</p>}
 
       <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(item.body, item.id)}</div>
-      {mode === 'proposal' && item.video_link && <DiscussionVideoEmbed video={item.video_link} title={`Video shared by ${item.author.display_name}`} postId={item.id} />}
+      {item.video_link && (mode === 'proposal' || (() => {
+        try {
+          const parts = new URL(item.video_link.canonical_url).pathname.split('/').filter(Boolean);
+          return item.video_link.provider === 'facebook' && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p')));
+        } catch { return false; }
+      })()) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
 
       {mode === 'proposal' && item.attachments.length > 0 && <aside aria-label="Civic context" className="mt-4 flex flex-wrap gap-2">{item.attachments.map((attachment) => {
         const url = attachmentUrl(attachment, item.attachments);
@@ -134,3 +139,4 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
     </div>
   </article>;
 }
+

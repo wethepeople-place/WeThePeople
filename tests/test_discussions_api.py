@@ -399,6 +399,31 @@ def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
         assert post.video_link is None
 
 
+def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_agenda_match(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda provider, url: "")
+
+    created = client.post("/discussions", json={
+        "video_url": "https://www.facebook.com/share/1Dkn9QoujF/?mibextid=wwXIfr",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == "Shared a Facebook post."
+    assert detail["attachments"] == []
+    assert detail["video_link"] == {
+        "provider": "facebook",
+        "provider_video_id": "1Dkn9QoujF",
+        "canonical_url": "https://www.facebook.com/share/1Dkn9QoujF/",
+    }
+    discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
+    videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
+    assert [item["id"] for item in discussions] == [created.json()["id"]]
+    assert videos == []
+
+
 def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media():
     app, client, Session = _environment()
     alice_id, bob_id = _seed(Session)
@@ -724,6 +749,7 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
+
 
 
 
