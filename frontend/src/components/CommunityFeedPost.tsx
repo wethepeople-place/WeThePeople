@@ -48,6 +48,9 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
   const [expanded, setExpanded] = useState(false);
   const [socialPosterFailed, setSocialPosterFailed] = useState(false);
   const [playingSocialVideo, setPlayingSocialVideo] = useState(false);
+  const [resolvedSocialEmbedUrl, setResolvedSocialEmbedUrl] = useState<string | null>(null);
+  const [resolvingSocialVideo, setResolvingSocialVideo] = useState(false);
+  const [socialVideoError, setSocialVideoError] = useState(false);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
   const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
@@ -57,7 +60,31 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
   const socialVideo = socialVideoFrom(item);
   const visibleBody = socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
   const socialPosterUrl = socialVideo ? `${getApiBaseUrl()}/videos/${socialVideo.posterPath}/poster?url=${encodeURIComponent(socialVideo.url)}` : '';
+  const socialEmbedUrl = socialVideo?.embedUrl || resolvedSocialEmbedUrl;
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
+
+  const playSocialVideo = async () => {
+    if (!socialVideo || socialVideo.provider !== 'TikTok') return;
+    let embedUrl = socialEmbedUrl;
+    if (!embedUrl) {
+      setResolvingSocialVideo(true);
+      setSocialVideoError(false);
+      try {
+        const response = await fetch(`${getApiBaseUrl()}/videos/tiktok/resolve?url=${encodeURIComponent(socialVideo.url)}`);
+        if (!response.ok) throw new Error('TikTok video unavailable');
+        const delivery = await response.json() as { provider: string; provider_video_id: string; canonical_url: string };
+        embedUrl = getOfficialEmbedUrl(delivery);
+        if (!embedUrl) throw new Error('Invalid TikTok video');
+        setResolvedSocialEmbedUrl(embedUrl);
+      } catch {
+        setSocialVideoError(true);
+        return;
+      } finally {
+        setResolvingSocialVideo(false);
+      }
+    }
+    setPlayingSocialVideo(true);
+  };
 
   const toggleReaction = async (reaction: 'like' | 'disagree') => {
     if (!isAuthenticated) { requireLogin(); return; }
@@ -107,13 +134,16 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
 
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
 
-        {socialVideo && socialVideo.embedUrl ? <div className="relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C]">
-          {playingSocialVideo ? <iframe className="absolute inset-0 h-full w-full" src={socialVideo.embedUrl} title={`${socialVideo.provider} video shared by ${item.author.display_name}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <button type="button" onClick={() => setPlayingSocialVideo(true)} aria-label={`Play ${socialVideo.provider} video`} className="absolute inset-0 block h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
-            {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
-            <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
-            <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
-            <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Play {socialVideo.provider} here</span>
-          </button>}
+        {socialVideo?.provider === 'TikTok' ? <div className="relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C]">
+          {playingSocialVideo && socialEmbedUrl ? <iframe className="absolute inset-0 h-full w-full" src={socialEmbedUrl} title={`TikTok video shared by ${item.author.display_name}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <>
+            <button type="button" disabled={resolvingSocialVideo} onClick={() => void playSocialVideo()} aria-label={resolvingSocialVideo ? 'Loading TikTok video' : 'Play TikTok video'} className="absolute inset-0 block h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8] disabled:cursor-wait">
+              {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
+              <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
+              <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
+              <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{resolvingSocialVideo ? 'Loading TikTok...' : socialVideoError ? 'Try playing here again' : 'Play TikTok here'}</span>
+            </button>
+            {socialVideoError && <a href={socialVideo.url} target="_blank" rel="noreferrer" className="absolute bottom-3 right-3 z-[1] rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white underline">Open on TikTok instead</a>}
+          </>}
         </div> : socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} video`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
