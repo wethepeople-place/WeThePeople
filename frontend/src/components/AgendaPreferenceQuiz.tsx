@@ -2,12 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, GripVertical, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
-import type { AgendaIssue } from '../api/issues';
+type AgendaQuizItem = {
+  rank: number;
+  slug: string;
+  title: string;
+  summary: string | null;
+  evidence_note?: string | null;
+};
 
 const STORAGE_KEY = 'wtp_agenda_preferences_v1';
 const SEEN_KEY = 'wtp_agenda_quiz_seen_v1';
-const QUALIFIER_ROUNDS = 7;
-const TOTAL_ROUNDS = 10;
 
 type StoredPreferences = {
   version: 1;
@@ -17,8 +21,8 @@ type StoredPreferences = {
 
 type QuizSnapshot = {
   round: number;
-  qualifierWinners: AgendaIssue[];
-  semiFinalists: AgendaIssue[];
+  qualifierWinners: AgendaQuizItem[];
+  semiFinalists: AgendaQuizItem[];
 };
 
 const safeRead = <T,>(key: string): T | null => {
@@ -38,7 +42,7 @@ const safeWrite = (key: string, value: string) => {
   }
 };
 
-const uniqueIssues = (items: AgendaIssue[]) => {
+const uniqueIssues = (items: AgendaQuizItem[]) => {
   const seen = new Set<string>();
   return items.filter((item) => {
     if (seen.has(item.slug)) return false;
@@ -47,41 +51,43 @@ const uniqueIssues = (items: AgendaIssue[]) => {
   });
 };
 
-const fillToThree = (preferred: AgendaIssue[], items: AgendaIssue[]) => {
+const fillToThree = (preferred: AgendaQuizItem[], items: AgendaQuizItem[]) => {
   return uniqueIssues([...preferred, ...items]).slice(0, 3);
 };
 
-const buildQualifierGroups = (items: AgendaIssue[]) => {
-  const sorted = [...items].sort((a, b) => a.rank - b.rank).slice(0, 20);
+const buildQualifierGroups = (items: AgendaQuizItem[]) => {
+  const sorted = [...items].sort((a, b) => a.rank - b.rank);
   const columnSize = Math.ceil(sorted.length / 3);
-  return Array.from({ length: QUALIFIER_ROUNDS }, (_, index) => [
+  return Array.from({ length: columnSize }, (_, index) => [
     sorted[index],
     sorted[index + columnSize],
     sorted[index + columnSize * 2],
-  ].filter((item): item is AgendaIssue => Boolean(item)));
+  ].filter((item): item is AgendaQuizItem => Boolean(item)));
 };
 
-const resultItemsFromStorage = (items: AgendaIssue[], stored: StoredPreferences | null) => {
+const resultItemsFromStorage = (items: AgendaQuizItem[], stored: StoredPreferences | null) => {
   if (!stored || stored.version !== 1) return [];
   const storedItems = stored.rankedSlugs
     .map((slug) => items.find((item) => item.slug === slug))
-    .filter((item): item is AgendaIssue => Boolean(item));
-  return uniqueIssues([...storedItems, ...items]).slice(0, 20);
+    .filter((item): item is AgendaQuizItem => Boolean(item));
+  return uniqueIssues([...storedItems, ...items]);
 };
 
-export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }) {
+export default function AgendaPreferenceQuiz({ items }: { items: AgendaQuizItem[] }) {
   const location = useLocation();
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<'intro' | 'playing' | 'results'>('intro');
   const [round, setRound] = useState(0);
-  const [qualifierWinners, setQualifierWinners] = useState<AgendaIssue[]>([]);
-  const [semiFinalists, setSemiFinalists] = useState<AgendaIssue[]>([]);
+  const [qualifierWinners, setQualifierWinners] = useState<AgendaQuizItem[]>([]);
+  const [semiFinalists, setSemiFinalists] = useState<AgendaQuizItem[]>([]);
   const [history, setHistory] = useState<QuizSnapshot[]>([]);
-  const [rankedResults, setRankedResults] = useState<AgendaIssue[]>([]);
+  const [rankedResults, setRankedResults] = useState<AgendaQuizItem[]>([]);
   const [fullAgendaOpen, setFullAgendaOpen] = useState(false);
   const [draggingSlug, setDraggingSlug] = useState<string | null>(null);
 
   const qualifierGroups = useMemo(() => buildQualifierGroups(items), [items]);
+  const qualifierRounds = qualifierGroups.length;
+  const totalRounds = qualifierRounds + 3;
 
   useEffect(() => {
     const stored = safeRead<StoredPreferences>(STORAGE_KEY);
@@ -98,13 +104,13 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
   }, [fullAgendaOpen, open]);
 
   const currentOptions = useMemo(() => {
-    if (round < QUALIFIER_ROUNDS) return qualifierGroups[round] || [];
-    if (round === 7) return fillToThree(qualifierWinners.slice(0, 3), items);
-    if (round === 8) return fillToThree(qualifierWinners.slice(3, 6), items);
+    if (round < qualifierRounds) return qualifierGroups[round] || [];
+    if (round === qualifierRounds) return fillToThree(qualifierWinners.slice(0, 3), items);
+    if (round === qualifierRounds + 1) return fillToThree(qualifierWinners.slice(3, 6), items);
 
     const wildcard = qualifierWinners.find((item) => !semiFinalists.some((finalist) => finalist.slug === item.slug));
     return fillToThree([...semiFinalists, ...(wildcard ? [wildcard] : [])], qualifierWinners.length ? qualifierWinners : items);
-  }, [items, qualifierGroups, qualifierWinners, round, semiFinalists]);
+  }, [items, qualifierGroups, qualifierRounds, qualifierWinners, round, semiFinalists]);
 
   const resetQuiz = () => {
     setStage('intro');
@@ -125,8 +131,8 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
     setOpen(true);
   };
 
-  const persistRanking = (results: AgendaIssue[]) => {
-    const ranked = uniqueIssues([...results, ...items]).slice(0, 20);
+  const persistRanking = (results: AgendaQuizItem[]) => {
+    const ranked = uniqueIssues([...results, ...items]);
     setRankedResults(ranked);
     safeWrite(STORAGE_KEY, JSON.stringify({
       version: 1,
@@ -135,7 +141,7 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
     } satisfies StoredPreferences));
   };
 
-  const saveResults = (results: AgendaIssue[]) => {
+  const saveResults = (results: AgendaQuizItem[]) => {
     persistRanking([
       ...results,
       ...[...semiFinalists].reverse(),
@@ -168,16 +174,16 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
     setDraggingSlug(null);
   };
 
-  const selectIssue = (item: AgendaIssue) => {
+  const selectIssue = (item: AgendaQuizItem) => {
     setHistory((value) => [...value, { round, qualifierWinners, semiFinalists }]);
 
-    if (round < QUALIFIER_ROUNDS) {
+    if (round < qualifierRounds) {
       setQualifierWinners((value) => [...value, item]);
       setRound((value) => value + 1);
       return;
     }
 
-    if (round < TOTAL_ROUNDS - 1) {
+    if (round < totalRounds - 1) {
       setSemiFinalists((value) => [...value, item]);
       setRound((value) => value + 1);
       return;
@@ -187,7 +193,7 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
   };
 
   const chooseNone = () => {
-    if (round >= QUALIFIER_ROUNDS) return;
+    if (round >= qualifierRounds) return;
     setHistory((value) => [...value, { round, qualifierWinners, semiFinalists }]);
     setRound((value) => value + 1);
   };
@@ -265,23 +271,23 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
         {stage === 'playing' && <div className="flex min-h-[34rem] flex-col p-5 sm:p-8">
           <div className="pr-12">
             <div className="flex items-center justify-between gap-3">
-              <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Round {round + 1} of {TOTAL_ROUNDS}</p>
+              <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Round {round + 1} of {totalRounds}</p>
               <span className="text-xs font-bold text-[#667288]">Tap one</span>
             </div>
-            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#E0E6F0]" role="progressbar" aria-label="Quiz progress" aria-valuemin={1} aria-valuemax={TOTAL_ROUNDS} aria-valuenow={round + 1}>
-              <div className="h-full rounded-full bg-[#0037B0] transition-all duration-300" style={{ width: `${((round + 1) / TOTAL_ROUNDS) * 100}%` }} />
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-[#E0E6F0]" role="progressbar" aria-label="Quiz progress" aria-valuemin={1} aria-valuemax={totalRounds} aria-valuenow={round + 1}>
+              <div className="h-full rounded-full bg-[#0037B0] transition-all duration-300" style={{ width: `${((round + 1) / totalRounds) * 100}%` }} />
             </div>
           </div>
 
           <div key={round} className="mt-7 animate-in fade-in slide-in-from-right-3 duration-200">
-            <p className="text-center font-display text-2xl font-black text-[#182337] sm:text-3xl">{round === TOTAL_ROUNDS - 1 ? 'Final choice: which comes first?' : 'Which matters more to you?'}</p>
+            <p className="text-center font-display text-2xl font-black text-[#182337] sm:text-3xl">{round === totalRounds - 1 ? 'Final choice: which comes first?' : 'Which matters more to you?'}</p>
             <div className="mt-5 grid gap-3 md:grid-cols-3">
               {currentOptions.map((item) => <button key={item.slug} type="button" aria-label={`Choose ${item.title}`} onClick={() => selectIssue(item)} className="group flex min-h-36 flex-col items-start rounded-xl border-2 border-[#D3DCE9] bg-white p-5 text-left transition hover:-translate-y-1 hover:border-[#0037B0] hover:shadow-[0_8px_24px_rgba(0,55,176,0.12)] focus:outline-none focus-visible:border-[#0037B0] focus-visible:ring-4 focus-visible:ring-blue-200 active:translate-y-0">
                 <span className="font-display text-xl font-black leading-tight text-[#182337]">{item.title}</span>
                 <span className="mt-2 line-clamp-3 text-sm leading-5 text-[#667288]">{item.summary || item.evidence_note || 'Explore the evidence, legislation, and actions connected to this priority.'}</span>
                 <span className="mt-auto inline-flex items-center gap-1 pt-4 text-xs font-black uppercase tracking-wide text-[#0037B0]">Choose this <Check className="h-4 w-4 opacity-0 transition group-hover:opacity-100" aria-hidden="true" /></span>
               </button>)}
-              {currentOptions.length < 3 && round < QUALIFIER_ROUNDS && <button type="button" onClick={chooseNone} className="flex min-h-36 flex-col items-start justify-center rounded-xl border-2 border-dashed border-[#B9C4D5] bg-[#F1F4F9] p-5 text-left text-[#52617A] transition hover:border-[#7B8BA6] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+              {currentOptions.length < 3 && round < qualifierRounds && <button type="button" onClick={chooseNone} className="flex min-h-36 flex-col items-start justify-center rounded-xl border-2 border-dashed border-[#B9C4D5] bg-[#F1F4F9] p-5 text-left text-[#52617A] transition hover:border-[#7B8BA6] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
                 <span className="font-display text-xl font-black">Neither one</span><span className="mt-2 text-sm">Keep going without choosing from this group.</span>
               </button>}
             </div>
@@ -289,7 +295,7 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
 
           <div className="mt-auto flex items-center justify-between gap-3 pt-6">
             <button type="button" onClick={undo} disabled={history.length === 0} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[#CBD5E3] bg-white px-4 text-sm font-black text-[#40506A] transition hover:border-[#8091AD] disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"><Undo2 className="h-4 w-4" aria-hidden="true" /> Undo</button>
-            {round < QUALIFIER_ROUNDS && currentOptions.length === 3 && <button type="button" onClick={chooseNone} className="min-h-11 px-3 text-sm font-bold text-[#667288] hover:text-[#182337]">None of these</button>}
+            {round < qualifierRounds && currentOptions.length === 3 && <button type="button" onClick={chooseNone} className="min-h-11 px-3 text-sm font-bold text-[#667288] hover:text-[#182337]">None of these</button>}
           </div>
         </div>}
 

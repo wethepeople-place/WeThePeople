@@ -152,6 +152,30 @@ def list_issue_agenda(db: Session = Depends(get_db)):
             "community_score": None,
         })
 
+    approved_topics = _approved_community_topics(db)
+    additional_items = _merge_topics(
+        _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
+        approved_topics,
+    )
+    numbered_items = [
+        {**topic, "community_number": index}
+        for index, topic in enumerate(additional_items, start=1)
+    ]
+    community_number_by_slug = {
+        str(topic["slug"]): topic["community_number"] for topic in numbered_items
+    }
+    posting_topics = _merge_topics(
+        _available_topics(db, POSTING_TOPICS),
+        approved_topics,
+    )
+    posting_topics = [
+        {
+            **topic,
+            "community_number": community_number_by_slug.get(str(topic["slug"])),
+        }
+        for topic in posting_topics
+    ]
+
     return {
         "total": len(items),
         "methodology": {
@@ -170,14 +194,8 @@ def list_issue_agenda(db: Session = Depends(get_db)):
             "updated_at": methodology["survey_end"],
         },
         "items": items,
-        "additional_items": _merge_topics(
-            _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
-            _approved_community_topics(db),
-        ),
-        "posting_topics": _merge_topics(
-            _available_topics(db, POSTING_TOPICS),
-            _approved_community_topics(db),
-        ),
+        "additional_items": numbered_items,
+        "posting_topics": posting_topics,
     }
 
 

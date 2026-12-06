@@ -9,23 +9,21 @@ from services.community_agenda import ADDITIONAL_AGENDA_TOPICS, POSTING_TOPICS
 from services.issue_connections import matched_bills_query
 
 
-def test_hemp_inner_agenda_and_uncategorized_posting_topic_are_available():
+def test_community_agendas_and_uncategorized_posting_topic_are_available():
     engine = create_engine("sqlite://")
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine)
 
     with Session() as session:
         session.add_all([
-            Issue(
-                slug="hemp-cannabis",
-                title="Hemp & Cannabis",
-                summary="Federal and state hemp and cannabis policy.",
-            ),
-            Issue(
-                slug="uncategorized",
-                title="New / Uncategorized",
-                summary="A temporary home for new civic agendas.",
-            ),
+            *[
+                Issue(
+                    slug=topic["slug"],
+                    title=topic["title"],
+                    summary=topic["summary"],
+                )
+                for topic in POSTING_TOPICS
+            ],
             Bill(
                 bill_id="hr420-119",
                 congress=119,
@@ -34,22 +32,48 @@ def test_hemp_inner_agenda_and_uncategorized_posting_topic_are_available():
                 title="Cannabis Reform Act",
                 policy_area="Crime and Law Enforcement",
             ),
+            Bill(
+                bill_id="hr421-119",
+                congress=119,
+                bill_type="hr",
+                bill_number=421,
+                title="Police Body Camera Accountability Act",
+                policy_area="Crime and Law Enforcement",
+            ),
+            Bill(
+                bill_id="hr422-119",
+                congress=119,
+                bill_type="hr",
+                bill_number=422,
+                title="Artificial Intelligence Safety and Testing Act",
+                policy_area="Science, Technology, Communications",
+            ),
         ])
         session.commit()
 
         assert [item["slug"] for item in _available_topics(session, ADDITIONAL_AGENDA_TOPICS)] == [
-            "hemp-cannabis"
+            "hemp-cannabis",
+            "police-conduct",
+            "ai-safety",
         ]
         assert [item["slug"] for item in _available_topics(session, POSTING_TOPICS)] == [
             "hemp-cannabis",
+            "police-conduct",
+            "ai-safety",
             "uncategorized",
         ]
         assert get_issue("hemp-cannabis", session)["title"] == "Hemp & Cannabis"
+        assert get_issue("police-conduct", session)["title"] == "Police Conduct"
+        assert get_issue("ai-safety", session)["title"] == "AI Safety"
         assert [bill.bill_id for bill in matched_bills_query(session, "hemp-cannabis").all()] == [
             "hr420-119"
         ]
-
-
+        assert [bill.bill_id for bill in matched_bills_query(session, "police-conduct").all()] == [
+            "hr421-119"
+        ]
+        assert [bill.bill_id for bill in matched_bills_query(session, "ai-safety").all()] == [
+            "hr422-119"
+        ]
 
 
 def test_production_migration_installs_topics_idempotently():
@@ -61,18 +85,20 @@ def test_production_migration_installs_topics_idempotently():
         first_inserted, _ = install_community_agenda_topics(connection)
         second_inserted, _ = install_community_agenda_topics(connection)
 
-    assert first_inserted == 2
+    assert first_inserted == 4
     assert second_inserted == 0
 
     with Session() as session:
         topics = {
             issue.slug: issue.title
             for issue in session.query(Issue)
-            .filter(Issue.slug.in_(["hemp-cannabis", "uncategorized"]))
+            .filter(Issue.slug.in_([topic["slug"] for topic in POSTING_TOPICS]))
             .all()
         }
 
     assert topics == {
         "hemp-cannabis": "Hemp & Cannabis",
+        "police-conduct": "Police Conduct",
+        "ai-safety": "AI Safety",
         "uncategorized": "New / Uncategorized",
     }

@@ -13,6 +13,7 @@ export type AgendaIssue = {
 };
 export type AgendaTopic = {
   slug: string; title: string; summary: string | null;
+  community_number?: number | null;
 };
 export type IssueAgenda = {
   total: number;
