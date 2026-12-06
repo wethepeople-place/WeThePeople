@@ -276,7 +276,7 @@ export default function JobsPage() {
         </div>
       </section>
 
-      <section aria-label="Filter and sort listings" className="sticky top-[60px] z-20 rounded-xl border border-[#414754] bg-[#1a2029]/95 p-4 shadow-xl backdrop-blur-xl">
+      <section aria-label="Filter and sort listings" className="rounded-xl border border-[#414754] bg-[#1a2029]/95 p-4 shadow-xl backdrop-blur-xl md:sticky md:top-[60px] md:z-20">
         <div className="grid gap-3 md:grid-cols-12 md:items-end">
           <label className="md:col-span-5">
             <span className="text-xs font-semibold text-[#c0c6d6]">Search loaded jobs</span>
