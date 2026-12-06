@@ -7,8 +7,9 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from models.auth_models import User
-from models.database import Base, Bill, get_db
+from models.database import Base, Bill, SourceDocument, get_db
 from models.forecast_models import ExternalForecastMarket, ExternalForecastPrediction, ForecastMarket, ForecastPrediction, ForecastResolutionReceipt
+from models.issue_models import Issue, IssueBill
 from jobs.forecast_retention import expire_forecast_predictions
 from routers.forecasts import router
 from services.forecast_tokens import sign_election_contest
@@ -168,6 +169,48 @@ def test_open_forecast_discovery_is_privacy_safe_and_does_not_create_markets():
         assert session.query(ForecastPrediction).count() == 1
 
     assert client.get("/forecasts?market_type=election").json()["items"] == []
+
+
+def test_issue_filter_returns_only_related_community_and_external_forecasts():
+    app, client, Session = _environment(); user_ids = _seed(Session)
+    _as_user(app, Session, user_ids[0])
+    assert client.put("/forecasts/bills/hr42-119", json={"option_key": "yes"}).status_code == 200
+    now = datetime.now(timezone.utc)
+    with Session() as session:
+        source = SourceDocument(url="https://www.congress.gov/bill/119th-congress/house-bill/42", publisher="Congress.gov")
+        session.add(source); session.flush()
+        session.add_all([
+            Issue(slug="immigration", title="Immigration"),
+            Issue(slug="economy", title="The Economy"),
+        ])
+        session.flush()
+        session.add(IssueBill(
+            issue_slug="immigration", bill_id="hr42-119", phase="introduced",
+            relevance_note="Official Immigration policy-area match.", source_id=source.id,
+        ))
+        session.add_all([
+            ExternalForecastMarket(
+                provider="polymarket", provider_market_id="border", question="Will Congress pass a border and asylum bill?",
+                outcomes_json=["Yes", "No"], implied_probabilities_json=[.6, .4], volume="5000", liquidity="2000",
+                closes_at=now + timedelta(days=30), source_url="https://polymarket.com/event/border", category="Politics",
+                quality_status="published", quality_score=100, quality_reasons_json=[], last_observed_at=now,
+            ),
+            ExternalForecastMarket(
+                provider="polymarket", provider_market_id="gdp", question="Will GDP growth exceed three percent?",
+                outcomes_json=["Yes", "No"], implied_probabilities_json=[.5, .5], volume="5000", liquidity="2000",
+                closes_at=now + timedelta(days=30), source_url="https://polymarket.com/event/gdp", category="Politics",
+                quality_status="published", quality_score=100, quality_reasons_json=[], last_observed_at=now,
+            ),
+        ])
+        session.commit()
+
+    community = client.get("/forecasts?issue_slug=immigration").json()
+    assert [item["subject_id"] for item in community["items"]] == ["hr42-119"]
+    assert client.get("/forecasts?issue_slug=economy").json()["items"] == []
+
+    external = client.get("/forecasts/external?issue_slug=immigration").json()
+    assert external["total"] == 1
+    assert [item["provider_market_id"] for item in external["items"]] == ["border"]
 
 
 def test_election_forecast_accepts_only_signed_official_contest():
