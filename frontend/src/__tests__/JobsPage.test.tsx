@@ -94,6 +94,11 @@ it('keeps complete USAJOBS details available inside the Stitch job card', async 
 
   expect(await screen.findByText('Immigration Services Officer')).toBeTruthy();
   fireEvent.click(screen.getByText('Job details'));
+  const details = screen.getByText('Job details').closest('details');
+  if (!details) throw new Error('Expected the Job details control to be inside a details element');
+  expect(details.classList.contains('col-span-2')).toBe(true);
+  expect(details.lastElementChild?.classList.contains('w-full')).toBe(true);
+  expect(screen.getByRole('link', { name: 'View on USAJOBS' }).classList.contains('col-span-2')).toBe(true);
   expect(screen.getByRole('heading', { name: 'Responsibilities' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Qualifications' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Education' })).toBeTruthy();
