@@ -704,11 +704,31 @@ export default function PoliticsDashboardPage() {
             line-height: 1.05 !important;
             overflow-wrap: anywhere;
           }
+
+          .tracking-subnav-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 10px !important;
+          }
+
+          .tracking-subnav-card {
+            min-width: 0;
+            min-height: 96px;
+            padding: 14px !important;
+          }
+
+          .tracking-subnav-card:nth-child(5) {
+            grid-column: 1 / -1;
+          }
         }
 
         @media (max-width: 339px) {
-          .tracking-stat-grid {
+          .tracking-stat-grid,
+          .tracking-subnav-grid {
             grid-template-columns: minmax(0, 1fr) !important;
+          }
+
+          .tracking-subnav-card:nth-child(5) {
+            grid-column: auto;
           }
         }
       `}</style>
@@ -841,7 +861,7 @@ export default function PoliticsDashboardPage() {
 
         {/* ── SUB-NAV CARDS ── 5 equal columns */}
         <div
-          className="grid"
+          className="tracking-subnav-grid grid"
           style={{
             gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
             gap: 10,
@@ -852,7 +872,7 @@ export default function PoliticsDashboardPage() {
             <Link
               key={link.to}
               to={link.to}
-              className="no-underline block"
+              className="tracking-subnav-card no-underline block"
               style={{
                 padding: '14px 16px',
                 borderRadius: 10,
