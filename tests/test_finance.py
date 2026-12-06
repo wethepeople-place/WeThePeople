@@ -94,4 +94,3 @@ def test_finance_institutions_pagination(client):
     assert data["limit"] == 1
     assert data["offset"] == 0
     assert len(data["institutions"]) <= 1
-
