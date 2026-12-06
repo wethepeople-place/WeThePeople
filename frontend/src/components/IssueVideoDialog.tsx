@@ -30,17 +30,28 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const [message, setMessage] = useState('');
   const [showAllRelated, setShowAllRelated] = useState(false);
   const [representativeZip, setRepresentativeZip] = useState('');
+  const [commentsOpen, setCommentsOpen] = useState(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const commentsOpenRef = useRef(commentsOpen);
   onCloseRef.current = onClose;
+  commentsOpenRef.current = commentsOpen;
 
   useEffect(() => {
     const returnFocusTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     closeButtonRef.current?.focus();
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onCloseRef.current(); };
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (commentsOpenRef.current) {
+        commentsOpenRef.current = false;
+        setCommentsOpen(false);
+        return;
+      }
+      onCloseRef.current();
+    };
     window.addEventListener('keydown', close);
     return () => {
       document.body.style.overflow = before;
@@ -49,7 +60,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
     };
   }, []);
 
-  useEffect(() => { setShowAllRelated(false); }, [video?.video_id]);
+  useEffect(() => { setShowAllRelated(false); setCommentsOpen(false); }, [video?.video_id]);
 
   if (!video) return null;
 
@@ -89,7 +100,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const visibleRelatedVideos = showAllRelated ? relatedVideos : relatedVideos.slice(0, 5);
 
   return <div className="fixed inset-0 z-[10000] bg-black/75 p-0 md:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-[100dvh] max-h-[100dvh] w-full max-w-7xl grid-rows-[minmax(0,56dvh)_minmax(0,44dvh)] overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:max-h-none md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:grid-rows-1 md:rounded-3xl md:border md:border-white/15">
+    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-[100dvh] max-h-[100dvh] w-full max-w-7xl grid-rows-1 overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:max-h-none md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:grid-rows-1 md:rounded-3xl md:border md:border-white/15">
       <button ref={closeButtonRef} type="button" onClick={onClose} title={`Close and return to ${video.issue.title} agenda`} aria-label={`Close video and return to ${video.issue.title} agenda`} className="absolute right-3 top-3 z-20 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-slate-900/90 text-white shadow-lg outline-none transition hover:bg-slate-700 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:right-4 sm:top-4"><X className="h-7 w-7" aria-hidden="true" /></button>
       <div className="flex min-h-0 flex-col overflow-hidden">
         <header className="flex shrink-0 items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
@@ -105,7 +116,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
             <div className="mt-5 flex flex-wrap gap-2">
               <button type="button" disabled={busy === 'like'} aria-pressed={Boolean(video.liked)} onClick={() => void toggle('like')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Heart className={`h-5 w-5 ${video.liked ? 'fill-rose-500 text-rose-500' : ''}`} />{video.like_count || 0}</button>
               <button type="button" disabled={busy === 'save'} aria-pressed={Boolean(video.saved)} onClick={() => void toggle('save')} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><Bookmark className={`h-5 w-5 ${video.saved ? 'fill-white' : ''}`} />Save</button>
-              <span className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold"><MessageCircle className="h-5 w-5" />{video.discussion_count || 0}</span>
+              <button type="button" onClick={() => setCommentsOpen(true)} aria-label={`Open ${video.discussion_count || 0} comments for ${video.caption}`} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-white/10 px-4 font-bold outline-none transition hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70"><MessageCircle className="h-5 w-5" />{video.discussion_count || 0}</button>
               <ShareButton url={`${window.location.origin}${returnPath}`} title={video.caption} text={video.caption} />
               <form onSubmit={openRepresentativeLookup} className="flex basis-full flex-col gap-2 rounded-2xl border border-sky-400/25 bg-sky-400/10 p-3 sm:flex-row sm:items-end" aria-label={`Contact representatives about ${video.issue.title}`}>
                 <label className="min-w-0 flex-1 text-xs font-bold text-slate-200" htmlFor={`issue-rep-zip-${video.video_id}`}>ZIP code <span className="font-normal text-slate-400">(optional)</span><input id={`issue-rep-zip-${video.video_id}`} type="text" inputMode="numeric" autoComplete="postal-code" maxLength={5} value={representativeZip} onChange={(event) => setRepresentativeZip(event.target.value.replace(/\D/g, '').slice(0, 5))} placeholder="Enter ZIP code" aria-label={`ZIP code for ${video.issue.title} representatives`} className="mt-1 block min-h-11 w-full rounded-xl border border-white/15 bg-[#070b14] px-4 text-base font-semibold text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-sky-300" /></label>
@@ -133,8 +144,9 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
           </div>
         </div>
       </div>
-      <div className="min-h-0 overflow-hidden border-t border-white/10 md:border-l md:border-t-0"><VideoCommentsPanel key={video.video_id} embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
+      <div className="hidden min-h-0 overflow-hidden border-t border-white/10 md:block md:border-l md:border-t-0"><VideoCommentsPanel key={video.video_id} embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
     </section>
+    {commentsOpen && <div className="md:hidden"><VideoCommentsPanel key={`mobile-comments-${video.video_id}`} fullScreenOnMobile videoId={video.video_id} videoCaption={video.caption} open onClose={() => setCommentsOpen(false)} /></div>}
   </div>;
 }
 
