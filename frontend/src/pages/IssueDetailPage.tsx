@@ -548,7 +548,13 @@ export default function IssueDetailPage() {
           <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment'
             ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} of ${data.federalJobs.length} loaded official listings.`
             : `${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} at a time.`}</p>
-          <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-700"><span className="font-bold text-slate-950">How to read these listings:</span> These roles show how federal agencies turn {issueLower} policy into day-to-day public service. Depending on the agency, the work may include research, program administration, inspections, compliance, grants, or direct services. A match means the job title or hiring agency is relevant; it does not mean every duty is solely about this topic. Review the official qualifications, location, pay, security requirements, and closing date on USAJOBS before applying.</p>
+          <details className="group mt-3 max-w-3xl rounded-xl border border-slate-200 bg-white/80 shadow-sm">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-sm font-black text-[#164d78] outline-none marker:hidden hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-sky-200">
+              <span>How to read these listings</span>
+              <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <p className="border-t border-slate-200 px-4 py-3 text-sm leading-6 text-slate-700">These roles show how federal agencies turn {issueLower} policy into day-to-day public service. Depending on the agency, the work may include research, program administration, inspections, compliance, grants, or direct services. A match means the job title or hiring agency is relevant; it does not mean every duty is solely about this topic. Review the official qualifications, location, pay, security requirements, and closing date on USAJOBS before applying.</p>
+          </details>
           <div className="mt-5 space-y-4" aria-label="Open federal job listings">{data.federalJobs.slice(0, visibleJobCount).map((job, index) => {
             const jobKey = `${job.url || job.position_title}-${index}`;
             return <FederalJobCard

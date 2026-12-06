@@ -332,6 +332,11 @@ describe('IssueDetailPage guided issue journey', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Federal jobs related to Immigration' })).toBeTruthy());
     expect(screen.getByRole('heading', { name: 'Immigration Services Officer' })).toBeTruthy();
     expect(screen.getByText(/automatically matched to this feed topic/)).toBeTruthy();
+    const listingGuide = screen.getByText('How to read these listings').closest('details');
+    expect(listingGuide).toBeTruthy();
+    expect(listingGuide?.hasAttribute('open')).toBe(false);
+    fireEvent.click(screen.getByText('How to read these listings'));
+    expect(listingGuide?.hasAttribute('open')).toBe(true);
     expect(screen.getByText(/turn immigration policy into day-to-day public service/)).toBeTruthy();
     expect(screen.getByText(/does not mean every duty is solely about this topic/)).toBeTruthy();
     expect(screen.getByText('$88,520–$137,000 · Per Year')).toBeTruthy();
