@@ -73,7 +73,7 @@ const DATA_SOURCES = [
   'Senate LDA (Lobbying Disclosures)',
   'USASpending.gov (Gov Contracts)',
   'FEC (PAC Donations)',
-  'Federal Register (Enforcement Actions)',
+  'SEC / CFPB / OCC / Federal Reserve / FDIC / DOJ (Enforcement Source Review)',
   'FDIC BankFind (Bank Financials)',
   'Market snapshots (Yahoo Finance and other providers)',
   'FRED (Economic Indicators)',
@@ -130,7 +130,7 @@ export default function FinanceDashboardPage() {
   const statCards: StatCardProps[] = [
     { label: 'Lobbying spend', value: formatMoney(stats?.total_lobbying_spend || 0), icon: DollarSign, color: 'var(--color-dem)', to: '/finance/lobbying' },
     { label: 'Gov contracts', value: formatMoney(stats?.total_contract_value || 0), icon: FileText, color: 'var(--color-green)', to: '/finance/contracts' },
-    { label: 'Enforcement actions', value: formatNum(stats?.total_enforcement || 0), icon: Shield, color: 'var(--color-red)', to: '/finance/enforcement' },
+    { label: 'Enforcement actions', value: 'SOURCE REVIEW', icon: Shield, color: '#FBBF24', to: '/finance/enforcement' },
     { label: 'Insider trade alerts', value: formatNum(stats?.total_insider_trades || 0), icon: TrendingUp, color: 'var(--color-accent)', to: '/finance/institutions' },
   ];
 
@@ -168,7 +168,7 @@ export default function FinanceDashboardPage() {
         titleLine1="Wall Street's"
         titleLine2="influence in"
         titleAccent="Washington"
-        sub="Lobbying, contracts, enforcement, and insider trades across the nation's largest banks, insurers, and investment firms."
+        sub="Lobbying, government contracts, source-reviewed enforcement, and insider trades across the nation's largest banks, insurers, and investment firms."
         ctas={[
           { label: 'Browse institutions', to: '/finance/institutions', primary: true },
           { label: 'Insider trades', to: 'https://research.wethepeople.place/insider-trades', external: true, badge: 'Research' },
