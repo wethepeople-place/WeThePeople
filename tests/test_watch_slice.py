@@ -273,6 +273,14 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
     assert plain_link_poster.status_code == 200
     assert plain_link_poster.content == b"tiktok-thumbnail"
 
+    resolved = client.get("/videos/tiktok/resolve", params={"url": "https://www.tiktok.com/t/ZPNCsyELV/"})
+    assert resolved.status_code == 200
+    assert resolved.json() == {
+        "provider": "tiktok",
+        "provider_video_id": "7512345678901234567",
+        "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
+    }
+
 
 
 def test_plain_youtube_links_get_proxied_posters(tmp_path, monkeypatch):
