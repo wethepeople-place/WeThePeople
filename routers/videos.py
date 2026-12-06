@@ -236,7 +236,18 @@ def _community_query(db: Session):
             ),
         )
         .join(Issue, Issue.slug == DiscussionAttachment.issue_slug)
-        .filter(DiscussionPost.moderation_status == "published")
+        .filter(
+            DiscussionPost.moderation_status == "published",
+            ~and_(
+                DiscussionVideoLink.provider == "facebook",
+                or_(
+                    DiscussionVideoLink.canonical_url.like("%/posts/%"),
+                    DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+                ),
+                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
+                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+            ),
+        )
     )
 
 
@@ -650,3 +661,4 @@ def get_video_share_page(video_id: str, db: Session = Depends(get_db)):
 <meta name="twitter:card" content="summary_large_image"></head><body>
 <main><p>Watch · Housing &amp; Rent</p><h1>{escape(row.caption)}</h1><p>{values["description"]}</p>
 <p>Official source: <a href="{source_url}">{source_publisher}</a></p></main></body></html>''', headers={"Cache-Control": "public, max-age=300"})
+

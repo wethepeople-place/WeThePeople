@@ -167,4 +167,30 @@ describe('DiscussionsPage', () => {
     expect(externalLink.getAttribute('href')).toBe('https://example.gov/public-record');
     expect(externalLink.getAttribute('target')).toBe('_blank');
   });
+
+  it('publishes a Facebook share URL as a discussion link card', async () => {
+    authenticated = true;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) } as Response);
+    render(<MemoryRouter><DiscussionsPage /></MemoryRouter>);
+    const message = await screen.findByLabelText('Create a post');
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({
+      provider: 'facebook', canonical_url: 'https://www.facebook.com/share/1Dkn9QoujF/',
+      suggested_issue: null, alternatives: [], confidence: 'low', metadata_available: false,
+    }) } as Response);
+    fireEvent.change(message, { target: { value: 'https://www.facebook.com/share/1Dkn9QoujF/?mibextid=wwXIfr' } });
+    await waitFor(() => expect(screen.getByText('Facebook posts are published here as link cards.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('We will post the link as shared.')).toBeTruthy(), { timeout: 2000 });
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ id: 12, moderation_status: 'published', message: 'Posted' }) } as Response);
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [{
+      id: 12, body: 'Shared a Facebook post.', author: { id: 2, display_name: 'You' }, moderation_status: 'published',
+      reply_count: 0, created_at: '2026-12-06T00:00:00Z', updated_at: '2026-12-06T00:00:00Z', attachments: [],
+      video_link: { provider: 'facebook', provider_video_id: '1Dkn9QoujF', canonical_url: 'https://www.facebook.com/share/1Dkn9QoujF/' },
+      reactions: { like: 0, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
+    }] }) } as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText('Facebook post shared.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open the shared post on Facebook/ }).getAttribute('href')).toBe('https://www.facebook.com/share/1Dkn9QoujF/');
+  });
 });
+

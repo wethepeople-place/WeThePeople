@@ -16,7 +16,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models.auth_models import User
@@ -394,12 +394,43 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             marker = next(marker for marker in ("videos", "reel", "posts") if marker in parts)
             prefix = parts[:parts.index(marker)]
             return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, marker, video_id])}"
+        if len(parts) >= 2 and parts[0] == "share":
+            share_id = parts[-1]
+            if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or parts[1] in {"p", "r", "v"}):
+                return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
     elif host in {"instagram.com", "www.instagram.com"}:
         if len(parts) == 2 and parts[0] in {"p", "reel", "tv"}:
             video_id = parts[1]
         if video_id and INSTAGRAM_ID.fullmatch(video_id):
             return "instagram", video_id, f"https://www.instagram.com/{parts[0]}/{video_id}/"
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
+
+
+def _facebook_post_link(provider: str, canonical_url: str) -> bool:
+    """Return true for Facebook links that should display as link cards, not video embeds."""
+    if provider != "facebook":
+        return False
+    parts = [part for part in urlparse(canonical_url).path.split("/") if part]
+    if "posts" in parts:
+        return True
+    if not parts or parts[0] != "share":
+        return False
+    # Facebook uses /share/r/ and /share/v/ for known video formats. A bare
+    # /share/{id}/ URL and /share/p/{id}/ are regular/unknown post shares.
+    return len(parts) == 2 or (len(parts) >= 3 and parts[1] == "p")
+
+
+def _facebook_post_expression():
+    """SQL equivalent of _facebook_post_link for feed filtering."""
+    return and_(
+        DiscussionVideoLink.provider == "facebook",
+        or_(
+            DiscussionVideoLink.canonical_url.like("%/posts/%"),
+            DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+        ),
+        ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
+        ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+    )
 
 
 def _base_query(db: Session):
@@ -456,10 +487,11 @@ def create_discussion(
     if not video_link and not body.body:
         raise HTTPException(status_code=422, detail="Add a thought or paste a supported social link")
     issue_slug = body.issue_slug
+    is_link_card = bool(video_link and _facebook_post_link(video_link[0], video_link[2]))
     if video_link and not issue_slug:
         suggestions, _, _ = _issue_suggestions(video_link[0], video_link[2], db, body.body)
         issue_slug = suggestions[0].slug if suggestions else None
-        if not issue_slug:
+        if not issue_slug and not is_link_card:
             raise HTTPException(status_code=422, detail="We could not match this link yet. Add a few words about its topic and try again")
     issue_record = db.get(Issue, issue_slug) if issue_slug else None
     if issue_slug and issue_record is None:
@@ -467,7 +499,7 @@ def create_discussion(
     post = DiscussionPost(
         author_id=user.id,
         author_label=user.display_name or "Community member",
-        body=body.body or f"Shared a {video_link[0].title()} video.",
+        body=body.body or (f"Shared a {video_link[0].title()} post." if is_link_card else f"Shared a {video_link[0].title()} video."),
         moderation_status="published",
     )
     if video_link:
@@ -636,7 +668,10 @@ def list_discussions(
             (DiscussionAttachment.attachment_type == "video") & (DiscussionAttachment.video_id == video_id)
         ))
     if content == "discussions":
-        query = query.filter(~DiscussionPost.video_link.has()).filter(~DiscussionPost.attachments.any(
+        query = query.filter(or_(
+            ~DiscussionPost.video_link.has(),
+            DiscussionPost.video_link.has(_facebook_post_expression()),
+        )).filter(~DiscussionPost.attachments.any(
             DiscussionAttachment.attachment_type.in_(("solution", "video"))
         ))
     elif content == "proposals":
@@ -644,7 +679,7 @@ def list_discussions(
             DiscussionAttachment.attachment_type == "solution"
         ))
     elif content == "videos":
-        query = query.filter(DiscussionPost.video_link.has())
+        query = query.filter(DiscussionPost.video_link.has(~_facebook_post_expression()))
     if blocked:
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
     total = query.count()
@@ -1150,6 +1185,7 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+
 
 
 
