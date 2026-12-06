@@ -142,13 +142,13 @@ function JobCard({ job }: { job: FederalJob }) {
       </div>
     </div>
 
-    <div className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-      <details className="group col-span-1 sm:relative">
+    <div className="mt-5 grid grid-cols-2 items-start gap-2 sm:flex sm:justify-end">
+      <details className="group col-span-2 sm:relative">
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-center gap-2 rounded-lg border border-[#414754] bg-[#1a2029] px-3 text-sm font-semibold text-[#c0c6d6] outline-none transition hover:bg-[#242a34] hover:text-[#dde2f0] focus-visible:ring-2 focus-visible:ring-[#aac7ff]">
           <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
           Job details
         </summary>
-        <div className="mt-3 w-[calc(200%+0.5rem)] rounded-lg border border-[#414754] bg-[#0e141d] p-4 sm:absolute sm:right-0 sm:z-10 sm:w-[min(680px,calc(100vw-3rem))] sm:shadow-2xl">
+        <div className="mt-3 w-full rounded-lg border border-[#414754] bg-[#0e141d] p-4 sm:absolute sm:right-0 sm:z-10 sm:w-[min(680px,calc(100vw-3rem))] sm:shadow-2xl">
           <div className="grid gap-5 sm:grid-cols-2">
             <DetailList title="Appointment & schedule" items={appointment} />
             <DetailList title="Responsibilities" items={responsibilities} />
@@ -164,7 +164,7 @@ function JobCard({ job }: { job: FederalJob }) {
       </details>
 
       <a
-        className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#3e90ff] px-4 text-sm font-semibold text-[#001e43] outline-none transition hover:bg-[#aac7ff] focus-visible:ring-2 focus-visible:ring-[#aac7ff]"
+        className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#3e90ff] px-4 text-sm font-semibold text-[#001e43] outline-none transition hover:bg-[#aac7ff] focus-visible:ring-2 focus-visible:ring-[#aac7ff]"
         href={officialUrl}
         target="_blank"
         rel="noreferrer"
