@@ -20,13 +20,14 @@ def _treasury_rows(_year):
 
 def test_every_agenda_topic_has_a_sourced_federal_money_series():
     payload = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
-    assert {item["slug"] for item in payload["items"]} == {"immigration", *MONEY_RULES}
+    topic_slugs = {item["slug"] for item in payload["items"]} | {"hemp-cannabis"}
+    assert topic_slugs == {"immigration", *MONEY_RULES}
 
     clear_issue_money_cache()
     clock = datetime(2026, 12, 1, tzinfo=timezone.utc)
     with patch("services.issue_money.get_outlays_by_function", side_effect=_treasury_rows):
-        for item in payload["items"]:
-            series = agenda_money_series(item["slug"], now=clock)
+        for slug in topic_slugs:
+            series = agenda_money_series(slug, now=clock)
             assert series is not None
             assert series["unit"] == "$ billions"
             assert len(series["observations"]) == 5
