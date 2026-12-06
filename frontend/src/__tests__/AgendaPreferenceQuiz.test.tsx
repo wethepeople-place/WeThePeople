@@ -81,3 +81,29 @@ it('opens from the global Take Quiz link even when the welcome was already seen'
   expect(screen.getByRole('button', { name: /Start - about 20 seconds/i })).toBeTruthy();
 });
 
+
+
+it('includes community agendas in the quiz and complete personal ranking', async () => {
+  const communityItems = [
+    { rank: 21, slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Hemp and cannabis policy.', evidence_note: null },
+    { rank: 22, slug: 'police-conduct', title: 'Police Conduct', summary: 'Police accountability and oversight.', evidence_note: null },
+    { rank: 23, slug: 'ai-safety', title: 'AI Safety', summary: 'Safe and accountable artificial intelligence.', evidence_note: null },
+  ];
+
+  render(<MemoryRouter><AgendaPreferenceQuiz items={[...items, ...communityItems]} /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: /Start - about 20 seconds/i }));
+  expect(screen.getByText('Round 1 of 11')).toBeTruthy();
+
+  for (let round = 0; round < 11; round += 1) {
+    const firstChoice = screen.getAllByRole('button', { name: /^Choose / })[0];
+    expect(firstChoice).toBeTruthy();
+    fireEvent.click(firstChoice!);
+  }
+
+  const stored = JSON.parse(window.localStorage.getItem('wtp_agenda_preferences_v1') || '{}');
+  expect(stored.rankedSlugs).toHaveLength(23);
+  expect(stored.rankedSlugs).toContain('hemp-cannabis');
+  expect(stored.rankedSlugs).toContain('police-conduct');
+  expect(stored.rankedSlugs).toContain('ai-safety');
+});
