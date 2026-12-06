@@ -2,14 +2,14 @@ import { Image as ImageIcon, Link2, LoaderCircle, Type, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
-import { createDiscussion, createImageDiscussion } from '../api/civic';
+import { createAgendaProposal, createDiscussion, createImageDiscussion } from '../api/civic';
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
 
 export type ComposerAction = 'photo' | 'video' | 'link' | '';
 type Mode = 'text' | 'video-link' | 'image';
 export type PublishedPostKind = 'post' | 'video';
-type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number, kind: PublishedPostKind) => void; initialAction?: ComposerAction };
+type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number, kind: PublishedPostKind, proposalSlug?: string) => void; initialAction?: ComposerAction };
 
 const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : 'video-link';
 
@@ -20,6 +20,9 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const [videoUrl, setVideoUrl] = useState('');
   const [issueSlug, setIssueSlug] = useState('');
   const [issueConfirmed, setIssueConfirmed] = useState(false);
+  const [proposeNewAgenda, setProposeNewAgenda] = useState(false);
+  const [agendaTitle, setAgendaTitle] = useState('');
+  const [agendaSummary, setAgendaSummary] = useState('');
   const [issues, setIssues] = useState<AgendaTopic[]>([]);
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState('');
@@ -46,7 +49,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
   const resetAndClose = () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
-    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssueConfirmed(false); setImage(null);
+    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssueConfirmed(false); setProposeNewAgenda(false); setAgendaTitle(''); setAgendaSummary(''); setImage(null);
     setImagePreview(''); setAltText(''); setError(''); setSubmitting(false); onClose();
   };
 
@@ -60,10 +63,11 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const selectedIssue = issues.find((issue) => issue.slug === issueSlug);
   const canPublish = useMemo(() => {
     if (!issueSlug || !issueConfirmed || submitting) return false;
+    if (issueSlug === 'uncategorized' && proposeNewAgenda && (agendaTitle.trim().length < 3 || agendaSummary.trim().length < 20)) return false;
     if (mode === 'text') return Boolean(body.trim());
     if (mode === 'video-link') return Boolean(videoUrl.trim());
     return Boolean(image);
-  }, [body, image, issueConfirmed, issueSlug, mode, submitting, videoUrl]);
+  }, [agendaSummary, agendaTitle, body, image, issueConfirmed, issueSlug, mode, proposeNewAgenda, submitting, videoUrl]);
 
   const publish = async (event: FormEvent) => {
     event.preventDefault();
@@ -73,9 +77,12 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
         : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? { video_url: videoUrl.trim() } : {}) });
+      const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
+        ? await createAgendaProposal({ title: agendaTitle.trim(), summary: agendaSummary.trim(), source_post_id: result.id })
+        : null;
       const publishedKind: PublishedPostKind = mode === 'video-link' ? 'video' : 'post';
       resetAndClose();
-      onPublished?.(result.id, publishedKind);
+      onPublished?.(result.id, publishedKind, proposal?.slug);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'The post could not be published.');
       setSubmitting(false);
@@ -115,13 +122,21 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
           <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><legend className="text-sm font-bold">Civic issue (Required)</legend><span className="text-[11px] font-bold text-[#F5B800]">Choose and confirm</span></div>
-          <select aria-label="Civic issue" required value={issueSlug} onChange={(event) => { setIssueSlug(event.target.value); setIssueConfirmed(false); }} className={`${fieldClass} min-h-12`}><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select>
-          {issueSlug === 'uncategorized' && <p className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">Use this when your post or video introduces a civic agenda that is not listed yet. It can be reviewed and moved into a dedicated agenda later.</p>}
+          <select aria-label="Civic issue" required value={issueSlug} onChange={(event) => { const next = event.target.value; setIssueSlug(next); setIssueConfirmed(false); if (next !== 'uncategorized') setProposeNewAgenda(false); }} className={`${fieldClass} min-h-12`}><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select>
+          {issueSlug === 'uncategorized' && <div className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">
+            <p>Use this when your post or video introduces a civic agenda that is not listed yet.</p>
+            <label className="mt-3 flex cursor-pointer items-start gap-3 font-bold text-white"><input type="checkbox" checked={proposeNewAgenda} onChange={(event) => setProposeNewAgenda(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>Yes — create a proposed agenda from this post</span></label>
+            {proposeNewAgenda && <div className="mt-3 rounded-lg border border-[#38BDF8]/25 bg-[#080E1A] p-3">
+              <label className="block font-bold text-[#F1F5F9]">Proposed agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
+              <label className="mt-3 block font-bold text-[#F1F5F9]">Why this deserves its own agenda<textarea required minLength={20} maxLength={1000} rows={3} value={agendaSummary} onChange={(event) => setAgendaSummary(event.target.value)} placeholder="Briefly explain the civic issue and why people should be able to follow it." className={`${fieldClass} resize-y`} /></label>
+              <p className="mt-3 text-xs leading-5 text-[#94A3B8]">A public Proposed Agenda page will be created immediately. Other users can support it while it awaits review.</p>
+            </div>}
+          </div>}
           {issueSlug && <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-5 text-[#DDE2F4]"><input type="checkbox" checked={issueConfirmed} onChange={(event) => setIssueConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>I confirm this post belongs under <strong className="text-white">{selectedIssue?.title || issueSlug}</strong>.</span></label>}
         </fieldset>
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
-        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{!issueConfirmed && issueSlug ? 'Confirm issue first' : 'Publish'}</button></div>
+        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{!issueConfirmed && issueSlug ? 'Confirm issue first' : proposeNewAgenda ? 'Publish & propose agenda' : 'Publish'}</button></div>
       </form>}
     </section>
   </div>;
