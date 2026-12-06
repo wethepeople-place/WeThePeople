@@ -32,7 +32,13 @@ describe('BillPipeline', () => {
       />,
     );
 
+    const stages = screen.getByRole('group', { name: 'Bill pipeline stages' });
+    expect(stages.classList.contains('grid-cols-2')).toBe(true);
+    expect(stages.classList.contains('sm:grid-cols-4')).toBe(true);
+    expect(stages.classList.contains('lg:flex')).toBe(true);
+
     const committee = screen.getByRole('button', { name: /committee/i });
+    expect(committee.classList.contains('lg:flex-1')).toBe(true);
     expect(within(committee).getByText('3')).toBeTruthy();
     expect(within(committee).getByText('30%')).toBeTruthy();
 
