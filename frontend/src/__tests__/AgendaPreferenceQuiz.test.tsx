@@ -45,7 +45,7 @@ it('automatically replaces each group of three and saves the final ranking', asy
   expect(screen.getByRole('heading', { name: 'This is your agenda.' })).toBeTruthy();
   const stored = JSON.parse(window.localStorage.getItem('wtp_agenda_preferences_v1') || '{}');
   expect(stored.version).toBe(1);
-  expect(stored.rankedSlugs).toHaveLength(3);
+  expect(stored.rankedSlugs).toHaveLength(20);
 });
 
 it('lets a returning user reopen the quiz from their saved agenda', async () => {
@@ -61,6 +61,14 @@ it('lets a returning user reopen the quiz from their saved agenda', async () => 
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(await screen.findByRole('heading', { name: 'Your top priorities' })).toBeTruthy();
   expect(screen.getByText('Issue 3')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'View all 20' }));
+  expect(screen.getByRole('heading', { name: 'My agenda' })).toBeTruthy();
+  expect(screen.getByRole('list', { name: 'Your ranked agenda' }).querySelectorAll('li')).toHaveLength(20);
+  fireEvent.click(screen.getByRole('button', { name: 'Move Issue 3 down' }));
+  const adjusted = JSON.parse(window.localStorage.getItem('wtp_agenda_preferences_v1') || '{}');
+  expect(adjusted.rankedSlugs).toHaveLength(20);
+  expect(adjusted.rankedSlugs.slice(0, 3)).toEqual(['issue-5', 'issue-3', 'issue-7']);
+  fireEvent.click(screen.getByRole('button', { name: 'Done' }));
   fireEvent.click(screen.getByRole('button', { name: 'Retake quiz' }));
   expect(screen.getByRole('dialog')).toBeTruthy();
 });
