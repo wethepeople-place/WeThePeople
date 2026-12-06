@@ -61,7 +61,8 @@ function IssueActions({ item, compact = false }: { item: Pick<AgendaIssue, 'slug
 }
 
 function FeaturedIssueCard({ item }: { item: AgendaIssue }) {
-  return <article className="group relative flex h-full flex-col rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_2px_10px_rgba(31,52,88,0.06)] transition hover:border-[#9BACCA] hover:shadow-[0_5px_18px_rgba(31,52,88,0.12)] sm:p-5">\r\n    <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
+  return <article className="group relative flex h-full flex-col rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_2px_10px_rgba(31,52,88,0.06)] transition hover:border-[#9BACCA] hover:shadow-[0_5px_18px_rgba(31,52,88,0.12)] sm:p-5">
+    <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
     <div className="flex items-start justify-between gap-3">
       <span className={`inline-flex h-9 min-w-9 items-center justify-center rounded-md px-2 font-mono text-sm font-black ${rankStyle(item.rank)}`} aria-label={`Agenda position ${item.rank}`}>#{item.rank}</span>
       <span className="font-mono text-2xl font-black tracking-tight text-[#0037B0]" aria-label={`${item.priority_share} percent named this priority`}>{item.priority_share}%</span>
@@ -73,13 +74,16 @@ function FeaturedIssueCard({ item }: { item: AgendaIssue }) {
     </div>
     <div className="mt-auto pt-5">
       <IssueActions item={item} />
-      <span className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] group-hover:underline">\r\n        View full issue <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />\r\n      </span>
+      <span className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] group-hover:underline">
+        View full issue <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
     </div>
   </article>;
 }
 
 function RankedIssueRow({ item }: { item: AgendaIssue }) {
-  return <article className="rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_1px_5px_rgba(31,52,88,0.04)] transition hover:border-[#AEBBD0] sm:p-5">
+  return <article className="group relative rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_1px_5px_rgba(31,52,88,0.04)] transition hover:border-[#9BACCA] hover:shadow-[0_5px_18px_rgba(31,52,88,0.1)] sm:p-5">
+    <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
     <div className="grid gap-4 md:grid-cols-[3.5rem_minmax(0,1fr)_7rem_19rem] md:items-center">
       <span className={`inline-flex h-10 w-12 items-center justify-center rounded-md font-mono text-sm font-black ${rankStyle(item.rank)}`} aria-label={`Agenda position ${item.rank}`}>#{item.rank}</span>
       <div className="min-w-0">
@@ -88,9 +92,9 @@ function RankedIssueRow({ item }: { item: AgendaIssue }) {
           <span className="shrink-0 font-mono text-xl font-black text-[#0037B0] md:hidden" aria-label={`${item.priority_share} percent named this priority`}>{item.priority_share}%</span>
         </div>
         <p className="mt-1 line-clamp-2 text-sm leading-5 text-[#667288]">{item.evidence_note || item.summary || 'Reviewed receipts are being assembled.'}</p>
-        <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="mt-2 inline-flex items-center gap-1 text-xs font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-          View issue <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-        </Link>
+        <span className="mt-2 inline-flex items-center gap-1 text-xs font-black text-[#0037B0] group-hover:underline">
+          View issue <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-0.5" aria-hidden="true" />
+        </span>
       </div>
       <div className="hidden md:block">
         <span className="font-mono text-xl font-black text-[#0037B0]" aria-label={`${item.priority_share} percent named this priority`}>{item.priority_share}%</span>
