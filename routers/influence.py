@@ -1,5 +1,5 @@
 """
-Cross-sector influence routes - aggregate lobbying, contracts, enforcement, donations across all sectors.
+Cross-sector influence routes — aggregate lobbying, contracts, enforcement, donations across all sectors.
 """
 
 import logging
@@ -59,7 +59,7 @@ _FRESHNESS_TTL = 300  # seconds
 
 _stats_cache: dict = {"ts": 0, "data": None, "computing": False}
 _stats_lock = threading.Lock()
-_STATS_TTL = 300  # 5 minutes - see top-lobbying/top-contracts caches
+_STATS_TTL = 300  # 5 minutes — see top-lobbying/top-contracts caches
 
 # Top-lobbying / top-contracts: each runs 10 unindexed GROUP-BY scans
 # (one per sector). Cache the result by `limit` for 5 minutes; the
@@ -70,17 +70,17 @@ _STATS_TTL = 300  # 5 minutes - see top-lobbying/top-contracts caches
 # the stale value IMMEDIATELY and spawn a background thread to
 # recompute. The first post-TTL caller no longer waits ~1s; everyone
 # gets an instant response while the cache transparently catches up.
-# `_TOP_STALE_TTL` is the hard ceiling - older than this and we
+# `_TOP_STALE_TTL` is the hard ceiling — older than this and we
 # fall back to the synchronous compute path.
 _top_lobby_cache: dict = {}
 _top_lobby_lock = threading.Lock()
 _top_contract_cache: dict = {}
 _top_contract_lock = threading.Lock()
-_TOP_TTL = 300        # 5 minutes - fresh window
-_TOP_STALE_TTL = 86400  # 24 hours - stale-but-still-revalidatable
+_TOP_TTL = 300        # 5 minutes — fresh window
+_TOP_STALE_TTL = 86400  # 24 hours — stale-but-still-revalidatable
 _top_lobby_revalidating = False
 _top_contract_revalidating = False
-# Stats SWR ceiling - same shape as the top-* caches. The existing
+# Stats SWR ceiling — same shape as the top-* caches. The existing
 # `_stats_cache` already keeps a `computing` flag we can reuse for
 # concurrency, but lacks an explicit stale ceiling.
 _STATS_STALE_TTL = 86400
@@ -91,7 +91,7 @@ def data_freshness(db: Session = Depends(get_db)):
     """Return last-updated timestamps and record counts for each major data type.
 
     The `computing` flag is set when a recompute starts and cleared in a
-    `finally` block - without that guarantee a transient DB error left the
+    `finally` block — without that guarantee a transient DB error left the
     flag permanently `True` and no future request ever recomputed.
     """
     now = _time.time()
@@ -102,7 +102,7 @@ def data_freshness(db: Session = Depends(get_db)):
             return _freshness_cache["data"]  # serve stale while another thread recomputes
         _freshness_cache["computing"] = True
 
-    # Future-dated rows poison the "as of" date - at least one row in
+    # Future-dated rows poison the "as of" date — at least one row in
     # production has created_at = 2030-06-29 (or similar) which used to
     # render as "Data as of Jun 29, 2030" on every sector dashboard.
     # Filter the MAX to dates <= now so the footer reflects the most
@@ -269,7 +269,7 @@ def get_influence_stats(db: Session = Depends(get_db)):
                 _spawn_stats_refresh()
             return cached
 
-    # Cache empty or expired beyond the stale ceiling - compute synchronously.
+    # Cache empty or expired beyond the stale ceiling — compute synchronously.
     with _stats_lock:
         if _stats_cache["computing"] and _stats_cache["data"] is not None:
             return _stats_cache["data"]
@@ -530,7 +530,7 @@ def _compute_top_lobbying(db: Session, limit: int):
     for eid, name, total in rows:
         results.append({"entity_id": eid, "display_name": name, "sector": "telecom", "total_lobbying": total or 0})
 
-    # Dedupe by entity_id - same company can be tracked in multiple
+    # Dedupe by entity_id — same company can be tracked in multiple
     # sector tables (Lockheed Martin shows up in tech, defense, AND
     # transportation, each with its own LobbyingRecord rows). Without
     # dedupe the leaderboard had Lockheed three times in the top 5,
@@ -714,7 +714,7 @@ def get_top_contracts(limit: int = Query(10, ge=1, le=50), db: Session = Depends
 
 def _spawn_top_contract_refresh(limit: int) -> None:
     """Background recompute for top-contracts. Mirrors
-    _spawn_top_lobby_refresh - see that docstring."""
+    _spawn_top_lobby_refresh — see that docstring."""
     def _run():
         global _top_contract_revalidating
         try:
@@ -828,7 +828,7 @@ def _compute_top_contracts(db: Session, limit: int):
     for eid, name, total in rows:
         results.append({"entity_id": eid, "display_name": name, "sector": "telecom", "total_contracts": total or 0})
 
-    # Dedupe by entity_id - see _compute_top_lobbying for the same fix.
+    # Dedupe by entity_id — see _compute_top_lobbying for the same fix.
     # Lockheed Martin sits in tech + defense + transportation tracked-
     # company tables and was appearing 3x in the contracts leaderboard.
     by_entity: Dict[str, dict] = {}
@@ -889,7 +889,7 @@ def get_influence_network(
     # Pattern intentionally enumerates every sector the closed-loops
     # service supports. Missing entries here surface as a 422 to the
     # frontend even though the underlying network builder handles them
-    # fine - the May 2026 walkthrough caught telecom + education
+    # fine — the May 2026 walkthrough caught telecom + education
     # missing, which broke the influence graph for any entity in those
     # sectors. Keep this list in sync with closed_loop_detection.lobby_configs.
     entity_type: str = Query(
@@ -924,7 +924,7 @@ def get_closed_loops(
     limit: int = Query(25, ge=1, le=250),
     offset: int = Query(0, ge=0, description="Pagination offset (use with stats.has_more)"),
     max_per_company: int = Query(0, ge=0, le=50, description="Cap loops per company; 0 = no cap, 1 = one per company (max diversity)"),
-    request: Request = None,  # noqa: B008 - required by @limiter.limit
+    request: Request = None,  # noqa: B008 — required by @limiter.limit
     db: Session = Depends(get_db),
 ):
     """Detect closed-loop influence: company lobbies -> bill -> committee -> donation to committee member."""
@@ -1023,7 +1023,7 @@ def _compute_money_flow(db: Session, sector: Optional[str], limit: int):
 
     # All 11 sectors WTP tracks. Pre-fix only finance/health/tech/energy
     # were wired in, so the Sankey omitted the 6 newer sectors entirely
-    # - defense / transportation / chemicals / agriculture / telecom /
+    # — defense / transportation / chemicals / agriculture / telecom /
     # education companies never appeared as money-flow sources, even
     # when the FE asked for "All Sectors" (or those individual sectors,
     # which silently fell through to an empty config and produced an
@@ -1171,7 +1171,7 @@ def _compute_money_flow(db: Session, sector: Optional[str], limit: int):
     return {"nodes": nodes, "links": links}
 
 
-# �� Regulatory Comments (cross-sector) ����������������������������������
+# ── Regulatory Comments (cross-sector) ──────────────────────────────────
 
 
 @router.get("/regulatory-comments/{company_id}")
@@ -1209,4 +1209,3 @@ def get_regulatory_comments(
             for c in comments
         ],
     }
-
