@@ -31,13 +31,13 @@ describe('mobile header auto-hide', () => {
     render(<Harness />);
 
     act(() => {
-      window.scrollY = 80;
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 80, writable: true });
       window.dispatchEvent(new Event('scroll'));
     });
     expect(document.documentElement.classList.contains('wtp-mobile-header-hidden')).toBe(true);
 
     act(() => {
-      window.scrollY = 40;
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 40, writable: true });
       window.dispatchEvent(new Event('scroll'));
     });
     expect(document.documentElement.classList.contains('wtp-mobile-header-hidden')).toBe(false);
