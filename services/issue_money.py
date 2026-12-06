@@ -54,6 +54,7 @@ MONEY_RULES = {
     "government-corruption": MoneyRule("General Government", "General-government outlays", _CONTEXT),
     "social-security": MoneyRule("Social Security", "Social Security outlays", _CONTEXT),
     "trade-tariffs": MoneyRule("Commerce and Housing Credit", "Commerce and trade-related federal outlays", _CONTEXT),
+    "hemp-cannabis": MoneyRule("Agriculture", "Federal agriculture outlays", _CONTEXT),
 }
 
 _ROWS_CACHE: TTLCache[int, list[dict]] = TTLCache(maxsize=8, ttl=6 * 60 * 60)
