@@ -56,6 +56,16 @@ describe('PromisesPage', () => {
     expect(screen.getAllByText('MD / senate / Democrat').length).toBeGreaterThan(0);
   });
 
+  it('prefills the candidate search from the URL', async () => {
+    api.fetchPromiseCandidates.mockResolvedValue({ total: 2, limit: 600, offset: 0, items: [aaron, chris] });
+    render(<MemoryRouter initialEntries={['/promises?search=Chris%20Van%20Hollen']}><Routes><Route path="/promises" element={<PromisesPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByText('Showing 1 of 1 matching candidates')).toBeTruthy();
+    expect((screen.getByRole('textbox', { name: 'Search candidates' }) as HTMLInputElement).value).toBe('Chris Van Hollen');
+    expect(screen.queryByRole('heading', { name: 'Aaron Bean' })).toBeNull();
+    expect(screen.getByRole('link', { name: /View promises for Chris Van Hollen/i })).toBeTruthy();
+  });
+
   it('filters the directory to candidates with sourced commitments', async () => {
     api.fetchPromiseCandidates.mockResolvedValue({ total: 2, limit: 600, offset: 0, items: [aaron, chris] });
     render(<MemoryRouter initialEntries={['/promises']}><Routes><Route path="/promises" element={<PromisesPage />} /></Routes></MemoryRouter>);

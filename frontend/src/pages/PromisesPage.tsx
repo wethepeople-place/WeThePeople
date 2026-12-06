@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronDown, ChevronRight, ExternalLink, Filter, RotateCcw, Search, ShieldCheck, Target, UserRound } from 'lucide-react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   fetchCandidatePromises,
   fetchPromisePublicRecord,
@@ -47,7 +47,9 @@ function partyDot(party: string | null) {
 }
 
 function StitchCandidateDirectory() {
-  const [search, setSearch] = useState('');
+  const [searchParams] = useSearchParams();
+  const requestedSearch = searchParams.get('search')?.trim() || '';
+  const [search, setSearch] = useState(requestedSearch);
   const [state, setState] = useState('');
   const [party, setParty] = useState('');
   const [chamber, setChamber] = useState('');
@@ -59,6 +61,10 @@ function StitchCandidateDirectory() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    setSearch(requestedSearch);
+  }, [requestedSearch]);
 
   useEffect(() => {
     let cancelled = false;
