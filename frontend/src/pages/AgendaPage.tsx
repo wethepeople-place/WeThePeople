@@ -47,7 +47,7 @@ const rankStyle = (rank: number) => {
 
 function IssueActions({ item, compact = false }: { item: Pick<AgendaIssue, 'slug' | 'title'>; compact?: boolean }) {
   const shared = compact ? 'min-h-10 flex-1 px-2 text-[11px] sm:text-xs' : 'min-h-11 flex-1 px-3 text-xs';
-  return <div className="flex gap-2" aria-label={`${item.title} actions`}>
+  return <div className="relative z-10 flex gap-2" aria-label={`${item.title} actions`}>
     <Link to={`/issues/${item.slug}#watch`} aria-label={`${item.title} videos`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#CCD5E3] bg-white font-bold text-[#26354D] transition hover:border-[#0037B0] hover:text-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200`}>
       <PlayCircle className="h-4 w-4" aria-hidden="true" /> Videos
     </Link>
@@ -61,7 +61,7 @@ function IssueActions({ item, compact = false }: { item: Pick<AgendaIssue, 'slug
 }
 
 function FeaturedIssueCard({ item }: { item: AgendaIssue }) {
-  return <article className="flex h-full flex-col rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_2px_10px_rgba(31,52,88,0.06)] sm:p-5">
+  return <article className="group relative flex h-full flex-col rounded-lg border border-[#D8DFEA] bg-white p-4 shadow-[0_2px_10px_rgba(31,52,88,0.06)] transition hover:border-[#9BACCA] hover:shadow-[0_5px_18px_rgba(31,52,88,0.12)] sm:p-5">\r\n    <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
     <div className="flex items-start justify-between gap-3">
       <span className={`inline-flex h-9 min-w-9 items-center justify-center rounded-md px-2 font-mono text-sm font-black ${rankStyle(item.rank)}`} aria-label={`Agenda position ${item.rank}`}>#{item.rank}</span>
       <span className="font-mono text-2xl font-black tracking-tight text-[#0037B0]" aria-label={`${item.priority_share} percent named this priority`}>{item.priority_share}%</span>
@@ -73,9 +73,7 @@ function FeaturedIssueCard({ item }: { item: AgendaIssue }) {
     </div>
     <div className="mt-auto pt-5">
       <IssueActions item={item} />
-      <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-        View full issue <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </Link>
+      <span className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] group-hover:underline">\r\n        View full issue <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />\r\n      </span>
     </div>
   </article>;
 }
