@@ -57,11 +57,11 @@ export default function ActHubPage() {
 
           <figure className="w-full lg:col-span-5 lg:justify-self-end">
             <div className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] p-2 shadow-[0_24px_70px_rgba(0,0,0,0.35)]">
-              <div className="aspect-[16/10] overflow-hidden rounded-xl bg-[#0D1626]">
+              <div className="aspect-[4/5] overflow-hidden rounded-xl bg-[#0D1626] sm:aspect-[16/10]">
                 <img
                   src="/images/act-dan-patrick-thc-june-2025.png"
                   alt="Texas Lieutenant Governor Dan Patrick speaking at a podium in a June 2025 Fox 4 clip about his THC policy position"
-                  className="h-full w-full object-cover object-center saturate-[0.82] contrast-[0.98]"
+                  className="h-full w-full object-contain object-center saturate-[0.82] contrast-[0.98] sm:object-cover"
                   fetchPriority="high"
                 />
               </div>
