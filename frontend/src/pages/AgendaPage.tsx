@@ -112,7 +112,7 @@ function RankedIssueRow({ item }: { item: AgendaIssue }) {
 function AdditionalAgendaCard({ item }: { item: AgendaTopic }) {
   return <article className="group relative flex h-full flex-col rounded-lg border border-[#9DB7E4] bg-white p-5 shadow-[0_2px_10px_rgba(31,52,88,0.06)] transition hover:border-[#6F94D2] hover:shadow-[0_5px_18px_rgba(31,52,88,0.12)]">
     <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
-    <span className="w-fit rounded-full bg-[#E8EEFB] px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[.14em] text-[#0037B0]">Community-added agenda</span>
+    <span className="w-fit rounded-full bg-[#E8EEFB] px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[.14em] text-[#0037B0]">{item.community_number ? `Community agenda #${item.community_number}` : 'Community-added agenda'}</span>
     <h3 className="mt-4 font-display text-2xl font-black leading-tight text-[#182337]">{item.title}</h3>
     <p className="mt-2 text-sm leading-6 text-[#5B677B]">{item.summary || 'This civic agenda is ready for community posts, videos, bills, and action.'}</p>
     <div className="mt-auto pt-5">
@@ -166,6 +166,20 @@ export default function AgendaPage() {
     });
   }, [activeFilter, agenda, normalizedQuery]);
 
+  const quizItems = useMemo(() => {
+    if (!agenda) return [];
+    return [
+      ...agenda.items,
+      ...agenda.additional_items.map((item, index) => ({
+        rank: agenda.items.length + (item.community_number || index + 1),
+        slug: item.slug,
+        title: item.title,
+        summary: item.summary,
+        evidence_note: null,
+      })),
+    ];
+  }, [agenda]);
+
   const featuredItems = !isFiltering ? (agenda?.items.slice(0, 3) || []) : [];
   const listItems = isFiltering ? matchingItems : (agenda?.items.slice(3) || []);
   const resultCount = matchingItems.length + matchingAdditionalItems.length;
@@ -209,7 +223,7 @@ export default function AgendaPage() {
 
     <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 md:py-10">
       {error && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">{error}</p>}
-      {agenda && <AgendaPreferenceQuiz items={agenda.items} />}
+      {agenda && <AgendaPreferenceQuiz items={quizItems} />}
       {!isFiltering && <section aria-labelledby="featured-priorities">
         <div className="flex items-end justify-between gap-4">
           <div><p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#667288]">Highest-ranked priorities</p><h2 id="featured-priorities" className="mt-1 font-display text-2xl font-black sm:text-3xl">The top three</h2></div>
