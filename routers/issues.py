@@ -11,6 +11,7 @@ from services.community_agenda import ADDITIONAL_AGENDA_TOPICS, POSTING_TOPICS
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill, SourceDocument, get_db
+from models.civic_models import AgendaProposal
 from models.issue_models import EvidenceObservation, EvidenceSeries, Issue, IssueBill
 from models.response_schemas import (
     IssueAgendaResponse,
@@ -56,6 +57,36 @@ def _available_topics(db: Session, definitions: tuple[dict[str, str], ...]) -> l
         for definition in definitions
         if (issue := issues.get(definition["slug"])) is not None
     ]
+
+
+def _approved_community_topics(db: Session) -> list[dict[str, str | None]]:
+    rows = (
+        db.query(AgendaProposal, Issue)
+        .join(Issue, Issue.slug == AgendaProposal.approved_issue_slug)
+        .filter(AgendaProposal.status == "approved")
+        .order_by(
+            AgendaProposal.support_count.desc(),
+            AgendaProposal.created_at.asc(),
+        )
+        .all()
+    )
+    return [
+        {"slug": issue.slug, "title": issue.title, "summary": issue.summary}
+        for proposal, issue in rows
+    ]
+
+
+def _merge_topics(*groups: list[dict[str, str | None]]) -> list[dict[str, str | None]]:
+    merged: list[dict[str, str | None]] = []
+    seen: set[str] = set()
+    for group in groups:
+        for topic in group:
+            slug = str(topic["slug"])
+            if slug in seen:
+                continue
+            seen.add(slug)
+            merged.append(topic)
+    return merged
 
 
 def _bill_count(slug: str, db: Session) -> int:
@@ -139,8 +170,14 @@ def list_issue_agenda(db: Session = Depends(get_db)):
             "updated_at": methodology["survey_end"],
         },
         "items": items,
-        "additional_items": _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
-        "posting_topics": _available_topics(db, POSTING_TOPICS),
+        "additional_items": _merge_topics(
+            _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
+            _approved_community_topics(db),
+        ),
+        "posting_topics": _merge_topics(
+            _available_topics(db, POSTING_TOPICS),
+            _approved_community_topics(db),
+        ),
     }
 
 
