@@ -150,7 +150,7 @@ describe('IssueDetailPage guided issue journey', () => {
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Immigration explained' });
     expect(dialog.className).toContain('h-[100dvh]');
-    expect(dialog.className).toContain('grid-rows-[minmax(0,56dvh)_minmax(0,44dvh)]');
+    expect(dialog.className).toContain('grid-rows-1');
     expect(dialog.className).toContain('md:grid-rows-1');
     const videoFrame = within(dialog).getByTitle('Immigration explained');
     expect(videoFrame.parentElement?.className).toContain('aspect-video');
@@ -161,6 +161,13 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(comments).getByLabelText('Comment thread').className).toContain('min-h-0');
     expect(within(dialog).getByText(/Watch without leaving this issue/)).toBeTruthy();
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
+    const commentsButton = within(dialog).getByRole('button', { name: 'Open 2 comments for Immigration explained' });
+    fireEvent.click(commentsButton);
+    const mobileComments = await screen.findByRole('dialog', { name: 'Comments for Immigration explained' });
+    expect(mobileComments.className).toContain('h-[100dvh]');
+    expect(within(mobileComments).getByLabelText('Comment thread')).toBeTruthy();
+    fireEvent.click(within(mobileComments).getByRole('button', { name: 'Close comments' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Comments for Immigration explained' })).toBeNull());
     expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
     expect(within(dialog).getByRole('link', { name: 'View Immigration video feed' }).getAttribute('href')).toBe('/videos/immigration-video?issue=immigration');
     expect(within(dialog).getByRole('textbox', { name: 'ZIP code for Immigration representatives' })).toBeTruthy();
