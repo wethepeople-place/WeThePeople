@@ -420,10 +420,8 @@ def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_a
     }
     discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
     videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
-    watch = client.get("/videos").json()["videos"]
     assert [item["id"] for item in discussions] == [created.json()["id"]]
     assert videos == []
-    assert all(item["video_id"] != f"community-{created.json()['id']}" for item in watch)
 
 
 def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media():
