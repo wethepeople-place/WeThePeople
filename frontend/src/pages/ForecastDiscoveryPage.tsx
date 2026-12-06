@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { ArrowRight, CheckCircle2, ExternalLink, ShieldCheck, Sparkles, Users, Vote } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   fetchExternalForecasts,
@@ -12,6 +12,7 @@ import {
   type ExternalForecastMarket,
   type ForecastMarket,
 } from '../api/civic';
+import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 type ExternalTopic = 'all' | 'geopolitics' | 'economy' | 'climate' | 'civic';
@@ -125,6 +126,7 @@ function ForecastFlow({ revealed }: { revealed: boolean }) {
 }
 
 export default function ForecastDiscoveryPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const issueSlug = searchParams.get('issue') || '';
   const issueName = issueSlug ? personNameFromSlug(issueSlug) : '';
@@ -141,6 +143,8 @@ export default function ForecastDiscoveryPage() {
   const [visibleExternal, setVisibleExternal] = useState(10);
   const [externalLoadingMore, setExternalLoadingMore] = useState(false);
   const [externalLoadMoreError, setExternalLoadMoreError] = useState('');
+  const [forecastTopics, setForecastTopics] = useState<AgendaIssue[]>([]);
+  const [topicsError, setTopicsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [externalError, setExternalError] = useState(false);
@@ -149,6 +153,14 @@ export default function ForecastDiscoveryPage() {
   const [showAllPeople, setShowAllPeople] = useState(!personId);
   const communityForecastRef = useRef<HTMLElement | null>(null);
   const externalForecastRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchIssueAgenda()
+      .then((agenda) => { if (active) { setForecastTopics(agenda.items); setTopicsError(false); } })
+      .catch(() => { if (active) { setForecastTopics([]); setTopicsError(true); } });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setLoading(true); setError(''); setMarkets([]); setFilter('all'); setActiveCommunityIndex(0);
@@ -180,6 +192,10 @@ export default function ForecastDiscoveryPage() {
   useEffect(() => { setActiveExternalIndex(0); }, [externalTopicFilter, personId, showAllPeople]);
 
   const saveNotice = (key: string, message: string) => setNotices((current) => ({ ...current, [key]: message }));
+
+  const selectForecastTopic = (slug: string) => {
+    navigate(slug ? `/forecasts?issue=${encodeURIComponent(slug)}` : '/forecasts');
+  };
 
   async function chooseCommunity(market: ForecastMarket, optionKey: string) {
     const key = `community-${market.id}`;
@@ -305,7 +321,15 @@ export default function ForecastDiscoveryPage() {
           <div className="max-w-2xl">
             <h1 className="forecast-display text-[32px] leading-[38px] text-[#DAE2FD] sm:text-[40px] sm:leading-[46px]">{issueSlug ? `${issueName} forecasts` : 'Make your call. Then compare.'}</h1>
             <p className="mt-1 text-base leading-6 text-[#C3C6D7]">{issueSlug ? `Explore open civic questions connected to the ${issueName} agenda. Make your private forecast before comparing community and external signals.` : 'Record a private Yes or No prediction before seeing external market odds, then compare your stance with fellow citizens and Polymarket.'}</p>
-            {issueSlug && <Link to="/forecasts" className="mt-3 inline-flex text-sm font-semibold text-[#B4C5FF] underline">View all forecast topics</Link>}
+            <label className="mt-4 block max-w-sm">
+              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.12em] text-[#B4C5FF]">Forecast topic</span>
+              <select aria-label="Forecast topic" value={issueSlug} onChange={(event) => selectForecastTopic(event.target.value)} className="min-h-11 w-full rounded-lg border border-[#434655] bg-[#131B2E] px-3 text-sm font-semibold text-[#DAE2FD] outline-none transition focus:border-[#B4C5FF] focus:ring-2 focus:ring-[#B4C5FF]/30">
+                <option value="">All forecast topics</option>
+                {issueSlug && !forecastTopics.some((topic) => topic.slug === issueSlug) && <option value={issueSlug}>{issueName}</option>}
+                {forecastTopics.map((topic) => <option key={topic.slug} value={topic.slug}>#{topic.rank} {topic.title}</option>)}
+              </select>
+              {topicsError && <span className="mt-1.5 block text-xs text-[#F7BE1D]">The topic directory is temporarily unavailable. Current forecasts are unaffected.</span>}
+            </label>
           </div>
           <div aria-label="Forecast sources" className="inline-flex shrink-0 flex-wrap gap-2">
             <span className="inline-flex min-h-10 items-center rounded-lg border border-[#434655] bg-[#131B2E] px-3.5 text-xs font-semibold text-[#DAE2FD]">WeThePeople <span className="forecast-mono ml-2 text-[#4FDBC8]">{loading ? '...' : filteredMarkets.length}</span></span>

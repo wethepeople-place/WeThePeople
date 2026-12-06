@@ -51,9 +51,22 @@ const secondEconomyExternal = {
   source_url: 'https://polymarket.com/event/us-inflation',
 };
 
+const forecastTopics = {
+  total: 3,
+  methodology: {},
+  items: [
+    { rank: 1, slug: 'economy', title: 'Economy and cost of living' },
+    { rank: 2, slug: 'immigration', title: 'Immigration' },
+    { rank: 3, slug: 'health-care-reform', title: 'Health care reform' },
+  ],
+};
+
 function forecastFetch() {
   return vi.fn((urlValue: string, init?: RequestInit) => {
     const url = String(urlValue);
+    if (url.endsWith('/issues')) {
+      return Promise.resolve({ ok: true, json: async () => forecastTopics });
+    }
     if (url.includes('/forecasts/bills/hr2725-119') && init?.method === 'PUT') {
       return Promise.resolve({ ok: true, json: async () => ({ ...communityMarket, current_user_choice: 'yes' }) });
     }
@@ -105,6 +118,9 @@ it('loads the next Polymarket page when the selected topic has only one loaded f
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
   const fetchMock = vi.fn((urlValue: string) => {
     const url = String(urlValue);
+    if (url.endsWith('/issues')) {
+      return Promise.resolve({ ok: true, json: async () => forecastTopics });
+    }
     if (url.includes('/forecasts/external')) {
       if (url.includes('offset=1')) {
         return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 2, limit: 100, offset: 1, items: [secondEconomyExternal] }) });
@@ -155,6 +171,9 @@ it('does not pretend unrelated forecasts match a representative URL', async () =
 it('scopes agenda forecast routes to the selected issue', async () => {
   const fetchMock = vi.fn((urlValue: string) => {
     const url = String(urlValue);
+    if (url.endsWith('/issues')) {
+      return Promise.resolve({ ok: true, json: async () => forecastTopics });
+    }
     if (url.includes('/forecasts/external')) {
       return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 0, limit: 100, offset: 0, items: [] }) });
     }
@@ -164,12 +183,24 @@ it('scopes agenda forecast routes to the selected issue', async () => {
   render(<MemoryRouter initialEntries={['/forecasts?issue=immigration']}><ForecastDiscoveryPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Immigration forecasts' })).toBeTruthy();
+  expect(await screen.findByRole('option', { name: '#1 Economy and cost of living' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: '#2 Immigration' })).toBeTruthy();
+  expect(screen.getByRole('option', { name: '#3 Health care reform' })).toBeTruthy();
+  const topicSelect = screen.getByRole('combobox', { name: 'Forecast topic' }) as HTMLSelectElement;
+  expect(topicSelect.value).toBe('immigration');
   expect(screen.getAllByText('Agenda topic: Immigration')).toHaveLength(1);
   expect(await screen.findByRole('heading', { name: 'No open WeThePeople Immigration forecasts yet' })).toBeTruthy();
   await waitFor(() => {
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((url) => url.includes('/forecasts?issue_slug=immigration'))).toBe(true);
     expect(urls.some((url) => url.includes('/forecasts/external') && url.includes('issue_slug=immigration'))).toBe(true);
+  });
+
+  fireEvent.change(topicSelect, { target: { value: 'health-care-reform' } });
+  expect(await screen.findByRole('heading', { name: 'Health Care Reform forecasts' })).toBeTruthy();
+  await waitFor(() => {
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes('issue_slug=health-care-reform'))).toBe(true);
   });
 });
 
