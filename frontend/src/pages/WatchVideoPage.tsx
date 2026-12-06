@@ -563,7 +563,7 @@ export default function WatchVideoPage() {
   return <>
     <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
       <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
-        <div className="sticky top-[104px] z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
+        <div className="sticky z-40 -mx-1 bg-[#0D131F] px-1 pb-2 pt-0 transition-[top] duration-200" style={{ top: 'var(--wtp-sticky-header-offset, 104px)' }}><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'post'
           ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
           : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
