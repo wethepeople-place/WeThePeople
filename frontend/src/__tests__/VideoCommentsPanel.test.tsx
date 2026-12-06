@@ -83,7 +83,13 @@ it('reserves header space for the dialog close button when embedded', async () =
   const { container } = render(<MemoryRouter><VideoCommentsPanel embedded videoId="community-42" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
   await screen.findByText('No comments yet');
 
-  expect(container.querySelector('header')?.className).toContain('pr-20');
+  const panel = container.querySelector('aside');
+  expect(panel?.classList.contains('min-h-0')).toBe(true);
+  expect(container.querySelector('header')?.classList.contains('md:pr-20')).toBe(true);
+  const thread = screen.getByLabelText('Comment thread');
+  expect(thread.classList.contains('min-h-0')).toBe(true);
+  expect(thread.classList.contains('overflow-y-auto')).toBe(true);
+  expect(container.querySelector('footer')?.classList.contains('shrink-0')).toBe(true);
   expect(screen.queryByRole('button', { name: 'Close comments' })).toBeNull();
 });
 
