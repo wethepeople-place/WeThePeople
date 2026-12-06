@@ -21,6 +21,17 @@ const items = Array.from({ length: 20 }, (_, index) => ({
 beforeEach(() => window.localStorage.clear());
 afterEach(() => window.localStorage.clear());
 
+it('automatically opens only once on a device', async () => {
+  const firstVisit = render(<MemoryRouter><AgendaPreferenceQuiz items={items} /></MemoryRouter>);
+
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  expect(window.localStorage.getItem('wtp_agenda_quiz_seen_v1')).toBe('true');
+  firstVisit.unmount();
+
+  render(<MemoryRouter><AgendaPreferenceQuiz items={items} /></MemoryRouter>);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 it('automatically replaces each group of three and saves the final ranking', async () => {
   render(<MemoryRouter><AgendaPreferenceQuiz items={items} /></MemoryRouter>);
 
