@@ -312,7 +312,81 @@ export default function BillDetailPage() {
 
   return (
     <div style={pageShell}>
-      <div style={contentWrap}>
+        <style>{`
+          @media (max-width: 639px) {
+            .bill-detail-content {
+              padding: 24px 16px 120px !important;
+              overflow-x: hidden;
+            }
+
+            .bill-detail-title {
+              font-size: clamp(28px, 8vw, 36px) !important;
+              line-height: 1.12 !important;
+              overflow-wrap: anywhere;
+            }
+
+            .bill-detail-pipeline {
+              margin-bottom: 32px !important;
+            }
+
+            .bill-detail-pipeline-grid {
+              display: grid !important;
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+              column-gap: 8px;
+              row-gap: 24px;
+              width: 100%;
+            }
+
+            .bill-detail-stage {
+              min-width: 0;
+              width: 100%;
+            }
+
+            .bill-detail-stage > span {
+              margin-top: 8px !important;
+              font-size: 9px !important;
+              line-height: 1.35;
+              letter-spacing: 0.04em !important;
+              overflow-wrap: anywhere;
+            }
+
+            .bill-detail-pipeline-line {
+              display: none;
+            }
+
+            .bill-detail-main-grid {
+              grid-template-columns: minmax(0, 1fr) !important;
+              gap: 20px !important;
+            }
+
+            .bill-detail-column,
+            .bill-detail-card {
+              min-width: 0;
+              width: 100%;
+            }
+
+            .bill-detail-card {
+              padding: 20px !important;
+            }
+
+            .bill-detail-timeline {
+              max-height: none !important;
+              overflow-y: visible !important;
+            }
+
+            .bill-detail-sponsor-row {
+              align-items: flex-start !important;
+              gap: 14px !important;
+            }
+
+            .bill-detail-sponsor-row > :first-child {
+              flex: 0 0 64px !important;
+              width: 64px !important;
+              height: 64px !important;
+            }
+          }
+        `}</style>
+      <div className="bill-detail-content" style={contentWrap}>
         <div style={{ marginBottom: 24 }}>
           <PoliticsSectorHeader />
         </div>
@@ -386,7 +460,7 @@ export default function BillDetailPage() {
 
         {/* Title + Follow */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14, flexWrap: 'wrap' }}>
-          <h1 style={{ ...titleStyle, flex: '1 1 auto', minWidth: 0 }}>{bill.title}</h1>
+          <h1 className="bill-detail-title" style={{ ...titleStyle, flex: '1 1 auto', minWidth: 0 }}>{bill.title}</h1>
           <div style={{ marginTop: 6 }}>
             <FollowButton
               entityType="bill"
@@ -440,8 +514,8 @@ export default function BillDetailPage() {
         </div>
 
         {/* Progress Pipeline */}
-        <div style={{ position: 'relative', marginBottom: 40 }}>
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+        <div className="bill-detail-pipeline" style={{ position: 'relative', marginBottom: 40 }}>
+          <div className="bill-detail-pipeline-grid" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
             {PIPELINE_STAGES.map((stage, idx) => {
               const isCompleted = idx < currentStage;
               const isCurrent = idx === currentStage;
@@ -458,6 +532,7 @@ export default function BillDetailPage() {
               return (
                 <div
                   key={stage}
+                  className="bill-detail-stage"
                   style={{ position: 'relative', zIndex: 1, flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center' }}
                 >
                   <div
@@ -499,6 +574,7 @@ export default function BillDetailPage() {
           </div>
           {/* Connecting line */}
           <div
+            className="bill-detail-pipeline-line"
             style={{
               position: 'absolute',
               top: 16,
@@ -513,6 +589,7 @@ export default function BillDetailPage() {
 
         {/* Main grid */}
         <div
+          className="bill-detail-main-grid"
           style={{
             display: 'grid',
             gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr)',
@@ -520,9 +597,9 @@ export default function BillDetailPage() {
           }}
         >
           {/* Left column */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          <div className="bill-detail-column" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
             {/* Summary Card */}
-            <div style={sectionCard}>
+            <div className="bill-detail-card" style={sectionCard}>
               <h2 style={{ ...sectionHeading, marginBottom: 8 }}>{bill.summary_source === 'crs' ? 'Official CRS Summary' : 'Summary'}</h2>
               {bill.summary_text ? (
                 <>
@@ -601,13 +678,13 @@ export default function BillDetailPage() {
             </div>
 
             {/* Sponsors Card */}
-            <div style={sectionCard}>
+            <div className="bill-detail-card" style={sectionCard}>
               <h2 style={sectionHeading}>Sponsors</h2>
 
               {/* Primary sponsor */}
               {primarySponsor && (
                 <div style={{ marginBottom: 24 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
+                  <div className="bill-detail-sponsor-row" style={{ display: 'flex', alignItems: 'center', gap: 20 }}>
                     {primarySponsor.photo_url ? (
                       <img
                         src={primarySponsor.photo_url}
@@ -861,9 +938,9 @@ export default function BillDetailPage() {
           </div>
 
           {/* Right column */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+          <div className="bill-detail-column" style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
             {/* Timeline Card */}
-            <div style={{ ...sectionCard, maxHeight: 640, overflowY: 'auto' }}>
+            <div className="bill-detail-card bill-detail-timeline" style={{ ...sectionCard, maxHeight: 640, overflowY: 'auto' }}>
               <h2 style={sectionHeading}>Timeline</h2>
 
               {sortedTimeline.length === 0 ? (
@@ -948,7 +1025,7 @@ export default function BillDetailPage() {
 
             {/* Related Actions Card */}
             {relatedActions.length > 0 && (
-              <div style={sectionCard}>
+              <div className="bill-detail-card" style={sectionCard}>
                 <h2 style={sectionHeading}>Related actions</h2>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {relatedActions.map((action) => (
