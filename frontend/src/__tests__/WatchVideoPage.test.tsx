@@ -72,7 +72,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(stickyComposer?.className).toContain('pt-0');
     expect(stickyComposer?.className).not.toContain('/95');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
-    expect(screen.getAllByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     const agendaLinks = screen.getAllByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLinks).toHaveLength(2);
     for (const link of agendaLinks) {
@@ -137,7 +137,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(document.body.scrollTop).toBe(0);
     expect(scrollSpy).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Play video' })).toBeNull();
-    expect(screen.getByRole('combobox', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     const agendaLink = screen.getByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLink.getAttribute('href')).toBe('/issues/housing-rent');
     expect(agendaLink.textContent).toContain('Agenda');
@@ -212,9 +212,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    const selector = await screen.findByRole('combobox', { name: 'Choose feed topic from Housing & Rent' });
-    await screen.findByRole('option', { name: 'Immigration' });
-    fireEvent.change(selector, { target: { value: 'immigration' } });
+    const selector = await screen.findByRole('button', { name: 'Choose feed topic from Housing & Rent' });
+    fireEvent.click(selector);
+    expect(screen.getByRole('listbox', { name: 'Feed topics' })).toBeTruthy();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(false);
+    fireEvent.click(await screen.findByRole('option', { name: 'Immigration' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
   });
 
