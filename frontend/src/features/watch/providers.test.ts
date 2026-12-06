@@ -7,6 +7,7 @@ describe('Watch provider adapters', () => {
     ['youtube', 'M7lc1UVf-VE', 'https://www.youtube.com/watch?v=M7lc1UVf-VE', 'youtube-nocookie.com/embed/M7lc1UVf-VE'],
     ['tiktok', '6718335390845095173', 'https://www.tiktok.com/@scout2015/video/6718335390845095173', 'tiktok.com/player/v1/6718335390845095173'],
     ['facebook', '1160066519498071', 'https://www.facebook.com/uscensusbureau/videos/1160066519498071/', 'facebook.com/plugins/video.php'],
+    ['facebook', '1ALhfU2adW', 'https://www.facebook.com/share/r/1ALhfU2adW/', 'facebook.com/plugins/video.php'],
   ])('builds a supported %s embed from validated record fields', (provider, provider_video_id, canonical_url, expected) => {
     const delivery = { provider, provider_video_id, canonical_url }
     expect(getValidatedProvider(delivery)).toBe(provider)

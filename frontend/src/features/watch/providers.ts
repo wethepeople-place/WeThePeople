@@ -9,7 +9,9 @@ export type ProviderDelivery = {
 const PROVIDER_IDS: Record<WatchProvider, RegExp> = {
   youtube: /^[A-Za-z0-9_-]{11}$/,
   tiktok: /^\d{15,25}$/,
-  facebook: /^\d{5,25}$/,
+  // Facebook share URLs use opaque alphanumeric tokens (for example /share/r/1ALhfU2adW/).
+  // Keep this in sync with the backend's validated Facebook ID format.
+  facebook: /^[A-Za-z0-9_-]{5,100}$/,
 }
 
 const CANONICAL_HOSTS: Record<WatchProvider, Set<string>> = {
