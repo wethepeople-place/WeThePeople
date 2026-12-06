@@ -149,6 +149,16 @@ describe('IssueDetailPage guided issue journey', () => {
     trigger.focus();
     fireEvent.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: 'Immigration explained' });
+    expect(dialog.className).toContain('h-[100dvh]');
+    expect(dialog.className).toContain('grid-rows-[minmax(0,56dvh)_minmax(0,44dvh)]');
+    expect(dialog.className).toContain('md:grid-rows-1');
+    const videoFrame = within(dialog).getByTitle('Immigration explained');
+    expect(videoFrame.parentElement?.className).toContain('aspect-video');
+    expect(videoFrame.parentElement?.className).toContain('shrink-0');
+    const comments = within(dialog).getByLabelText('Comments for Immigration explained');
+    expect(comments.className).toContain('min-h-0');
+    expect(comments.parentElement?.className).toContain('overflow-hidden');
+    expect(within(comments).getByLabelText('Comment thread').className).toContain('min-h-0');
     expect(within(dialog).getByText(/Watch without leaving this issue/)).toBeTruthy();
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
     expect(within(dialog).queryByText(/Scroll down to browse/)).toBeNull();
