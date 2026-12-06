@@ -146,6 +146,7 @@ const AnomaliesPage = React.lazy(() => import("./pages/AnomaliesPage"));
 // Verify pages removed — verification moved to verify.wethepeople.place
 const CivicHubPage = React.lazy(() => import("./pages/CivicHubPage"));
 const AgendaPage = React.lazy(() => import("./pages/AgendaPage"));
+const AgendaProposalPage = React.lazy(() => import("./pages/AgendaProposalPage"));
 const PromisesPage = React.lazy(() => import("./pages/PromisesPage"));
 const PromiseDetailPage = React.lazy(() => import("./pages/PromiseDetailPage"));
 const BadgesPage = React.lazy(() => import("./pages/BadgesPage"));
@@ -418,6 +419,7 @@ const App: React.FC = () => (
 
           {/* Agenda is canonical; keep /civic as a compatibility redirect. */}
           <Route path="/agenda" element={<><PoliticsSectorHeader /><AgendaPage /></>} />
+          <Route path="/agenda/proposals/:slug" element={<><PoliticsSectorHeader /><AgendaProposalPage /></>} />
           <Route path="/civic" element={<Navigate to="/agenda" replace />} />
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
           <Route path="/promises" element={<PromisesPage />} />
