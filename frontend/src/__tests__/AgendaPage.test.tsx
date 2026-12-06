@@ -48,6 +48,9 @@ it('renders all 20 sourced public-priority issues by default', async () => {
   expect(immigrationCardLink.getAttribute('href')).toBe('/issues/immigration');
   expect(immigrationCardLink.classList.contains('absolute')).toBe(true);
   expect(immigrationCardLink.classList.contains('inset-0')).toBe(true);
+  const housingCardLink = screen.getByRole('link', { name: 'Open Housing & Rent issue page' });
+  expect(housingCardLink.classList.contains('absolute')).toBe(true);
+  expect(housingCardLink.classList.contains('inset-0')).toBe(true);
   expect(screen.getByLabelText('Immigration actions').classList.contains('z-10')).toBe(true);
   expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
   expect(screen.queryByRole('link', { name: 'Propose an issue' })).toBeNull();
