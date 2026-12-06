@@ -58,6 +58,29 @@ function partyLabel(party: string | null): string {
   return party || 'Unknown';
 }
 
+function billSummaryBullets(summary: string | null): string[] {
+  if (!summary?.trim()) return [];
+
+  const lines = summary
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '')
+        .replace(/^summary:\s*/i, '')
+        .trim(),
+    )
+    .filter(Boolean);
+
+  if (lines.length > 1) return lines.slice(0, 2);
+
+  const sentences = (lines[0] || '')
+    .match(/[^.!?]+[.!?]+|[^.!?]+$/g)
+    ?.map((sentence) => sentence.trim())
+    .filter(Boolean);
+
+  return (sentences?.length ? sentences : lines).slice(0, 2);
+}
+
 // ─────────────────────────────────────────────────────────────────────
 // Stat card — surface bg, hover reveals left accent bar
 // (spec § StatCard — prototype lines 543-563)
@@ -455,6 +478,7 @@ function ActivityItem({ action }: { action: RecentAction }) {
               : action.bill_type
         }/${action.bill_number}`
       : null;
+  const summaryBullets = billSummaryBullets(action.bill_summary);
 
   return (
     <div
@@ -475,6 +499,51 @@ function ActivityItem({ action }: { action: RecentAction }) {
       >
         {action.title}
       </div>
+      {summaryBullets.length > 0 ? (
+        <ul
+          aria-label="Bill summary"
+          style={{
+            margin: '0 0 8px',
+            paddingLeft: 18,
+            color: 'var(--color-text-2)',
+          }}
+        >
+          {summaryBullets.map((bullet, index) => (
+            <li
+              key={`${action.id}-summary-${index}`}
+              style={{
+                fontFamily: "'Inter', sans-serif",
+                fontSize: 12,
+                lineHeight: 1.45,
+                marginBottom: index < summaryBullets.length - 1 ? 3 : 0,
+              }}
+            >
+              <span
+                style={{
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: 2,
+                  overflow: 'hidden',
+                }}
+              >
+                {bullet}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div
+          style={{
+            fontFamily: "'Inter', sans-serif",
+            fontSize: 11,
+            lineHeight: 1.4,
+            color: 'var(--color-text-3)',
+            marginBottom: 8,
+          }}
+        >
+          Bill summary is not available yet.
+        </div>
+      )}
       <div className="flex items-center" style={{ gap: 8 }}>
         {billTag &&
           (billUrl ? (
