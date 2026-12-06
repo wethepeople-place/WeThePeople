@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, GripVertical, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 
 import type { AgendaIssue } from '../api/issues';
@@ -63,10 +63,10 @@ const buildQualifierGroups = (items: AgendaIssue[]) => {
 
 const resultItemsFromStorage = (items: AgendaIssue[], stored: StoredPreferences | null) => {
   if (!stored || stored.version !== 1) return [];
-  return stored.rankedSlugs
+  const storedItems = stored.rankedSlugs
     .map((slug) => items.find((item) => item.slug === slug))
-    .filter((item): item is AgendaIssue => Boolean(item))
-    .slice(0, 3);
+    .filter((item): item is AgendaIssue => Boolean(item));
+  return uniqueIssues([...storedItems, ...items]).slice(0, 20);
 };
 
 export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }) {
@@ -78,6 +78,8 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
   const [semiFinalists, setSemiFinalists] = useState<AgendaIssue[]>([]);
   const [history, setHistory] = useState<QuizSnapshot[]>([]);
   const [rankedResults, setRankedResults] = useState<AgendaIssue[]>([]);
+  const [fullAgendaOpen, setFullAgendaOpen] = useState(false);
+  const [draggingSlug, setDraggingSlug] = useState<string | null>(null);
 
   const qualifierGroups = useMemo(() => buildQualifierGroups(items), [items]);
 
@@ -89,11 +91,11 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
   }, [items, location.search]);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open && !fullAgendaOpen) return undefined;
     const original = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = original; };
-  }, [open]);
+  }, [fullAgendaOpen, open]);
 
   const currentOptions = useMemo(() => {
     if (round < QUALIFIER_ROUNDS) return qualifierGroups[round] || [];
@@ -119,19 +121,51 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
 
   const launchQuiz = () => {
     resetQuiz();
+    setFullAgendaOpen(false);
     setOpen(true);
   };
 
-  const saveResults = (results: AgendaIssue[]) => {
-    const ranked = uniqueIssues(results).slice(0, 3);
+  const persistRanking = (results: AgendaIssue[]) => {
+    const ranked = uniqueIssues([...results, ...items]).slice(0, 20);
     setRankedResults(ranked);
     safeWrite(STORAGE_KEY, JSON.stringify({
       version: 1,
       rankedSlugs: ranked.map((item) => item.slug),
       completedAt: new Date().toISOString(),
     } satisfies StoredPreferences));
+  };
+
+  const saveResults = (results: AgendaIssue[]) => {
+    persistRanking([
+      ...results,
+      ...[...semiFinalists].reverse(),
+      ...[...qualifierWinners].reverse(),
+    ]);
     safeWrite(SEEN_KEY, JSON.stringify(true));
     setStage('results');
+  };
+
+  const openFullAgenda = () => {
+    setOpen(false);
+    setFullAgendaOpen(true);
+  };
+
+  const moveIssue = (fromIndex: number, toIndex: number) => {
+    if (toIndex < 0 || toIndex >= rankedResults.length || fromIndex === toIndex) return;
+    const next = [...rankedResults];
+    const [moved] = next.splice(fromIndex, 1);
+    if (!moved) return;
+    next.splice(toIndex, 0, moved);
+    persistRanking(next);
+  };
+
+  const dropIssue = (targetSlug: string) => {
+    if (!draggingSlug) return;
+    moveIssue(
+      rankedResults.findIndex((item) => item.slug === draggingSlug),
+      rankedResults.findIndex((item) => item.slug === targetSlug),
+    );
+    setDraggingSlug(null);
   };
 
   const selectIssue = (item: AgendaIssue) => {
@@ -176,12 +210,17 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
             <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#182337]">Your top priorities</h2>
             <p className="mt-1 text-sm text-[#667288]">Your personal ranking is saved on this device.</p>
           </div>
-          <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#AEBBD0] bg-white px-4 text-sm font-black text-[#0037B0] transition hover:border-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-            <RotateCcw className="h-4 w-4" aria-hidden="true" /> Retake quiz
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={openFullAgenda} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#0037B0] px-4 text-sm font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+              View all {rankedResults.length} <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#AEBBD0] bg-white px-4 text-sm font-black text-[#0037B0] transition hover:border-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+              <RotateCcw className="h-4 w-4" aria-hidden="true" /> Retake quiz
+            </button>
+          </div>
         </div>
         <ol className="mt-5 grid gap-3 md:grid-cols-3">
-          {rankedResults.map((item, index) => <li key={item.slug}>
+          {rankedResults.slice(0, 3).map((item, index) => <li key={item.slug}>
             <Link to={`/issues/${item.slug}`} className="group flex min-h-24 items-center gap-3 rounded-lg border border-[#D3DCE9] bg-white p-4 transition hover:border-[#0037B0] hover:shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
               <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
               <span className="min-w-0 flex-1 font-black text-[#182337]">{item.title}</span>
@@ -260,15 +299,51 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaIssue[] }
             <p className="mt-4 font-mono text-xs font-black uppercase tracking-[.18em] text-[#0037B0]">Your top priorities</p>
             <h2 id="agenda-quiz-title" className="mt-2 font-display text-4xl font-black text-[#182337]">This is your agenda.</h2>
             <ol className="mt-6 space-y-3 text-left">
-              {rankedResults.map((item, index) => <li key={item.slug} className="flex items-center gap-3 rounded-xl border border-[#D3DCE9] bg-white p-4">
+              {rankedResults.slice(0, 3).map((item, index) => <li key={item.slug} className="flex items-center gap-3 rounded-xl border border-[#D3DCE9] bg-white p-4">
                 <span className={`grid h-11 w-11 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
                 <span className="font-display text-xl font-black text-[#182337]">{item.title}</span>
               </li>)}
             </ol>
-            <button type="button" onClick={closeQuiz} className="mt-7 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-[#0037B0] px-6 font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Explore my agenda <ArrowRight className="h-5 w-5" aria-hidden="true" /></button>
+            <button type="button" onClick={openFullAgenda} className="mt-7 inline-flex min-h-14 w-full items-center justify-center gap-2 rounded-lg bg-[#0037B0] px-6 font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Review all {rankedResults.length} priorities <ArrowRight className="h-5 w-5" aria-hidden="true" /></button>
             <button type="button" onClick={resetQuiz} className="mt-3 inline-flex min-h-11 items-center gap-2 px-4 text-sm font-bold text-[#667288] hover:text-[#182337]"><RotateCcw className="h-4 w-4" aria-hidden="true" /> Start over</button>
           </div>
         </div>}
+      </section>
+    </div>}
+
+    {fullAgendaOpen && <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#0B1730]/70 p-3 backdrop-blur-sm sm:p-6" role="presentation">
+      <section role="dialog" aria-modal="true" aria-labelledby="full-agenda-title" className="relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[#CAD4E4] bg-[#F7F9FD] shadow-2xl sm:max-h-[calc(100dvh-3rem)]">
+        <header className="border-b border-[#D3DCE9] bg-white p-5 pr-16 sm:p-7 sm:pr-20">
+          <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Your complete ranking</p>
+          <h2 id="full-agenda-title" className="mt-1 font-display text-3xl font-black text-[#182337]">My agenda</h2>
+          <p className="mt-2 text-sm leading-6 text-[#667288]">Drag issues or use the arrow buttons to adjust the order. Changes save automatically on this device.</p>
+        </header>
+        <button type="button" onClick={() => setFullAgendaOpen(false)} aria-label="Close full agenda" className="absolute right-3 top-3 z-10 grid h-11 w-11 place-items-center rounded-full border border-[#D3DCE9] bg-white text-[#52617A] transition hover:text-[#182337] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+          <X className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <ol className="flex-1 space-y-2 overflow-y-auto p-3 sm:p-5" aria-label="Your ranked agenda">
+          {rankedResults.map((item, index) => <li
+            key={item.slug}
+            draggable
+            onDragStart={() => setDraggingSlug(item.slug)}
+            onDragEnd={() => setDraggingSlug(null)}
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={() => dropIssue(item.slug)}
+            className={`flex items-center gap-2 rounded-xl border bg-white p-2.5 transition sm:gap-3 sm:p-3 ${draggingSlug === item.slug ? 'border-[#0037B0] opacity-60' : 'border-[#D3DCE9]'}`}
+          >
+            <GripVertical className="h-5 w-5 shrink-0 cursor-grab text-[#8390A5]" aria-hidden="true" />
+            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
+            <Link to={`/issues/${item.slug}`} className="min-w-0 flex-1 font-black text-[#182337] hover:text-[#0037B0] hover:underline" onClick={() => setFullAgendaOpen(false)}>{item.title}</Link>
+            <div className="flex shrink-0 gap-1">
+              <button type="button" onClick={() => moveIssue(index, index - 1)} disabled={index === 0} aria-label={`Move ${item.title} up`} className="grid h-10 w-10 place-items-center rounded-md border border-[#D3DCE9] text-[#40506A] transition hover:border-[#0037B0] hover:text-[#0037B0] disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"><ChevronUp className="h-4 w-4" aria-hidden="true" /></button>
+              <button type="button" onClick={() => moveIssue(index, index + 1)} disabled={index === rankedResults.length - 1} aria-label={`Move ${item.title} down`} className="grid h-10 w-10 place-items-center rounded-md border border-[#D3DCE9] text-[#40506A] transition hover:border-[#0037B0] hover:text-[#0037B0] disabled:cursor-not-allowed disabled:opacity-30 focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"><ChevronDown className="h-4 w-4" aria-hidden="true" /></button>
+            </div>
+          </li>)}
+        </ol>
+        <footer className="flex flex-col gap-2 border-t border-[#D3DCE9] bg-white p-4 sm:flex-row sm:justify-between sm:p-5">
+          <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#AEBBD0] bg-white px-4 text-sm font-black text-[#0037B0] transition hover:border-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200"><RotateCcw className="h-4 w-4" aria-hidden="true" /> Retake quiz</button>
+          <button type="button" onClick={() => setFullAgendaOpen(false)} className="min-h-11 rounded-md bg-[#0037B0] px-6 text-sm font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">Done</button>
+        </footer>
       </section>
     </div>}
   </>;
