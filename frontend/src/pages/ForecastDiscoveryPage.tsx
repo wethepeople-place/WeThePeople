@@ -127,6 +127,8 @@ function ForecastFlow({ revealed }: { revealed: boolean }) {
 
 export default function ForecastDiscoveryPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const issueSlug = searchParams.get('issue') || '';
+  const issueName = issueSlug ? personNameFromSlug(issueSlug) : '';
   const personId = searchParams.get('person_id') || '';
   const personName = searchParams.get('person_name') || (personId ? personNameFromSlug(personId) : '');
   const [source, setSource] = useState<Source>(searchParams.get('source') === 'polymarket' ? 'polymarket' : 'community');
@@ -151,21 +153,22 @@ export default function ForecastDiscoveryPage() {
   const externalForecastRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    setLoading(true); setError('');
-    fetchOpenForecasts()
+    setLoading(true); setError(''); setMarkets([]); setFilter('all'); setActiveCommunityIndex(0);
+    fetchOpenForecasts(undefined, issueSlug || undefined)
       .then((data) => setMarkets(data.items))
       .catch((reason) => { setMarkets([]); setError(reason instanceof Error ? reason.message : 'Forecasts could not be loaded.'); })
       .finally(() => setLoading(false));
-  }, []);
+  }, [issueSlug]);
 
   useEffect(() => {
-    fetchExternalForecasts(EXTERNAL_PAGE_SIZE).then((data) => {
+    setExternal([]); setExternalTotal(0); setExternalOffset(0); setVisibleExternal(10); setExternalTopicFilter('all'); setActiveExternalIndex(0);
+    fetchExternalForecasts(EXTERNAL_PAGE_SIZE, 0, issueSlug || undefined).then((data) => {
       setExternal(data.items.filter((item) => Array.isArray(item.outcomes)));
       setExternalTotal(data.total);
       setExternalOffset((data.offset ?? 0) + data.items.length);
       setExternalError(false);
     }).catch(() => { setExternal([]); setExternalTotal(0); setExternalError(true); });
-  }, []);
+  }, [issueSlug]);
 
   const personMarkets = useMemo(() => !personId || showAllPeople ? markets : markets.filter((market) => includesPerson(
     `${market.question} ${market.options.map((option) => option.label).join(' ')}`, personId,
@@ -261,7 +264,7 @@ export default function ForecastDiscoveryPage() {
     let foundMatch = false;
     try {
       while (offset < total && !foundMatch) {
-        const data = await fetchExternalForecasts(EXTERNAL_PAGE_SIZE, offset);
+        const data = await fetchExternalForecasts(EXTERNAL_PAGE_SIZE, offset, issueSlug || undefined);
         const page = data.items.filter((item) => Array.isArray(item.outcomes));
         collected.push(...page);
         foundMatch = page.some(matchesSelectedExternalMarket);
@@ -309,8 +312,9 @@ export default function ForecastDiscoveryPage() {
       <section className="flex flex-col gap-4">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="max-w-2xl">
-            <h1 className="forecast-display text-[32px] leading-[38px] text-[#DAE2FD] sm:text-[40px] sm:leading-[46px]">Make your call. Then compare.</h1>
-            <p className="mt-1 text-base leading-6 text-[#C3C6D7]">Record a private Yes or No prediction before seeing external market odds, then compare your stance with fellow citizens and Polymarket.</p>
+            <h1 className="forecast-display text-[32px] leading-[38px] text-[#DAE2FD] sm:text-[40px] sm:leading-[46px]">{issueSlug ? `${issueName} forecasts` : 'Make your call. Then compare.'}</h1>
+            <p className="mt-1 text-base leading-6 text-[#C3C6D7]">{issueSlug ? `Explore open civic questions connected to the ${issueName} agenda. Make your private forecast before comparing community and external signals.` : 'Record a private Yes or No prediction before seeing external market odds, then compare your stance with fellow citizens and Polymarket.'}</p>
+            {issueSlug && <Link to="/forecasts" className="mt-3 inline-flex text-sm font-semibold text-[#B4C5FF] underline">View all forecast topics</Link>}
           </div>
           <div aria-label="Forecast source" className="inline-flex shrink-0 gap-1 rounded-lg border border-[#434655] bg-[#060E20] p-1">
             <button type="button" aria-pressed={source === 'community'} onClick={() => selectSource('community')} className={`min-h-10 rounded px-3.5 text-xs font-semibold transition ${source === 'community' ? 'bg-[#2563EB] text-[#EEEFFF]' : 'text-[#C3C6D7] hover:text-[#DAE2FD]'}`}>WeThePeople forecasts</button>
@@ -332,12 +336,12 @@ export default function ForecastDiscoveryPage() {
 
       {source === 'community' && <>
         <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div aria-label="Forecast type" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${filter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0] hover:text-[#DAE2FD]'}`}>{item.label}</button>)}</div>
+          {issueSlug ? <div aria-label="Forecast topic" className="inline-flex min-h-9 items-center rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-[#EEEFFF]">Agenda topic: {issueName}</div> : <div aria-label="Forecast type" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={filter === item.key} onClick={() => setFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${filter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0] hover:text-[#DAE2FD]'}`}>{item.label}</button>)}</div>}
           {!loading && !error && filteredMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeCommunity + 1} of {filteredMarkets.length}</p>}
         </div>
         {loading && <p role="status" className="mt-8 text-[#C3C6D7]">Loading open civic questions.</p>}
         {error && <p role="alert" className="mt-8 rounded-xl border border-[#FFB4AB]/50 bg-[#93000A]/35 p-4 text-[#FFDAD6]">Forecast discovery is temporarily unavailable. No choices or participation data were exposed.</p>}
-        {!loading && !error && filteredMarkets.length === 0 && <section className="mt-6 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-8 text-center"><h2 className="forecast-headline text-xl">No matching open forecasts</h2><p className="mt-2 text-[#C3C6D7]">Try another category or view all open forecasts.</p></section>}
+        {!loading && !error && filteredMarkets.length === 0 && <section className="mt-6 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-8 text-center"><h2 className="forecast-headline text-xl">{issueSlug ? `No open ${issueName} forecasts yet` : 'No matching open forecasts'}</h2><p className="mt-2 text-[#C3C6D7]">{issueSlug ? `New questions will appear here when an open forecast is connected to the ${issueName} agenda.` : 'Try another category or view all open forecasts.'}</p>{issueSlug && <Link to="/forecasts" className="mt-4 inline-flex min-h-10 items-center rounded-lg bg-[#2563EB] px-4 text-sm font-semibold text-[#EEEFFF]">View all open forecasts</Link>}</section>}
 
         <div className="mt-5 grid gap-6 lg:grid-cols-12 lg:items-start">
         <section ref={communityForecastRef} aria-label="Open forecasts" className="min-w-0 scroll-mt-24 lg:col-span-8">{filteredMarkets.slice(activeCommunity, activeCommunity + 1).map((market) => {
@@ -391,7 +395,7 @@ export default function ForecastDiscoveryPage() {
         {externalError && <p className="mt-4 rounded-xl border border-[#F7BE1D]/50 bg-[#8A6800]/20 p-4 text-sm text-[#FFEED1]">External market data is temporarily unavailable. Community Forecasts are unaffected.</p>}
         {!externalError && personExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No matching external markets currently pass the automated quality checks.</p>}
         {!externalError && personExternal.length > 0 && <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div aria-label="Polymarket topics" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={externalTopicFilter === item.key} onClick={() => setExternalTopicFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${externalTopicFilter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0]'}`}>{item.label}</button>)}</div>
+          {issueSlug ? <div aria-label="Polymarket topic" className="inline-flex min-h-9 items-center rounded-full bg-[#2563EB] px-3.5 text-xs font-semibold text-[#EEEFFF]">Agenda topic: {issueName}</div> : <div aria-label="Polymarket topics" className="flex gap-2 overflow-x-auto pb-1">{EXTERNAL_TOPICS.map((item) => <button key={item.key} type="button" aria-pressed={externalTopicFilter === item.key} onClick={() => setExternalTopicFilter(item.key)} className={`min-h-9 shrink-0 rounded-full px-3.5 text-xs font-semibold ${externalTopicFilter === item.key ? 'bg-[#2563EB] text-[#EEEFFF]' : 'border border-[#434655] bg-[#222A3D] text-[#C3C6D7] hover:border-[#8D90A0]'}`}>{item.label}</button>)}</div>}
           {visibleExternalMarkets.length > 0 && <p className="forecast-mono text-xs text-[#C3C6D7]">Forecast {activeExternal + 1} of {filteredExternal.length}{externalOffset < externalTotal ? '+' : ''}</p>}
         </div>}
         {!externalError && personExternal.length > 0 && filteredExternal.length === 0 && <p className="mt-4 rounded-xl border border-dashed border-[#434655] bg-[#131B2E] p-5 text-[#C3C6D7]">No external forecasts match this topic right now.</p>}
@@ -438,6 +442,7 @@ export default function ForecastDiscoveryPage() {
     </main>
   </div>;
 }
+
 
 
 
