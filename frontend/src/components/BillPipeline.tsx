@@ -67,14 +67,14 @@ export default function BillPipeline({ statusCounts, total, onStageClick, active
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="rounded-xl border border-white/10 bg-white/[0.03] p-5"
+      className="rounded-xl border border-white/10 bg-white/[0.03] p-4 sm:p-5"
     >
       <h3 className="font-heading text-sm font-bold text-white tracking-wide mb-4">
         Bill Pipeline
       </h3>
 
       {/* Pipeline stages */}
-      <div className="flex items-stretch gap-1">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex lg:items-stretch lg:gap-1" role="group" aria-label="Bill pipeline stages">
         {BILL_PIPELINE_STAGES.map((stage, idx) => {
           const count = stageCounts[stage.key] || 0;
           const pct = totalBills > 0 ? Math.round((count / totalBills) * 100) : 0;
@@ -86,8 +86,10 @@ export default function BillPipeline({ statusCounts, total, onStageClick, active
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.3, delay: idx * 0.06 }}
+                type="button"
+                aria-label={`${stage.label}: ${count.toLocaleString()} bills (${pct}%)`}
                 onClick={() => onStageClick(isActive ? '' : stage.key)}
-                className={`flex-1 min-w-0 rounded-lg p-3 transition-all duration-200 text-center cursor-pointer border ${
+                className={`min-w-0 rounded-lg border p-3 text-center transition-all duration-200 cursor-pointer lg:flex-1 ${
                   isActive
                     ? 'border-opacity-60 ring-1'
                     : 'border-white/5 hover:border-white/15'
@@ -100,7 +102,7 @@ export default function BillPipeline({ statusCounts, total, onStageClick, active
               >
                 {/* Stage name */}
                 <p
-                  className="font-mono text-[10px] uppercase tracking-wider mb-1.5 truncate"
+                  className="mb-1.5 min-h-7 font-mono text-[9px] uppercase leading-3 tracking-wider sm:text-[10px] lg:min-h-0 lg:truncate"
                   style={{ color: isActive ? stage.color : 'rgba(255,255,255,0.35)' }}
                 >
                   {stage.label}
@@ -108,7 +110,7 @@ export default function BillPipeline({ statusCounts, total, onStageClick, active
 
                 {/* Count */}
                 <motion.p
-                  className="font-heading text-2xl font-bold"
+                  className="font-heading text-xl font-bold sm:text-2xl"
                   style={{ color: count > 0 ? stage.color : 'rgba(255,255,255,0.1)' }}
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -125,7 +127,7 @@ export default function BillPipeline({ statusCounts, total, onStageClick, active
 
               {/* Arrow connector (not after last) */}
               {idx < BILL_PIPELINE_STAGES.length - 1 && (
-                <div className="flex items-center shrink-0 px-0.5">
+                <div className="hidden shrink-0 items-center px-0.5 lg:flex">
                   <ChevronRight size={14} className="text-white/10" />
                 </div>
               )}

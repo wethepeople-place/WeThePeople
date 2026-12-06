@@ -257,8 +257,8 @@ export default function LegislationTrackerPage() {
   }, [bills, sponsorFilter]);
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text-1)' }}>
-      <div style={{ maxWidth: 1400, margin: '0 auto', padding: '32px 40px 64px' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text-1)', overflowX: 'clip' }}>
+      <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pb-16">
         {/* Header chrome */}
         <motion.nav
           initial={{ opacity: 0, y: -20 }}
