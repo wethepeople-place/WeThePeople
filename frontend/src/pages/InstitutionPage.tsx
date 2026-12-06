@@ -45,24 +45,24 @@ import ShareButton from '../components/ShareButton';
 import WatchlistButton from '../components/WatchlistButton';
 import FinanceEnforcementReviewNotice from '../components/FinanceEnforcementReviewNotice';
 
-// �� Helpers ��
+// ── Helpers ──
 
 function fmtPct(n: number | null | undefined): string {
-  if (n == null) return '-';
+  if (n == null) return '—';
   return `${(n * 100).toFixed(2)}%`;
 }
 
 function fmtRatio(n: number | null | undefined): string {
-  if (n == null) return '-';
+  if (n == null) return '—';
   return n.toFixed(2);
 }
 
 function fmtPctRaw(n: number | null | undefined): string {
-  if (n == null) return '-';
+  if (n == null) return '—';
   return `${n.toFixed(2)}%`;
 }
 
-// �� Shared Components ��
+// ── Shared Components ──
 
 function MetricItem({ label, value }: { label: string; value: string }) {
   return (
@@ -111,7 +111,7 @@ function FilingRow({ filing }: { filing: SECFiling }) {
   );
 }
 
-// �� Tab Types ��
+// ── Tab Types ──
 
 type TabKey = 'lobbying' | 'contracts' | 'enforcement' | 'insider' | 'donations' | 'financials';
 
@@ -126,7 +126,7 @@ const TABS: { key: TabKey; label: string }[] = [
 
 const FINANCE_ENFORCEMENT_UNDER_REVIEW = true;
 
-// �� Page ��
+// ── Page ──
 
 export default function InstitutionPage() {
   const { institution_id } = useParams<{ institution_id: string }>();
@@ -218,9 +218,9 @@ export default function InstitutionPage() {
   // Lazy load tab data
   useEffect(() => {
     if (!institution_id) return;
-    // Complaints tab hidden - lazy load removed
+    // Complaints tab hidden — lazy load removed
     // Loaded flags must flip on BOTH success and failure so a tab that
-    // errors once doesn't spin forever - `.finally` is the right home.
+    // errors once doesn't spin forever — `.finally` is the right home.
     if (activeTab === 'insider' && !tradesLoaded) {
       getInstitutionInsiderTrades(institution_id, { limit: 100, transaction_type: tradeFilter || undefined })
         .then((r) => { setTrades(r.trades || []); })
@@ -333,7 +333,7 @@ export default function InstitutionPage() {
           ))}
         </div>
         <div className="flex items-center gap-3">
-          <ShareButton url={window.location.href} title={`${detail.display_name} - WeThePeople`} />
+          <ShareButton url={window.location.href} title={`${detail.display_name} — WeThePeople`} />
         </div>
       </div>
 
@@ -442,7 +442,7 @@ export default function InstitutionPage() {
               {/* Sidebar count uses the server-side total (`filing_count`)
                   so the directory card and the profile show the same number.
                   Previously this rendered `filings.length`, which was capped
-                  by the page-load limit of 50 - Affirm's 515-filing
+                  by the page-load limit of 50 — Affirm's 515-filing
                   directory card mismatched the sidebar's "50". */}
               <div className="flex justify-between"><span className="text-white/50">SEC Filings</span><span className="text-white font-bold">{(detail.filing_count ?? filings.length).toLocaleString()}</span></div>
               {detail.complaint_count > 0 && (
@@ -851,4 +851,3 @@ export default function InstitutionPage() {
     </div>
   );
 }
-
