@@ -296,21 +296,24 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(stableIdsAfterThirdPage).toEqual(['post-7', 'video-community-42', 'video-community-43', 'post-8', 'post-9']);
   });
 
-  it('turns a pasted TikTok share URL into a thumbnail preview card', async () => {
+  it('resolves a pasted TikTok short link and plays it inside the feed card', async () => {
     const tiktokUrl = 'https://www.tiktok.com/t/ZPNCsyELV/';
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, id: 688, body: tiktokUrl }] }) });
+      if (url.includes('/videos/tiktok/resolve')) return Promise.resolve({ ok: true, json: async () => ({ provider: 'tiktok', provider_video_id: '7579560442230508831', canonical_url: 'https://www.tiktok.com/@person/video/7579560442230508831' }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
     const { container } = render(<MemoryRouter initialEntries={['/videos?post=688']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    const preview = await screen.findByRole('link', { name: 'Open TikTok video' });
-    expect(preview.getAttribute('href')).toBe(tiktokUrl);
+    const play = await screen.findByRole('button', { name: 'Play TikTok video' });
     expect(screen.queryByText(tiktokUrl)).toBeNull();
-    expect(preview.querySelector('img')?.getAttribute('src')).toContain('/videos/tiktok/poster?url=');
+    expect(play.querySelector('img')?.getAttribute('src')).toContain('/videos/tiktok/poster?url=');
+    expect(container.querySelector('iframe')).toBeNull();
+    fireEvent.click(play);
+    await waitFor(() => expect(container.querySelector('iframe')?.getAttribute('src')).toContain('tiktok.com/player/v1/7579560442230508831'));
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
   });
 
