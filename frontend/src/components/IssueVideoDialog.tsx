@@ -104,7 +104,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
       <button ref={closeButtonRef} type="button" onClick={onClose} title={`Close and return to ${video.issue.title} agenda`} aria-label={`Close video and return to ${video.issue.title} agenda`} className="absolute right-3 top-3 z-20 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-slate-900/90 text-white shadow-lg outline-none transition hover:bg-slate-700 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:right-4 sm:top-4"><X className="h-7 w-7" aria-hidden="true" /></button>
       <div className="flex min-h-0 flex-col overflow-hidden">
         <header className="flex shrink-0 items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
-          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue · {video.issue.title}</p><h2 id="issue-video-title" className="line-clamp-2 text-sm font-black leading-5 sm:truncate sm:text-lg">{video.caption}</h2></div>
+          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">{video.issue.title}</p><h2 id="issue-video-title" className="sr-only">{video.caption}</h2></div>
         </header>
         <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="relative grid aspect-video min-h-0 w-full shrink-0 place-content-center overflow-hidden bg-black sm:aspect-auto sm:min-h-[360px] sm:flex-1">
