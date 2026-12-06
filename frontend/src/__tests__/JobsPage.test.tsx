@@ -63,6 +63,15 @@ it('loads topic-specific jobs when the topic filter changes', async () => {
   await waitFor(() => expect(fetchFederalJobsDirectory).toHaveBeenLastCalledWith('immigration'));
 });
 
+it('lets the jobs filter panel scroll away on mobile and keeps it sticky on desktop', async () => {
+  render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
+  await screen.findByText('Newer role');
+
+  const filters = screen.getByRole('region', { name: 'Filter and sort listings' });
+  expect(filters.classList.contains('sticky')).toBe(false);
+  expect(filters.classList.contains('md:sticky')).toBe(true);
+});
+
 it('keeps complete USAJOBS details available inside the Stitch job card', async () => {
   fetchFederalJobsDirectory.mockResolvedValueOnce({
     topic: { slug: 'immigration', title: 'Immigration' },
