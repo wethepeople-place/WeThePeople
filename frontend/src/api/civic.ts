@@ -349,7 +349,7 @@ export function fetchPublicDiscussion(postId: number) {
   return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, { cache: 'no-store' });
 }
 
-export function createDiscussion(data: { body: string; video_url?: string; issue_slug?: string }) {
+export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {
   return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string }>('/discussions', { method: 'POST', body: data });
 }
 
@@ -685,6 +685,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 

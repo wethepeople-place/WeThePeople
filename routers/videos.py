@@ -238,14 +238,20 @@ def _community_query(db: Session):
         .join(Issue, Issue.slug == DiscussionAttachment.issue_slug)
         .filter(
             DiscussionPost.moderation_status == "published",
-            ~and_(
-                DiscussionVideoLink.provider == "facebook",
-                or_(
-                    DiscussionVideoLink.canonical_url.like("%/posts/%"),
-                    DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+            ~or_(
+                and_(
+                    DiscussionVideoLink.provider == "facebook",
+                    or_(
+                        DiscussionVideoLink.canonical_url.like("%/posts/%"),
+                        DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+                    ),
+                    ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
+                    ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
                 ),
-                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
-                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+                and_(
+                    DiscussionVideoLink.provider == "instagram",
+                    DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
+                ),
             ),
         )
     )

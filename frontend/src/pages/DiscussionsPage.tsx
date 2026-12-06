@@ -16,6 +16,8 @@ function isSupportedSocialLink(value: string) {
       || hostname === 'tiktok.com' || hostname.endsWith('.tiktok.com')
       || hostname === 'instagram.com' || hostname.endsWith('.instagram.com')
       || hostname === 'facebook.com' || hostname.endsWith('.facebook.com')
+      || hostname === 'x.com' || hostname.endsWith('.x.com')
+      || hostname === 'twitter.com' || hostname.endsWith('.twitter.com')
       || hostname === 'fb.watch';
   } catch {
     return false;
@@ -27,15 +29,19 @@ function supportedSocialLinkIn(value: string) {
   return isSupportedSocialLink(candidate) ? candidate : '';
 }
 
-function isFacebookPostLink(value: string) {
+function socialPostProvider(value: string): 'Facebook' | 'Instagram' | 'X' | '' {
   try {
     const url = new URL(value);
     const hostname = url.hostname.toLowerCase().replace(/^www\./, '');
     const parts = url.pathname.split('/').filter(Boolean);
-    return (hostname === 'facebook.com' || hostname.endsWith('.facebook.com'))
-      && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p')));
+    if ((hostname === 'facebook.com' || hostname.endsWith('.facebook.com'))
+      && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p')))) return 'Facebook';
+    if ((hostname === 'instagram.com' || hostname.endsWith('.instagram.com')) && parts.length === 2 && parts[0] === 'p') return 'Instagram';
+    if ((hostname === 'x.com' || hostname.endsWith('.x.com') || hostname === 'twitter.com' || hostname.endsWith('.twitter.com'))
+      && parts.length === 3 && parts[1] === 'status' && /^\d+$/.test(parts[2])) return 'X';
+    return '';
   } catch {
-    return false;
+    return '';
   }
 }
 
@@ -65,7 +71,7 @@ export default function DiscussionsPage() {
   const { isAuthenticated } = useAuth();
   const hasDemoItems = items.some((item) => item.author?.is_demo);
   const socialCandidate = supportedSocialLinkIn(body);
-  const facebookPostCandidate = isFacebookPostLink(socialCandidate);
+  const postProvider = socialPostProvider(socialCandidate);
   const sortedItems = useMemo(() => [...items].sort((left, right) => {
     if (sort === 'popular') {
       const leftScore = (left.reactions?.like || 0) + (left.reactions?.insightful || 0);
@@ -80,8 +86,8 @@ export default function DiscussionsPage() {
   useEffect(() => setPostKind(proposalsOnly ? 'proposal' : 'discussion'), [proposalsOnly]);
 
   useEffect(() => {
-    if (issue || !socialCandidate || !isSupportedSocialLink(socialCandidate)) {
-      setSuggestionState('idle');
+    if (issue || !socialCandidate || !isSupportedSocialLink(socialCandidate) || postProvider === 'X') {
+      setSuggestionState(postProvider === 'X' && !issue ? 'unmatched' : 'idle');
       setSuggestedTitle('');
       if (!issue) setSelectedIssue('');
       return;
@@ -110,7 +116,7 @@ export default function DiscussionsPage() {
         });
     }, 500);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [issue, socialCandidate]);
+  }, [issue, postProvider, socialCandidate]);
 
   useEffect(() => {
     let active = true;
@@ -143,14 +149,15 @@ export default function DiscussionsPage() {
       const socialLink = supportedSocialLinkIn(body);
       const note = socialLink ? body.replace(socialLink, '').trim() : body.trim();
       const postBody = note;
+      const proposalBody = postProvider === 'X' ? [note, socialLink].filter(Boolean).join('\n') : postBody;
       if (postBody.length > 10000) throw new Error('Shorten your post before adding this link.');
       if (postKind === 'proposal' && !selectedIssue) throw new Error('Open an Agenda issue before proposing a solution.');
       const result = postKind === 'proposal'
-        ? await createCitizenSolution({ issue_slug: selectedIssue, title: (postBody.split(/\n|[.!?]\s/)[0] || 'Community proposal').slice(0, 100), summary: postBody.slice(0, 1000), body: postBody, ...(socialLink ? { video_url: socialLink } : {}) })
-        : await createDiscussion({ body: postBody, ...(socialLink ? { video_url: socialLink } : {}), ...(selectedIssue ? { issue_slug: selectedIssue } : {}) });
+        ? await createCitizenSolution({ issue_slug: selectedIssue, title: (proposalBody.split(/\n|[.!?]\s/)[0] || 'Community proposal').slice(0, 100), summary: proposalBody.slice(0, 1000), body: proposalBody, ...(socialLink && postProvider !== 'X' ? { video_url: socialLink } : {}) })
+        : await createDiscussion({ body: postBody, ...(postProvider === 'X' ? { link_url: socialLink } : socialLink ? { video_url: socialLink } : {}), ...(selectedIssue ? { issue_slug: selectedIssue } : {}) });
       setBody(''); setSelectedIssue(issue); setSuggestedTitle('');
       const published = !('moderation_status' in result) || result.moderation_status === 'published';
-      setNotice(published ? (postKind === 'proposal' ? 'Proposal published.' : facebookPostCandidate ? 'Facebook post shared.' : socialLink ? 'Video shared in Videos.' : 'Discussion posted.') : `${'message' in result ? result.message : 'Submitted'}. It will appear here after review.`);
+      setNotice(published ? (postKind === 'proposal' ? 'Proposal published.' : postProvider ? `${postProvider} post shared.` : socialLink ? 'Video shared in Videos.' : 'Discussion posted.') : `${'message' in result ? result.message : 'Submitted'}. It will appear here after review.`);
       if (published) {
         const refreshed = await fetchPublicDiscussions(issue || undefined, videoId || undefined, 0, PAGE_SIZE, view);
         setItems(refreshed.items);
@@ -174,9 +181,9 @@ export default function DiscussionsPage() {
             {isAuthenticated ? <form className="space-y-3" onSubmit={submit}>
               <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap"><div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 font-bold text-accent-text">You</div><label className="sr-only" htmlFor="discussion-composer">Create a post</label><textarea id="discussion-composer" className="min-h-12 min-w-0 flex-1 resize-y rounded-2xl border-0 bg-bg px-5 py-3 text-base leading-6 text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" minLength={postKind === 'proposal' ? 20 : undefined} maxLength={10000} rows={postKind === 'proposal' ? 4 : 1} placeholder={postKind === 'proposal' ? 'Describe your proposed solution…' : 'Write something or paste a link…'} value={body} onChange={(event) => setBody(event.target.value)} /><button disabled={submitting || !body.trim() || (postKind === 'proposal' && body.trim().length < 20)} className="ml-auto min-h-12 rounded-full bg-accent px-6 py-3 font-bold text-white disabled:opacity-40">{submitting ? 'Publishing…' : postKind === 'proposal' ? 'Publish proposal' : 'Post'}</button></div>
               {postKind === 'proposal' && <p className="text-sm text-text-2">Published as a structured proposal with one Community conversation and Support/Oppose voting.</p>}
-              {!proposalsOnly && socialCandidate && <p className="text-sm text-text-2">{facebookPostCandidate ? 'Facebook posts are published here as link cards.' : 'Video links are published to Videos, not the Discussions feed.'}</p>}
+              {!proposalsOnly && socialCandidate && <p className="text-sm text-text-2">{postProvider ? `${postProvider} posts are published here as link cards.` : 'Video links are published to Videos, not the Discussions feed.'}</p>}
               {socialCandidate && isSupportedSocialLink(socialCandidate) && !issue && <div aria-live="polite" className="rounded-xl border border-border bg-bg p-4">
-                {suggestionState === 'loading' && <p className="text-sm text-text-2">Matching this {facebookPostCandidate ? 'post' : 'video'} automatically…</p>}
+                {suggestionState === 'loading' && <p className="text-sm text-text-2">Matching this {postProvider ? 'post' : 'video'} automatically…</p>}
                 {suggestionState === 'ready' && <p className="text-sm text-text-2">Filed automatically under <strong className="text-text-1">{suggestedTitle}</strong>.</p>}
                 {suggestionState === 'unmatched' && <p className="text-sm text-text-2">We will post the link as shared.</p>}
                 {suggestionState === 'error' && <p className="text-sm text-text-2">We will match the topic when you post.</p>}
