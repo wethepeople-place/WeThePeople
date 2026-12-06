@@ -12,6 +12,24 @@ HEMP_CANNABIS_TOPIC = {
     ),
 }
 
+POLICE_CONDUCT_TOPIC = {
+    "slug": "police-conduct",
+    "title": "Police Conduct",
+    "summary": (
+        "Police use of force, misconduct, accountability, training, body cameras, "
+        "qualified immunity, and independent oversight."
+    ),
+}
+
+AI_SAFETY_TOPIC = {
+    "slug": "ai-safety",
+    "title": "AI Safety",
+    "summary": (
+        "Rules for safe and accountable artificial intelligence, including testing, "
+        "transparency, deepfakes, cybersecurity, and protection from harmful automated decisions."
+    ),
+}
+
 UNCATEGORIZED_TOPIC = {
     "slug": "uncategorized",
     "title": "New / Uncategorized",
