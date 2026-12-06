@@ -1,21 +1,28 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 describe('SectorHeader mobile containment', () => {
-  it('constrains the tab row to the remaining header width', () => {
-    const { container } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
-    const navigation = container.querySelector('nav');
-    const tabRow = navigation?.lastElementChild;
+  it('uses a compact dropdown instead of a horizontal scroller on mobile', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics/legislation']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Open politics navigation' });
+    const desktopNav = screen.getByTestId('sector-desktop-nav');
 
-    expect(navigation?.className).toContain('min-w-0');
-    expect(navigation?.className).toContain('px-4');
-    expect(tabRow?.className).toContain('min-w-0');
-    expect(tabRow?.className).toContain('flex-1');
-    expect(tabRow?.className).toContain('overflow-x-auto');
-    expect(tabRow?.className).not.toContain('shrink-0');
+    expect(trigger.textContent).toContain('Legislation');
+    expect(trigger.className).not.toContain('overflow-x-auto');
+    expect(desktopNav.className).toContain('hidden');
+    expect(desktopNav.className).toContain('sm:flex');
+    expect(desktopNav.className).not.toContain('overflow-x-auto');
+
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu', { name: 'politics navigation' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
   it('links the Sectors tab to the sector directory', () => {
