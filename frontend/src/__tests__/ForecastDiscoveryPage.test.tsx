@@ -150,6 +150,28 @@ it('does not pretend unrelated forecasts match a representative URL', async () =
   expect(screen.getByRole('button', { name: 'View all open forecasts' })).toBeTruthy();
 });
 
+it('scopes agenda forecast routes to the selected issue', async () => {
+  const fetchMock = vi.fn((urlValue: string) => {
+    const url = String(urlValue);
+    if (url.includes('/forecasts/external')) {
+      return Promise.resolve({ ok: true, json: async () => ({ provider: 'polymarket', total: 0, limit: 100, offset: 0, items: [] }) });
+    }
+    return Promise.resolve({ ok: true, json: async () => ({ privacy_threshold: 5, items: [] }) });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<MemoryRouter initialEntries={['/forecasts?issue=immigration']}><ForecastDiscoveryPage /></MemoryRouter>);
+
+  expect(await screen.findByRole('heading', { name: 'Immigration forecasts' })).toBeTruthy();
+  expect(screen.getByText('Agenda topic: Immigration')).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'No open Immigration forecasts yet' })).toBeTruthy();
+  await waitFor(() => {
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes('/forecasts?issue_slug=immigration'))).toBe(true);
+    expect(urls.some((url) => url.includes('/forecasts/external') && url.includes('issue_slug=immigration'))).toBe(true);
+  });
+});
+
+
 
 
 

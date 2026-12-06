@@ -93,7 +93,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     const forecastLinks = screen.getAllByRole('link', { name: 'Forecast Housing & Rent' });
     expect(forecastLinks).toHaveLength(2);
     for (const link of forecastLinks) {
-      expect(link.getAttribute('href')).toBe('/forecasts');
+      expect(link.getAttribute('href')).toBe('/forecasts?issue=housing-rent');
       expect(link.textContent).toContain('Forecast');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-[68px]');
@@ -144,7 +144,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(agendaLink.textContent).toContain('Housing & Rent');
     expect(agendaLink.className).toContain('min-h-[68px]');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
+    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Main points' })).toBeTruthy();
     expect(screen.getByText('Federal debt is the total amount the government owes.')).toBeTruthy();
@@ -172,7 +172,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts');
+    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
@@ -333,5 +333,6 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
 });
+
 
 

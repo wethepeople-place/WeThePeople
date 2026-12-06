@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from jose import JWTError
 from pydantic import BaseModel, Field
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,10 +22,12 @@ from models.forecast_models import (
     ForecastResolutionAppeal,
     ReviewedCivicPromise,
 )
+from models.issue_models import IssueBill
 from services.audit import log_from_request
 from services.forecast_tokens import verify_election_contest
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
+from services.social_link_classifier import ISSUE_TERMS
 
 router = APIRouter(prefix="/forecasts", tags=["forecasts"])
 MIN_PUBLIC_RESPONSES = 5
@@ -292,6 +295,7 @@ def _election_market_identity(contest_token: str) -> tuple[dict, str]:
 
 @router.get("")
 def open_forecasts(response: Response, market_type: Literal["bill", "election"] | None = None,
+                   issue_slug: str | None = Query(default=None, min_length=1, max_length=100),
                    limit: int = Query(default=50, ge=1, le=100),
                    user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     _protect_private_forecast_response(response)
@@ -301,6 +305,13 @@ def open_forecasts(response: Response, market_type: Literal["bill", "election"] 
     )
     if market_type:
         query = query.filter(ForecastMarket.market_type == market_type)
+    if issue_slug:
+        query = query.join(
+            IssueBill, IssueBill.bill_id == ForecastMarket.subject_id
+        ).filter(
+            ForecastMarket.market_type == "bill",
+            IssueBill.issue_slug == issue_slug,
+        )
     markets = query.order_by(ForecastMarket.closes_at.asc(), ForecastMarket.id.asc()).limit(limit).all()
     return {"items": [_market_payload(market, db, user) for market in markets], "privacy_threshold": MIN_PUBLIC_RESPONSES}
 
@@ -308,6 +319,7 @@ def open_forecasts(response: Response, market_type: Literal["bill", "election"] 
 @router.get("/external")
 def external_forecasts(response: Response, provider: Literal["polymarket"] = "polymarket",
                        limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0),
+                       issue_slug: str | None = Query(default=None, min_length=1, max_length=100),
                        user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
     """Published signals plus privacy-safe WeThePeople participation."""
     _protect_private_forecast_response(response)
@@ -317,6 +329,25 @@ def external_forecasts(response: Response, provider: Literal["polymarket"] = "po
         ExternalForecastMarket.quality_status == "published",
         ExternalForecastMarket.closes_at > now,
     )
+    if issue_slug:
+        linked_market_ids = [
+            market_id for market_id, in db.query(ForecastMarket.id).join(
+                IssueBill, IssueBill.bill_id == ForecastMarket.subject_id
+            ).filter(
+                ForecastMarket.market_type == "bill",
+                IssueBill.issue_slug == issue_slug,
+            ).all()
+        ]
+        issue_matches = []
+        if linked_market_ids:
+            issue_matches.append(ExternalForecastMarket.matched_market_id.in_(linked_market_ids))
+        for term in ISSUE_TERMS.get(issue_slug, ()):
+            pattern = f"%{term}%"
+            issue_matches.extend((
+                ExternalForecastMarket.question.ilike(pattern),
+                ExternalForecastMarket.description.ilike(pattern),
+            ))
+        query = query.filter(or_(*issue_matches)) if issue_matches else query.filter(False)
     total = query.count()
     rows = query.order_by(ExternalForecastMarket.quality_score.desc(), ExternalForecastMarket.last_observed_at.desc()).offset(offset).limit(limit).all()
     return {"provider": provider, "total": total, "limit": limit, "offset": offset,
@@ -621,4 +652,5 @@ def list_approved_reviewed_promises(response: Response, limit: int = Query(defau
         "measurable_criteria": p.measurable_criteria, "evidence_plan": p.evidence_plan,
         "template_version": p.template_version,
     } for p in items]}
+
 
