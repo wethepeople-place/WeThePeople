@@ -1,6 +1,7 @@
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from jobs.migrate_community_agenda_topics import upgrade as install_community_agenda_topics
 from models.database import Base, Bill
 from models.issue_models import Issue
 from routers.issues import _available_topics, get_issue
@@ -49,3 +50,29 @@ def test_hemp_inner_agenda_and_uncategorized_posting_topic_are_available():
         ]
 
 
+
+
+def test_production_migration_installs_topics_idempotently():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+
+    with engine.begin() as connection:
+        first_inserted, _ = install_community_agenda_topics(connection)
+        second_inserted, _ = install_community_agenda_topics(connection)
+
+    assert first_inserted == 2
+    assert second_inserted == 0
+
+    with Session() as session:
+        topics = {
+            issue.slug: issue.title
+            for issue in session.query(Issue)
+            .filter(Issue.slug.in_(["hemp-cannabis", "uncategorized"]))
+            .all()
+        }
+
+    assert topics == {
+        "hemp-cannabis": "Hemp & Cannabis",
+        "uncategorized": "New / Uncategorized",
+    }
