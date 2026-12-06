@@ -68,16 +68,19 @@ def test_community_agendas_stay_separate_from_the_sourced_survey_ranking():
         "hemp-cannabis",
         "police-conduct",
         "ai-safety",
+        "wars",
     ]
     assert [item["title"] for item in ADDITIONAL_AGENDA_TOPICS] == [
         "Hemp & Cannabis",
         "Police Conduct",
         "AI Safety",
+        "Wars",
     ]
     assert {item["slug"] for item in POSTING_TOPICS} == {
         "hemp-cannabis",
         "police-conduct",
         "ai-safety",
+        "wars",
         "uncategorized",
     }
     assert ranked_slugs.isdisjoint({item["slug"] for item in POSTING_TOPICS})
