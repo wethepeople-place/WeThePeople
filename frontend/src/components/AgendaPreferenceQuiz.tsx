@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, GripVertical, RotateCcw, Sparkles, Undo2, X } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 type AgendaQuizItem = {
   rank: number;
@@ -75,6 +75,7 @@ const resultItemsFromStorage = (items: AgendaQuizItem[], stored: StoredPreferenc
 
 export default function AgendaPreferenceQuiz({ items }: { items: AgendaQuizItem[] }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [stage, setStage] = useState<'intro' | 'playing' | 'results'>('intro');
   const [round, setRound] = useState(0);
@@ -93,8 +94,25 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaQuizItem[
     const stored = safeRead<StoredPreferences>(STORAGE_KEY);
     setRankedResults(resultItemsFromStorage(items, stored));
     const requestedByUrl = new URLSearchParams(location.search).get('quiz') === '1';
-    if (items.length > 0 && (requestedByUrl || !safeRead<boolean>(SEEN_KEY))) setOpen(true);
-  }, [items, location.search]);
+    if (items.length === 0) return;
+
+    if (requestedByUrl) {
+      safeWrite(SEEN_KEY, JSON.stringify(true));
+      setOpen(true);
+      const nextSearch = new URLSearchParams(location.search);
+      nextSearch.delete('quiz');
+      navigate({
+        pathname: location.pathname,
+        search: nextSearch.toString() ? `?${nextSearch.toString()}` : '',
+      }, { replace: true });
+      return;
+    }
+
+    if (!safeRead<boolean>(SEEN_KEY)) {
+      safeWrite(SEEN_KEY, JSON.stringify(true));
+      setOpen(true);
+    }
+  }, [items, location.pathname, location.search, navigate]);
 
   useEffect(() => {
     if (!open && !fullAgendaOpen) return undefined;
