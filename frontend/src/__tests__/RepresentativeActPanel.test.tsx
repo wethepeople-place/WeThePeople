@@ -22,7 +22,13 @@ describe('RepresentativeActPanel', () => {
   it('shows verified public contact routes and never claims to send the message', async () => {
     render(<MemoryRouter><RepresentativeActPanel personId="rep-example" displayName="Representative Example" issueSlug="housing-rent" /></MemoryRouter>)
     fireEvent.click(screen.getByRole('button', { name: 'ACT: contact office' }))
-    expect(await screen.findByRole('dialog', { name: 'Contact Representative Example' })).toBeTruthy()
+    const dialog = await screen.findByRole('dialog', { name: 'Contact Representative Example' })
+    expect(dialog.classList.contains('h-[100dvh]')).toBe(true)
+    expect(dialog.classList.contains('overflow-hidden')).toBe(true)
+    const scrollRegion = screen.getByTestId('representative-contact-scroll')
+    expect(scrollRegion.classList.contains('overflow-y-auto')).toBe(true)
+    expect(scrollRegion.classList.contains('overscroll-contain')).toBe(true)
+    expect(document.body.style.overflow).toBe('hidden')
     expect(screen.getByRole('link', { name: /District office/ }).getAttribute('href')).toBe('tel:301-555-0100')
     expect(screen.getByRole('link', { name: /U.S. Capitol Switchboard/ }).getAttribute('href')).toBe('tel:202-224-3121')
     const messageLink = screen.getByRole('link', { name: /Send official message/ })
@@ -36,6 +42,8 @@ describe('RepresentativeActPanel', () => {
     expect(screen.getByDisplayValue(/housing rent/)).toBeTruthy()
     expect(screen.getByText(/never sends messages or places calls/i)).toBeTruthy()
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Close ACT panel' }))
+    await waitFor(() => expect(document.body.style.overflow).toBe(''))
   })
 
   it('preserves bill and issue context in every contact-office action', async () => {
