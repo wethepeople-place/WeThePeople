@@ -200,18 +200,18 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   };
 
   if (!open) return null;
-  const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex w-full flex-col overflow-hidden border-l border-white/10 bg-[#090d16] text-white ${embedded ? 'h-full' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
-      <header className={`flex items-start gap-4 border-b border-white/10 px-5 py-4 ${embedded ? 'pr-20' : ''}`}>
+  const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex min-h-0 w-full flex-col overflow-hidden border-l border-white/10 bg-[#090d16] text-white ${embedded ? 'h-full' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
+      <header className={`flex items-start gap-4 border-b border-white/10 px-5 py-4 ${embedded ? 'md:pr-20' : ''}`}>
         <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{commentCount}</span></h2><p className={`mt-1 text-sm leading-5 text-slate-400 ${captionExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>{videoCaption}</p>{videoCaption.length > 120 && <button type="button" onClick={() => setCaptionExpanded((value) => !value)} className="mt-1 text-xs font-bold text-amber-300 underline">{captionExpanded ? 'See less' : 'See more...'}</button>}</div>
         {!embedded && <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close comments"><X className="h-5 w-5" /></button>}
       </header>
-      <div className="flex-1 overflow-y-auto overscroll-contain">
+      <div aria-label="Comment thread" className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain">
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
         {error && <p role="alert" className="m-5 rounded-2xl border border-rose-400/30 bg-rose-400/10 p-4 text-rose-200">{error}</p>}
         {!loading && !error && items.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond.</p></div>}
         {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} refreshRevision={threadRevision} autoExpand={videoId.startsWith('community-')} onReplyCreated={() => { setThreadRevision((value) => value + 1); void load(false); }} onReplyCountChange={syncReplyCount} />)}
       </div>
-      <footer className="border-t border-white/10 bg-[#090d16] p-4">
+      <footer className="shrink-0 border-t border-white/10 bg-[#090d16] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}
         {isAuthenticated ? <form onSubmit={submit} className="flex items-center gap-2">
           <label className="sr-only" htmlFor={`video-comment-${videoId}`}>Add a comment</label>

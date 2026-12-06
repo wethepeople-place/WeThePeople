@@ -88,15 +88,15 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   const relatedVideos = videos.filter((item) => item.video_id !== video.video_id);
   const visibleRelatedVideos = showAllRelated ? relatedVideos : relatedVideos.slice(0, 5);
 
-  return <div className="fixed inset-0 z-[100] bg-black/75 p-0 md:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-full max-w-7xl overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:rounded-3xl md:border md:border-white/15">
+  return <div className="fixed inset-0 z-[10000] bg-black/75 p-0 md:p-5" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="issue-video-title" className="relative mx-auto grid h-[100dvh] max-h-[100dvh] w-full max-w-7xl grid-rows-[minmax(0,56dvh)_minmax(0,44dvh)] overflow-hidden bg-[#070b14] text-white shadow-2xl md:h-[calc(100vh-2.5rem)] md:max-h-none md:grid-cols-[minmax(0,1fr)_minmax(340px,420px)] md:grid-rows-1 md:rounded-3xl md:border md:border-white/15">
       <button ref={closeButtonRef} type="button" onClick={onClose} title={`Close and return to ${video.issue.title} agenda`} aria-label={`Close video and return to ${video.issue.title} agenda`} className="absolute right-3 top-3 z-20 grid h-12 w-12 place-items-center rounded-full border border-white/15 bg-slate-900/90 text-white shadow-lg outline-none transition hover:bg-slate-700 focus-visible:ring-4 focus-visible:ring-amber-300/70 sm:right-4 sm:top-4"><X className="h-7 w-7" aria-hidden="true" /></button>
-      <div className="flex min-h-0 flex-col">
-        <header className="flex items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
-          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue � {video.issue.title}</p><h2 id="issue-video-title" className="truncate text-base font-black sm:text-lg">{video.caption}</h2></div>
+      <div className="flex min-h-0 flex-col overflow-hidden">
+        <header className="flex shrink-0 items-center gap-4 border-b border-white/10 px-4 py-3 pr-16 sm:px-6 sm:pr-20">
+          <div className="min-w-0"><p className="text-[11px] font-black uppercase tracking-[.14em] text-amber-300">Watch without leaving this issue · {video.issue.title}</p><h2 id="issue-video-title" className="line-clamp-2 text-sm font-black leading-5 sm:truncate sm:text-lg">{video.caption}</h2></div>
         </header>
         <div ref={contentRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <div className="relative grid min-h-[250px] flex-1 place-content-center overflow-hidden bg-black sm:min-h-[360px]">
+          <div className="relative grid aspect-video min-h-0 w-full shrink-0 place-content-center overflow-hidden bg-black sm:aspect-auto sm:min-h-[360px] sm:flex-1">
             {embedUrl ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={video.caption} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
               : normalizedDelivery?.mode === 'hosted_video' && video.media_url ? <video className="absolute inset-0 h-full w-full object-contain" src={video.media_url} controls playsInline />
                 : <div className="absolute inset-0 flex flex-col items-center justify-center p-8 text-center">{posterUrl(video) && <img src={posterUrl(video)!} alt="" className="absolute inset-0 h-full w-full object-cover opacity-35" />}<div className="absolute inset-0 bg-black/50" /><div className="relative"><p className="font-bold text-slate-200">Playback opens at the original source.</p>{canonicalUrl && <a className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-full bg-white px-5 font-black text-slate-950" href={canonicalUrl} target="_blank" rel="noreferrer">Open video <ExternalLink className="h-4 w-4" /></a>}</div></div>}
@@ -133,7 +133,7 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
           </div>
         </div>
       </div>
-      <div className="min-h-0 border-t border-white/10 md:border-l md:border-t-0"><VideoCommentsPanel key={video.video_id} embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
+      <div className="min-h-0 overflow-hidden border-t border-white/10 md:border-l md:border-t-0"><VideoCommentsPanel key={video.video_id} embedded videoId={video.video_id} videoCaption={video.caption} open onClose={onClose} /></div>
     </section>
   </div>;
 }
