@@ -57,4 +57,19 @@ it('offers a temporary uncategorized agenda for genuinely new civic topics', asy
   expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
 });
 
+it('keeps the narrow mobile composer contained without opening the keyboard', () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+
+  const dialog = screen.getByRole('dialog');
+  const videoInput = screen.getByRole('textbox', { name: /Video link/ });
+  expect(dialog.className).toContain('overflow-x-hidden');
+  expect(dialog.querySelector('form')?.className).toContain('min-w-0');
+  expect(document.activeElement).not.toBe(videoInput);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+  expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: /Commentary/ }));
+
+  fireEvent.click(screen.getByRole('button', { name: 'Image' }));
+  expect(document.activeElement).not.toBe(screen.getByLabelText('Attached image'));
+});
 
