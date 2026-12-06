@@ -78,7 +78,7 @@ function StatCard({ label, value, color, to, subLabel }: StatCardProps) {
       to={to}
       onMouseEnter={() => setHov(true)}
       onMouseLeave={() => setHov(false)}
-      className="no-underline relative block"
+      className="tracking-stat-card no-underline relative block"
       style={{
         padding: 24,
         borderRadius: 12,
@@ -115,6 +115,7 @@ function StatCard({ label, value, color, to, subLabel }: StatCardProps) {
         {label}
       </div>
       <div
+        className="tracking-stat-value"
         style={{
           fontFamily: "'JetBrains Mono', monospace",
           fontSize: 36,
@@ -681,10 +682,40 @@ export default function PoliticsDashboardPage() {
 
   return (
     <div className="min-h-screen" style={{ background: 'var(--color-bg)' }}>
+      <style>{`
+        @media (max-width: 639px) {
+          .tracking-dashboard-content {
+            padding: 28px 16px 120px !important;
+          }
+
+          .tracking-stat-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            gap: 12px !important;
+          }
+
+          .tracking-stat-card {
+            min-width: 0;
+            min-height: 148px;
+            padding: 18px !important;
+          }
+
+          .tracking-stat-value {
+            font-size: 30px !important;
+            line-height: 1.05 !important;
+            overflow-wrap: anywhere;
+          }
+        }
+
+        @media (max-width: 339px) {
+          .tracking-stat-grid {
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+        }
+      `}</style>
       <PoliticsSectorHeader />
 
       <div
-        className="mx-auto"
+        className="tracking-dashboard-content mx-auto"
         style={{ maxWidth: 1280, padding: '40px 40px 80px' }}
       >
         {loadError && (
@@ -758,7 +789,7 @@ export default function PoliticsDashboardPage() {
 
         {/* ── STAT CARDS ── 4-column row */}
         <div
-          className="grid"
+          className="tracking-stat-grid grid"
           style={{
             gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
             gap: 12,
