@@ -193,18 +193,10 @@ def _bill_sponsors(db, bills: list[Bill]) -> dict[str, list[dict[str, Any]]]:
 
 def _legislation_issue_slug(query: str, db=None) -> str:
     prompt = str(query or "").casefold()
-    owns_session = db is None
-    session = db or SessionLocal()
-    try:
-        match = _best_agenda_match(session, prompt)
-        if match is not None:
-            return match.slug
-    finally:
-        if owns_session:
-            session.close()
 
-    # Stable aliases remain useful for broad civic language. Database lookup
-    # runs first, so every newly approved agenda can override these defaults.
+    # Resolve established civic language without requiring a database round-trip.
+    # Unknown topics fall through to the live agenda registry, so newly approved
+    # community agendas become available without another code deployment.
     aliases = (
         (("hemp", "cannabis", "marijuana"), "hemp-cannabis"),
         (("police conduct", "police misconduct", "qualified immunity", "body camera"), "police-conduct"),
@@ -221,6 +213,16 @@ def _legislation_issue_slug(query: str, db=None) -> str:
     for terms, slug in aliases:
         if any(term in padded for term in terms):
             return slug
+
+    owns_session = db is None
+    session = db or SessionLocal()
+    try:
+        match = _best_agenda_match(session, prompt)
+        if match is not None:
+            return match.slug
+    finally:
+        if owns_session:
+            session.close()
     return "uncategorized"
 
 
