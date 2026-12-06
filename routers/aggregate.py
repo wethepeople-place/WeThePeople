@@ -92,6 +92,8 @@ from models.education_models import (
     EducationLobbyingRecord, EducationGovernmentContract,
 )
 
+from services.finance_enforcement_quality import finance_enforcement_quarantine_payload
+
 router = APIRouter(prefix="/aggregate", tags=["aggregate"])
 
 
@@ -404,7 +406,7 @@ def _query_all_sectors(kind: str, limit: int, db: Session):
 
 @router.get("/finance/enforcement")
 def finance_enforcement_all(limit: int = Query(500, ge=1, le=500), db: Session = Depends(get_db)):
-    return _query_enforcement("finance", limit, db)
+    return finance_enforcement_quarantine_payload(limit=limit)
 
 
 @router.get("/health/enforcement")
