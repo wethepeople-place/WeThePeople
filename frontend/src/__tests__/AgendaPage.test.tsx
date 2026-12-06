@@ -42,6 +42,10 @@ it('renders all 20 sourced public-priority issues by default', async () => {
   expect(screen.queryByRole('button', { name: /Show .* more issues/ })).toBeNull();
   expect(screen.getByRole('link', { name: 'Open Housing & Rent issue page' }).getAttribute('href')).toBe('/issues/housing-rent');
   expect(screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' }).getAttribute('href')).toBe('/issues/hemp-cannabis');
+  const hempCardLink = screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' });
+  expect(hempCardLink.classList.contains('absolute')).toBe(true);
+  expect(hempCardLink.classList.contains('inset-0')).toBe(true);
+  expect(screen.getByLabelText('Hemp & Cannabis actions').classList.contains('z-10')).toBe(true);
   expect(screen.getByRole('link', { name: 'Immigration videos' }).getAttribute('href')).toBe('/issues/immigration#watch');
   expect(screen.getByRole('link', { name: 'Immigration bills' }).getAttribute('href')).toBe('/issues/immigration#legislation');
   const immigrationCardLink = screen.getByRole('link', { name: 'Open Immigration issue page' });
@@ -55,6 +59,9 @@ it('renders all 20 sourced public-priority issues by default', async () => {
   expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
   expect(screen.queryByRole('link', { name: 'Propose an issue' })).toBeNull();
   expect(screen.getByRole('link', { name: /View AP-NORC source/ }).getAttribute('href')).toBe('https://apnorc.org/example');
+  const sectionHeadings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+  expect(sectionHeadings.indexOf('The top three')).toBeLessThan(sectionHeadings.indexOf('Community-added agendas'));
+  expect(sectionHeadings.indexOf('Community-added agendas')).toBeLessThan(sectionHeadings.indexOf('All priorities'));
 });
 
 it('searches and filters agenda priorities', async () => {
@@ -76,6 +83,4 @@ it('searches and filters agenda priorities', async () => {
   expect(screen.getByRole('heading', { name: 'Health Care' })).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Housing & Rent' })).toBeNull();
 });
-
-
 
