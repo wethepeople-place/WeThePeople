@@ -190,9 +190,13 @@ export interface ForecastMarket {
   rules: string;
 }
 
-export function fetchOpenForecasts(marketType?: 'bill' | 'election') {
-  const query = marketType ? `?market_type=${marketType}` : '';
-  return apiFetch<{ items: ForecastMarket[]; privacy_threshold: number }>(`/forecasts${query}`);
+export function fetchOpenForecasts(marketType?: 'bill' | 'election', issueSlug?: string) {
+  return apiFetch<{ items: ForecastMarket[]; privacy_threshold: number }>('/forecasts', {
+    params: {
+      ...(marketType ? { market_type: marketType } : {}),
+      ...(issueSlug ? { issue_slug: issueSlug } : {}),
+    },
+  });
 }
 
 export interface ExternalForecastMarket {
@@ -204,8 +208,10 @@ export interface ExternalForecastMarket {
   context_title?: string | null; context_bullets?: string[]; context_source?: string | null;
 }
 
-export function fetchExternalForecasts(limit = 50, offset = 0) {
-  return apiFetch<{ provider: 'polymarket'; total: number; limit: number; offset: number; items: ExternalForecastMarket[] }>('/forecasts/external', { params: { limit, offset } });
+export function fetchExternalForecasts(limit = 50, offset = 0, issueSlug?: string) {
+  return apiFetch<{ provider: 'polymarket'; total: number; limit: number; offset: number; items: ExternalForecastMarket[] }>('/forecasts/external', {
+    params: { limit, offset, ...(issueSlug ? { issue_slug: issueSlug } : {}) },
+  });
 }
 
 export function setExternalForecast(externalMarketId: number, optionKey: string) {
@@ -644,6 +650,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 
