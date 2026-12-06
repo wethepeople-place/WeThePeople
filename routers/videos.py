@@ -43,6 +43,7 @@ TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
 TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\s*:\s*"([^"]+)"')
+TIKTOK_VIDEO_PATH = re.compile(r"/video/(\d{15,25})(?:[/?#]|$)")
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -421,6 +422,26 @@ def _validated_tiktok_page_url(raw_url: str) -> str:
     return raw_url
 
 
+def _tiktok_video_identity(raw_url: str) -> tuple[str, str]:
+    canonical_url = _validated_tiktok_page_url(raw_url)
+    match = TIKTOK_VIDEO_PATH.search(urlparse(canonical_url).path)
+    if match:
+        return match.group(1), canonical_url
+
+    page = requests.get(
+        canonical_url,
+        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+        timeout=(2, 7),
+        allow_redirects=True,
+    )
+    page.raise_for_status()
+    resolved_url = _validated_tiktok_page_url(page.url)
+    match = TIKTOK_VIDEO_PATH.search(urlparse(resolved_url).path)
+    if not match:
+        raise ValueError("TikTok video ID unavailable")
+    return match.group(1), resolved_url
+
+
 def _validated_tiktok_image_url(raw_url: str) -> str:
     parsed = urlparse(raw_url)
     host = (parsed.hostname or "").lower()
@@ -508,6 +529,19 @@ def get_youtube_video_poster(url: str = Query(..., min_length=1, max_length=1000
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+@router.get("/tiktok/resolve", include_in_schema=False)
+def resolve_tiktok_video(url: str = Query(..., min_length=1, max_length=1000)):
+    try:
+        provider_video_id, canonical_url = _tiktok_video_identity(url)
+    except (requests.RequestException, ValueError):
+        raise HTTPException(status_code=404, detail="TikTok video unavailable") from None
+    return {
+        "provider": "tiktok",
+        "provider_video_id": provider_video_id,
+        "canonical_url": canonical_url,
+    }
 
 
 @router.get("/tiktok/poster", include_in_schema=False)
