@@ -28,6 +28,7 @@ import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
 import { Search, Sparkles } from 'lucide-react';
 import { openGlobalSearch } from './searchBus';
+import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 
 type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
 
@@ -110,12 +111,37 @@ const INTER = "'Inter', sans-serif";
 
 export default function EcosystemNav(_props: EcosystemNavProps) {
   const { isAuthenticated } = useAuth();
+  useMobileHeaderAutoHide();
 
   return (
     <>
+      <style>{`
+        :root { --wtp-sticky-header-offset: 104px; }
+
+        @media (max-width: 639px) {
+          :root { --wtp-sticky-header-offset: 44px; }
+          html.wtp-mobile-header-hidden { --wtp-sticky-header-offset: 0px; }
+
+          .wtp-ecosystem-nav,
+          .wtp-sector-header {
+            height: 44px !important;
+            transition: transform 180ms ease, box-shadow 180ms ease;
+            will-change: transform;
+          }
+
+          body:has(.wtp-sector-header) .wtp-ecosystem-nav { display: none !important; }
+          body:has(.wtp-sector-header) .wtp-sector-header { top: 0 !important; }
+
+          html.wtp-mobile-header-hidden .wtp-ecosystem-nav,
+          html.wtp-mobile-header-hidden .wtp-sector-header {
+            transform: translateY(-100%);
+            pointer-events: none;
+          }
+        }
+      `}</style>
       <nav
         aria-label="WeThePeople ecosystem"
-        className="sticky top-0 z-[60] w-full overflow-visible px-2 sm:px-7"
+        className="wtp-ecosystem-nav sticky top-0 z-[60] w-full overflow-visible px-2 sm:px-7"
         style={{
           display: 'flex',
           alignItems: 'center',

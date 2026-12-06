@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Search, Sparkles } from 'lucide-react';
 import Logo from './Logo';
+import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
 
 interface NavLink {
@@ -123,7 +124,7 @@ function SectorHeader({
 
   return (
     <nav
-      className={`sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-w-0 items-center justify-between overflow-visible px-4 sm:px-8`}
+      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-w-0 items-center justify-between overflow-visible px-2 sm:px-8`}
       style={{
         height: 52,
         borderBottom: '1px solid var(--color-border)',
@@ -281,8 +282,29 @@ function SectorHeader({
         )}
       </div>
 
+      {/* Mobile actions replace the hidden ecosystem row. */}
+      <div className="ml-auto flex shrink-0 items-center gap-1 sm:hidden">
+        <Link
+          to="/agenda?quiz=1"
+          aria-label="Take agenda quiz"
+          title="Take agenda quiz"
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#C5A028] bg-[#C5A028] text-[#07090C] no-underline"
+        >
+          <Sparkles className="h-4 w-4" aria-hidden="true" />
+        </Link>
+        <button
+          type="button"
+          onClick={openGlobalSearch}
+          aria-label="Search WeThePeople"
+          title="Search"
+          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70"
+        >
+          <Search className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
       {/* Mobile: a compact page menu replaces the horizontally scrolling tabs. */}
-      <div ref={mobileNavRef} className="relative ml-2 min-w-0 flex-1 sm:hidden">
+      <div ref={mobileNavRef} className="relative ml-1 min-w-0 sm:hidden">
         <button
           type="button"
           onClick={() => {
@@ -292,7 +314,7 @@ function SectorHeader({
           aria-haspopup="menu"
           aria-expanded={mobileNavOpen}
           aria-label={`Open ${sector} navigation`}
-          className="ml-auto flex h-9 max-w-full items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 text-[13px] font-semibold text-[var(--color-text-1)]"
+          className="ml-auto flex h-9 max-w-[5.5rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 text-[13px] font-semibold text-[var(--color-text-1)]"
         >
           <span className="truncate">{activeLink?.label ?? 'Menu'}</span>
           <ChevronDown
