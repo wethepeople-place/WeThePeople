@@ -22,6 +22,7 @@ type Props = {
   open: boolean;
   onClose: () => void;
   embedded?: boolean;
+  fullScreenOnMobile?: boolean;
 };
 
 const publicImageUrl = (value?: string) => value?.startsWith('/') ? `${getApiBaseUrl()}${value}` : value;
@@ -131,7 +132,7 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
   </article>;
 }
 
-export default function VideoCommentsPanel({ videoId, videoCaption, open, onClose, embedded = false }: Props) {
+export default function VideoCommentsPanel({ videoId, videoCaption, open, onClose, embedded = false, fullScreenOnMobile = false }: Props) {
   const { isAuthenticated } = useAuth();
   const [items, setItems] = useState<PublicDiscussionPost[]>([]);
   const [loading, setLoading] = useState(false);
@@ -200,7 +201,7 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   };
 
   if (!open) return null;
-  const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex min-h-0 w-full flex-col overflow-hidden border-l border-white/10 bg-[#090d16] text-white ${embedded ? 'h-full' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
+  const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex min-h-0 w-full flex-col overflow-hidden border-l border-white/10 bg-[#090d16] text-white ${embedded ? 'h-full' : fullScreenOnMobile ? 'h-[100dvh] rounded-none shadow-2xl md:h-full md:max-w-md' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
       <header className={`flex items-start gap-4 border-b border-white/10 px-5 py-4 ${embedded ? 'md:pr-20' : ''}`}>
         <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{commentCount}</span></h2><p className={`mt-1 text-sm leading-5 text-slate-400 ${captionExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>{videoCaption}</p>{videoCaption.length > 120 && <button type="button" onClick={() => setCaptionExpanded((value) => !value)} className="mt-1 text-xs font-bold text-amber-300 underline">{captionExpanded ? 'See less' : 'See more...'}</button>}</div>
         {!embedded && <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close comments"><X className="h-5 w-5" /></button>}
