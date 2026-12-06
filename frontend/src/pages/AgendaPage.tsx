@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+import { fetchAgendaProposals, type AgendaProposal } from '../api/civic';
 import { fetchIssueAgenda, type AgendaIssue, type AgendaTopic, type IssueAgenda } from '../api/issues';
 import AgendaPreferenceQuiz from '../components/AgendaPreferenceQuiz';
 import { openChatAgent } from '../components/chatAgentBus';
@@ -128,10 +129,19 @@ export default function AgendaPage() {
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<AgendaFilter>('all');
   const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [proposals, setProposals] = useState<AgendaProposal[]>([]);
 
   useEffect(() => {
     let active = true;
     fetchIssueAgenda().then((value) => active && setAgenda(value)).catch(() => active && setError('The public-priorities agenda is temporarily unavailable.'));
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchAgendaProposals('proposed')
+      .then((value) => { if (active) setProposals(value.items); })
+      .catch(() => { if (active) setProposals([]); });
     return () => { active = false; };
   }, []);
 
@@ -245,6 +255,19 @@ export default function AgendaPage() {
         </div>
       </section>}
 
+      {proposals.length > 0 && !isFiltering && <section aria-labelledby="proposed-agendas" className="mt-10">
+        <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#A16207]">Introduced by users</p>
+        <h2 id="proposed-agendas" className="mt-1 font-display text-2xl font-black sm:text-3xl">Proposed agendas</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-[#667288]">Support a new civic topic while it awaits review. Similar proposals may be combined before becoming permanent Community-added agendas.</p>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {proposals.map((proposal) => <Link key={proposal.id} to={`/agenda/proposals/${proposal.slug}`} className="group rounded-lg border border-[#E2C875] bg-[#FFFDF3] p-5 shadow-[0_2px_10px_rgba(31,52,88,0.05)] transition hover:-translate-y-0.5 hover:border-[#C79A19] hover:shadow-[0_8px_22px_rgba(31,52,88,0.1)]">
+            <div className="flex items-center justify-between gap-3"><span className="rounded-full bg-[#F5B800]/20 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[.12em] text-[#7A5200]">Community proposal</span><span className="text-sm font-black text-[#7A5200]">{proposal.support_count} {proposal.support_count === 1 ? 'supporter' : 'supporters'}</span></div>
+            <h3 className="mt-4 font-display text-xl font-black text-[#182337] group-hover:text-[#0037B0]">{proposal.title}</h3>
+            <p className="mt-2 line-clamp-3 text-sm leading-6 text-[#5B677B]">{proposal.summary}</p>
+            <span className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0]">View and support <ArrowRight className="h-4 w-4" /></span>
+          </Link>)}
+        </div>
+      </section>}
       {agenda && <section id="how-ranking-works" aria-labelledby="ranking-title" className="mt-10 scroll-mt-24 rounded-lg border border-[#D8DFEA] bg-[#EEF3FB] p-5 sm:p-7">
         <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Transparent methodology</p><h2 id="ranking-title" className="mt-1 font-display text-2xl font-black">How this ranking works</h2>
         <div className="mt-4 grid gap-5 text-sm leading-6 text-[#536078] md:grid-cols-2">
