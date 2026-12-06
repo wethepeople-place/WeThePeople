@@ -48,6 +48,13 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
       .finally(() => setLoading(false));
   }, [billContext, contextLabel, open, options, personId]);
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [open]);
+
   const record = async (kind: 'call' | 'message', status: 'opened' | 'user_confirmed_submitted') => {
     setNotice('');
     try {
@@ -78,9 +85,10 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
     >
       <Megaphone className="h-4 w-4" /> ACT: contact office
     </button>
-    {open && <div className="fixed inset-0 z-[80] grid place-items-end bg-black/70 md:place-items-center" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
-      <section role="dialog" aria-modal="true" aria-label={`Contact ${displayName}`} className="max-h-[90vh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[#111318] p-5 text-white shadow-2xl md:max-w-2xl md:rounded-3xl md:p-7">
-        <header className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-widest text-slate-500">ACT · constituent contact</p><h2 className="mt-1 text-2xl font-semibold tracking-tight">Contact {displayName}</h2><p className="mt-2 text-sm leading-6 text-slate-400">You choose what to say and complete every action yourself. WeThePeople never sends messages or places calls for you.</p></div><button autoFocus type="button" onClick={() => setOpen(false)} className="grid min-h-11 min-w-11 place-content-center rounded-full bg-white/10" aria-label="Close ACT panel"><X className="h-5 w-5" /></button></header>
+    {open && <div className="fixed inset-0 z-[10000] grid place-items-stretch bg-black/70 md:place-items-center md:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
+      <section role="dialog" aria-modal="true" aria-label={`Contact ${displayName}`} className="flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#111318] text-white shadow-2xl md:h-auto md:max-h-[90vh] md:max-w-2xl md:rounded-3xl md:border md:border-white/10">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-white/10 bg-[#111318] px-5 py-4 md:px-7 md:py-5"><div><p className="text-xs font-bold uppercase tracking-widest text-slate-500">ACT · constituent contact</p><h2 className="mt-1 text-2xl font-semibold tracking-tight">Contact {displayName}</h2><p className="mt-2 text-sm leading-6 text-slate-400">You choose what to say and complete every action yourself. WeThePeople never sends messages or places calls for you.</p></div><button autoFocus type="button" onClick={() => setOpen(false)} className="grid min-h-11 min-w-11 place-content-center rounded-full bg-white/10" aria-label="Close ACT panel"><X className="h-5 w-5" /></button></header>
+        <div data-testid="representative-contact-scroll" className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-7">
         {billContext && <section aria-label="Bill contact context" className="mt-5 rounded-2xl border border-sky-300/20 bg-sky-300/10 p-4"><p className="text-xs font-bold uppercase tracking-widest text-sky-200">Contacting this office about</p><p className="mt-1 font-semibold leading-6 text-white">{billContextLabel(billContext)}</p><p className="mt-1 text-xs leading-5 text-slate-300">From the {billContext.issueSlug.replaceAll('-', ' ')} issue guide · Bill ID {billContext.billId}</p><div className="mt-2 flex flex-wrap gap-4 text-xs font-bold"><Link className="text-sky-200 underline" to={`/politics/bill/${encodeURIComponent(billContext.billId)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View bill</Link><Link className="text-sky-200 underline" to={`/issues/${encodeURIComponent(billContext.issueSlug)}#legislation`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View issue guide</Link></div></section>}
         {loading && <p className="mt-6 text-slate-300">Loading verified public office information…</p>}
         {error && <p role="alert" className="mt-5 rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-rose-200">{error}</p>}
@@ -117,6 +125,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
           <section className="rounded-2xl border border-white/10 bg-white/5 p-4"><h3 className="font-bold">Private action receipt</h3>{isAuthenticated ? <><p className="mt-1 text-sm text-slate-300">Receipts are private by default and never contain your message or call information.</p><button type="button" onClick={() => void record('message', 'user_confirmed_submitted')} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-full border border-white/20 px-4 py-2 font-bold"><Check className="h-4 w-4" />I submitted it myself</button></> : <p className="mt-1 text-sm text-slate-300"><Link className="font-bold text-slate-200 underline" to="/login" target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>Sign in</Link> if you want to save a private receipt. You can still call or copy without an account.</p>}</section>
           {notice && <p role="status" className="text-sm text-slate-300">{notice}</p>}
         </div>}
+        </div>
       </section>
     </div>}
   </>;
