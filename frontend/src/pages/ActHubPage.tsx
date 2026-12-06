@@ -1,5 +1,6 @@
-import { ArrowDown, Users, Vote } from 'lucide-react';
+import { ArrowDown, Flag, Users, Vote } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 export default function ActHubPage() {
   const electionsFrame = useRef<HTMLIFrameElement | null>(null);
@@ -53,6 +54,9 @@ export default function ActHubPage() {
             </p>
             <p className="mt-6 max-w-2xl text-lg font-semibold leading-7 text-[#F8FAFC] sm:text-xl sm:leading-8">If their agenda doesn&rsquo;t align with yours, vote them out.</p>
             <p className="mt-3 max-w-2xl text-base leading-7 text-[#A8B4C7]">Plan your vote. Contact your representatives. Make your voice count. You stay in control; nothing is sent without your say.</p>
+            <Link to="/run-for-office" className="mt-7 inline-flex min-h-12 items-center gap-3 rounded-xl bg-[#F2B84B] px-5 text-sm font-black text-[#070B14] transition hover:-translate-y-0.5 hover:bg-[#FFD37B] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25">
+              <Flag className="h-5 w-5" aria-hidden="true" /> Run for Office
+            </Link>
           </div>
 
           <figure className="w-full lg:col-span-5 lg:justify-self-end">
@@ -115,4 +119,6 @@ export default function ActHubPage() {
     </div>
   </main>;
 }
+
+
 
