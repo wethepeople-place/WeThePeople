@@ -13,5 +13,6 @@ it('keeps Agenda in the civic menu and groups sibling sites under More', () => {
   expect(screen.getByRole('link', { name: 'Verify' }).getAttribute('href')).toBe('https://verify.wethepeople.place');
   expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe('https://research.wethepeople.place');
   expect(screen.getByRole('link', { name: 'Journal' }).getAttribute('href')).toBe('https://journal.wethepeople.place');
+  expect(screen.getByRole('link', { name: 'Take agenda quiz' }).getAttribute('href')).toBe('/agenda?quiz=1');
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
 });
