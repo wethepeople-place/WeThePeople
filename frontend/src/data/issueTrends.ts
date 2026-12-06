@@ -123,6 +123,15 @@ const tradeDeficit = annualSeries(
   [[2021, 77.887], [2022, 68.374], [2023, 61.283], [2024, 96.849], [2025, 76.078]],
 );
 
+const marijuanaPastYearUse = annualSeries(
+  'samhsa-past-year-marijuana-use',
+  'People reporting marijuana use in the past year',
+  'million people age 12+',
+  'SAMHSA, 2025 National Survey on Drug Use and Health',
+  'https://www.samhsa.gov/data/sites/default/files/reports/rpt57150/2025-nsduh-annual-national-html/2025-nsduh-annual-national.htm',
+  [[2021, 53.181], [2022, 61.901], [2023, 61.816], [2024, 64.194], [2025, 61.590]],
+);
+
 /** The blue-bar public outcome shown first on every Agenda issue guide. */
 export const ISSUE_TRENDS: Record<string, EvidenceSeries> = {
   immigration: censusMigration,
@@ -145,6 +154,7 @@ export const ISSUE_TRENDS: Record<string, EvidenceSeries> = {
   'government-corruption': corruptionConvictions,
   'social-security': socialSecurityBeneficiaries,
   'trade-tariffs': tradeDeficit,
+  'hemp-cannabis': marijuanaPastYearUse,
 };
 
 export const AGENDA_TOPIC_SLUGS = Object.freeze(Object.keys(ISSUE_TRENDS));
