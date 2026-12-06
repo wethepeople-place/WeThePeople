@@ -44,6 +44,18 @@ BILL_RULES: dict[str, BillRule] = {
         ("Science, Technology, Communications", "Computers and Information Technology"),
         ("artificial intelligence", "algorithm", "deepfake", "foundation model", "machine learning"),
     ),
+    "wars": BillRule(
+        ("International Affairs", "Armed Forces and National Security"),
+        (
+            "armed conflict",
+            "military assistance",
+            "ceasefire",
+            "peace agreement",
+            "hostilities",
+            "war powers",
+            "use of military force",
+        ),
+    ),
     "housing-rent": BillRule(("Housing and Community Development",)),
     "immigration": BillRule(("Immigration",)),
     "inflation": BillRule(("Economics and Public Finance",), ("inflation", "price", "purchasing power")),
