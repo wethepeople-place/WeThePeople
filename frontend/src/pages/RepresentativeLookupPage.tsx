@@ -382,7 +382,7 @@ export default function RepresentativeLookupPage() {
         style={{
           maxWidth: 1400,
           margin: '0 auto',
-          padding: isEmbedded ? '30px 24px 48px' : '40px 24px 64px',
+          padding: isEmbedded ? 'clamp(16px, 5vw, 30px) clamp(12px, 5vw, 24px) 48px' : '40px 24px 64px',
         }}
       >
         {!isEmbedded && <motion.nav
@@ -530,7 +530,7 @@ export default function RepresentativeLookupPage() {
         {/* Loading */}
         {loading && <div role="status" aria-label="Looking up representatives" className="animate-pulse" style={{ padding: '8px 0 24px' }}>
           <span className="sr-only">Looking up representatives</span>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 14 }}>
             {[0, 1, 2].map((item) => <div key={item} style={{ minHeight: 178, borderRadius: 14, border: '1px solid var(--color-border)', background: 'var(--color-surface)' }} />)}
           </div>
           <div style={{ minHeight: 300, marginTop: 18, borderRadius: 18, border: '1px solid var(--color-border)', background: 'var(--color-surface)' }} />
@@ -824,19 +824,19 @@ export default function RepresentativeLookupPage() {
               </div>
             )}
 
-            <nav aria-label="Representative action steps" className="mb-4 overflow-x-auto rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-3 sm:px-4">
-              <ol className="grid min-w-[620px] grid-cols-[1fr_auto_1fr_auto_1fr] items-center gap-3">
-                <li className="flex items-center gap-3">
+            <nav aria-label="Representative action steps" className="mb-4 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-3 sm:overflow-x-auto sm:px-4">
+              <ol className="grid grid-cols-1 gap-2 sm:min-w-[620px] sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center sm:gap-3">
+                <li className="flex min-w-0 items-center gap-3">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-slate-200 text-xs font-black text-slate-950">1</span>
                   <span><span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">Choose</span><span className="block text-sm font-semibold text-slate-200">A representative</span></span>
                 </li>
-                <ArrowRight className="h-5 w-5 text-slate-600" aria-hidden="true" />
-                <li className="flex items-center gap-3">
+                <ArrowRight className="mx-auto h-4 w-4 rotate-90 text-slate-600 sm:h-5 sm:w-5 sm:rotate-0" aria-hidden="true" />
+                <li className="flex min-w-0 items-center gap-3">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.05] text-xs font-black text-slate-300">2</span>
                   <span><span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">Review</span><span className="block text-sm font-semibold text-slate-200">Their public record</span></span>
                 </li>
-                <ArrowRight className="h-5 w-5 text-slate-600" aria-hidden="true" />
-                <li className="flex items-center gap-3">
+                <ArrowRight className="mx-auto h-4 w-4 rotate-90 text-slate-600 sm:h-5 sm:w-5 sm:rotate-0" aria-hidden="true" />
+                <li className="flex min-w-0 items-center gap-3">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.05] text-xs font-black text-slate-300">3</span>
                   <span><span className="block text-[9px] font-bold uppercase tracking-[0.18em] text-slate-500">Then</span><span className="block text-sm font-semibold text-slate-200">Contact the office</span></span>
                 </li>
@@ -1072,7 +1072,7 @@ function ConnectedRepresentativeRecord({
   const [visibleVoteCount, setVisibleVoteCount] = useState(3);
   const recordText = { body: '#e1e7ef', muted: '#b5bfcc', label: '#c8d1dd', link: '#c6d9f2' };
   const panels = {
-    shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 18 } as React.CSSProperties,
+    shell: { borderRadius: 14, border: '1px solid #303845', background: '#141820', padding: 'clamp(12px, 4vw, 18px)' } as React.CSSProperties,
     label: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.11em', textTransform: 'uppercase' as const, color: recordText.label },
   };
   const officeLabel = chamberLabel(rep.chamber) === 'Senate' ? 'U.S. Senate' : 'U.S. House';
@@ -1080,7 +1080,7 @@ function ConnectedRepresentativeRecord({
   const committeeSummary = rep.committees.length
     ? rep.committees.slice(0, 2).map((committee) => committee.committee_name).join(' · ')
     : 'No committee assignments are connected to this public record yet.';
-  return <article aria-label={`Candidate ${candidateIndex} of ${candidateTotal}: ${rep.display_name}`} style={{ borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 22 }}>
+  return <article aria-label={`Candidate ${candidateIndex} of ${candidateTotal}: ${rep.display_name}`} style={{ minWidth: 0, maxWidth: '100%', borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 'clamp(12px, 4vw, 22px)', overflow: 'hidden' }}>
     <div style={{ marginBottom: 18, display: 'flex', alignItems: 'center', gap: 11, flexWrap: 'wrap' }}>
       <span style={{ display: 'inline-flex', minHeight: 30, alignItems: 'center', borderRadius: 7, background: '#facc15', color: '#231b00', padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 850, letterSpacing: '.08em', textTransform: 'uppercase' }}>
         Candidate {String(candidateIndex).padStart(2, '0')} of {String(candidateTotal).padStart(2, '0')}
@@ -1094,11 +1094,11 @@ function ConnectedRepresentativeRecord({
       </span>
     </div>
 
-    <header style={{ marginBottom: 18, borderRadius: 14, background: '#171d2d', padding: 18 }}>
+    <header style={{ marginBottom: 18, minWidth: 0, borderRadius: 14, background: '#171d2d', padding: 'clamp(12px, 4vw, 18px)' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 18, flexWrap: 'wrap' }}>
-        <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 520px' }}>
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-[14px]" style={{ minWidth: 0, flex: '1 1 520px' }}>
           <RepresentativePortrait rep={rep} size={64} radius={10} />
-          <div style={{ minWidth: 0 }}>
+          <div className="w-full sm:w-auto" style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
               <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#f5f7fb', textDecoration: 'none', fontFamily: "'Inter', sans-serif", fontSize: 23, lineHeight: 1.25, fontWeight: 820 }}>
                 {rep.display_name}
@@ -1120,9 +1120,10 @@ function ConnectedRepresentativeRecord({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
+        <div className="w-full sm:w-auto" style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
           <RepresentativeActPanel personId={rep.person_id} displayName={rep.display_name} issueSlug={issueSlug} billContext={billContext} openLinksInNewTab={openLinksInNewTab} buttonVariant="compact" />
-          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 42, alignItems: 'center', gap: 7, borderRadius: 9, background: '#252d42', padding: '0 14px', color: '#f5f7fb', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
+          <Link to={`/politics/people/${rep.person_id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} className="w-full justify-center sm:w-auto"
+            style={{ display: 'inline-flex', minHeight: 42, alignItems: 'center', gap: 7, borderRadius: 9, background: '#252d42', padding: '0 14px', color: '#f5f7fb', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
             Full public record <ExternalLink size={12} />
           </Link>
         </div>
@@ -1133,7 +1134,7 @@ function ConnectedRepresentativeRecord({
       aria-label={`Community forecast for ${rep.display_name}`}
       style={{ marginBottom: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', borderRadius: 14, border: '1px solid #3b4657', background: 'linear-gradient(120deg, #172130 0%, #171b24 60%, #211d30 100%)', padding: '16px 18px' }}
     >
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 13, minWidth: 0 }}>
+      <div className="flex-col sm:flex-row" style={{ display: 'flex', alignItems: 'flex-start', gap: 13, minWidth: 0 }}>
         <span style={{ width: 40, height: 40, flexShrink: 0, display: 'grid', placeItems: 'center', borderRadius: 12, background: '#29384d', color: '#b7d1f3' }} aria-hidden="true">
           <ChartNoAxesCombined size={19} />
         </span>
@@ -1176,7 +1177,7 @@ function ConnectedRepresentativeRecord({
         </div>
 
         {rep.votes.length ? (
-          <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
+          <div style={{ marginTop: 16, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 14, alignItems: 'stretch' }}>
             {rep.votes.slice(0, visibleVoteCount).map((vote, index) => {
               const isOpposed = vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no';
               const isSupported = vote.position.toLowerCase().includes('yea') || vote.position.toLowerCase().includes('aye') || vote.position.toLowerCase() === 'yes';
@@ -1231,7 +1232,7 @@ function ConnectedRepresentativeRecord({
         </div>
       </section>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14, alignItems: 'stretch' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 14, alignItems: 'stretch' }}>
         <section style={{ ...panels.shell, minHeight: 330, display: 'flex', flexDirection: 'column', background: '#171d2d', borderColor: '#343d52' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <p style={{ ...panels.label, display: 'flex', alignItems: 'center', gap: 7, color: '#f4cf3f' }}><FileText size={14} /> Bills</p>
