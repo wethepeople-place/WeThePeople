@@ -159,7 +159,9 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(comments.className).toContain('min-h-0');
     expect(comments.parentElement?.className).toContain('overflow-hidden');
     expect(within(comments).getByLabelText('Comment thread').className).toContain('min-h-0');
-    expect(within(dialog).getByText(/Watch without leaving this issue/)).toBeTruthy();
+    const viewerHeader = dialog.querySelector('header');
+    expect(viewerHeader && within(viewerHeader).getByText('Immigration')).toBeTruthy();
+    expect(dialog.querySelector('#issue-video-title')?.className).toContain('sr-only');
     expect(within(dialog).getByLabelText('Comments for Immigration explained')).toBeTruthy();
     const commentsButton = within(dialog).getByRole('button', { name: 'Open 2 comments for Immigration explained' });
     fireEvent.click(commentsButton);
