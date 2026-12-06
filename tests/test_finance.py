@@ -11,6 +11,9 @@ def test_finance_dashboard_stats_200(client):
     assert "total_contracts" in data
     assert "by_sector" in data
     assert isinstance(data["total_institutions"], int)
+    assert data["total_enforcement"] == 0
+    assert data["total_penalties"] == 0
+    assert data["enforcement_data_status"] == "source_review"
 
 
 def test_finance_dashboard_stats_has_seeded_institution(client):
@@ -29,6 +32,8 @@ def test_finance_institutions_list(client):
     assert "institutions" in data
     assert isinstance(data["institutions"], list)
     assert data["total"] >= 1
+    assert all(i["enforcement_count"] == 0 for i in data["institutions"])
+    assert all(i["enforcement_data_status"] == "source_review" for i in data["institutions"])
 
 
 def test_finance_institutions_search(client):
@@ -59,6 +64,20 @@ def test_finance_institution_detail(client):
     assert data["ticker"] == "TSTB"
     assert "filing_count" in data
     assert "sanctions_status" in data
+    assert data["enforcement_count"] == 0
+    assert data["enforcement_data_status"] == "source_review"
+
+
+def test_finance_enforcement_is_quarantined(client):
+    """Legacy full-text matches are never exposed through the public API."""
+    r = client.get("/finance/institutions/test-bank/enforcement")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["total"] == 0
+    assert data["total_penalties"] == 0
+    assert data["actions"] == []
+    assert data["data_status"] == "source_review"
+    assert "direct regulator" in data["source_note"].lower()
 
 
 def test_finance_institution_detail_404(client):
@@ -75,3 +94,4 @@ def test_finance_institutions_pagination(client):
     assert data["limit"] == 1
     assert data["offset"] == 0
     assert len(data["institutions"]) <= 1
+
