@@ -13,6 +13,7 @@ import {
 import { Link } from 'react-router-dom';
 
 import { fetchIssueAgenda, type AgendaIssue, type AgendaTopic, type IssueAgenda } from '../api/issues';
+import AgendaPreferenceQuiz from '../components/AgendaPreferenceQuiz';
 import { openChatAgent } from '../components/chatAgentBus';
 
 type AgendaFilter = 'all' | 'economy' | 'health' | 'governance';
@@ -197,6 +198,7 @@ export default function AgendaPage() {
 
     <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 md:py-10">
       {error && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">{error}</p>}
+      {agenda && <AgendaPreferenceQuiz items={agenda.items} />}
       {!isFiltering && <section aria-labelledby="featured-priorities">
         <div className="flex items-end justify-between gap-4">
           <div><p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#667288]">Highest-ranked priorities</p><h2 id="featured-priorities" className="mt-1 font-display text-2xl font-black sm:text-3xl">The top three</h2></div>
