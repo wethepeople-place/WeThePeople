@@ -292,8 +292,8 @@ export default function WatchVideoPage() {
   const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true }); };
   const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
   const closeComments = () => { setCommentsVideoId(''); window.setTimeout(() => commentsTrigger.current?.focus(), 0); };
-  const insertPublishedItem = async (postId: number, kind: PublishedPostKind) => {
-    const route = publishedFeedPath(postId, kind);
+  const insertPublishedItem = async (postId: number, kind: PublishedPostKind, proposalSlug?: string) => {
+    const route = proposalSlug ? `/agenda/proposals/${encodeURIComponent(proposalSlug)}` : publishedFeedPath(postId, kind);
     if (kind === 'video') {
       try {
         const createdId = `community-${postId}`;
@@ -574,7 +574,7 @@ export default function WatchVideoPage() {
     </main>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
-    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind) => void insertPublishedItem(postId, kind)} />
+    <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
 

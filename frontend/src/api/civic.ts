@@ -353,6 +353,41 @@ export function createDiscussion(data: { body: string; video_url?: string; issue
   return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string }>('/discussions', { method: 'POST', body: data });
 }
 
+export interface AgendaProposal {
+  id: number;
+  slug: string;
+  title: string;
+  summary: string;
+  status: 'proposed' | 'approved' | 'merged' | 'rejected';
+  support_count: number;
+  viewer_supports: boolean;
+  author: { id: number | null; display_name: string };
+  source_post: { id: number; body: string; created_at: string } | null;
+  approved_issue_slug: string | null;
+  duplicate_of_id: number | null;
+  review_note: string | null;
+  created_at: string;
+  updated_at: string;
+  existing?: boolean;
+}
+
+export function createAgendaProposal(data: { title: string; summary: string; source_post_id: number }) {
+  return apiFetch<AgendaProposal>('/agenda-proposals', { method: 'POST', body: data });
+}
+
+export function fetchAgendaProposal(slug: string) {
+  return apiFetch<AgendaProposal>(`/agenda-proposals/${encodeURIComponent(slug)}`, { cache: 'no-store' });
+}
+
+export function fetchAgendaProposals(status: AgendaProposal['status'] | 'all' = 'proposed') {
+  return apiFetch<{ total: number; limit: number; offset: number; items: AgendaProposal[] }>('/agenda-proposals', { params: { status } });
+}
+
+export function updateAgendaProposalSupport(slug: string, active: boolean) {
+  return apiFetch<AgendaProposal>(`/agenda-proposals/${encodeURIComponent(slug)}/support`, { method: 'PUT', body: { active } });
+}
+
+
 export function updateDiscussionPost(postId: number, data: { body: string; issue_slug?: string }) {
   return apiFetch<PublicDiscussionPost>(`/discussions/${postId}`, { method: 'PATCH', body: data });
 }

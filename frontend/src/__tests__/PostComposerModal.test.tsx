@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
-import { createDiscussion } from '../api/civic';
+import { createAgendaProposal, createDiscussion } from '../api/civic';
 import PostComposerModal from '../components/PostComposerModal';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
@@ -13,7 +13,7 @@ vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
     { slug: 'uncategorized', title: 'New / Uncategorized' },
   ],
 }) }));
-vi.mock('../api/civic', () => ({ createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
+vi.mock('../api/civic', () => ({ createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 
 it('shows the video link field as soon as the composer opens', () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
@@ -42,7 +42,7 @@ it('identifies a published video so the feed can open it directly', async () => 
   fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
-  await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video'));
+  await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video', undefined));
 });
 
 
@@ -73,3 +73,43 @@ it('keeps the narrow mobile composer contained without opening the keyboard', ()
   expect(document.activeElement).not.toBe(screen.getByLabelText('Attached image'));
 });
 
+
+
+it('creates a public proposed agenda from an uncategorized post', async () => {
+  const onPublished = vi.fn();
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 902, moderation_status: 'published', message: 'Posted' });
+  vi.mocked(createAgendaProposal).mockResolvedValueOnce({
+    id: 12,
+    slug: 'ai-in-schools',
+    title: 'AI in Schools',
+    summary: 'How schools should use and regulate artificial intelligence.',
+    status: 'proposed',
+    support_count: 1,
+    viewer_supports: true,
+    author: { id: 1, display_name: 'Community member' },
+    source_post: { id: 902, body: 'A new topic.', created_at: '2026-12-06T00:00:00Z' },
+    approved_issue_slug: null,
+    duplicate_of_id: null,
+    review_note: null,
+    created_at: '2026-12-06T00:00:00Z',
+    updated_at: '2026-12-06T00:00:00Z',
+  });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'A new topic.' } });
+  await waitFor(() => expect(screen.getByRole('option', { name: 'New / Uncategorized' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'uncategorized' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /create a proposed agenda/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: /Proposed agenda name/ }), { target: { value: 'AI in Schools' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Why this deserves/ }), { target: { value: 'How schools should use and regulate artificial intelligence.' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under New \/ Uncategorized/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish & propose agenda' }));
+
+  await waitFor(() => expect(createAgendaProposal).toHaveBeenCalledWith({
+    title: 'AI in Schools',
+    summary: 'How schools should use and regulate artificial intelligence.',
+    source_post_id: 902,
+  }));
+  expect(onPublished).toHaveBeenCalledWith(902, 'post', 'ai-in-schools');
+});

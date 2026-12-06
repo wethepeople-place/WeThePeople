@@ -173,6 +173,82 @@ class SolutionVote(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+# ── Community Agenda Proposals ────────────────────────────────────────
+
+
+class AgendaProposal(Base):
+    """A user-submitted candidate for a Community-added agenda."""
+
+    __tablename__ = "agenda_proposals"
+    __table_args__ = (
+        UniqueConstraint("slug", name="uq_agenda_proposal_slug"),
+        UniqueConstraint("source_post_id", name="uq_agenda_proposal_source_post"),
+        CheckConstraint(
+            "status IN ('proposed','approved','merged','rejected')",
+            name="ck_agenda_proposal_status",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    slug = Column(String(120), nullable=False, index=True)
+    author_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    source_post_id = Column(
+        Integer,
+        ForeignKey("discussion_posts.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    title = Column(String(160), nullable=False)
+    summary = Column(String(1000), nullable=False)
+    status = Column(String(20), nullable=False, server_default="proposed", index=True)
+    support_count = Column(Integer, nullable=False, server_default="0")
+    approved_issue_slug = Column(
+        String(100),
+        ForeignKey("issues.slug", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
+    duplicate_of_id = Column(
+        Integer,
+        ForeignKey("agenda_proposals.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    review_note = Column(String(1000), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class AgendaProposalSupport(Base):
+    __tablename__ = "agenda_proposal_supports"
+    __table_args__ = (
+        UniqueConstraint(
+            "proposal_id",
+            "user_id",
+            name="uq_agenda_proposal_support",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    proposal_id = Column(
+        Integer,
+        ForeignKey("agenda_proposals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 # ── Bill Section Annotations ──────────────────────────────────────────
 
 
