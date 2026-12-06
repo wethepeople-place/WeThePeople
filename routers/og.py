@@ -1,5 +1,5 @@
 """
-OG (Open Graph) image generation - dynamic preview cards for social sharing.
+OG (Open Graph) image generation — dynamic preview cards for social sharing.
 
 Generates 1200x630 PNG images with entity stats for Twitter/Reddit/Slack unfurling.
 """
@@ -73,7 +73,7 @@ SECTOR_COLORS = {
 # Enforcement, display label). Used by `/og/{entity_type}/{entity_id}`
 # to render the same SVG card layout for any of the 6 sectors that
 # previously fell through to the catch-all 400. Caught in the
-# 2026-05-03 audit - sharing a defense/transportation/chemicals/etc
+# 2026-05-03 audit — sharing a defense/transportation/chemicals/etc
 # company URL on social returned an unfurled error image.
 _GENERIC_SECTOR_CONFIG = {
     "defense": (TrackedDefenseCompany, DefenseLobbyingRecord, DefenseGovernmentContract, DefenseEnforcement, "Defense"),
@@ -179,12 +179,12 @@ def _check_cairosvg() -> bool:
         cairosvg.svg2png(bytestring=b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>', output_width=1, output_height=1)
         _cairosvg_available = True
     except Exception:
-        logger.warning("cairosvg unavailable - PNG OG images will fall back to SVG. Install libcairo2-dev and cairosvg.")
+        logger.warning("cairosvg unavailable — PNG OG images will fall back to SVG. Install libcairo2-dev and cairosvg.")
         _cairosvg_available = False
     return _cairosvg_available
 
 
-# Startup check - logs a warning at import time if cairosvg can't render (non-blocking)
+# Startup check — logs a warning at import time if cairosvg can't render (non-blocking)
 _check_cairosvg()
 
 
@@ -198,7 +198,7 @@ def _svg_to_png(svg_str: str) -> tuple[bytes, str]:
     except Exception:
         # ImportError (not installed), OSError (libcairo2-dev missing), or any render error
         # Fall back to SVG instead of crashing
-        logger.warning("cairosvg render failed - returning SVG fallback for OG image")
+        logger.warning("cairosvg render failed — returning SVG fallback for OG image")
         return svg_str.encode("utf-8"), "image/svg+xml"
 
 
@@ -355,4 +355,3 @@ def get_og_svg(entity_type: str, entity_id: str, db: Session = Depends(get_db)):
     return Response(content=svg, media_type="image/svg+xml", headers={
         "Cache-Control": "public, max-age=3600",
     })
-
