@@ -29,6 +29,7 @@ import type {
   ChamberPartyBreakdown,
   PersonCommitteesResponse,
   RecentAction,
+  LegislativeActivityResponse,
   LedgerSummary,
   CompareResponse,
   VotesResponse,
@@ -328,6 +329,12 @@ export class WTPClient {
   async getRecentActions(limit: number = 10): Promise<RecentAction[]> {
     const url = `${this.baseUrl}/actions/recent?limit=${limit}`;
     return this.fetchJSON<RecentAction[]>(url);
+  }
+
+  /** GET /activity/recent - authoritative bill actions + roll-call votes */
+  async getRecentActivity(limit: number = 100): Promise<LegislativeActivityResponse> {
+    const url = `${this.baseUrl}/activity/recent?limit=${limit}`;
+    return this.fetchJSON<LegislativeActivityResponse>(url);
   }
 
   /** GET /ledger/summary */
