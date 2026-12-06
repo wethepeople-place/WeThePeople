@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 from sqlalchemy import or_
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Query, Session
 
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill
+from models.issue_models import Issue
 
 
 @dataclass(frozen=True)
@@ -91,23 +93,73 @@ def agenda_priority_series(slug: str) -> dict | None:
     }
 
 
+_DYNAMIC_TOPIC_STOP_WORDS = {
+    "about", "accountability", "agenda", "community", "federal", "government",
+    "issue", "issues", "policy", "public", "reform", "regulation", "rules",
+    "safety", "state", "states", "the", "with",
+}
+
+
+def _dynamic_title_terms(issue: Issue) -> tuple[str, ...]:
+    """Build conservative bill-search terms for a newly approved agenda."""
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(issue.title or "").casefold()).strip()
+    words = [
+        word
+        for word in normalized.split()
+        if len(word) >= 4 and word not in _DYNAMIC_TOPIC_STOP_WORDS
+    ]
+    terms: list[str] = []
+    if len(normalized) >= 4:
+        terms.append(normalized)
+    for word in words:
+        if word not in terms:
+            terms.append(word)
+    return tuple(terms[:6])
+
+
 def matched_bills_query(db: Session, slug: str) -> Query:
     rule = BILL_RULES.get(slug)
-    if rule is None:
+    if rule is not None:
+        query = db.query(Bill).filter(Bill.policy_area.in_(rule.policy_areas))
+        if rule.title_terms:
+            title_filters = [
+                or_(
+                    Bill.title.ilike(f"%{term}%"),
+                    Bill.summary_text.ilike(f"%{term}%"),
+                )
+                for term in rule.title_terms
+            ]
+            query = query.filter(or_(*title_filters))
+        return query
+
+    # Community agendas are database-driven. A newly approved agenda therefore
+    # gets a conservative live bill connection without waiting for a code deploy.
+    issue = db.get(Issue, slug)
+    if issue is None or slug == "uncategorized":
         return db.query(Bill).filter(False)
-    query = db.query(Bill).filter(Bill.policy_area.in_(rule.policy_areas))
-    if rule.title_terms:
-        title_filters = [Bill.title.ilike(f"%{term}%") for term in rule.title_terms]
-        query = query.filter(or_(*title_filters))
-    return query
+    terms = _dynamic_title_terms(issue)
+    if not terms:
+        return db.query(Bill).filter(False)
+    return db.query(Bill).filter(or_(*[
+        or_(
+            Bill.title.ilike(f"%{term}%"),
+            Bill.summary_text.ilike(f"%{term}%"),
+        )
+        for term in terms
+    ]))
 
 
 def bill_match_note(slug: str, bill: Bill) -> str:
-    rule = BILL_RULES[slug]
+    rule = BILL_RULES.get(slug)
+    if rule is None:
+        return (
+            "Automatically connected from a conservative title or summary match "
+            "to this community agenda; not an editorial endorsement."
+        )
     if rule.title_terms:
         return (
             f"Automatically connected from Congress.gov policy area “{bill.policy_area}” "
-            "and a topic-specific title match; not an editorial endorsement."
+            "and a topic-specific title or summary match; not an editorial endorsement."
         )
     return (
         f"Automatically connected from the official Congress.gov policy area “{bill.policy_area}”; "

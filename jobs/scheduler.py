@@ -550,6 +550,13 @@ JOB_REGISTRY: List[JobDef] = [
         timeout_sec=1800,
         description="Pre-generate Haiku summaries for top-N most-active bills missing CRS text",
     ),
+    JobDef(
+        name="refresh_guide_agendas",
+        script="jobs/refresh_guide_agendas.py",
+        interval_hours=24,
+        timeout_sec=600,
+        description="Refresh Civic Guide freshness snapshots for every live agenda",
+    ),
     # Story simplified-summary backfill. /stories/{slug}/simplified
     # generates a 60-second Haiku rewrite on demand and caches it on
     # the row, but the first user landing on a published story without

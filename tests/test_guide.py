@@ -595,3 +595,60 @@ def test_last_allowed_guide_question_and_daily_limit(client, db_session, monkeyp
     assert client.post("/guide/ask", json={"question": "Test question"}).status_code == 200
     assert client.post("/guide/ask", json={"question": "Another question"}).status_code == 429
     assert client.get("/guide/remaining").json() == {"remaining": 0, "limit": limit}
+
+def test_live_agenda_tools_discover_new_agendas_without_code_changes(engine, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+
+    from models.database import Bill
+    from models.issue_models import Issue
+    from services import guide_tools
+
+    TestSession = sessionmaker(bind=engine)
+    monkeypatch.setattr(guide_tools, "SessionLocal", TestSession)
+
+    with TestSession() as db:
+        db.query(Bill).filter(Bill.bill_id == "hr9876-119").delete()
+        db.query(Issue).filter(Issue.slug == "future-mobility").delete()
+        db.add(Issue(
+            slug="future-mobility",
+            title="Future Mobility",
+            summary="Safe autonomous transport and next-generation mobility.",
+        ))
+        db.add(Bill(
+            bill_id="hr9876-119",
+            congress=119,
+            bill_type="hr",
+            bill_number=9876,
+            title="Future Mobility Testing Act",
+            summary_text="Establishes testing requirements for autonomous transportation.",
+            latest_action_text="Referred to committee.",
+        ))
+        db.commit()
+
+    agendas = guide_tools.search_agendas("What is new in Future Mobility?", 3)
+    assert agendas["agendas"][0]["slug"] == "future-mobility"
+    assert guide_tools._legislation_issue_slug(
+        "Show current Future Mobility bills."
+    ) == "future-mobility"
+
+    context = guide_tools.get_agenda_context("future-mobility", 5)
+    assert context["issue"]["title"] == "Future Mobility"
+    assert context["agenda_path"] == "/issues/future-mobility"
+    assert [bill["bill_id"] for bill in context["bills"]] == ["hr9876-119"]
+
+    with TestSession() as db:
+        db.query(Bill).filter(Bill.bill_id == "hr9876-119").delete()
+        db.query(Issue).filter(Issue.slug == "future-mobility").delete()
+        db.commit()
+
+
+def test_guide_exposes_live_agenda_registry_tools():
+    from services.guide_tools import GUIDE_TOOL_SCHEMAS
+
+    names = {
+        item["function"]["name"]
+        for item in GUIDE_TOOL_SCHEMAS
+        if item.get("function")
+    }
+    assert {"search_agendas", "get_agenda_context"} <= names
+
