@@ -72,8 +72,10 @@ function SectorHeader({
   // mouseleave prevents the menu from snapping shut when the cursor
   // traverses the 2px gap between button and menu.
   const [open, setOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const mobileNavRef = useRef<HTMLDivElement>(null);
 
   const cancelClose = () => {
     if (closeTimer.current) {
@@ -91,6 +93,9 @@ function SectorHeader({
       if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
+      if (mobileNavRef.current && !mobileNavRef.current.contains(e.target as Node)) {
+        setMobileNavOpen(false);
+      }
     };
     document.addEventListener('mousedown', handler);
     return () => {
@@ -103,7 +108,18 @@ function SectorHeader({
   // picks a sector and the new page mounts with the menu still open).
   useEffect(() => {
     setOpen(false);
+    setMobileNavOpen(false);
   }, [pathname]);
+
+  const isLinkActive = (link: NavLink) =>
+    (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
+    (link.to === '/'
+      ? pathname === '/'
+      : pathname === link.to || pathname.startsWith(link.to + '/'));
+
+  const activeLink = [...links]
+    .filter(isLinkActive)
+    .sort((a, b) => b.to.length - a.to.length)[0] ?? links[0];
 
   return (
     <nav
@@ -140,7 +156,10 @@ function SectorHeader({
 
         <button
           type="button"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            setMobileNavOpen(false);
+            setOpen((v) => !v);
+          }}
           aria-haspopup="menu"
           aria-expanded={open}
           className="flex items-center no-underline shrink-0 transition-colors"
@@ -262,17 +281,67 @@ function SectorHeader({
         )}
       </div>
 
-      {/* Right: underline-style nav tabs */}
+      {/* Mobile: a compact page menu replaces the horizontally scrolling tabs. */}
+      <div ref={mobileNavRef} className="relative ml-2 min-w-0 flex-1 sm:hidden">
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            setMobileNavOpen((value) => !value);
+          }}
+          aria-haspopup="menu"
+          aria-expanded={mobileNavOpen}
+          aria-label={`Open ${sector} navigation`}
+          className="ml-auto flex h-9 max-w-full items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.04] px-3 text-[13px] font-semibold text-[var(--color-text-1)]"
+        >
+          <span className="truncate">{activeLink?.label ?? 'Menu'}</span>
+          <ChevronDown
+            aria-hidden="true"
+            size={14}
+            className={`shrink-0 transition-transform ${mobileNavOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+
+        {mobileNavOpen && (
+          <div
+            role="menu"
+            aria-label={`${sector} navigation`}
+            className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
+          >
+            <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
+              {sector} menu
+            </div>
+            {links.map((link) => {
+              const active = link === activeLink;
+              return (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  role="menuitem"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
+                    active
+                      ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
+                      : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop: underline-style nav tabs */}
       <div
-        className="scrollbar-hide ml-2 flex min-w-0 flex-1 items-center overflow-x-auto"
+        data-testid="sector-desktop-nav"
+        className="ml-2 hidden min-w-0 flex-1 items-center sm:flex"
         style={{ gap: 4 }}
       >
         {links.map((link) => {
-          const active =
-            (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
-            (link.to === '/'
-              ? pathname === '/'
-              : pathname === link.to || pathname.startsWith(link.to + '/'));
+          const active = link === activeLink;
           return (
             <Link
               key={link.label}
