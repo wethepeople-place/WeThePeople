@@ -109,15 +109,16 @@ function RankedIssueRow({ item }: { item: AgendaIssue }) {
 }
 
 function AdditionalAgendaCard({ item }: { item: AgendaTopic }) {
-  return <article className="flex h-full flex-col rounded-lg border border-[#9DB7E4] bg-white p-5 shadow-[0_2px_10px_rgba(31,52,88,0.06)]">
+  return <article className="group relative flex h-full flex-col rounded-lg border border-[#9DB7E4] bg-white p-5 shadow-[0_2px_10px_rgba(31,52,88,0.06)] transition hover:border-[#6F94D2] hover:shadow-[0_5px_18px_rgba(31,52,88,0.12)]">
+    <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="absolute inset-0 rounded-lg outline-none focus-visible:ring-4 focus-visible:ring-blue-200" />
     <span className="w-fit rounded-full bg-[#E8EEFB] px-3 py-1 font-mono text-[10px] font-black uppercase tracking-[.14em] text-[#0037B0]">Community-added agenda</span>
     <h3 className="mt-4 font-display text-2xl font-black leading-tight text-[#182337]">{item.title}</h3>
     <p className="mt-2 text-sm leading-6 text-[#5B677B]">{item.summary || 'This civic agenda is ready for community posts, videos, bills, and action.'}</p>
     <div className="mt-auto pt-5">
       <IssueActions item={item} />
-      <Link to={`/issues/${item.slug}`} aria-label={`Open ${item.title} issue page`} className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] hover:underline focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
-        View full agenda <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </Link>
+      <span className="mt-4 inline-flex items-center gap-1 text-sm font-black text-[#0037B0] group-hover:underline">
+        View full agenda <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" />
+      </span>
     </div>
   </article>;
 }
@@ -210,6 +211,15 @@ export default function AgendaPage() {
         </div>
       </section>}
 
+      {agenda && !isFiltering && matchingAdditionalItems.length > 0 && <section aria-labelledby="additional-agendas" className="mt-10">
+        <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Beyond the survey ranking</p>
+        <h2 id="additional-agendas" className="mt-1 font-display text-2xl font-black sm:text-3xl">Community-added agendas</h2>
+        <p className="mt-2 max-w-3xl text-sm leading-6 text-[#667288]">These agendas are available for posts, videos, legislation, and action, but are shown separately because they were not part of the AP-NORC survey ranking.</p>
+        <div className="mt-5 grid gap-4 md:grid-cols-2">
+          {matchingAdditionalItems.map((item) => <AdditionalAgendaCard key={item.slug} item={item} />)}
+        </div>
+      </section>}
+
       <section aria-labelledby="all-priorities" className={isFiltering ? '' : 'mt-10'}>
         <div className="rounded-lg border border-[#D8DFEA] bg-white p-4 sm:p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
@@ -236,9 +246,9 @@ export default function AgendaPage() {
         </div>}
       </section>
 
-      {agenda && matchingAdditionalItems.length > 0 && <section aria-labelledby="additional-agendas" className="mt-10">
+      {agenda && isFiltering && matchingAdditionalItems.length > 0 && <section aria-labelledby="additional-agendas" className="mt-10">
         <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Beyond the survey ranking</p>
-        <h2 id="additional-agendas" className="mt-1 font-display text-2xl font-black sm:text-3xl">{isFiltering ? 'Matching community-added agendas' : 'Community-added agendas'}</h2>
+        <h2 id="additional-agendas" className="mt-1 font-display text-2xl font-black sm:text-3xl">Matching community-added agendas</h2>
         <p className="mt-2 max-w-3xl text-sm leading-6 text-[#667288]">These agendas are available for posts, videos, legislation, and action, but are shown separately because they were not part of the AP-NORC survey ranking.</p>
         <div className="mt-5 grid gap-4 md:grid-cols-2">
           {matchingAdditionalItems.map((item) => <AdditionalAgendaCard key={item.slug} item={item} />)}
