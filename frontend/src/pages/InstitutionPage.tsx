@@ -43,6 +43,7 @@ import AnomalyBadge from '../components/AnomalyBadge';
 import TrendChart from '../components/TrendChart';
 import ShareButton from '../components/ShareButton';
 import WatchlistButton from '../components/WatchlistButton';
+import FinanceEnforcementReviewNotice from '../components/FinanceEnforcementReviewNotice';
 
 // ── Helpers ──
 
@@ -122,6 +123,8 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'donations', label: 'Donations' },
   { key: 'financials', label: 'Financials' },
 ];
+
+const FINANCE_ENFORCEMENT_UNDER_REVIEW = true;
 
 // ── Page ──
 
@@ -236,7 +239,7 @@ export default function InstitutionPage() {
         .catch((err) => { console.warn('[InstitutionPage] contracts fetch failed:', err); })
         .finally(() => setContractsLoaded(true));
     }
-    if (activeTab === 'enforcement' && !enforcementLoaded) {
+    if (!FINANCE_ENFORCEMENT_UNDER_REVIEW && activeTab === 'enforcement' && !enforcementLoaded) {
       getInstitutionEnforcement(institution_id, { limit: 100 })
         .then((r) => { setEnforcementData(r.actions || []); setEnforcementTotal(r.total || 0); setEnforcementPenalties(r.total_penalties || 0); })
         .catch((err) => { console.warn('[InstitutionPage] enforcement fetch failed:', err); })
@@ -668,7 +671,8 @@ export default function InstitutionPage() {
           {/* ENFORCEMENT TAB */}
           {activeTab === 'enforcement' && (
             <div>
-              {!enforcementLoaded ? (
+              <FinanceEnforcementReviewNotice compact />
+              {!FINANCE_ENFORCEMENT_UNDER_REVIEW && (!enforcementLoaded ? (
                 <div className="flex h-32 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2" style={{ borderColor: 'var(--color-green)', borderTopColor: 'transparent' }} /></div>
               ) : enforcementData.length === 0 ? (
                 <p className="font-body text-sm text-white/40">No enforcement actions found. Data will appear after sync jobs run.</p>
@@ -712,7 +716,7 @@ export default function InstitutionPage() {
                     </div>
                   ))}
                 </div>
-              )}
+              ))}
             </div>
           )}
 

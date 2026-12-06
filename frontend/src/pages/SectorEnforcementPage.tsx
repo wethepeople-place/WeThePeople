@@ -22,6 +22,7 @@ import SectorTabLayout, {
 } from '../components/sector/SectorTabLayout';
 import { SECTOR_MAP, detectSector } from '../components/sector/sectorConfig';
 import { fmtDollar, fmtNum, fmtDate } from '../utils/format';
+import FinanceEnforcementReviewNotice from '../components/FinanceEnforcementReviewNotice';
 
 // ── Types ──
 
@@ -97,6 +98,7 @@ export default function SectorEnforcementPage() {
   const config = SECTOR_MAP[sectorKey];
   const entityWord = config.entityKey === 'institutions' ? 'institutions' : config.entityKey === 'organizations' ? 'organizations' : 'companies';
   const EntityWord = config.entityKey === 'institutions' ? 'Institutions' : config.entityKey === 'organizations' ? 'Organizations' : 'Companies';
+  const dataUnderReview = sectorKey === 'finance';
 
   const [allActions, setAllActions] = useState<EnforcementAction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -109,6 +111,10 @@ export default function SectorEnforcementPage() {
     const endpoint = config.endpoints.enforcement;
 
     async function loadData() {
+      if (dataUnderReview) {
+        setLoading(false);
+        return;
+      }
       if (!endpoint) {
         setLoading(false);
         return;
@@ -133,7 +139,7 @@ export default function SectorEnforcementPage() {
     setExpandedId(null);
     loadData();
     return () => { cancelled = true; };
-  }, [sectorKey, config.endpoints.enforcement]);
+  }, [sectorKey, config.endpoints.enforcement, dataUnderReview]);
 
   // Filtered by severity
   const filtered = useMemo(() => {
@@ -182,6 +188,19 @@ export default function SectorEnforcementPage() {
   const hasPenaltyData = totalPenalties > 0;
   const maxCompanyPenalty = companyStats.length > 0 ? companyStats[0].totalPenalties : 0;
   const maxCompanyActions = companyStats.length > 0 ? companyStats[0].actionCount : 0;
+
+  if (dataUnderReview) {
+    return (
+      <SectorTabLayout
+        config={config}
+        eyebrow="Enforcement Actions"
+        title="Finance enforcement source review"
+        subtitle="Counts and penalty totals are hidden until every action is matched to the institution named by a direct regulator source."
+      >
+        <FinanceEnforcementReviewNotice />
+      </SectorTabLayout>
+    );
+  }
 
   const csvExport = (
     <CSVExport

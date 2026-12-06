@@ -57,6 +57,8 @@ def test_aggregate_enforcement_empty_results(client):
     # With no enforcement data seeded, total should be 0
     assert data["total"] == 0
     assert data["actions"] == []
+    assert data["data_status"] == "source_review"
+    assert "direct regulator" in data["source_note"].lower()
 
 
 def test_aggregate_lobbying_respects_limit(client):

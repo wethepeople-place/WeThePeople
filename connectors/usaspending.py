@@ -215,7 +215,7 @@ def filter_contracts_by_recipient(
 # Modification dedupe helpers
 # ──────────────────────────────────────────────────────────────────────────
 
-def _award_parent_key(award_id: str) -> str:
+def award_parent_key(award_id: str) -> str:
     """Reduce an Award ID to its parent (pre-modification) key.
 
     USASpending's "Award ID" for a DOD contract looks like
@@ -227,6 +227,10 @@ def _award_parent_key(award_id: str) -> str:
         return ""
     # Strip common modification suffixes (P##, A##, -P##) at the end.
     return re.sub(r"[-_][PAM]\d+$", "", str(award_id), flags=re.IGNORECASE)
+
+
+# Backwards-compatible alias for existing connector tests and callers.
+_award_parent_key = award_parent_key
 
 
 # ──────────────────────────────────────────────────────────────────────────
@@ -421,7 +425,7 @@ def fetch_contracts(
     if dedupe_modifications and results:
         by_parent: Dict[str, Dict[str, Any]] = {}
         for a in results:
-            parent = _award_parent_key(a.get("award_id") or "")
+            parent = award_parent_key(a.get("award_id") or "")
             key = parent or a.get("award_id") or a["dedupe_hash"]
             prev = by_parent.get(key)
             if prev is None:

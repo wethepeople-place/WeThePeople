@@ -201,7 +201,7 @@ def _compute_freshness(db: Session, _max_date_and_count):
     # -- Enforcement: max case_date --
     enforcement_models = [
         (FTCEnforcement, FTCEnforcement.case_date),
-        (FinanceEnforcement, FinanceEnforcement.case_date),
+        # Finance enforcement is quarantined pending direct-regulator rebuild.
         (HealthEnforcement, HealthEnforcement.case_date),
         (EnergyEnforcement, EnergyEnforcement.case_date),
         (TransportationEnforcement, TransportationEnforcement.case_date),
@@ -337,7 +337,7 @@ def _compute_influence_stats(db: Session):
     total_contracts = finance_contracts + health_contracts + tech_contracts + energy_contracts + transport_contracts + defense_contracts + chemicals_contracts + agriculture_contracts + education_contracts + telecom_contracts
 
     # Enforcement totals
-    finance_enforcement = db.query(func.count(FinanceEnforcement.id)).scalar() or 0
+    finance_enforcement = 0
     health_enforcement = db.query(func.count(HealthEnforcement.id)).scalar() or 0
     tech_enforcement = db.query(func.count(FTCEnforcement.id)).scalar() or 0
     energy_enforcement = db.query(func.count(EnergyEnforcement.id)).scalar() or 0

@@ -233,12 +233,11 @@ def _generate_og_image(entity_type: str, entity_id: str) -> tuple[bytes, str]:
                 raise HTTPException(status_code=404, detail="Institution not found")
             lobby_spend = db.query(func.sum(_lobby_spend_expr(FinanceLobbyingRecord))).filter_by(institution_id=entity_id).scalar() or 0
             contracts = db.query(func.count(FinanceGovernmentContract.id)).filter_by(institution_id=entity_id).scalar() or 0
-            enforcement = db.query(func.count(FinanceEnforcement.id)).filter_by(institution_id=entity_id).scalar() or 0
             stats = [
                 ("SECTOR", (inst.sector_type or "Finance").upper()),
                 ("LOBBYING", _fmt_dollar(float(lobby_spend))),
                 ("CONTRACTS", _fmt_num(contracts)),
-                ("ENFORCEMENT", _fmt_num(enforcement)),
+                ("ENFORCEMENT", "SOURCE REVIEW"),
             ]
             return _svg_to_png(_build_svg(inst.display_name, "Finance", stats, SECTOR_COLORS["finance"]))
 

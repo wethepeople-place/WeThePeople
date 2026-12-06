@@ -230,46 +230,17 @@ def sync_institution_enforcement(session, institution: TrackedInstitution) -> in
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--institution", type=str, help="Sync a specific institution")
-    args = parser.parse_args()
+    """Fail closed until direct-regulator subject matching is available.
 
-    engine = create_engine(DATABASE_URL)
-
-    if is_sqlite():
-        @sa_event.listens_for(engine, "connect")
-        def _set_sqlite_pragmas(dbapi_conn, connection_record):
-            cursor = dbapi_conn.cursor()
-            cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA busy_timeout=60000")
-            cursor.close()
-
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-
-    log.info(f"Database: {DATABASE_URL}")
-
-    if args.institution:
-        inst = session.query(TrackedInstitution).filter_by(institution_id=args.institution).first()
-        if not inst:
-            log.error(f"Institution '{args.institution}' not found")
-            return
-        institutions = [inst]
-    else:
-        institutions = session.query(TrackedInstitution).all()
-
-    log.info(f"Syncing enforcement for {len(institutions)} institutions...")
-    total = 0
-
-    for inst in institutions:
-        log.info(f"\n{'='*60}")
-        log.info(f"Processing: {inst.display_name} ({inst.institution_id})")
-        total += sync_institution_enforcement(session, inst)
-
-    log.info(f"\nDone! Total new enforcement actions: {total}")
-    session.close()
-
+    The legacy Federal Register search matched company names appearing in
+    unrelated notices. Keeping this entry point disabled prevents an ad-hoc
+    run from repopulating quarantined records.
+    """
+    log.error(
+        "Finance enforcement sync is disabled: legacy Federal Register "
+        "matches are not subject-verified. Use direct regulator sources."
+    )
+    return 2
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

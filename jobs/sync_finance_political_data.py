@@ -16,7 +16,10 @@ Usage:
 
 import os
 from connectors.senate_lda import LDA_BASE, POLITE_DELAY, lda_request_headers
-from connectors.usaspending import USASPENDING_BASE, filter_contracts_by_recipient
+from connectors.usaspending import (
+    award_parent_key,
+    fetch_contracts as fetch_usaspending_contracts,
+)
 import sys
 import hashlib
 import argparse
@@ -183,83 +186,60 @@ def fetch_lobbying(session, inst: TrackedInstitution):
 # ─── USASpending Contracts ────────────────────────────────────
 
 def fetch_contracts(session, inst: TrackedInstitution):
-    """Fetch government contracts from USASpending.gov with pagination."""
-    import time
-    search_name = inst.display_name
-    url = f"{USASPENDING_BASE}/search/spending_by_award/"
-    page_size = 100  # API max per page
-    page = 1
-    count = 0
+    """Fetch strict recipient matches and store one row per parent award."""
+    results = fetch_usaspending_contracts(
+        inst.display_name,
+        start_date="2007-01-01",
+        end_date=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        strict_match=True,
+        dedupe_modifications=True,
+    )
 
-    while True:
-        payload = {
-            "filters": {
-                "recipient_search_text": [search_name],
-                "award_type_codes": ["A", "B", "C", "D"],
-                "time_period": [{"start_date": "2015-01-01", "end_date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}],
-            },
-            "fields": ["Award ID", "Award Amount", "Awarding Agency", "Description", "Start Date", "End Date", "Award Type", "Recipient Name"],
-            "limit": page_size,
-            "page": page,
-            "sort": "Award Amount",
-            "order": "desc",
-        }
+    existing = session.query(FinanceGovernmentContract).filter_by(
+        institution_id=inst.institution_id
+    ).all()
+    by_parent = {}
+    for row in existing:
+        parent = award_parent_key(row.award_id or "") or row.award_id or str(row.id)
+        current = by_parent.get(parent)
+        if current is None:
+            by_parent[parent] = row
+        elif (row.award_amount or 0) > (current.award_amount or 0):
+            session.delete(current)
+            by_parent[parent] = row
+        else:
+            session.delete(row)
+    session.flush()
 
-        try:
-            resp = requests.post(url, json=payload, timeout=30)
-            resp.raise_for_status()
-            data = resp.json()
-        except Exception as e:
-            log.warning(f"  [{inst.institution_id}] USASpending error (page {page}): {e}")
-            break
+    created = 0
+    updated = 0
+    for award in results:
+        award_id = award.get("award_id") or ""
+        parent = award_parent_key(award_id) or award_id
+        row = by_parent.get(parent)
+        if row is None:
+            row = FinanceGovernmentContract(institution_id=inst.institution_id)
+            session.add(row)
+            by_parent[parent] = row
+            created += 1
+        else:
+            updated += 1
 
-        results = data.get("results", [])
-        if not results:
-            break
+        row.award_id = award_id
+        row.award_amount = award.get("award_amount")
+        row.awarding_agency = award.get("awarding_agency")
+        row.description = award.get("description")
+        row.start_date = parse_date(award.get("start_date"))
+        row.end_date = parse_date(award.get("end_date"))
+        row.contract_type = award.get("contract_type")
+        row.dedupe_hash = md5(f"{inst.institution_id}:usa:{parent}")
 
-        # Drop unrelated vendors — USASpending's recipient_search_text is a
-        # substring match. See connectors/usaspending.py.
-        results = filter_contracts_by_recipient(results, search_name)
-
-        for r in results:
-            award_id = r.get("Award ID") or r.get("generated_internal_id", "")
-            dedupe = md5(f"{inst.institution_id}:usa:{award_id}")
-            if session.query(FinanceGovernmentContract).filter_by(dedupe_hash=dedupe).first():
-                continue
-
-            try:
-                nested = session.begin_nested()
-                session.add(FinanceGovernmentContract(
-                    institution_id=inst.institution_id,
-                    award_id=award_id,
-                    award_amount=r.get("Award Amount"),
-                    awarding_agency=r.get("Awarding Agency"),
-                    description=r.get("Description"),
-                    start_date=parse_date(r.get("Start Date")),
-                    end_date=parse_date(r.get("End Date")),
-                    contract_type=r.get("Award Type"),
-                    dedupe_hash=dedupe,
-                ))
-                nested.commit()
-                count += 1
-            except IntegrityError:
-                nested.rollback()
-
-        # Commit after each page
-        if count > 0:
-            session.commit()
-
-        if len(results) < page_size:
-            break
-        page += 1
-        time.sleep(1)
-
-    try:
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-    log.info(f"  [{inst.institution_id}] {count} new contracts")
-    return count
+    session.commit()
+    log.info(
+        f"  [{inst.institution_id}] {created} new, {updated} refreshed contracts "
+        f"({len(results)} subject-verified parent awards)"
+    )
+    return created
 
 
 # ─── Main ─────────────────────────────────────────────────────

@@ -257,13 +257,9 @@ JOB_REGISTRY: List[JobDef] = [
     ),
 
     # ── Every 72 hours ───────────────────────────────────────────
-    JobDef(
-        name="sync_finance_enforcement",
-        script="jobs/sync_finance_enforcement.py",
-        interval_hours=72,
-        timeout_sec=3600,
-        description="Finance enforcement actions from Federal Register",
-    ),
+    # Finance enforcement is intentionally not scheduled. The former
+    # Federal Register full-text search produced entity false positives.
+    # Re-enable only after direct-regulator subject matching is validated.
     JobDef(
         name="sync_energy_enforcement",
         script="jobs/sync_energy_enforcement.py",

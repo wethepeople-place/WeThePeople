@@ -98,6 +98,7 @@ class FinanceDashboardStats(BaseModel):
     total_contract_value: float
     total_enforcement: int
     total_penalties: float
+    enforcement_data_status: str
     total_insider_trades: int
     by_sector: Dict[str, int]
 

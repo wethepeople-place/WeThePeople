@@ -801,7 +801,7 @@ export default function SectorContractsPage() {
       config={config}
       eyebrow="Government Contracts"
       title={`${config.label} contract timeline`}
-      subtitle={sectorKey === 'politics' ? 'Federal contract awards across tracked organizations in every sector.' : `Government contract awards over time across all tracked ${config.label.toLowerCase()} ${entityWord}.`}
+      subtitle={sectorKey === 'finance' ? 'Source: USASpending.gov. Recipient names are strictly matched and contract modifications are collapsed to parent awards.' : sectorKey === 'politics' ? 'Federal contract awards across tracked organizations in every sector.' : `Government contract awards over time across all tracked ${config.label.toLowerCase()} ${entityWord}.`}
       rightSlot={csvExport}
       error={error}
       errorLabel="contracts"
