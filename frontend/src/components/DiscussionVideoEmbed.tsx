@@ -10,14 +10,15 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   const embedUrl = getOfficialEmbedUrl(video);
   const providerLabel = video.provider === 'instagram' ? 'Instagram' : getProviderLabel(video.provider);
   const posterUrl = video.provider === 'youtube' && postId ? `${getApiBaseUrl()}/videos/community/${postId}/poster` : '';
-  const facebookParts = (() => {
+  const linkParts = (() => {
     try { return new URL(video.canonical_url).pathname.split('/').filter(Boolean); } catch { return []; }
   })();
-  const isFacebookPost = video.provider === 'facebook' && (facebookParts.includes('posts')
-    || (facebookParts[0] === 'share' && (facebookParts.length === 2 || facebookParts[1] === 'p')));
-  if (isFacebookPost) return <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-[#1877f2]/30 bg-[#1877f2]/10 p-5 text-left outline-none transition hover:border-[#1877f2]/60 focus-visible:ring-4 focus-visible:ring-[#1877f2]/30" href={video.canonical_url} target="_blank" rel="noopener noreferrer">
-    <span><span className="block text-xs font-bold uppercase tracking-widest text-[#1877f2]">Facebook post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on Facebook</span><span className="mt-1 block text-sm text-text-2">Facebook may ask you to sign in.</span></span>
-    <ExternalLink className="h-6 w-6 shrink-0 text-[#1877f2]" aria-hidden="true" />
+  const postProvider = video.provider === 'facebook' && (linkParts.includes('posts')
+    || (linkParts[0] === 'share' && (linkParts.length === 2 || linkParts[1] === 'p'))) ? 'Facebook'
+    : video.provider === 'instagram' && linkParts.length === 2 && linkParts[0] === 'p' ? 'Instagram' : '';
+  if (postProvider) return <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-accent/30 bg-accent/10 p-5 text-left outline-none transition hover:border-accent/60 focus-visible:ring-4 focus-visible:ring-accent/30" href={video.canonical_url} target="_blank" rel="noopener noreferrer">
+    <span><span className="block text-xs font-bold uppercase tracking-widest text-accent-text">{postProvider} post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on {postProvider}</span><span className="mt-1 block text-sm text-text-2">{postProvider} may ask you to sign in.</span></span>
+    <ExternalLink className="h-6 w-6 shrink-0 text-accent-text" aria-hidden="true" />
   </a>;
   if (!embedUrl) return <a className="mt-4 inline-flex min-h-11 items-center text-accent-text underline" href={video.canonical_url} target="_blank" rel="noopener noreferrer">Open on {providerLabel}</a>;
   return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#111827] text-white"><div className="relative aspect-video">
@@ -33,4 +34,5 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
     </div>}
   </div></div>;
 }
+
 

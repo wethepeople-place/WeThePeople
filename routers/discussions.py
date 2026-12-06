@@ -70,6 +70,7 @@ TIKTOK_DIRECT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
 TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 FACEBOOK_ID = re.compile(r"^[A-Za-z0-9_-]{5,100}$")
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
+X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
 
 
@@ -97,6 +98,7 @@ class ReportCreate(BaseModel):
 class DiscussionCreate(BaseModel):
     body: str = Field(default="", max_length=10000)
     video_url: Optional[str] = Field(default=None, min_length=1, max_length=1000)
+    link_url: Optional[str] = Field(default=None, min_length=1, max_length=1000)
     issue_slug: Optional[str] = Field(default=None, min_length=1, max_length=100)
 
     @field_validator("body")
@@ -406,30 +408,52 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
 
 
-def _facebook_post_link(provider: str, canonical_url: str) -> bool:
-    """Return true for Facebook links that should display as link cards, not video embeds."""
-    if provider != "facebook":
-        return False
+def _external_post_link(raw_url: str) -> tuple[str, str, str]:
+    """Normalize post-only platforms without storing them as video records."""
+    try:
+        parsed = urlparse(raw_url.strip())
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Enter a valid X post link")
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    parts = [part for part in parsed.path.split("/") if part]
+    if parsed.scheme == "https" and host in {"x.com", "twitter.com", "mobile.twitter.com"}:
+        if len(parts) == 3 and parts[1] == "status" and X_STATUS_ID.fullmatch(parts[2]):
+            return "x", parts[2], f"https://x.com/{parts[0]}/status/{parts[2]}"
+    raise HTTPException(status_code=422, detail="Enter a direct X post link")
+
+
+def _social_post_link(provider: str, canonical_url: str) -> bool:
+    """Return true for social posts that should display as link cards, not video embeds."""
     parts = [part for part in urlparse(canonical_url).path.split("/") if part]
-    if "posts" in parts:
-        return True
-    if not parts or parts[0] != "share":
-        return False
-    # Facebook uses /share/r/ and /share/v/ for known video formats. A bare
-    # /share/{id}/ URL and /share/p/{id}/ are regular/unknown post shares.
-    return len(parts) == 2 or (len(parts) >= 3 and parts[1] == "p")
+    if provider == "instagram":
+        return len(parts) == 2 and parts[0] == "p"
+    if provider == "facebook":
+        if "posts" in parts:
+            return True
+        if not parts or parts[0] != "share":
+            return False
+        # Facebook uses /share/r/ and /share/v/ for known video formats. A bare
+        # /share/{id}/ URL and /share/p/{id}/ are regular/unknown post shares.
+        return len(parts) == 2 or (len(parts) >= 3 and parts[1] == "p")
+    return False
 
 
-def _facebook_post_expression():
-    """SQL equivalent of _facebook_post_link for feed filtering."""
-    return and_(
-        DiscussionVideoLink.provider == "facebook",
-        or_(
-            DiscussionVideoLink.canonical_url.like("%/posts/%"),
-            DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+def _social_post_expression():
+    """SQL equivalent of _social_post_link for feed filtering."""
+    return or_(
+        and_(
+            DiscussionVideoLink.provider == "facebook",
+            or_(
+                DiscussionVideoLink.canonical_url.like("%/posts/%"),
+                DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+            ),
+            ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
+            ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
         ),
-        ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
-        ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+        and_(
+            DiscussionVideoLink.provider == "instagram",
+            DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
+        ),
     )
 
 
@@ -484,10 +508,13 @@ def create_discussion(
 ):
     _rate_limit(request, user, "discussions:create", POST_LIMIT, db)
     video_link = _social_link(body.video_url) if body.video_url else None
-    if not video_link and not body.body:
+    external_post = _external_post_link(body.link_url) if body.link_url else None
+    if video_link and external_post:
+        raise HTTPException(status_code=422, detail="Share one social link at a time")
+    if not video_link and not external_post and not body.body:
         raise HTTPException(status_code=422, detail="Add a thought or paste a supported social link")
     issue_slug = body.issue_slug
-    is_link_card = bool(video_link and _facebook_post_link(video_link[0], video_link[2]))
+    is_link_card = bool(video_link and _social_post_link(video_link[0], video_link[2]))
     if video_link and not issue_slug:
         suggestions, _, _ = _issue_suggestions(video_link[0], video_link[2], db, body.body)
         issue_slug = suggestions[0].slug if suggestions else None
@@ -496,10 +523,19 @@ def create_discussion(
     issue_record = db.get(Issue, issue_slug) if issue_slug else None
     if issue_slug and issue_record is None:
         raise HTTPException(status_code=422, detail="Choose a reviewed WTP issue")
+    post_body = body.body
+    if external_post:
+        post_body = f"{post_body}\n{external_post[2]}".strip()
+        if len(post_body) > 10000:
+            raise HTTPException(status_code=422, detail="Shorten your post before adding this link")
+    default_share_body = ""
+    if video_link:
+        article = "an" if video_link[0][0].lower() in "aeiou" else "a"
+        default_share_body = f"Shared {article} {video_link[0].title()} {'post' if is_link_card else 'video'}."
     post = DiscussionPost(
         author_id=user.id,
         author_label=user.display_name or "Community member",
-        body=body.body or (f"Shared a {video_link[0].title()} post." if is_link_card else f"Shared a {video_link[0].title()} video."),
+        body=post_body or default_share_body,
         moderation_status="published",
     )
     if video_link:
@@ -670,7 +706,7 @@ def list_discussions(
     if content == "discussions":
         query = query.filter(or_(
             ~DiscussionPost.video_link.has(),
-            DiscussionPost.video_link.has(_facebook_post_expression()),
+            DiscussionPost.video_link.has(_social_post_expression()),
         )).filter(~DiscussionPost.attachments.any(
             DiscussionAttachment.attachment_type.in_(("solution", "video"))
         ))
@@ -679,7 +715,7 @@ def list_discussions(
             DiscussionAttachment.attachment_type == "solution"
         ))
     elif content == "videos":
-        query = query.filter(DiscussionPost.video_link.has(~_facebook_post_expression()))
+        query = query.filter(DiscussionPost.video_link.has(~_social_post_expression()))
     if blocked:
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
     total = query.count()
@@ -1185,6 +1221,7 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+
 
 
 

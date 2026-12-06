@@ -192,5 +192,28 @@ describe('DiscussionsPage', () => {
     expect(await screen.findByText('Facebook post shared.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open the shared post on Facebook/ }).getAttribute('href')).toBe('https://www.facebook.com/share/1Dkn9QoujF/');
   });
+
+  it('publishes an X status URL as a discussion link card', async () => {
+    authenticated = true;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) } as Response);
+    render(<MemoryRouter><DiscussionsPage /></MemoryRouter>);
+    const message = await screen.findByLabelText('Create a post');
+    fireEvent.change(message, { target: { value: 'https://x.com/eventsukraine/status/2129487151561925068?a=NjbehJawp7QLntfdqPs&s=46' } });
+    await waitFor(() => expect(screen.getByText('X posts are published here as link cards.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('We will post the link as shared.')).toBeTruthy());
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ id: 13, moderation_status: 'published', message: 'Posted' }) } as Response);
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [{
+      id: 13, body: 'https://x.com/eventsukraine/status/2129487151561925068', author: { id: 2, display_name: 'You' }, moderation_status: 'published',
+      reply_count: 0, created_at: '2026-12-06T00:00:00Z', updated_at: '2026-12-06T00:00:00Z', attachments: [],
+      reactions: { like: 0, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
+    }] }) } as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText('X post shared.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open the shared post on X/ }).getAttribute('href')).toBe('https://x.com/eventsukraine/status/2129487151561925068');
+    const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/discussions') && init?.method === 'POST');
+    expect(String(request?.[1]?.body)).toContain('"link_url":"https://x.com/eventsukraine/status/2129487151561925068?a=NjbehJawp7QLntfdqPs&s=46"');
+  });
 });
+
 

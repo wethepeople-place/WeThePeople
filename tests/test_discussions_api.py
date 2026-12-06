@@ -404,6 +404,8 @@ def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_a
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
     monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda provider, url: "")
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *args: None)
+    monkeypatch.setattr("routers.discussions.summarize_discussion_video", lambda *args: None)
 
     created = client.post("/discussions", json={
         "video_url": "https://www.facebook.com/share/1Dkn9QoujF/?mibextid=wwXIfr",
@@ -422,6 +424,46 @@ def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_a
     videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
     assert [item["id"] for item in discussions] == [created.json()["id"]]
     assert videos == []
+
+
+def test_instagram_photo_post_is_a_discussion_link_card_not_a_video(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda provider, url: "")
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *args: None)
+    monkeypatch.setattr("routers.discussions.summarize_discussion_video", lambda *args: None)
+
+    created = client.post("/discussions", json={
+        "video_url": "https://www.instagram.com/p/ABC_def-123/?igsh=test",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == "Shared an Instagram post."
+    assert detail["video_link"]["canonical_url"] == "https://www.instagram.com/p/ABC_def-123/"
+    discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
+    videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
+    assert [item["id"] for item in discussions] == [created.json()["id"]]
+    assert videos == []
+
+
+def test_x_status_link_is_normalized_and_published_as_a_discussion_card(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *args: None)
+
+    created = client.post("/discussions", json={
+        "link_url": "https://x.com/eventsukraine/status/2129487151561925068?a=NjbehJawp7QLntfdqPs&s=46",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == "https://x.com/eventsukraine/status/2129487151561925068"
+    assert detail["video_link"] is None
+    discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
+    assert [item["id"] for item in discussions] == [created.json()["id"]]
 
 
 def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media():
@@ -749,6 +791,7 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
+
 
 
 

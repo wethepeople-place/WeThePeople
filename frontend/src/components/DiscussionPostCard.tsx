@@ -48,6 +48,20 @@ function linkedText(body: string, postId: number) {
     : part ? <Link key={`text-${index}`} to={`/discuss/${postId}`} className="hover:text-accent-text">{part}</Link> : null);
 }
 
+function structuredPostLink(item: PublicDiscussionPost) {
+  if (!item.video_link) return false;
+  try {
+    const parts = new URL(item.video_link.canonical_url).pathname.split('/').filter(Boolean);
+    return (item.video_link.provider === 'facebook' && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p'))))
+      || (item.video_link.provider === 'instagram' && parts.length === 2 && parts[0] === 'p');
+  } catch { return false; }
+}
+
+function xPostLink(body: string) {
+  const match = body.match(/https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]+\/status\/[0-9]+(?:\?[^\s]*)?/i);
+  return match?.[0] || '';
+}
+
 export default function DiscussionPostCard({ item, isAuthenticated, mode = 'discussion' }: Props) {
   const proposal = item.attachments.find((attachment) => attachment.type === 'solution');
   const location = useLocation();
@@ -63,7 +77,9 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
   const loginUrl = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
   const created = useMemo(() => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(item.created_at)), [item.created_at]);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
-  const issueLabel = (issue?.label || issue?.reference_id || '').replace(/\s*[·-]\s*demo context$/i, '').replace(/\s+evidence$/i, '');
+  const xPostUrl = xPostLink(item.body);
+  const displayBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
+  const issueLabel = (issue?.label || issue?.reference_id || '').replace(/\s*[�-]\s*demo context$/i, '').replace(/\s+evidence$/i, '');
 
   const toggleReaction = async (reaction: DiscussionReaction) => {
     const enabled = !viewerReactions.includes(reaction);
@@ -109,13 +125,9 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
       </header>
       {mode === 'proposal' && proposal && <p className="mt-3 text-xs font-bold uppercase tracking-wider text-accent-text">Proposal</p>}
 
-      <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(item.body, item.id)}</div>
-      {item.video_link && (mode === 'proposal' || (() => {
-        try {
-          const parts = new URL(item.video_link.canonical_url).pathname.split('/').filter(Boolean);
-          return item.video_link.provider === 'facebook' && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p')));
-        } catch { return false; }
-      })()) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
+      <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(displayBody, item.id)}</div>
+      {item.video_link && (mode === 'proposal' || structuredPostLink(item)) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
+      {xPostUrl && <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-text-1/20 bg-text-1/5 p-5 text-left outline-none transition hover:border-text-1/40 focus-visible:ring-4 focus-visible:ring-accent/30" href={xPostUrl} target="_blank" rel="noopener noreferrer"><span><span className="block text-xs font-bold uppercase tracking-widest text-text-1">X post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on X</span><span className="mt-1 block text-sm text-text-2">X may ask you to sign in.</span></span><ExternalLink className="h-6 w-6 shrink-0 text-text-1" aria-hidden="true" /></a>}
 
       {mode === 'proposal' && item.attachments.length > 0 && <aside aria-label="Civic context" className="mt-4 flex flex-wrap gap-2">{item.attachments.map((attachment) => {
         const url = attachmentUrl(attachment, item.attachments);
@@ -139,4 +151,5 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
     </div>
   </article>;
 }
+
 
