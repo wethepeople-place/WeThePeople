@@ -314,6 +314,26 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
   });
 
+  it('plays a normalized TikTok video inside its feed card', async () => {
+    const tiktokUrl = 'https://www.tiktok.com/@person/video/7579560442230508831';
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, id: 690, body: tiktokUrl, video_link: { provider: 'tiktok', provider_video_id: '7579560442230508831', canonical_url: tiktokUrl } }] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos?post=690']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const play = await screen.findByRole('button', { name: 'Play TikTok video' });
+    expect(container.querySelector('iframe')).toBeNull();
+    fireEvent.click(play);
+    const player = container.querySelector('iframe');
+    expect(player?.getAttribute('src')).toContain('tiktok.com/player/v1/7579560442230508831');
+    expect(player?.getAttribute('title')).toBe('TikTok video shared by Elena Morales');
+    expect(screen.queryByRole('link', { name: 'Open TikTok video' })).toBeNull();
+  });
+
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {
     const youtubeUrl = 'https://youtu.be/maODCSHgPww';
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
