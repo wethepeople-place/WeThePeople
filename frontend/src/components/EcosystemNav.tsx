@@ -26,7 +26,7 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
-import { Search } from 'lucide-react';
+import { Search, Sparkles } from 'lucide-react';
 import { openGlobalSearch } from './searchBus';
 
 type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
@@ -166,6 +166,15 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
         </a>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <a
+            href="/agenda?quiz=1"
+            aria-label="Take agenda quiz"
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#C5A028] bg-[#C5A028] px-2.5 text-xs font-black text-[#07090C] no-underline transition hover:bg-[#D8B84A] sm:px-3"
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Take Quiz</span>
+            <span className="sm:hidden">Quiz</span>
+          </a>
           <button
             type="button"
             onClick={openGlobalSearch}
