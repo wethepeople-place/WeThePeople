@@ -44,6 +44,11 @@ it('renders all 20 sourced public-priority issues by default', async () => {
   expect(screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' }).getAttribute('href')).toBe('/issues/hemp-cannabis');
   expect(screen.getByRole('link', { name: 'Immigration videos' }).getAttribute('href')).toBe('/issues/immigration#watch');
   expect(screen.getByRole('link', { name: 'Immigration bills' }).getAttribute('href')).toBe('/issues/immigration#legislation');
+  const immigrationCardLink = screen.getByRole('link', { name: 'Open Immigration issue page' });
+  expect(immigrationCardLink.getAttribute('href')).toBe('/issues/immigration');
+  expect(immigrationCardLink.classList.contains('absolute')).toBe(true);
+  expect(immigrationCardLink.classList.contains('inset-0')).toBe(true);
+  expect(screen.getByLabelText('Immigration actions').classList.contains('z-10')).toBe(true);
   expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
   expect(screen.queryByRole('link', { name: 'Propose an issue' })).toBeNull();
   expect(screen.getByRole('link', { name: /View AP-NORC source/ }).getAttribute('href')).toBe('https://apnorc.org/example');
