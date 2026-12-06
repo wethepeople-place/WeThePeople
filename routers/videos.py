@@ -155,7 +155,7 @@ def _share_preview(row: Video) -> dict:
         "content_origin": "reviewed",
         "canonical_url": f"{PUBLIC_WEB_ORIGIN}/watch/{quote(row.video_id, safe='')}",
         "title": f"{row.caption} | WeThePeople.place",
-        "description": f"{row.creator_label} � {item['issue']['title']} � Source: {item['source']['publisher']}",
+        "description": f"{row.creator_label} · {item['issue']['title']} · Source: {item['source']['publisher']}",
         "image_url": f"{PUBLIC_WEB_ORIGIN}/og-image.png",
         "source": item["source"],
     }
@@ -665,7 +665,6 @@ def get_video_share_page(video_id: str, db: Session = Depends(get_db)):
 <meta property="og:title" content="{values["title"]}"><meta property="og:description" content="{values["description"]}">
 <meta property="og:url" content="{values["canonical_url"]}"><meta property="og:image" content="{values["image_url"]}">
 <meta name="twitter:card" content="summary_large_image"></head><body>
-<main><p>Watch � Housing &amp; Rent</p><h1>{escape(row.caption)}</h1><p>{values["description"]}</p>
+<main><p>Watch · Housing &amp; Rent</p><h1>{escape(row.caption)}</h1><p>{values["description"]}</p>
 <p>Official source: <a href="{source_url}">{source_publisher}</a></p></main></body></html>''', headers={"Cache-Control": "public, max-age=300"})
-
 

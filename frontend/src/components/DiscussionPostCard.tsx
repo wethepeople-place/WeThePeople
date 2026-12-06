@@ -79,7 +79,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
   const xPostUrl = xPostLink(item.body);
   const displayBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
-  const issueLabel = (issue?.label || issue?.reference_id || '').replace(/\s*[�-]\s*demo context$/i, '').replace(/\s+evidence$/i, '');
+  const issueLabel = (issue?.label || issue?.reference_id || '').replace(/\s*[·-]\s*demo context$/i, '').replace(/\s+evidence$/i, '');
 
   const toggleReaction = async (reaction: DiscussionReaction) => {
     const enabled = !viewerReactions.includes(reaction);
@@ -151,5 +151,4 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
     </div>
   </article>;
 }
-
 

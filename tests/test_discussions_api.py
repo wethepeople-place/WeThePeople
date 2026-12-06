@@ -716,13 +716,13 @@ def test_social_link_asks_for_topic_only_when_automatic_matching_fails(monkeypat
     monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda provider, url: "")
     missing = client.post("/discussions", json={
         "body": "Where does this belong?",
-        "video_url": "https://www.instagram.com/p/ABC_def-123/",
+        "video_url": "https://www.instagram.com/reel/ABC_def-123/",
     })
     assert missing.status_code == 422
     assert missing.json()["detail"] == "We could not match this link yet. Add a few words about its topic and try again"
     unknown = client.post("/discussions", json={
         "body": "Unknown issue",
-        "video_url": "https://www.instagram.com/p/ABC_def-123/",
+        "video_url": "https://www.instagram.com/reel/ABC_def-123/",
         "issue_slug": "not-reviewed",
     })
     assert unknown.status_code == 422
@@ -791,7 +791,6 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
-
 
 
 

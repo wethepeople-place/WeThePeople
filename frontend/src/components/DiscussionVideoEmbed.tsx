@@ -35,4 +35,3 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   </div></div>;
 }
 
-
