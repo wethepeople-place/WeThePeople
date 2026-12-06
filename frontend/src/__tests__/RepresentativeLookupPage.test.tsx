@@ -146,7 +146,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     await screen.findByRole('heading', { name: 'What do you think happens next for House Representative?' });
     expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(2));
-    expect(screen.getByRole('link', { name: 'View 1 sourced promise' }).getAttribute('href')).toBe('/promises/h001052');
+    expect(screen.getByRole('link', { name: 'View 1 sourced promise' }).getAttribute('href')).toBe('/promises?search=House%20Representative');
     expect(screen.getByRole('link', { name: 'Protect the Chesapeake Bay' }).getAttribute('href')).toBe('/promises/h001052/321');
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
 
