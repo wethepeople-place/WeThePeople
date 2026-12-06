@@ -15,6 +15,7 @@ export interface FinanceDashboardStats {
   total_contract_value: number;
   total_enforcement: number;
   total_penalties: number;
+  enforcement_data_status: string;
   total_insider_trades: number;
 }
 
@@ -30,6 +31,7 @@ export interface InstitutionListItem {
   lobbying_count: number;
   contract_count: number;
   enforcement_count: number;
+  enforcement_data_status: string;
   donation_count: number;
   insider_trade_count: number;
 }
@@ -55,6 +57,8 @@ export interface InstitutionDetail {
   complaint_count: number;
   fred_count: number;
   press_count: number;
+  enforcement_count: number;
+  enforcement_data_status: string;
   latest_stock: {
     snapshot_date: string | null;
     market_cap: number | null;
@@ -470,6 +474,8 @@ interface EnforcementResponse {
   limit: number;
   offset: number;
   actions: EnforcementAction[];
+  data_status: string;
+  source_note: string;
 }
 
 export interface DonationItem {
