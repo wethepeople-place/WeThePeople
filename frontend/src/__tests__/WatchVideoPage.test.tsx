@@ -119,6 +119,22 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('heading', { name: 'Main points' })).toBeNull();
   });
 
+  it('hides the entire main-points section when no summary is available', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ summary_points: [], summary_status: 'unavailable', viewer_is_author: true, delivery: { ...makeVideo().delivery, provider: 'tiktok' } })], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('A civic video about housing policy')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Main points' })).toBeNull();
+    expect(screen.queryByText(/couldn't retrieve a transcript/i)).toBeNull();
+    expect(screen.queryByText('Upload video for summary')).toBeNull();
+  });
+
   it('uses a topic dropdown, preserved video frame, civic action, and quiet social controls', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
