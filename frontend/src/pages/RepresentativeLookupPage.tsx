@@ -1143,14 +1143,14 @@ function ConnectedRepresentativeRecord({
             What do you think happens next for {rep.display_name}?
           </h3>
           {rep.promises.length ? <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#c6cfdb' }}>
-            Promise to watch: <Link to={`/civic/promises/${rep.promises[0].id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#d8e6f8', fontWeight: 700 }}>{rep.promises[0].title}</Link>
+            Promise to watch: <Link to={`/promises/${encodeURIComponent(rep.person_id)}/${rep.promises[0].id}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ color: '#d8e6f8', fontWeight: 700 }}>{rep.promises[0].title}</Link>
           </p> : <p style={{ marginTop: 5, fontFamily: "'Inter', sans-serif", fontSize: 13, lineHeight: 1.55, color: '#b8c2cf' }}>
             No sourced promise is connected yet. We won't guess.
           </p>}
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {rep.promises.length ? <Link to={`/civic/promises?person_id=${encodeURIComponent(rep.person_id)}&person_name=${encodeURIComponent(rep.display_name)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px solid #6b7b90', background: '#f4f7fb', color: '#142033', padding: '0 13px', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
+        {rep.promises.length ? <Link to={`/promises/${encodeURIComponent(rep.person_id)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined} style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px solid #6b7b90', background: '#f4f7fb', color: '#142033', padding: '0 13px', textDecoration: 'none', fontSize: 13, fontWeight: 800 }}>
           View {rep.promises.length} sourced {rep.promises.length === 1 ? 'promise' : 'promises'}
         </Link> : <span aria-label="No sourced promises available" style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 10, border: '1px solid #3d4755', background: '#171c24', color: '#aeb8c6', padding: '0 13px', fontSize: 13, fontWeight: 700 }}>
           No promises available

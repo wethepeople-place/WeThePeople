@@ -132,7 +132,12 @@ describe('RepresentativeLookupPage coverage state', () => {
       ],
     };
     const fetchMock = vi.fn().mockImplementation((input: string) => {
-      if (String(input).includes('/civic/promises')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, items: [] }) });
+      if (String(input).includes('/civic/promises')) {
+        const items = String(input).includes('person_id=h001052')
+          ? [{ id: 321, person_id: 'h001052', title: 'Protect the Chesapeake Bay' }]
+          : [];
+        return Promise.resolve({ ok: true, json: async () => ({ total: items.length, items }) });
+      }
       return Promise.resolve({ ok: true, status: 200, json: async () => lookupPayload });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -141,6 +146,8 @@ describe('RepresentativeLookupPage coverage state', () => {
     await screen.findByRole('heading', { name: 'What do you think happens next for House Representative?' });
     expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(2));
+    expect(screen.getByRole('link', { name: 'View 1 sourced promise' }).getAttribute('href')).toBe('/promises/h001052');
+    expect(screen.getByRole('link', { name: 'Protect the Chesapeake Bay' }).getAttribute('href')).toBe('/promises/h001052/321');
     expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/lookup/21136'))).toHaveLength(1);
 
     first.unmount();
