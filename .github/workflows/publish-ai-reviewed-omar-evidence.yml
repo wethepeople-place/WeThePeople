@@ -111,7 +111,7 @@ jobs:
               with urllib.request.urlopen(url, timeout=30) as response:
                   last = json.load(response)
               items = last.get("items", [])
-              pending = sum(item.get("evidence_process", {}).get("pending_review", 0) for item in items)
+              pending = sum(item.get("evidence_process", {}).get("pending", 0) for item in items)
               reviewed = sum(
                   item.get("evidence_process", {}).get("approved", 0)
                   + item.get("evidence_process", {}).get("rejected", 0)
