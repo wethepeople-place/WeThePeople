@@ -1,4 +1,4 @@
-import type { PromiseItem } from '../api/civic';
+import type { PromiseEvidenceProcess, PromiseEvidenceReviewItem, PromiseItem } from '../api/civic';
 import type { PersonActivityEntry, PersonVoteEntry } from '../api/types';
 
 export type EvidenceStrength = 'Direct' | 'Supporting';
@@ -38,6 +38,7 @@ export interface PromiseEvidenceMatch {
   bills: PromiseBillEvidence[];
   votes: PromiseVoteEvidence[];
   assessment: PromiseActionAssessment;
+  process: PromiseEvidenceProcess | null;
 }
 
 type PhraseSet = {
@@ -122,6 +123,61 @@ function reason(prefix: string, matches: PhraseSet[]) {
 function billIdForVote(vote: PersonVoteEntry) {
   if (!vote.related_bill_congress || !vote.related_bill_type || !vote.related_bill_number) return null;
   return `${vote.related_bill_type.toLowerCase()}${vote.related_bill_number}-${vote.related_bill_congress}`;
+}
+
+function reviewDisposition(review: PromiseEvidenceReviewItem): EvidenceDisposition {
+  if (review.disposition === 'supports') return 'Supports';
+  if (review.disposition === 'contradicts') return 'Contradicts';
+  return 'Related';
+}
+
+function matchReviewedEvidence(
+  promise: PromiseItem,
+  activity: PersonActivityEntry[],
+  votes: PersonVoteEntry[],
+): PromiseEvidenceMatch {
+  const billReviews = new Map(
+    promise.evidence_reviews
+      .filter((review) => review.evidence_type === 'bill' && review.bill_id)
+      .map((review) => [review.bill_id!.toLowerCase(), review]),
+  );
+  const voteReviews = new Map(
+    promise.evidence_reviews
+      .filter((review) => review.evidence_type === 'vote' && review.vote_id !== null)
+      .map((review) => [review.vote_id!, review]),
+  );
+
+  const bills = activity.flatMap<PromiseBillEvidence>((entry) => {
+    const review = billReviews.get(entry.bill_id.toLowerCase());
+    if (!review) return [];
+    return [{
+      ...entry,
+      evidence_strength: (review.confidence || 0) >= 0.9 ? 'Direct' : 'Supporting',
+      evidence_disposition: reviewDisposition(review),
+      evidence_reason: review.rationale,
+      relevance_score: 1000 + Math.round((review.confidence || 0) * 100),
+    }];
+  }).sort((a, b) => b.relevance_score - a.relevance_score);
+
+  const reviewedVotes = votes.flatMap<PromiseVoteEvidence>((vote) => {
+    const review = voteReviews.get(vote.vote_id);
+    if (!review) return [];
+    return [{
+      ...vote,
+      bill_id: review.bill_id || billIdForVote(vote),
+      evidence_strength: (review.confidence || 0) >= 0.9 ? 'Direct' : 'Supporting',
+      evidence_disposition: reviewDisposition(review),
+      evidence_reason: review.rationale,
+      relevance_score: 1000 + Math.round((review.confidence || 0) * 100),
+    }];
+  }).sort((a, b) => b.relevance_score - a.relevance_score);
+
+  return {
+    bills: bills.slice(0, 8),
+    votes: reviewedVotes.slice(0, 8),
+    assessment: assessActions(bills, reviewedVotes),
+    process: promise.evidence_process,
+  };
 }
 
 type ReviewedBillDirection = 'advances' | 'opposes';
@@ -210,6 +266,9 @@ export function matchPromiseEvidence(
   activity: PersonActivityEntry[],
   votes: PersonVoteEntry[],
 ): PromiseEvidenceMatch {
+  if (promise.evidence_process?.discovered || promise.evidence_reviews?.length) {
+    return matchReviewedEvidence(promise, activity, votes);
+  }
   const sets = phraseSetsFor(promise);
   const category = normalized(promise.category).replace(/ /g, '_');
   const curated = CURATED_BILL_IDS[`${promise.person_id}:${category}`] || [];
@@ -292,5 +351,6 @@ export function matchPromiseEvidence(
     bills: bills.slice(0, 8),
     votes: votesMatched.slice(0, 8),
     assessment: assessActions(bills, votesMatched),
+    process: promise.evidence_process || null,
   };
 }
