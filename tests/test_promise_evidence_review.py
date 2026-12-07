@@ -24,6 +24,7 @@ def test_discovery_is_pending_only_and_never_auto_publishes():
     assert "disposition=None" in source
     assert "not eligible for scoring until editorial review" in source
     assert 'review_status="approved"' not in source
+    assert '(bill.summary_text or "") if bill else ""' in source
 
 
 def test_frontend_scores_reviewed_evidence_before_keyword_fallback():
