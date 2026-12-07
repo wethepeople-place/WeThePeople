@@ -113,17 +113,26 @@ export interface PromisePublicRecordData {
 }
 
 export async function fetchPromisePublicRecord(personId: string): Promise<PromisePublicRecordData> {
-  const [activity, firstVotes] = await Promise.all([
-    apiClient.getPersonActivity(personId, { limit: 500 }),
+  const [firstActivity, firstVotes] = await Promise.all([
+    apiClient.getPersonActivity(personId, { limit: 500, offset: 0 }),
     apiClient.getPersonVotes(personId, { limit: 200, offset: 0 }),
   ]);
-  const remainingVotes = firstVotes.total > firstVotes.votes.length
-    ? await apiClient.getPersonVotes(personId, { limit: 200, offset: firstVotes.votes.length })
-    : null;
-  return {
-    activity: activity.entries,
-    votes: remainingVotes ? [...firstVotes.votes, ...remainingVotes.votes] : firstVotes.votes,
-  };
+
+  const activity = [...firstActivity.entries];
+  for (let offset = activity.length; offset < firstActivity.total; offset = activity.length) {
+    const page = await apiClient.getPersonActivity(personId, { limit: 500, offset });
+    if (!page.entries.length) break;
+    activity.push(...page.entries);
+  }
+
+  const votes = [...firstVotes.votes];
+  for (let offset = votes.length; offset < firstVotes.total; offset = votes.length) {
+    const page = await apiClient.getPersonVotes(personId, { limit: 200, offset });
+    if (!page.votes.length) break;
+    votes.push(...page.votes);
+  }
+
+  return { activity, votes };
 }
 
 export function createPromise(data: {
