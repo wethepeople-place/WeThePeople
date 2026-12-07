@@ -25,7 +25,7 @@ import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, Optional, Sequence, Set, Tuple
+from typing import Dict, Iterable, Iterator, Mapping, Optional, Sequence, Set, Tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -131,6 +131,37 @@ def collect_company_patent_ids(
     return matched, scanned
 
 
+def collect_companies_patent_ids(
+    assignee_file: Path,
+    company_patterns: Mapping[str, Sequence[str]],
+) -> Tuple[Dict[str, Set[str]], int]:
+    """Scan the assignee archive once for a guarded batch of companies."""
+    matched = {company_id: set() for company_id in company_patterns}
+    scanned = 0
+    with _open_delimited_rows(assignee_file) as rows:
+        fieldnames = rows.fieldnames or []
+        patent_col = _pick_column(fieldnames, ("patent_id", "patent_number", "patnum", "doc_id"))
+        org_col = _pick_column(
+            fieldnames,
+            (
+                "disambig_assignee_organization",
+                "assignee_organization",
+                "organization",
+                "raw_assignee_organization",
+            ),
+        )
+        for row in rows:
+            scanned += 1
+            patent_id = str(row.get(patent_col) or "").strip()
+            if not patent_id:
+                continue
+            organization = row.get(org_col) or ""
+            for company_id, patterns in company_patterns.items():
+                if _matches_org(organization, patterns):
+                    matched[company_id].add(patent_id)
+    return matched, scanned
+
+
 def iter_matching_patents(patent_file: Path, patent_ids: Set[str]) -> Iterable[Dict[str, object]]:
     """Stream normalized patent records for a preselected set of patent IDs."""
     with _open_delimited_rows(patent_file) as rows:
@@ -164,6 +195,7 @@ def iter_matching_patents(patent_file: Path, patent_ids: Set[str]) -> Iterable[D
                 except (TypeError, ValueError):
                     claims = None
             yield {
+                "source_patent_id": patent_id,
                 "patent_number": number,
                 "patent_title": row.get(selected["title"]) if selected["title"] else None,
                 "patent_date": row.get(selected["date"]) if selected["date"] else None,
@@ -286,9 +318,117 @@ def backfill_company(
         db.close()
 
 
+def backfill_companies(
+    company_ids: Sequence[str],
+    assignee_file: Path,
+    patent_file: Path,
+    dry_run: bool = False,
+    max_inserts_per_company: Optional[int] = None,
+) -> Dict[str, object]:
+    """Backfill multiple companies while streaming each USPTO archive once."""
+    requested = list(dict.fromkeys(company_ids))
+    if not requested:
+        raise ValueError("At least one company ID is required")
+
+    db = SessionLocal()
+    try:
+        companies = {
+            company.company_id: company
+            for company in db.query(TrackedTechCompany)
+            .filter(TrackedTechCompany.company_id.in_(requested))
+            .all()
+        }
+        missing = sorted(set(requested) - set(companies))
+        if missing:
+            raise ValueError(f"Unknown tracked tech companies: {missing}")
+
+        patterns_by_company = {}
+        for company_id in requested:
+            company = companies[company_id]
+            patterns = get_tech_uspto_assignee_patterns(company_id, company.uspto_assignee_name)
+            if not patterns:
+                raise ValueError(f"No audited USPTO assignee identity for {company_id}")
+            patterns_by_company[company_id] = patterns
+
+        patent_ids_by_company, assignee_rows_scanned = collect_companies_patent_ids(
+            assignee_file,
+            patterns_by_company,
+        )
+        owners_by_patent: Dict[str, Set[str]] = {}
+        for company_id, patent_ids in patent_ids_by_company.items():
+            for patent_id in patent_ids:
+                owners_by_patent.setdefault(patent_id, set()).add(company_id)
+        ambiguous_ids = {patent_id for patent_id, owners in owners_by_patent.items() if len(owners) > 1}
+        unambiguous_ids = set(owners_by_patent) - ambiguous_ids
+
+        existing = {row[0] for row in db.query(TechPatent.patent_number).all()}
+        results = {
+            company_id: {
+                "company_id": company_id,
+                "matched_patent_ids": len(patent_ids_by_company[company_id]),
+                "matched_patent_records": 0,
+                "new_patents": 0,
+                "would_insert": 0,
+                "sample": [],
+            }
+            for company_id in requested
+        }
+
+        for patent in iter_matching_patents(patent_file, unambiguous_ids):
+            source_id = str(patent.get("source_patent_id") or "")
+            owners = owners_by_patent.get(source_id) or set()
+            if len(owners) != 1:
+                continue
+            company_id = next(iter(owners))
+            company_result = results[company_id]
+            company_result["matched_patent_records"] += 1
+            number = str(patent["patent_number"])
+            if len(company_result["sample"]) < 10:
+                company_result["sample"].append(
+                    {"patent_number": number, "patent_title": patent.get("patent_title")}
+                )
+            if number in existing:
+                continue
+            if max_inserts_per_company and company_result["would_insert"] >= max_inserts_per_company:
+                continue
+            company_result["would_insert"] += 1
+            if dry_run:
+                continue
+            db.add(TechPatent(
+                company_id=company_id,
+                patent_number=number,
+                patent_title=patent.get("patent_title"),
+                patent_date=_parse_date(patent.get("patent_date")),
+                patent_abstract=patent.get("patent_abstract"),
+                num_claims=patent.get("num_claims"),
+                cpc_codes=None,
+                dedupe_hash=hashlib.md5(number.encode("utf-8")).hexdigest(),
+            ))
+            existing.add(number)
+            company_result["new_patents"] += 1
+            if sum(item["new_patents"] for item in results.values()) % BATCH_SIZE == 0:
+                db.commit()
+
+        if dry_run:
+            db.rollback()
+        else:
+            refreshed_at = datetime.now(timezone.utc)
+            for company_id in requested:
+                companies[company_id].last_full_refresh_at = refreshed_at
+            db.commit()
+        return {
+            "dry_run": dry_run,
+            "assignee_rows_scanned": assignee_rows_scanned,
+            "ambiguous_patent_ids_skipped": len(ambiguous_ids),
+            "companies": [results[company_id] for company_id in requested],
+        }
+    finally:
+        db.close()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Backfill tech patents from USPTO ODP bulk data")
-    parser.add_argument("--company-id", required=True)
+    parser.add_argument("--company-id", action="append", required=True)
     parser.add_argument("--assignee-file", type=Path)
     parser.add_argument("--patent-file", type=Path)
     parser.add_argument("--cache-dir", type=Path, default=DEFAULT_CACHE_DIR)
@@ -302,12 +442,12 @@ def main() -> int:
         patent_file=args.patent_file,
         download=True,
     )
-    result = backfill_company(
-        company_id=args.company_id,
+    result = backfill_companies(
+        company_ids=args.company_id,
         assignee_file=assignee_file,
         patent_file=patent_file,
         dry_run=args.dry_run,
-        max_inserts=args.max_inserts,
+        max_inserts_per_company=args.max_inserts,
     )
     logger.info("USPTO patent backfill result: %s", result)
     return 0

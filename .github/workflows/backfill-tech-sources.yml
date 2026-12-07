@@ -1,0 +1,257 @@
+name: Backfill technology contracts and patents
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Audit coverage or backfill one/both sources
+        required: true
+        default: audit
+        type: choice
+        options:
+          - audit
+          - contracts
+          - patents
+          - both
+      company_ids:
+        description: Optional comma-separated company IDs (overrides sector/batch)
+        required: false
+        default: ""
+        type: string
+      sector:
+        description: Optional sector filter, such as defense
+        required: false
+        default: ""
+        type: string
+      batch_start:
+        description: Zero-based start in alphabetical company order
+        required: true
+        default: "0"
+        type: string
+      batch_size:
+        description: Companies to process (1-25)
+        required: true
+        default: "10"
+        type: string
+      dry_run:
+        description: Fetch and validate without changing production data
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: sync-sector-source-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  backfill:
+    name: ${{ inputs.action }} technology sources
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Audit or backfill guarded company batch
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          COMPANY_IDS: ${{ inputs.company_ids }}
+          SECTOR: ${{ inputs.sector }}
+          BATCH_START: ${{ inputs.batch_start }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          [[ "$ACTION" =~ ^(audit|contracts|patents|both)$ ]]
+          [[ "$COMPANY_IDS" =~ ^[a-z0-9,-]*$ ]]
+          [[ "$SECTOR" =~ ^[a-z0-9_-]*$ ]]
+          [[ "$BATCH_START" =~ ^[0-9]+$ ]]
+          [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]]
+          (( BATCH_SIZE >= 1 && BATCH_SIZE <= 25 ))
+
+          ssh \
+            -o ConnectionAttempts=5 \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=600 \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            env \
+              "ACTION=$ACTION" \
+              "COMPANY_IDS=$COMPANY_IDS" \
+              "SECTOR=$SECTOR" \
+              "BATCH_START=$BATCH_START" \
+              "BATCH_SIZE=$BATCH_SIZE" \
+              "DRY_RUN=$DRY_RUN" \
+              bash -s <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+
+          mapfile -t selected < <(
+            docker exec \
+              -e REQUESTED_COMPANY_IDS="$COMPANY_IDS" \
+              -e REQUESTED_SECTOR="$SECTOR" \
+              -e REQUESTED_BATCH_START="$BATCH_START" \
+              -e REQUESTED_BATCH_SIZE="$BATCH_SIZE" \
+              "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                python - <<"PY"
+          import os
+          from models.database import SessionLocal
+          from models.tech_models import TrackedTechCompany
+
+          requested = [item.strip() for item in os.environ["REQUESTED_COMPANY_IDS"].split(",") if item.strip()]
+          sector = os.environ["REQUESTED_SECTOR"].strip()
+          db = SessionLocal()
+          try:
+              query = db.query(TrackedTechCompany).filter(TrackedTechCompany.is_active == 1)
+              if sector:
+                  query = query.filter(TrackedTechCompany.sector_type == sector)
+              active = {row[0] for row in query.with_entities(TrackedTechCompany.company_id).all()}
+              if requested:
+                  all_active = {
+                      row[0]
+                      for row in db.query(TrackedTechCompany.company_id)
+                      .filter(TrackedTechCompany.is_active == 1)
+                      .all()
+                  }
+                  missing = sorted(set(requested) - all_active)
+                  if missing:
+                      raise SystemExit(f"Unknown or inactive company IDs: {missing}")
+                  selected = requested
+              else:
+                  start = int(os.environ["REQUESTED_BATCH_START"])
+                  size = int(os.environ["REQUESTED_BATCH_SIZE"])
+                  selected = sorted(active)[start:start + size]
+              if not selected:
+                  raise SystemExit("The requested technology batch is empty")
+              print("\n".join(selected))
+          finally:
+              db.close()
+          PY
+              '
+          )
+
+          printf 'Selected %d companies:\n' "${#selected[@]}"
+          printf ' - %s\n' "${selected[@]}"
+          audit_args=()
+          for company_id in "${selected[@]}"; do
+            audit_args+=(--company "$company_id")
+          done
+
+          run_audit() {
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m jobs.audit_tech_sources "$@"
+            ' sh "${audit_args[@]}"
+          }
+
+          echo "Coverage before action"
+          run_audit
+          if [[ "$ACTION" == "audit" ]]; then
+            exit 0
+          fi
+
+          failures=()
+          dry_run_flag=()
+          if [[ "$DRY_RUN" == "true" ]]; then
+            dry_run_flag+=(--dry-run)
+          fi
+
+          if [[ "$ACTION" == "contracts" || "$ACTION" == "both" ]]; then
+            for company_id in "${selected[@]}"; do
+              echo "::group::$company_id contracts"
+              if ! docker exec "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                company_id="$1"
+                shift
+                exec python -m jobs.sync_tech_data \
+                  --company-id "$company_id" --skip-sec --skip-patents --skip-stocks \
+                  --skip-lobbying --skip-ftc "$@"
+              ' sh "$company_id" "${dry_run_flag[@]}"; then
+                failures+=("$company_id:contracts")
+              fi
+              echo "::endgroup::"
+            done
+          fi
+
+          if [[ "$ACTION" == "patents" || "$ACTION" == "both" ]]; then
+            mapfile -t patent_companies < <(
+              docker exec -e REQUESTED_COMPANY_IDS="$(IFS=,; echo "${selected[*]}")" "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                python - <<"PY"
+          import os
+          from models.database import SessionLocal
+          from models.tech_models import TrackedTechCompany
+          from utils.company_source_identities import get_tech_uspto_assignee_patterns
+
+          requested = os.environ["REQUESTED_COMPANY_IDS"].split(",")
+          db = SessionLocal()
+          try:
+              companies = {
+                  row.company_id: row
+                  for row in db.query(TrackedTechCompany)
+                  .filter(TrackedTechCompany.company_id.in_(requested))
+                  .all()
+              }
+              for company_id in requested:
+                  company = companies[company_id]
+                  if get_tech_uspto_assignee_patterns(company_id, company.uspto_assignee_name):
+                      print(company_id)
+          finally:
+              db.close()
+          PY
+              '
+            )
+            if ((${#patent_companies[@]})); then
+              patent_args=()
+              for company_id in "${patent_companies[@]}"; do
+                patent_args+=(--company-id "$company_id")
+              done
+              if ! docker exec "$api_container" sh -c '
+                DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+                export DATABASE_URL
+                exec python -m jobs.backfill_tech_patents "$@"
+              ' sh "${patent_args[@]}" "${dry_run_flag[@]}"; then
+                failures+=("patent-batch")
+              fi
+            else
+              echo "No selected companies have an audited USPTO identity; skipping patent batch."
+            fi
+          fi
+
+          echo "Coverage after action"
+          run_audit
+          if ((${#failures[@]})); then
+            printf 'Failed source runs:\n' >&2
+            printf ' - %s\n' "${failures[@]}" >&2
+            exit 1
+          fi
+          REMOTE
+
+      - name: Verify public technology API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            'https://api.wethepeople.place/tech/companies?limit=1' >/dev/null
+
