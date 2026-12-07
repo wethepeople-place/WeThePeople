@@ -71,6 +71,82 @@ def test_contract_parent_key_and_federal_fiscal_year():
     assert periods[-1] == ("2026-09-01", "2026-09-30")
 
 
+def test_contract_sync_accepts_bounded_date_window(monkeypatch):
+    company = SimpleNamespace(
+        company_id="northrop-grumman",
+        display_name="Northrop Grumman Corporation",
+        usaspending_recipient_name="NORTHROP GRUMMAN CORPORATION",
+    )
+    calls = []
+
+    class Query:
+        def filter_by(self, **_kwargs):
+            return self
+
+        def all(self):
+            return []
+
+        def first(self):
+            return None
+
+    class Database:
+        def query(self, *_args):
+            return Query()
+
+        def add(self, _record):
+            raise AssertionError("dry run must not write")
+
+    def fake_fetch(_identity, start_date, end_date):
+        calls.append((start_date, end_date))
+        return []
+
+    monkeypatch.setattr("jobs.sync_tech_data._fetch_contract_period", fake_fetch)
+    from jobs.sync_tech_data import sync_government_contracts
+
+    sync_government_contracts(
+        company,
+        Database(),
+        dry_run=True,
+        contract_start_date="2026-11-01",
+        contract_end_date="2026-11-07",
+    )
+
+    assert calls == [("2026-11-01", "2026-11-07")]
+
+
+def test_contract_sync_rejects_partial_or_reversed_window():
+    from jobs.sync_tech_data import sync_government_contracts
+
+    company = SimpleNamespace(
+        company_id="northrop-grumman",
+        display_name="Northrop Grumman Corporation",
+        usaspending_recipient_name="NORTHROP GRUMMAN CORPORATION",
+    )
+
+    class Query:
+        def filter_by(self, **_kwargs):
+            return self
+
+        def all(self):
+            return []
+
+    class Database:
+        def query(self, *_args):
+            return Query()
+
+    with pytest.raises(ValueError, match="provided together"):
+        sync_government_contracts(company, Database(), dry_run=True, contract_start_date="2026-11-01")
+
+    with pytest.raises(ValueError, match="must not be after"):
+        sync_government_contracts(
+            company,
+            Database(),
+            dry_run=True,
+            contract_start_date="2026-11-08",
+            contract_end_date="2026-11-07",
+        )
+
+
 def test_guarded_contract_fetch_fails_instead_of_returning_a_capped_result(monkeypatch):
     class Response:
         def raise_for_status(self):
@@ -220,4 +296,3 @@ def test_source_status_distinguishes_pending_from_real_zero():
     assert source_status(2, True) == "available"
     assert source_status(0, True) == "pending_backfill"
     assert source_status(0, False) == "not_configured"
-
