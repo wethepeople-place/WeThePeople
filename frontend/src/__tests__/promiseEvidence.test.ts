@@ -84,5 +84,60 @@ describe('matchPromiseEvidence', () => {
       bill_id: 'hr1878-119',
       evidence_disposition: 'Supports',
     });
+    expect(result.assessment).toMatchObject({
+      status: 'Supports promise',
+      supporting_actions: 2,
+      contradicting_actions: 0,
+      alignment_percent: 100,
+    });
+  });
+
+  it('treats a clear Nay vote on an advancing bill as contradictory', () => {
+    const lawlerPromise: PromiseItem = {
+      ...basePromise,
+      person_id: 'michael_lawler',
+      person_name: 'Michael Lawler',
+      title: 'Make healthcare more affordable and accessible',
+      linked_bill_ids: ['hr1878-119'],
+    };
+    const result = matchPromiseEvidence(lawlerPromise, [], [{
+      vote_id: 701, congress: 119, chamber: 'House', roll_number: 51, vote_date: '2025-03-11',
+      question: 'On Passage of H.R. 1878', result: 'Bill Failed', position: 'Nay',
+      related_bill_congress: 119, related_bill_type: 'HR', related_bill_number: 1878,
+      bill_title: 'IVF Access and Affordability Act', bill_summary: null, ai_summary: null,
+    }]);
+
+    expect(result.votes[0].evidence_disposition).toBe('Contradicts');
+    expect(result.assessment).toMatchObject({
+      status: 'Contradicts promise',
+      supporting_actions: 0,
+      contradicting_actions: 1,
+      alignment_percent: 0,
+    });
+  });
+
+  it('does not infer support from a procedural motion on a linked bill', () => {
+    const lawlerPromise: PromiseItem = {
+      ...basePromise,
+      person_id: 'michael_lawler',
+      person_name: 'Michael Lawler',
+      title: 'Make healthcare more affordable and accessible',
+      linked_bill_ids: ['hr1878-119'],
+    };
+    const result = matchPromiseEvidence(lawlerPromise, [], [{
+      vote_id: 702, congress: 119, chamber: 'House', roll_number: 52, vote_date: '2025-03-12',
+      question: 'On the Motion to Recommit H.R. 1878', result: 'Motion Rejected', position: 'Yea',
+      related_bill_congress: 119, related_bill_type: 'HR', related_bill_number: 1878,
+      bill_title: 'IVF Access and Affordability Act', bill_summary: null, ai_summary: null,
+    }]);
+
+    expect(result.votes[0].evidence_disposition).toBe('Related');
+    expect(result.assessment).toMatchObject({
+      status: 'Not assessed',
+      supporting_actions: 0,
+      contradicting_actions: 0,
+      related_actions: 1,
+      alignment_percent: null,
+    });
   });
 });
