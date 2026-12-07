@@ -1,10 +1,10 @@
 """
-USASpending.gov Connector — Federal Government Contracts
+USASpending.gov Connector - Federal Government Contracts
 
 Fetch federal contract awards for tracked companies.
 
 API docs: https://api.usaspending.gov/
-Rate limit: None documented (be polite — 1s between calls)
+Rate limit: None documented (be polite - 1s between calls)
 Auth: None required (free public API)
 
 ---
@@ -15,10 +15,10 @@ The `/search/spending_by_award/` endpoint uses `recipient_search_text`, which is
 a SUBSTRING search against the recipient name. That meant a query for
 "AVIENT" would match "AVIENT CORPORATION" (correct) as well as completely
 unrelated vendors whose name happens to contain "avient". Worst observed
-case: Avient inflated by ~7,600× because of unrelated match-ups.
+case: Avient inflated by ~7,600x because of unrelated match-ups.
 
 Similar problem for defense primes: a query for "LOCKHEED MARTIN" matches
-every Lockheed Martin subsidiary (Sikorsky, Aerojet Rocketdyne, …) and some
+every Lockheed Martin subsidiary (Sikorsky, Aerojet Rocketdyne, .) and some
 unrelated small businesses with "Lockheed" in the name. That confused the
 story detectors into reporting cumulative-parent numbers as if they were
 single-subsidiary numbers.
@@ -37,8 +37,8 @@ Fix:
 
 USASpending issues each contract modification as its own row. They share
 the same base PIID but differ by modification suffix. A single $1B award
-that's been modified 12 times appears as 12 rows of ~$1B each — a 12×
-inflation when summed naïvely. `fetch_contracts` now dedupes on the
+that's been modified 12 times appears as 12 rows of ~$1B each - a 12x
+inflation when summed na�vely. `fetch_contracts` now dedupes on the
 parent award ID before returning, keeping only the most-recent
 modification's row.
 """
@@ -57,6 +57,10 @@ logger = get_logger(__name__)
 USASPENDING_BASE = "https://api.usaspending.gov/api/v2"
 
 POLITE_DELAY = 1.0
+
+
+class USASpendingResultCapError(RuntimeError):
+    """Raised when a guarded query may have more rows than were returned."""
 
 
 def _compute_hash(*parts: str) -> str:
@@ -87,9 +91,9 @@ def _parse_date(val) -> Optional[str]:
         return None
 
 
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 # Name-matching helpers
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 
 _PUNCT_RE = re.compile(r"[^A-Z0-9 ]+")
 _WS_RE = re.compile(r"\s+")
@@ -149,7 +153,7 @@ def _recipient_matches(
         Prevents false positives like "AVIENT PACIFIC INC" matching a
         canonical of "AVIENT" (different entity, same prefix).
       * If `patterns` is supplied, candidate may ALSO match any pattern
-        via word-boundary startswith — e.g. patterns=["SIKORSKY"] will
+        via word-boundary startswith - e.g. patterns=["SIKORSKY"] will
         match "SIKORSKY AIRCRAFT CORP" but not "SIKORSKY-ALLIED LTD".
 
     Callers that want subsidiary aggregation for a tracked parent (e.g.
@@ -188,7 +192,7 @@ def filter_contracts_by_recipient(
     refactoring every sync to the shared connector call.
 
     If an award row has no `Recipient Name` field (old responses or tests),
-    we keep it — we can't confidently reject, and dropping silently would
+    we keep it - we can't confidently reject, and dropping silently would
     make the fix itself a regression. Those rows will be logged at DEBUG.
     """
     kept: List[Dict[str, Any]] = []
@@ -211,15 +215,15 @@ def filter_contracts_by_recipient(
     return kept
 
 
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 # Modification dedupe helpers
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 
-def award_parent_key(award_id: str) -> str:
+def _award_parent_key(award_id: str) -> str:
     """Reduce an Award ID to its parent (pre-modification) key.
 
     USASpending's "Award ID" for a DOD contract looks like
-    `HR001122C0001_P00012` or similar — the `_P\\d+` / `_A\\d+` suffix is
+    `HR001122C0001_P00012` or similar - the `_P\\d+` / `_A\\d+` suffix is
     a modification number. We dedupe on the parent so a single $1B award
     that's been modified 12 times doesn't count as $12B.
     """
@@ -229,13 +233,9 @@ def award_parent_key(award_id: str) -> str:
     return re.sub(r"[-_][PAM]\d+$", "", str(award_id), flags=re.IGNORECASE)
 
 
-# Backwards-compatible alias for existing connector tests and callers.
-_award_parent_key = award_parent_key
-
-
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 # Main fetch
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 
 def fetch_contracts(
     recipient_name: str,
@@ -247,6 +247,7 @@ def fetch_contracts(
     allowed_recipient_patterns: Optional[List[str]] = None,
     dedupe_modifications: bool = True,
     max_pages: int = 50,
+    fail_on_page_cap: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Fetch federal contract awards for a recipient from USASpending.gov.
@@ -259,8 +260,8 @@ def fetch_contracts(
                          strict_match=False.
         limit:           Results per page (max 100).
         fiscal_year:     Optional fiscal year filter.
-        start_date:      Optional 'YYYY-MM-DD' — overrides fiscal_year if set.
-        end_date:        Optional 'YYYY-MM-DD' — used with start_date.
+        start_date:      Optional 'YYYY-MM-DD' - overrides fiscal_year if set.
+        end_date:        Optional 'YYYY-MM-DD' - used with start_date.
         strict_match:    (default True) Drop rows whose Recipient Name
                          doesn't match the canonical name or one of the
                          allowed patterns. Set False only for debug or
@@ -272,7 +273,7 @@ def fetch_contracts(
         dedupe_modifications:
                          (default True) Collapse award rows that are just
                          modifications of the same base award into one row
-                         (the highest-amount row is kept). Prevents N×
+                         (the highest-amount row is kept). Prevents Nx
                          inflation when a long contract has many mods.
         max_pages:       Safety cap. At 100/page this is 5,000 awards per
                          recipient; primes rarely need more than ~2,000.
@@ -299,6 +300,7 @@ def fetch_contracts(
              "end_date": f"{fiscal_year}-09-30"}
         ]
 
+    exhausted = False
     while page <= max_pages:
         payload = {
             "filters": {
@@ -360,6 +362,7 @@ def fetch_contracts(
 
         results_raw = data.get("results", [])
         if not results_raw:
+            exhausted = True
             break
 
         for award in results_raw:
@@ -388,14 +391,24 @@ def fetch_contracts(
 
         # Stop if we got fewer than a full page (no more results)
         if len(results_raw) < page_size:
+            exhausted = True
             break
 
         page += 1
 
+    if not exhausted and page > max_pages:
+        message = (
+            f"USASpending query for '{recipient_name}' reached the "
+            f"{max_pages * page_size:,}-row safety cap"
+        )
+        logger.error(message)
+        if fail_on_page_cap:
+            raise USASpendingResultCapError(message)
+
     raw_count = len(results)
 
     # Post-fetch name filter. This is the fix for the Avient/Olin/Lockheed
-    # collision bug — `recipient_search_text` is a substring match, so we
+    # collision bug - `recipient_search_text` is a substring match, so we
     # throw away rows whose Recipient Name doesn't belong to the
     # canonical entity.
     if strict_match:
@@ -404,7 +417,7 @@ def fetch_contracts(
         for a in results:
             rn = a.get("recipient_name")
             if rn is None:
-                # Missing field — keep (old behavior) and log for audit.
+                # Missing field - keep (old behavior) and log for audit.
                 logger.debug("award missing Recipient Name, keeping: %s", a.get("award_id"))
                 kept.append(a)
                 continue
@@ -425,7 +438,7 @@ def fetch_contracts(
     if dedupe_modifications and results:
         by_parent: Dict[str, Dict[str, Any]] = {}
         for a in results:
-            parent = award_parent_key(a.get("award_id") or "")
+            parent = _award_parent_key(a.get("award_id") or "")
             key = parent or a.get("award_id") or a["dedupe_hash"]
             prev = by_parent.get(key)
             if prev is None:
@@ -451,9 +464,9 @@ def fetch_contracts(
     return results
 
 
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 # Authoritative parent-level totals
-# ──────────────────────────────────────────────────────────────────────────
+# ��������������������������������������������������������������������������
 
 def fetch_recipient_totals(
     recipient_name: str,
@@ -464,7 +477,7 @@ def fetch_recipient_totals(
 
     This is the correct endpoint for story-level sanity totals, because
     it returns the recipient's obligated / outlayed totals rolled up at
-    the parent level — no name-collision risk, no modification
+    the parent level - no name-collision risk, no modification
     double-counting. Pair with `fetch_contracts` to verify that the
     sum of per-award amounts agrees with the recipient-level total
     before writing a story.
@@ -529,3 +542,4 @@ def fetch_recipient_totals(
     except Exception as e:
         logger.warning("recipient/ detail fetch failed for %s: %s", rid, e)
         return None
+
