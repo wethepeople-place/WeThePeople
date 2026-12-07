@@ -168,6 +168,17 @@ def _current_fiscal_year(today: date | None = None) -> int:
     return today.year + 1 if today.month >= 10 else today.year
 
 
+def _fiscal_year_quarters(fiscal_year: int) -> list[tuple[str, str]]:
+    """Return non-overlapping calendar dates for one federal fiscal year."""
+    prior_year = fiscal_year - 1
+    return [
+        (f"{prior_year}-10-01", f"{prior_year}-12-31"),
+        (f"{fiscal_year}-01-01", f"{fiscal_year}-03-31"),
+        (f"{fiscal_year}-04-01", f"{fiscal_year}-06-30"),
+        (f"{fiscal_year}-07-01", f"{fiscal_year}-09-30"),
+    ]
+
+
 def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = False) -> int:
     """Sync federal contracts using audited company-family identities."""
     identity = get_tech_usaspending_identity(
@@ -184,7 +195,7 @@ def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = F
         _contract_parent_key(record.award_id) or record.dedupe_hash: record
         for record in existing_records
     }
-    fiscal_years = [None]
+    query_periods = [(None, None)]
     if identity.backfill_start_fiscal_year:
         current_fy = _current_fiscal_year()
         # First successful ingest gets the complete supported history. Routine
@@ -193,13 +204,20 @@ def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = F
             fiscal_years = list(range(identity.backfill_start_fiscal_year, current_fy + 1))
         else:
             fiscal_years = [current_fy - 1, current_fy]
+        query_periods = [
+            period
+            for fiscal_year in fiscal_years
+            for period in _fiscal_year_quarters(fiscal_year)
+        ]
 
     by_parent = {}
-    for fiscal_year in fiscal_years:
+    for start_date, end_date in query_periods:
         fetched = fetch_contracts(
             identity.search_text,
-            fiscal_year=fiscal_year,
+            start_date=start_date,
+            end_date=end_date,
             allowed_recipient_patterns=list(identity.allowed_recipient_patterns) or None,
+            fail_on_page_cap=True,
         )
         for contract in fetched:
             parent_key = _contract_parent_key(contract.get("award_id")) or contract["dedupe_hash"]
