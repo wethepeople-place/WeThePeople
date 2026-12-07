@@ -314,6 +314,38 @@ def test_patent_bulk_parser_scans_a_company_batch_once(tmp_path):
     }
 
 
+def test_patent_batch_normalizes_each_assignee_row_once(monkeypatch, tmp_path):
+    import jobs.backfill_tech_patents as patent_job
+
+    assignees = tmp_path / "g_assignee_disambiguated.tsv.zip"
+    _write_zip(
+        assignees,
+        "g_assignee_disambiguated.tsv",
+        "patent_id\tdisambig_assignee_organization\n"
+        "1001\tNorthrop Grumman Systems Corporation\n"
+        "2001\tLockheed Martin Corporation\n"
+        "3001\tUnrelated Company\n",
+    )
+    original = patent_job._normalize_org
+    calls = []
+
+    def counted(value):
+        calls.append(value)
+        return original(value)
+
+    monkeypatch.setattr(patent_job, "_normalize_org", counted)
+    patent_job.collect_companies_patent_ids(
+        assignees,
+        {
+            "northrop-grumman": ("NORTHROP GRUMMAN",),
+            "lockheed-martin": ("LOCKHEED MARTIN",),
+        },
+    )
+
+    # Two configured patterns plus exactly one normalization per archive row.
+    assert len(calls) == 5
+
+
 def test_patent_bulk_files_use_public_fallback_without_odp_key(monkeypatch, tmp_path):
     monkeypatch.setattr("jobs.backfill_tech_patents.list_files_for_product", lambda _product: [])
 
