@@ -1,0 +1,127 @@
+name: Publish AI-reviewed Omar evidence
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-ai-reviewed-omar-evidence.yml"
+      - "jobs/publish_ai_promise_evidence_review.py"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: publish-ai-reviewed-omar-evidence
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish 54 high-confidence decisions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Download the approved review artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/omar-ai-review"
+          gh run download 47820459079 \
+            --repo "${GITHUB_REPOSITORY}" \
+            --name ai-omar-pending-evidence-review \
+            --dir "${RUNNER_TEMP}/omar-ai-review"
+          test -f "${RUNNER_TEMP}/omar-ai-review/ai-promise-pending-all.json"
+
+      - name: Validate the immutable artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/omar-ai-review/ai-promise-pending-all.json" <<'PY'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "dry_run_no_writes"
+          assert payload["person_id"] == "ilhan_omar"
+          assert payload["pending_reviewed"] == 124
+          assert payload["automation_eligible"] == 54
+          assert payload["database_writes"] == 0
+          assert len(payload["results"]) == 124
+          assert len({item["item_id"] for item in payload["results"]}) == 124
+          print("Validated the approved 124-record review artifact with 54 eligible decisions")
+          PY
+
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for publisher to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.publish_ai_promise_evidence_review import EXPECTED_AUTOMATION_ELIGIBLE, PUBLISHER_REVISION; assert EXPECTED_AUTOMATION_ELIGIBLE == 54; assert PUBLISHER_REVISION == \"2026-12-07-ai-two-pass-v2\"'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          test "${ready}" = true
+
+      - name: Dry-run and publish approved decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          local_artifact="${RUNNER_TEMP}/omar-ai-review/ai-promise-pending-all.json"
+          host_artifact="/tmp/wtp-approved-omar-ai-review-${GITHUB_RUN_ID}.json"
+          container_artifact="/tmp/approved-omar-ai-review-${GITHUB_RUN_ID}.json"
+          scp -q "${local_artifact}" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${host_artifact}"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "chmod 600 '${host_artifact}' && docker cp '${host_artifact}' 'wtp-api:${container_artifact}' && docker exec wtp-api python jobs/publish_ai_promise_evidence_review.py --input '${container_artifact}' --dry-run && docker exec wtp-api python jobs/publish_ai_promise_evidence_review.py --input '${container_artifact}' && docker exec wtp-api rm -f '${container_artifact}' && rm -f '${host_artifact}'"
+
+      - name: Verify production database
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -c 'from collections import Counter; from models.civic_models import PromiseEvidenceReview; from models.database import SessionLocal; db=SessionLocal(); rows=db.query(PromiseEvidenceReview).filter(PromiseEvidenceReview.person_id==\"ilhan_omar\").all(); counts=Counter(r.review_status for r in rows); ai=[r for r in rows if r.source_revision==\"2026-12-07-ai-two-pass-v2\"]; assert len(rows)==185, len(rows); assert counts[\"pending\"]==70, counts; assert len(ai)==54, len(ai); assert all(r.reviewer==\"ai-two-pass-v2\" for r in ai); db.close(); print(f\"Verified production: {dict(counts)}, AI decisions={len(ai)}\")'"
+
+      - name: Verify public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, time, urllib.request
+          url = "https://api.wethepeople.place/civic/promises/candidates/ilhan_omar"
+          last = None
+          for _ in range(12):
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  last = json.load(response)
+              items = last.get("items", [])
+              pending = sum(item.get("evidence_process", {}).get("pending_review", 0) for item in items)
+              reviewed = sum(
+                  item.get("evidence_process", {}).get("approved", 0)
+                  + item.get("evidence_process", {}).get("rejected", 0)
+                  for item in items
+              )
+              if len(items) == 15 and pending == 70 and reviewed == 115:
+                  print("Public API reflects 54 newly reviewed decisions")
+                  break
+              time.sleep(5)
+          else:
+              raise AssertionError(f"Public API did not update: {last}")
+          PY
+
