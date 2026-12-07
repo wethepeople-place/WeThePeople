@@ -19,8 +19,20 @@ const SUB_SECTORS: Record<string, { label: string; color: string }> = {
 
 function renderStats(c: TechCompanyListItem): CompanyStat[] {
   return [
-    { label: 'Patents', value: c.patent_count },
-    { label: 'Contracts', value: c.contract_count },
+    {
+      label: 'Patents',
+      value: c.patent_count,
+      display: c.patent_count > 0
+        ? undefined
+        : c.patent_data_status === 'pending_backfill' ? 'Pending' : '-',
+    },
+    {
+      label: 'Contracts',
+      value: c.contract_count,
+      display: c.contract_count > 0
+        ? undefined
+        : c.contract_data_status === 'pending_backfill' ? 'Pending' : '-',
+    },
     { label: 'Filings', value: c.filing_count },
   ];
 }
@@ -59,3 +71,4 @@ export default function TechCompaniesPage() {
     />
   );
 }
+
