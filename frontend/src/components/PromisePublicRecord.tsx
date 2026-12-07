@@ -76,6 +76,43 @@ function DispositionBadge({ value }: { value: 'Supports' | 'Contradicts' | 'Rela
   return <span className={`rounded-full border px-2 py-0.5 text-[10px] font-black uppercase tracking-[.1em] ${classes}`}>{value}</span>;
 }
 
+function AssessmentSummary({ evidence }: { evidence: PromiseEvidenceMatch }) {
+  const { assessment } = evidence;
+  const classes = assessment.status === 'Supports promise'
+    ? 'border-emerald-400/25 bg-emerald-400/[.08]'
+    : assessment.status === 'Contradicts promise'
+      ? 'border-red-400/25 bg-red-400/[.08]'
+      : assessment.status === 'Mixed record'
+        ? 'border-amber-400/25 bg-amber-400/[.08]'
+        : 'border-slate-400/20 bg-white/[.03]';
+  const titleClasses = assessment.status === 'Supports promise'
+    ? 'text-emerald-200'
+    : assessment.status === 'Contradicts promise'
+      ? 'text-red-200'
+      : assessment.status === 'Mixed record'
+        ? 'text-amber-200'
+        : 'text-slate-300';
+
+  return <div className={`m-4 rounded-xl border p-4 sm:m-5 ${classes}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div className="text-[10px] font-black uppercase tracking-[.12em] text-slate-400">Legislative action assessment</div>
+        <div className={`mt-1 text-lg font-black ${titleClasses}`}>{assessment.status}</div>
+      </div>
+      {assessment.alignment_percent !== null && <div className="rounded-xl bg-black/20 px-3 py-2 text-center">
+        <strong className="block text-xl text-white">{assessment.alignment_percent}%</strong>
+        <span className="text-[10px] font-bold uppercase tracking-[.08em] text-slate-400">action alignment</span>
+      </div>}
+    </div>
+    <p className="mb-0 mt-3 text-xs leading-5 text-slate-300">{assessment.explanation}</p>
+    <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-bold">
+      <span className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-emerald-200">{assessment.supporting_actions} supportive</span>
+      <span className="rounded-full bg-red-400/10 px-2.5 py-1 text-red-200">{assessment.contradicting_actions} contradictory</span>
+      <span className="rounded-full bg-white/[.06] px-2.5 py-1 text-slate-300">{assessment.related_actions} related / procedural</span>
+    </div>
+  </div>;
+}
+
 export default function PromisePublicRecord({ evidence, loading = false, compact = false, personName = 'The candidate', showEmpty = false }: Props) {
   if (loading) {
     return <section aria-label="Related public record" className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-4"><p className="m-0 text-sm text-slate-400">Finding related bills and recorded votes.</p></section>;
@@ -99,6 +136,8 @@ export default function PromisePublicRecord({ evidence, loading = false, compact
       </div>
       <p className="mb-0 mt-2 text-xs leading-5 text-slate-400">Support or contradiction describes the direction of this individual action. It does not by itself determine the final kept-or-broken verdict.</p>
     </div>
+
+    <AssessmentSummary evidence={evidence} />
 
     {bills.length > 0 && <div className="border-b border-white/10 p-4 sm:p-5">
       <div className="mb-3 flex items-center gap-2 text-[11px] font-black uppercase tracking-[.12em] text-slate-400"><FileText className="h-4 w-4" />Sponsored and cosponsored bills</div>

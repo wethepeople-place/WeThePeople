@@ -19,9 +19,25 @@ export type PromiseVoteEvidence = PersonVoteEntry & {
   relevance_score: number;
 };
 
+export type PromiseActionAssessmentStatus =
+  | 'Not assessed'
+  | 'Supports promise'
+  | 'Mixed record'
+  | 'Contradicts promise';
+
+export interface PromiseActionAssessment {
+  status: PromiseActionAssessmentStatus;
+  supporting_actions: number;
+  contradicting_actions: number;
+  related_actions: number;
+  alignment_percent: number | null;
+  explanation: string;
+}
+
 export interface PromiseEvidenceMatch {
   bills: PromiseBillEvidence[];
   votes: PromiseVoteEvidence[];
+  assessment: PromiseActionAssessment;
 }
 
 type PhraseSet = {
@@ -108,6 +124,87 @@ function billIdForVote(vote: PersonVoteEntry) {
   return `${vote.related_bill_type.toLowerCase()}${vote.related_bill_number}-${vote.related_bill_congress}`;
 }
 
+type ReviewedBillDirection = 'advances' | 'opposes';
+
+// An explicitly linked bill advances the promise unless an editorial review
+// records the opposite direction here. Keeping the direction separate from the
+// member's action lets a Nay vote correctly invert the result.
+const REVIEWED_BILL_DIRECTION_OVERRIDES: Record<string, ReviewedBillDirection> = {};
+
+function reviewedBillDirection(promise: PromiseItem, billId: string, explicitlyLinked: Set<string>) {
+  const normalizedBillId = billId.toLowerCase();
+  if (!explicitlyLinked.has(normalizedBillId)) return null;
+  return REVIEWED_BILL_DIRECTION_OVERRIDES[
+    `${promise.person_id}:${promise.title}:${normalizedBillId}`
+  ] || 'advances';
+}
+
+function dispositionForDirection(
+  direction: ReviewedBillDirection,
+  actionSupportsBill: boolean,
+): EvidenceDisposition {
+  const advancesPromise = direction === 'advances';
+  return advancesPromise === actionSupportsBill ? 'Supports' : 'Contradicts';
+}
+
+function isClearBillDecision(question: string | null | undefined) {
+  const value = normalized(question);
+  return [
+    'on passage',
+    'final passage',
+    'suspend the rules and pass',
+    'agreeing to the conference report',
+    'motion to concur',
+    'motion to agree',
+  ].some((phrase) => value.includes(phrase));
+}
+
+function assessActions(
+  bills: PromiseBillEvidence[],
+  votes: PromiseVoteEvidence[],
+): PromiseActionAssessment {
+  const all = [...bills, ...votes];
+  const supporting = all.filter((item) => item.evidence_disposition === 'Supports');
+  const contradicting = all.filter((item) => item.evidence_disposition === 'Contradicts');
+  const related = all.filter((item) => item.evidence_disposition === 'Related');
+
+  const billWeight = (bill: PromiseBillEvidence) => bill.role === 'sponsor' ? 3 : 2;
+  const supportWeight = supporting.reduce(
+    (total, item) => total + ('role' in item ? billWeight(item as PromiseBillEvidence) : 2),
+    0,
+  );
+  const contradictWeight = contradicting.reduce(
+    (total, item) => total + ('role' in item ? billWeight(item as PromiseBillEvidence) : 2),
+    0,
+  );
+  const assessedWeight = supportWeight + contradictWeight;
+  const alignment = assessedWeight
+    ? Math.round((supportWeight / assessedWeight) * 100)
+    : null;
+
+  let status: PromiseActionAssessmentStatus = 'Not assessed';
+  if (supporting.length && contradicting.length) status = 'Mixed record';
+  else if (supporting.length) status = 'Supports promise';
+  else if (contradicting.length) status = 'Contradicts promise';
+
+  const explanation = status === 'Supports promise'
+    ? `${supporting.length} reviewed action${supporting.length === 1 ? '' : 's'} align with this promise; no reviewed contradictory action was found.`
+    : status === 'Contradicts promise'
+      ? `${contradicting.length} reviewed action${contradicting.length === 1 ? '' : 's'} run against this promise; no reviewed supportive action was found.`
+      : status === 'Mixed record'
+        ? `${supporting.length} reviewed action${supporting.length === 1 ? '' : 's'} support this promise and ${contradicting.length} contradict it.`
+        : 'No sponsorship or clear final-passage vote has been reviewed against this promise yet.';
+
+  return {
+    status,
+    supporting_actions: supporting.length,
+    contradicting_actions: contradicting.length,
+    related_actions: related.length,
+    alignment_percent: alignment,
+    explanation: `${explanation} This measures legislative conduct, not whether the promised outcome was ultimately delivered.`,
+  };
+}
+
 export function matchPromiseEvidence(
   promise: PromiseItem,
   activity: PersonActivityEntry[],
@@ -136,14 +233,20 @@ export function matchPromiseEvidence(
       + titleMatches.length * 12
       + summaryMatches.length * 4
       + (entry.role === 'sponsor' ? 3 : 0);
+    const direction = reviewedBillDirection(promise, entry.bill_id, explicitlyLinked);
+    const disposition: EvidenceDisposition = direction
+      ? dispositionForDirection(direction, true)
+      : 'Related';
     return [{
       ...entry,
       evidence_strength: strength,
-      evidence_disposition: explicit ? 'Supports' : 'Related',
-      evidence_reason: reason(
-        entry.role === 'sponsor' ? 'Sponsored legislation addressing' : 'Cosponsored legislation addressing',
-        allMatches,
-      ),
+      evidence_disposition: disposition,
+      evidence_reason: direction
+        ? `${entry.role === 'sponsor' ? 'Sponsored' : 'Cosponsored'} an explicitly reviewed bill that ${direction === 'advances' ? 'advances' : 'opposes'} this commitment.`
+        : reason(
+          entry.role === 'sponsor' ? 'Sponsored legislation addressing' : 'Cosponsored legislation addressing',
+          allMatches,
+        ),
       relevance_score: relevance,
     }];
   }).sort((a, b) => b.relevance_score - a.relevance_score || (b.latest_action_date || '').localeCompare(a.latest_action_date || ''));
@@ -161,15 +264,24 @@ export function matchPromiseEvidence(
       ? 'Direct'
       : 'Supporting';
     const position = normalized(vote.position);
-    const disposition: EvidenceDisposition = explicit
-      ? (position === 'yea' || position === 'aye' ? 'Supports' : position === 'nay' || position === 'no' ? 'Contradicts' : 'Related')
+    const direction = billId ? reviewedBillDirection(promise, billId, explicitlyLinked) : null;
+    const supportsBill = position === 'yea' || position === 'aye';
+    const opposesBill = position === 'nay' || position === 'no';
+    const clearDecision = isClearBillDecision(vote.question);
+    const disposition: EvidenceDisposition = direction && clearDecision && (supportsBill || opposesBill)
+      ? dispositionForDirection(direction, supportsBill)
       : 'Related';
+    const voteReason = direction && clearDecision && (supportsBill || opposesBill)
+      ? `${vote.position} on a clear bill decision for an explicitly reviewed bill that ${direction === 'advances' ? 'advances' : 'opposes'} this commitment.`
+      : direction
+        ? 'Bill-linked vote found, but the question was procedural, an amendment, or otherwise not a clear final decision.'
+        : reason('Recorded vote on legislation addressing', allMatches);
     return [{
       ...vote,
       bill_id: billId,
       evidence_strength: strength,
       evidence_disposition: disposition,
-      evidence_reason: reason('Recorded vote on legislation addressing', allMatches),
+      evidence_reason: voteReason,
       relevance_score: (curatedIndex >= 0 ? 1000 - curatedIndex * 20 : explicit ? 900 : 0)
         + titleMatches.length * 12
         + summaryMatches.length * 4,
@@ -179,5 +291,6 @@ export function matchPromiseEvidence(
   return {
     bills: bills.slice(0, 8),
     votes: votesMatched.slice(0, 8),
+    assessment: assessActions(bills, votesMatched),
   };
 }

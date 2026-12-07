@@ -240,6 +240,17 @@ function CandidatePromises({ personId }: { personId: string }) {
   }, [personId]);
 
   const visiblePromises = useMemo(() => status === 'all' ? promises : promises.filter((promise) => promise.status === status), [promises, status]);
+  const actionAssessments = useMemo(
+    () => publicRecord
+      ? promises.map((promise) => matchPromiseEvidence(promise, publicRecord.activity, publicRecord.votes).assessment)
+      : [],
+    [promises, publicRecord],
+  );
+  const actionAssessed = actionAssessments.filter((assessment) => assessment.status !== 'Not assessed').length;
+  const supportiveRecords = actionAssessments.filter((assessment) => assessment.status === 'Supports promise').length;
+  const mixedOrContraryRecords = actionAssessments.filter(
+    (assessment) => assessment.status === 'Mixed record' || assessment.status === 'Contradicts promise',
+  ).length;
   const coverage = getPromiseCoverage(personId);
   if (loading) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
   if (error || !candidate) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
@@ -250,7 +261,12 @@ function CandidatePromises({ personId }: { personId: string }) {
       <Link to="/promises" className="inline-flex items-center gap-2 text-sm font-bold text-slate-400 no-underline hover:text-white"><ArrowLeft className="h-4 w-4" />All candidates</Link>
       <header className="mt-5 rounded-[1.75rem] border border-white/10 bg-[radial-gradient(circle_at_10%_0%,rgba(42,113,181,.24),transparent_44%),#0d1420] p-6 sm:p-8">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center"><CandidateAvatar candidate={candidate} large /><div className="min-w-0 flex-1"><p className="text-[10px] font-black uppercase tracking-[.18em] text-amber-300">Promises &amp; commitments</p><h1 className="mt-2 text-3xl font-black tracking-[-.035em] sm:text-5xl">{candidate.display_name}</h1><p className="mt-2 text-sm font-semibold uppercase tracking-[.1em] text-slate-400">{candidate.state || '-'} / {candidate.chamber} / {partyLabel(candidate.party)}</p></div><Link to={`/politics/people/${encodeURIComponent(candidate.person_id)}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/12 px-4 text-sm font-bold text-slate-100 no-underline">Full public record</Link></div>
-        <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-xl bg-white/[.05] p-3"><strong className="block text-2xl">{counts.total}</strong><span className="text-xs text-slate-400">{coverage ? 'Campaign priorities' : 'Documented'}</span></div><div className="rounded-xl bg-blue-400/[.08] p-3"><strong className="block text-2xl text-blue-200">{counts.partially_fulfilled + counts.fulfilled + counts.broken}</strong><span className="text-xs text-slate-400">Assessed</span></div><div className="rounded-xl bg-emerald-400/[.08] p-3"><strong className="block text-2xl text-emerald-200">{counts.fulfilled}</strong><span className="text-xs text-slate-400">Kept</span></div><div className="rounded-xl bg-red-400/[.08] p-3"><strong className="block text-2xl text-red-200">{counts.broken}</strong><span className="text-xs text-slate-400">Broken</span></div></div>
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <div className="rounded-xl bg-white/[.05] p-3"><strong className="block text-2xl">{counts.total}</strong><span className="text-xs text-slate-400">{coverage ? 'Campaign priorities' : 'Documented'}</span></div>
+          <div className="rounded-xl bg-blue-400/[.08] p-3"><strong className="block text-2xl text-blue-200">{coverage ? actionAssessed : counts.partially_fulfilled + counts.fulfilled + counts.broken}</strong><span className="text-xs text-slate-400">{coverage ? 'With assessed action' : 'Assessed'}</span></div>
+          <div className="rounded-xl bg-emerald-400/[.08] p-3"><strong className="block text-2xl text-emerald-200">{coverage ? supportiveRecords : counts.fulfilled}</strong><span className="text-xs text-slate-400">{coverage ? 'Supportive record' : 'Kept'}</span></div>
+          <div className="rounded-xl bg-red-400/[.08] p-3"><strong className="block text-2xl text-red-200">{coverage ? mixedOrContraryRecords : counts.broken}</strong><span className="text-xs text-slate-400">{coverage ? 'Mixed / contrary' : 'Broken'}</span></div>
+        </div>
       </header>
 
       {coverage && <section className="mt-5 rounded-2xl border border-emerald-400/25 bg-emerald-400/[.07] p-5">
@@ -259,6 +275,7 @@ function CandidatePromises({ personId }: { personId: string }) {
           <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-300/25 px-4 text-sm font-black text-emerald-100 no-underline">Campaign source <ExternalLink className="h-4 w-4" /></a>
         </div>
         <div className="mt-4 grid gap-2 border-t border-emerald-300/15 pt-4 text-xs leading-5 text-slate-300 sm:grid-cols-2"><p className="m-0"><strong className="text-white">Source type:</strong> {coverage.sourceType}. Reviewed {coverage.reviewedOn}.</p><p className="m-0"><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p></div>
+        <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">Action assessment compares reviewed sponsored or cosponsored bills and clear recorded votes with each promise. It measures conduct—not whether the promised result was ultimately achieved.</p>
       </section>}
 
       <div className="mt-6 flex gap-2 overflow-x-auto pb-2">{[['all', 'All'], ['pending', 'Documented'], ['in_progress', 'In progress'], ['partially_fulfilled', 'Partially kept'], ['fulfilled', 'Kept'], ['broken', 'Broken']].map(([value, label]) => <button key={value} onClick={() => setStatus(value)} className={`min-h-10 shrink-0 rounded-full px-4 text-xs font-black ${status === value ? 'bg-white text-slate-950' : 'border border-white/10 bg-white/[.03] text-slate-300'}`}>{label}</button>)}</div>
