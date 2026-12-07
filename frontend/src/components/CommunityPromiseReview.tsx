@@ -87,7 +87,7 @@ export default function CommunityPromiseReview({ personId }: { personId: string 
     return () => { cancelled = true; };
   }, [personId]);
 
-  const visible = useMemo(() => showAll ? items : items.slice(0, 6), [items, showAll]);
+  const visible = useMemo(() => showAll ? items : items.slice(0, 3), [items, showAll]);
 
   const handleVote = async (reviewId: number, choice: CommunityEvidenceChoice) => {
     if (!localStorage.getItem('wtp_access_token')) {
@@ -129,7 +129,7 @@ export default function CommunityPromiseReview({ personId }: { personId: string 
       </div>
       {message && <p className="mt-3 rounded-lg bg-white/[.05] p-3 text-xs text-slate-300">{message} {!localStorage.getItem('wtp_access_token') && <Link to="/login" className="ml-1 font-black text-[#F5C438]">Sign in</Link>}</p>}
       {!loading && items.length > 0 ? <div className="mt-4 space-y-3">{visible.map((item) => <EvidenceCard key={item.review_id} item={item} busy={busyReviewId === item.review_id} onVote={handleVote} />)}</div> : !loading ? <div className="mt-4 flex items-center gap-2 text-sm text-slate-400"><FileQuestion className="h-4 w-4" />No unresolved evidence remains.</div> : null}
-      {items.length > 6 && <button type="button" onClick={() => setShowAll((value) => !value)} className="mt-4 min-h-10 rounded-lg border border-[#3A465C] px-4 text-xs font-black text-white">{showAll ? 'Show fewer records' : `Review all ${items.length} records`}</button>}
+      {items.length > 3 && <button type="button" onClick={() => setShowAll((value) => !value)} className="mt-4 min-h-10 rounded-lg border border-[#3A465C] px-4 text-xs font-black text-white">{showAll ? 'Show fewer' : `View more (${items.length - 3})`}</button>}
     </div>}
   </section>;
 }
