@@ -18,22 +18,22 @@ const API_BASE = getApiBaseUrl();
  *  - Signed-out: renders a small "Sign in to follow" link to /login.
  *  - Signed-in, not following: ghost-bordered "Follow" button. Click
  *    POSTs /auth/watchlist and flips to "Following".
- *  - Signed-in, following: filled "Following ★" button. Click DELETEs
+ *  - Signed-in, following: filled "Following ?" button. Click DELETEs
  *    /auth/watchlist/{id} and flips back to "Follow".
  *
  * Failure handling: any network error reverts the button state and
  * surfaces a small inline error tooltip below the button. The
- * `compact` variant skips the inline error tooltip — useful when
+ * `compact` variant skips the inline error tooltip - useful when
  * the button sits in a tight inline header next to other chrome.
  *
  * Why a watchlist button matters: the Phase 2 alert system fires
  * when stories drop matching either (a) the user's onboarding
  * sectors or (b) any entity_id on their watchlist. Without these
- * buttons there's no UI path to (b) — the list could only be built
+ * buttons there's no UI path to (b) - the list could only be built
  * via API. This closes that loop.
  */
 export interface FollowButtonProps {
-  entityType: 'person' | 'politician' | 'company' | 'institution' | 'bill' | 'sector';
+  entityType: 'person' | 'politician' | 'company' | 'institution' | 'bill' | 'sector' | 'promise';
   entityId: string;
   entityName?: string;
   sector?: string;
@@ -106,7 +106,7 @@ export default function FollowButton({
           entity_type: entityType,
           entity_id: entityId,
           entity_name: entityName ?? entityId,
-          sector: sector ?? '',
+          sector: sector ?? null,
         }),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -185,7 +185,7 @@ export default function FollowButton({
         }}
       >
         <Loader2 size={compact ? 12 : 14} className="animate-spin" />
-        Checking…
+        Checking.
       </span>
     );
   }
@@ -250,3 +250,4 @@ export default function FollowButton({
     </span>
   );
 }
+

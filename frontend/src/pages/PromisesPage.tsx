@@ -13,6 +13,7 @@ import PromisePublicRecord from '../components/PromisePublicRecord';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { matchPromiseEvidence } from '../lib/promiseEvidence';
 import { getPromiseCoverage, promiseSourceType } from '../lib/promiseCoverage';
+import CandidatePromisesWorkspace from './CandidatePromisesWorkspace';
 
 const STATUS_META: Record<string, { label: string; classes: string }> = {
   pending: { label: 'Documented', classes: 'border-slate-500/35 bg-slate-500/10 text-slate-300' },
@@ -282,7 +283,7 @@ function CandidatePromises({ personId }: { personId: string }) {
           <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-300/25 px-4 text-sm font-black text-emerald-100 no-underline">Campaign source <ExternalLink className="h-4 w-4" /></a>
         </div>
         <div className="mt-4 grid gap-2 border-t border-emerald-300/15 pt-4 text-xs leading-5 text-slate-300 sm:grid-cols-2"><p className="m-0"><strong className="text-white">Source type:</strong> {coverage.sourceType}. Reviewed {coverage.reviewedOn}.</p><p className="m-0"><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p></div>
-        <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">Action assessment compares reviewed sponsored or cosponsored bills and clear recorded votes with each promise. It measures conduct—not whether the promised result was ultimately achieved.</p>
+        <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">Action assessment compares reviewed sponsored or cosponsored bills and clear recorded votes with each promise. It measures conduct-not whether the promised result was ultimately achieved.</p>
         {evidencePipeline.discovered > 0 && <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
           <p className="m-0 text-[10px] font-black uppercase tracking-[.13em] text-amber-300">Complete evidence pipeline</p>
           <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -308,8 +309,10 @@ export default function PromisesPage() {
   return (
     <div className="min-h-screen bg-[#080D1A]">
       <PoliticsSectorHeader />
-      {personId ? <CandidatePromises personId={personId} /> : <StitchCandidateDirectory />}
+      {personId ? <CandidatePromisesWorkspace personId={personId} /> : <StitchCandidateDirectory />}
     </div>
   );
 }
+
+
 
