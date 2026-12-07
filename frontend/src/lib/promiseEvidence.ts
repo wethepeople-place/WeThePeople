@@ -137,12 +137,12 @@ function matchReviewedEvidence(
   votes: PersonVoteEntry[],
 ): PromiseEvidenceMatch {
   const billReviews = new Map(
-    promise.evidence_reviews
+    (promise.evidence_reviews || [])
       .filter((review) => review.evidence_type === 'bill' && review.bill_id)
       .map((review) => [review.bill_id!.toLowerCase(), review]),
   );
   const voteReviews = new Map(
-    promise.evidence_reviews
+    (promise.evidence_reviews || [])
       .filter((review) => review.evidence_type === 'vote' && review.vote_id !== null)
       .map((review) => [review.vote_id!, review]),
   );
