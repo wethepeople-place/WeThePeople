@@ -51,9 +51,11 @@ async def lifespan(app: FastAPI):
     from models.database import engine
     from models.social_models import DiscussionImage, DiscussionVideoSummary
     from models.forecast_models import ExternalForecastPrediction
+    from models.civic_models import PromiseEvidenceCommunityVote
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
     DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
     ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
+    PromiseEvidenceCommunityVote.__table__.create(bind=engine, checkfirst=True)
 
     def _bg_video_summaries():
         try:

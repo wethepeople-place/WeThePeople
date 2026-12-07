@@ -102,6 +102,52 @@ class PromiseEvidenceReview(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     promise = relationship("Promise", back_populates="evidence_reviews")
+    community_votes = relationship(
+        "PromiseEvidenceCommunityVote",
+        back_populates="review",
+        cascade="all, delete-orphan",
+    )
+
+
+class PromiseEvidenceCommunityVote(Base):
+    """One user's judgment of pending promise evidence.
+
+    Community judgments are advisory. They never change the editorial review
+    row or the official promise verdict directly.
+    """
+
+    __tablename__ = "promise_evidence_community_votes"
+    __table_args__ = (
+        UniqueConstraint("review_id", "user_id", name="uq_promise_evidence_community_voter"),
+        CheckConstraint(
+            "choice IN ('supports','contradicts','related','irrelevant')",
+            name="ck_promise_evidence_community_choice",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    review_id = Column(
+        Integer,
+        ForeignKey("promise_evidence_reviews.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    choice = Column(String(20), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    review = relationship("PromiseEvidenceReview", back_populates="community_votes")
 
 
 class Milestone(Base):

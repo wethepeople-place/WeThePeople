@@ -1,5 +1,5 @@
 {
-  "version": "2026-08-16",
+  "version": "2026-12-07",
   "canonical_identity": {
     "table": "users",
     "primary_key": "id"
@@ -290,6 +290,13 @@
         "user_id"
       ],
       "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "promise_evidence_community_votes": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_ballot",
       "erasure": "delete"
     }
   }

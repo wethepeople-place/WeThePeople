@@ -157,6 +157,58 @@ export function fetchCandidatePromises(personId: string) {
   );
 }
 
+
+export type CommunityEvidenceChoice = 'supports' | 'contradicts' | 'related' | 'irrelevant';
+
+export interface CommunityEvidenceSummary {
+  total: number;
+  counts: Record<CommunityEvidenceChoice, number>;
+  leading_choice: CommunityEvidenceChoice | null;
+  consensus_percent: number | null;
+  my_choice: CommunityEvidenceChoice | null;
+  official_effect: false;
+}
+
+export interface CommunityEvidenceItem {
+  review_id: number;
+  promise: { id: number; title: string; description: string; category: string };
+  evidence_type: 'bill' | 'vote';
+  evidence_key: string;
+  bill_id: string | null;
+  vote_id: number | null;
+  discovery_score: number | null;
+  evidence: {
+    title: string;
+    summary: string;
+    member_action: string | null;
+    source_url: string | null;
+    destination: string | null;
+  };
+  community: CommunityEvidenceSummary;
+}
+
+export interface PromiseCommunityReviewResponse {
+  candidate: { person_id: string; display_name: string };
+  total: number;
+  limit: number;
+  offset: number;
+  items: CommunityEvidenceItem[];
+  rule: string;
+}
+
+export function fetchPromiseCommunityReview(personId: string) {
+  return apiFetch<PromiseCommunityReviewResponse>(
+    `/civic/promises/candidates/${encodeURIComponent(personId)}/community-review`,
+  );
+}
+
+export function voteOnPromiseEvidence(reviewId: number, choice: CommunityEvidenceChoice) {
+  return apiFetch<{ review_id: number; community: CommunityEvidenceSummary; message: string }>(
+    `/civic/promises/evidence/${reviewId}/community-vote`,
+    { method: 'POST', body: { choice } },
+  );
+}
+
 export interface PromisePublicRecordData {
   activity: PersonActivityEntry[];
   votes: PersonVoteEntry[];

@@ -24,6 +24,7 @@ import {
   type PromisePublicRecordData,
 } from '../api/civic';
 import FollowButton from '../components/FollowButton';
+import CommunityPromiseReview from '../components/CommunityPromiseReview';
 import {
   matchPromiseEvidence,
   type PromiseEvidenceMatch,
@@ -280,6 +281,7 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
           <div className="mt-4 grid grid-cols-3 gap-2"><div><strong className="block text-xl text-white">{assessed}</strong><span className="text-[10px] text-slate-400">Promises assessed</span></div><div><strong className="block text-xl text-emerald-200">{supportive}</strong><span className="text-[10px] text-slate-400">Supportive records</span></div><div><strong className="block text-xl text-amber-200">{mixed}</strong><span className="text-[10px] text-slate-400">Mixed / contrary</span></div></div>
           <p className="mb-0 mt-3 text-xs leading-5 text-slate-400"><strong className="text-white">Kept and Broken measure authenticity:</strong> whether approved votes and bill sponsorship align with the campaign promise. They do not claim that the real-world policy result was achieved.</p>
         </section>
+        <CommunityPromiseReview personId={personId} />
       </div>
     </section>
 
