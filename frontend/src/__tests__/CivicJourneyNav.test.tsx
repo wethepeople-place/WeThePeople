@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CivicJourneyNav from '../components/CivicJourneyNav';
@@ -30,6 +30,37 @@ it('keeps the approved seven-item dark mobile navigation', () => {
   expect(within(mobile).queryByText('More')).toBeNull();
   expect(screen.queryByRole('link', { name: 'Create a civic post' })).toBeNull();
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
+});
+
+it('hides the mobile navigation when content scrolls up and restores it on reverse scroll', () => {
+  let scrollY = 20;
+  Object.defineProperty(window, 'scrollY', { configurable: true, get: () => scrollY });
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    value: vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+  });
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+    return 1;
+  });
+
+  render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
+  const mobile = screen.getByRole('navigation', { name: 'Primary' });
+  expect(mobile.getAttribute('data-hidden')).toBe('false');
+
+  for (const position of [24, 28, 34]) {
+    scrollY = position;
+    act(() => window.dispatchEvent(new Event('scroll')));
+  }
+  expect(mobile.getAttribute('data-hidden')).toBe('true');
+  expect(mobile.className).toContain('translate-y-[120%]');
+
+  for (const position of [30, 26, 20]) {
+    scrollY = position;
+    act(() => window.dispatchEvent(new Event('scroll')));
+  }
+  expect(mobile.getAttribute('data-hidden')).toBe('false');
+  expect(mobile.className).toContain('translate-y-0');
 });
 
 it('removes the sector header gap only when the feed requests a flush layout', () => {
