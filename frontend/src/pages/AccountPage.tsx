@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { getApiBaseUrl } from '../api/client';
 import { PRESS_TIER_PRICE } from '../config';
+import AccountActivity from '../components/AccountActivity';
 
 const API_BASE = getApiBaseUrl();
 
@@ -69,6 +70,7 @@ interface APIKey {
 
 type TabId =
   | 'profile'
+  | 'activity'
   | 'personalization'
   | 'notifications'
   | 'follows'
@@ -78,6 +80,7 @@ type TabId =
 
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: 'profile', label: 'Profile' },
+  { id: 'activity', label: 'Activity' },
   { id: 'personalization', label: 'Personalization' },
   { id: 'notifications', label: 'Notifications' },
   { id: 'follows', label: 'Follows' },
@@ -761,6 +764,10 @@ export default function AccountPage() {
 
         {/* Tab content */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {tab === 'activity' && (
+            <section style={card}><AccountActivity key={user?.id} /></section>
+          )}
+
           {tab === 'profile' && (
             <div
               style={{

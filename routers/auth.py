@@ -831,6 +831,20 @@ def reactivate_user_account(
     )
 
 
+@router.get("/activity")
+def get_my_activity(
+    response: Response,
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    from services.account_activity import list_account_activity
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return list_account_activity(db, user.id, limit, offset)
+
+
 @router.get("/me", response_model=UserInfoResponse)
 def get_me(
     request: Request,
