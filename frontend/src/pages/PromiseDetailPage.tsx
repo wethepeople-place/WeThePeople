@@ -5,6 +5,7 @@ import { fetchPromise, fetchPromisePublicRecord, castVote, PromiseItem, PromiseP
 import PromisePublicRecord from '../components/PromisePublicRecord';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { matchPromiseEvidence } from '../lib/promiseEvidence';
+import { getPromiseCoverage, promiseSourceType } from '../lib/promiseCoverage';
 
 // ── Status token map ──
 
@@ -168,6 +169,9 @@ function PromiseDetailContent() {
   }
 
   const sc = getStatus(promise.status);
+  const coverage = getPromiseCoverage(promise.person_id);
+  const outcomeCriterion = coverage?.criteria[promise.title] || null;
+  const sourceType = promiseSourceType(promise.person_id);
 
   return (
     <main id="main-content" style={pageShell}>
@@ -181,7 +185,7 @@ function PromiseDetailContent() {
           <ArrowLeft size={14} /> {promise.person_name || 'Candidate'} promises
         </Link>
 
-        <span style={eyebrowStyle}>Promises / Evidence record</span>
+        <span style={eyebrowStyle}>{sourceType || 'Promises'} / Evidence record</span>
 
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', marginBottom: '20px' }}>
@@ -260,6 +264,13 @@ function PromiseDetailContent() {
           </p>
         )}
 
+        {outcomeCriterion && (
+          <div style={{ padding: '16px', borderRadius: '12px', border: '1px solid rgba(74,127,222,0.28)', background: 'rgba(74,127,222,0.08)', marginBottom: '20px' }}>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: '10px', fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'var(--color-dem)', marginBottom: '6px' }}>How WeThePeople will judge it</div>
+            <p style={{ fontFamily: 'var(--font-body)', fontSize: '13px', lineHeight: 1.55, color: 'var(--color-text-2)', margin: 0 }}>{outcomeCriterion}</p>
+          </div>
+        )}
+
         {/* Source */}
         {promise.source_url && (
           <a
@@ -280,11 +291,16 @@ function PromiseDetailContent() {
             onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-text)'; }}
             onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
           >
-            <ExternalLink size={12} /> Source
+            <ExternalLink size={12} /> {sourceType ? 'Original campaign source' : 'Source'}
           </a>
         )}
 
-        <PromisePublicRecord evidence={publicEvidence} loading={recordLoading} />
+        <PromisePublicRecord
+          evidence={publicEvidence}
+          loading={recordLoading}
+          personName={promise.person_name || promise.person_id}
+          showEmpty={Boolean(coverage)}
+        />
 
         {/* Progress */}
         <div
