@@ -156,6 +156,10 @@ def collect_companies_patent_ids(
 ) -> Tuple[Dict[str, Set[str]], int]:
     """Scan the assignee archive once for a guarded batch of companies."""
     matched = {company_id: set() for company_id in company_patterns}
+    normalized_patterns = {
+        company_id: tuple(_normalize_org(pattern) for pattern in patterns)
+        for company_id, patterns in company_patterns.items()
+    }
     scanned = 0
     with _open_delimited_rows(assignee_file) as rows:
         fieldnames = rows.fieldnames or []
@@ -174,9 +178,12 @@ def collect_companies_patent_ids(
             patent_id = str(row.get(patent_col) or "").strip()
             if not patent_id:
                 continue
-            organization = row.get(org_col) or ""
-            for company_id, patterns in company_patterns.items():
-                if _matches_org(organization, patterns):
+            organization = _normalize_org(row.get(org_col) or "")
+            for company_id, patterns in normalized_patterns.items():
+                if any(
+                    organization == pattern or organization.startswith(pattern + " ")
+                    for pattern in patterns
+                ):
                     matched[company_id].add(patent_id)
     return matched, scanned
 
