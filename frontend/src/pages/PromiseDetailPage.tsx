@@ -10,7 +10,7 @@ import { getPromiseCoverage, promiseSourceType } from '../lib/promiseCoverage';
 // ── Status token map ──
 
 const STATUS_TOKEN: Record<string, { token: string; hex: string; label: string }> = {
-  pending: { token: 'var(--color-text-3)', hex: '#6E7A85', label: 'Pending' },
+  pending: { token: 'var(--color-text-3)', hex: '#6E7A85', label: 'Not Assessed' },
   in_progress: { token: 'var(--color-dem)', hex: '#4A7FDE', label: 'In Progress' },
   partially_fulfilled: { token: 'var(--color-accent-text)', hex: '#C5A028', label: 'Partially Fulfilled' },
   fulfilled: { token: 'var(--color-green)', hex: '#3DB87A', label: 'Fulfilled' },
@@ -334,7 +334,7 @@ function PromiseDetailContent() {
                 color: 'var(--color-accent-text)',
               }}
             >
-              {promise.progress}%
+              {promise.status === 'pending' && promise.progress === 0 ? 'Not assessed' : `${promise.progress}%`}
             </span>
           </div>
           <div
