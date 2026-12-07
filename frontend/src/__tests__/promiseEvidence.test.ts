@@ -48,4 +48,41 @@ describe('matchPromiseEvidence', () => {
     }], []);
     expect(result.bills).toEqual([]);
   });
+
+  it('requires explicit reviewed links for the Lawler reference record', () => {
+    const lawlerPromise: PromiseItem = {
+      ...basePromise,
+      person_id: 'michael_lawler',
+      person_name: 'Michael Lawler',
+      title: 'Make healthcare more affordable and accessible',
+      linked_bill_ids: ['hr1878-119'],
+    };
+    const activity = [{
+      bill_id: 'hr1878-119', role: 'sponsor' as const, congress: 119, bill_type: 'HR', bill_number: 1878,
+      title: 'IVF Access and Affordability Act', policy_area: 'Health', status: 'in_committee',
+      latest_action: null, latest_action_date: '2025-03-05', summary: 'Creates a tax credit for fertility treatment.', congress_url: null,
+    }, {
+      bill_id: 'hr9999-119', role: 'cosponsor' as const, congress: 119, bill_type: 'HR', bill_number: 9999,
+      title: 'General Health Care Access Act', policy_area: 'Health', status: 'in_committee',
+      latest_action: null, latest_action_date: '2025-04-01', summary: 'Addresses health care affordability.', congress_url: null,
+    }];
+    const votes = [{
+      vote_id: 700, congress: 119, chamber: 'House', roll_number: 50, vote_date: '2025-03-10',
+      question: 'On Passage of H.R. 1878', result: 'Bill Passed', position: 'Yea',
+      related_bill_congress: 119, related_bill_type: 'HR', related_bill_number: 1878,
+      bill_title: 'IVF Access and Affordability Act', bill_summary: null, ai_summary: null,
+    }];
+
+    const result = matchPromiseEvidence(lawlerPromise, activity, votes);
+    expect(result.bills).toHaveLength(1);
+    expect(result.bills[0]).toMatchObject({
+      bill_id: 'hr1878-119',
+      evidence_strength: 'Direct',
+      evidence_disposition: 'Supports',
+    });
+    expect(result.votes[0]).toMatchObject({
+      bill_id: 'hr1878-119',
+      evidence_disposition: 'Supports',
+    });
+  });
 });
