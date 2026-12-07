@@ -176,7 +176,7 @@ function matchReviewedEvidence(
     bills: bills.slice(0, 8),
     votes: reviewedVotes.slice(0, 8),
     assessment: assessActions(bills, reviewedVotes),
-    process: promise.evidence_process,
+    process: promise.evidence_process || null,
   };
 }
 
