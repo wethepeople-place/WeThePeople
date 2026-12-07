@@ -82,7 +82,7 @@ class PromiseEvidenceReview(Base):
         ),
     )
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(Integer, primary_key=True)
     promise_id = Column(Integer, ForeignKey("promises.id", ondelete="CASCADE"), nullable=False, index=True)
     person_id = Column(String(100), nullable=False, index=True)
     evidence_type = Column(String(10), nullable=False, index=True)
