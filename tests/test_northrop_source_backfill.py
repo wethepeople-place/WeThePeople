@@ -1,5 +1,6 @@
 import zipfile
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -300,6 +301,17 @@ def test_patent_bulk_files_use_public_fallback_without_odp_key(monkeypatch, tmp_
 
     assert assignees == tmp_path / "g_assignee_disambiguated.tsv.zip"
     assert patents == tmp_path / "g_patent.tsv.zip"
+
+
+def test_workflow_filters_structured_logs_from_company_id_lists():
+    workflow = (
+        Path(__file__).resolve().parents[1]
+        / ".github"
+        / "workflows"
+        / "backfill-tech-sources.yml"
+    ).read_text(encoding="utf-8")
+
+    assert workflow.count("| grep -E '^[a-z0-9-]+$'") == 2
 
 
 def test_source_status_distinguishes_pending_from_real_zero():
