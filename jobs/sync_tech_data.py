@@ -168,7 +168,7 @@ def _current_fiscal_year(today: date | None = None) -> int:
     return today.year + 1 if today.month >= 10 else today.year
 
 
-def sync_government_contracts(company: TrackedTechCompany, db) -> int:
+def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = False) -> int:
     """Sync federal contracts using audited company-family identities."""
     identity = get_tech_usaspending_identity(
         company.company_id,
@@ -214,6 +214,9 @@ def sync_government_contracts(company: TrackedTechCompany, db) -> int:
         parent_key = _contract_parent_key(c.get("award_id")) or c["dedupe_hash"]
         existing_parent = existing_by_parent.get(parent_key)
         if existing_parent:
+            if dry_run:
+                updated += 1
+                continue
             existing_parent.award_id = c.get("award_id") or existing_parent.award_id
             existing_parent.award_amount = c.get("award_amount")
             existing_parent.awarding_agency = c.get("awarding_agency")
@@ -227,6 +230,10 @@ def sync_government_contracts(company: TrackedTechCompany, db) -> int:
         # Cross-company safety: dedupe_hash is globally unique in this table.
         exists = db.query(GovernmentContract).filter_by(dedupe_hash=c["dedupe_hash"]).first()
         if exists:
+            continue
+
+        if dry_run:
+            inserted += 1
             continue
 
         record = GovernmentContract(
@@ -244,11 +251,14 @@ def sync_government_contracts(company: TrackedTechCompany, db) -> int:
         existing_by_parent[parent_key] = record
         inserted += 1
 
-    if inserted or updated:
+    if dry_run:
+        db.rollback()
+    elif inserted or updated:
         db.commit()
     logger.info(
-        "Contracts for %s: %d new, %d refreshed of %d source awards",
+        "Contracts for %s%s: %d new, %d refreshed of %d source awards",
         company.company_id,
+        " (dry run)" if dry_run else "",
         inserted,
         updated,
         len(contracts),
@@ -419,8 +429,12 @@ def sync_all(
     skip_stocks: bool = False,
     skip_lobbying: bool = False,
     skip_ftc: bool = False,
+    dry_run: bool = False,
 ):
     """Run full sync for all (or one) tracked tech companies."""
+    if dry_run and not (skip_sec and skip_patents and skip_stocks and skip_lobbying and skip_ftc):
+        raise ValueError("--dry-run is currently supported for contract-only syncs")
+
     db = SessionLocal()
     try:
         query = db.query(TrackedTechCompany).filter(TrackedTechCompany.is_active == 1)
@@ -443,7 +457,7 @@ def sync_all(
                     totals["patents"] += sync_patents(company, db)
 
                 if not skip_contracts:
-                    totals["contracts"] += sync_government_contracts(company, db)
+                    totals["contracts"] += sync_government_contracts(company, db, dry_run=dry_run)
 
                 if not skip_stocks:
                     totals["stocks"] += sync_stock_fundamentals(company, db)
@@ -455,9 +469,12 @@ def sync_all(
                     totals["ftc"] += sync_ftc_enforcement(company, db)
 
                 # Update scheduling state
-                company.needs_ingest = 0
-                company.last_full_refresh_at = datetime.now(timezone.utc)
-                db.commit()
+                if dry_run:
+                    db.rollback()
+                else:
+                    company.needs_ingest = 0
+                    company.last_full_refresh_at = datetime.now(timezone.utc)
+                    db.commit()
             except Exception as e:
                 logger.error("FAILED %s: %s", cid, e, exc_info=True)
                 db.rollback()
@@ -479,6 +496,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip-stocks", action="store_true", help="Skip Alpha Vantage stock fundamentals")
     parser.add_argument("--skip-lobbying", action="store_true", help="Skip Senate LDA lobbying data")
     parser.add_argument("--skip-ftc", action="store_true", help="Skip FTC/DOJ enforcement actions")
+    parser.add_argument("--dry-run", action="store_true", help="Fetch and validate contracts without writing")
     args = parser.parse_args()
 
     sync_all(
@@ -489,4 +507,6 @@ if __name__ == "__main__":
         skip_stocks=args.skip_stocks,
         skip_lobbying=args.skip_lobbying,
         skip_ftc=args.skip_ftc,
+        dry_run=args.dry_run,
     )
+
