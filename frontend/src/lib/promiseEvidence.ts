@@ -4,6 +4,10 @@ import type { PersonActivityEntry, PersonVoteEntry } from '../api/types';
 export type EvidenceStrength = 'Direct' | 'Supporting';
 export type EvidenceDisposition = 'Supports' | 'Contradicts' | 'Related';
 
+export function isSponsorRole(role: string | null | undefined) {
+  return role === 'sponsor' || role === 'sponsored';
+}
+
 export type PromiseBillEvidence = PersonActivityEntry & {
   evidence_strength: EvidenceStrength;
   evidence_disposition: EvidenceDisposition;
@@ -224,7 +228,7 @@ function assessActions(
   const contradicting = all.filter((item) => item.evidence_disposition === 'Contradicts');
   const related = all.filter((item) => item.evidence_disposition === 'Related');
 
-  const billWeight = (bill: PromiseBillEvidence) => bill.role === 'sponsor' ? 3 : 2;
+  const billWeight = (bill: PromiseBillEvidence) => isSponsorRole(bill.role) ? 3 : 2;
   const supportWeight = supporting.reduce(
     (total, item) => total + ('role' in item ? billWeight(item as PromiseBillEvidence) : 2),
     0,
@@ -291,7 +295,7 @@ export function matchPromiseEvidence(
     const relevance = (curatedIndex >= 0 ? 1000 - curatedIndex * 20 : explicit ? 900 : 0)
       + titleMatches.length * 12
       + summaryMatches.length * 4
-      + (entry.role === 'sponsor' ? 3 : 0);
+      + (isSponsorRole(entry.role) ? 3 : 0);
     const direction = reviewedBillDirection(promise, entry.bill_id, explicitlyLinked);
     const disposition: EvidenceDisposition = direction
       ? dispositionForDirection(direction, true)
@@ -301,7 +305,7 @@ export function matchPromiseEvidence(
       evidence_strength: strength,
       evidence_disposition: disposition,
       evidence_reason: direction
-        ? `${entry.role === 'sponsor' ? 'Sponsored' : 'Cosponsored'} an explicitly reviewed bill that ${direction === 'advances' ? 'advances' : 'opposes'} this commitment.`
+        ? `${isSponsorRole(entry.role) ? 'Sponsored' : 'Cosponsored'} an explicitly reviewed bill that ${direction === 'advances' ? 'advances' : 'opposes'} this commitment.`
         : reason(
           entry.role === 'sponsor' ? 'Sponsored legislation addressing' : 'Cosponsored legislation addressing',
           allMatches,
