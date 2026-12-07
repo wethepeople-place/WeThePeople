@@ -1,5 +1,5 @@
 """
-USPTO Open Data Portal (ODP) Connector - Replaces the retired PatentsView API.
+USPTO Open Data Portal (ODP) Connector — Replaces the retired PatentsView API.
 
 USPTO retired PatentsView's per-patent search API. The replacement is
 the USPTO Open Data Portal at `api.uspto.gov`, which is a BULK-DATA
@@ -21,7 +21,7 @@ Architecture under ODP
 
 2. Pick the relevant product. For our use case (granted patents
    disambiguated by assignee), the direct PatentsView successor is
-   `PVGPATDIS` - quarterly TSV files going back to 1976.
+   `PVGPATDIS` — quarterly TSV files going back to 1976.
 
 3. Download the file(s) using `fileDownloadURI`:
        GET /api/v1/datasets/products/files/{PRODUCT}/{FILENAME}
@@ -33,7 +33,7 @@ Architecture under ODP
 
 This is a fundamentally different shape than the old per-company
 HTTP query. The full bulk-ingest job is intentionally NOT shipped
-in this commit - it's a multi-day implementation that needs:
+in this commit — it's a multi-day implementation that needs:
   - A nightly/weekly cron in jobs/scheduler.py
   - Local disk space (~25 GB for PVGPATDIS)
   - A streaming TSV parser to avoid loading the file into memory
@@ -43,12 +43,12 @@ storage + bandwidth commit).
 
 What this connector ships today
 -------------------------------
-* `list_products(query=None)` - query the products/search endpoint.
+* `list_products(query=None)` — query the products/search endpoint.
   Used by `scripts/diagnose_uspto_odp.py` to verify the API key and
   list available datasets.
-* `find_patent_grant_products()` - convenience helper that returns
+* `find_patent_grant_products()` — convenience helper that returns
   just the patent-grant products relevant to our use case.
-* `fetch_patents(assignee_name, ...)` - legacy shim. Returns []
+* `fetch_patents(assignee_name, ...)` — legacy shim. Returns []
   with a one-time warning so the existing `sync_tech_data` job
   continues to run without raising.
 
@@ -87,10 +87,10 @@ TIMEOUT = 30
 # Bulk-product identifiers most relevant to the Patent Explorer.
 # `PVGPATDIS` is the direct successor to PatentsView's per-grant data.
 RELEVANT_PATENT_PRODUCTS = (
-    "PVGPATDIS",   # PatentsView Granted Patent Disambiguated Data - quarterly TSV
-    "PVANNUAL",    # PatentsView Annualized Patent Data - yearly CSV
+    "PVGPATDIS",   # PatentsView Granted Patent Disambiguated Data — quarterly TSV
+    "PVANNUAL",    # PatentsView Annualized Patent Data — yearly CSV
     "PVGPATTXT",   # PatentsView Granted Patent Long Text Data
-    "PTGRXML",     # Patent Grant Full-Text Data - XML, weekly
+    "PTGRXML",     # Patent Grant Full-Text Data — XML, weekly
 )
 
 _NO_KEY_LOGGED = False
@@ -122,7 +122,7 @@ def _compute_hash(*parts: str) -> str:
     return hashlib.md5(raw.encode()).hexdigest()
 
 
-# ��� Public: products discovery ��������������������������������������������
+# ─── Public: products discovery ────────────────────────────────────────────
 
 
 def list_products(
@@ -141,7 +141,7 @@ def list_products(
 
     Returns:
         Flat list of product dicts (one per ODP product). Empty
-        list on auth failure or upstream error - never raises.
+        list on auth failure or upstream error — never raises.
     """
     if not API_KEY:
         _log_no_key_once()
@@ -290,7 +290,7 @@ def download_product_file(file_info: Dict[str, Any], destination: Path) -> Path:
     return destination
 
 
-# ��� Public: legacy shim for the existing sync_tech_data job ����������������
+# ─── Public: legacy shim for the existing sync_tech_data job ────────────────
 
 
 def fetch_patents(
@@ -333,4 +333,3 @@ def fetch_patents(
             )
             globals()["_ARCH_LOGGED"] = True
     return []
-
