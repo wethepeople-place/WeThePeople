@@ -2,7 +2,7 @@
  * Tech sector API types and client methods.
  */
 
-// ── Types ──
+// �� Types ��
 
 export interface TechDashboardStats {
   total_companies: number;
@@ -27,6 +27,9 @@ export interface TechCompanyListItem {
   logo_url: string | null;
   patent_count: number;
   contract_count: number;
+  patent_data_status?: 'available' | 'pending_backfill' | 'not_configured';
+  contract_data_status?: 'available' | 'pending_backfill' | 'not_configured';
+  last_full_refresh_at?: string | null;
   filing_count: number;
 }
 
@@ -285,7 +288,7 @@ interface TechRecentActivityResponse {
   items: TechRecentActivityItem[];
 }
 
-// ── Client ──
+// �� Client ��
 
 import { getApiBaseUrl } from './client';
 const API_BASE = getApiBaseUrl();
@@ -397,3 +400,4 @@ export async function getTechComparison(ids: string[]): Promise<TechComparisonRe
 export async function getTechCompanyPatentPolicy(id: string): Promise<TechPatentPolicyResponse> {
   return fetchJSON<TechPatentPolicyResponse>(`${API_BASE}/tech/companies/${encodeURIComponent(id)}/patent-policy`);
 }
+
