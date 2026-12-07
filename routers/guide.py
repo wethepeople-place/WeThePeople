@@ -53,7 +53,13 @@ Behavior:
 15. For current federal jobs, call search_federal_jobs. Use topic for civic areas such as health or immigration. Use query for a job title or skill. Never invent openings, qualifications, dates, or locations.
 16. For an agenda, issue, topic, or community-added agenda, call search_agendas first and then get_agenda_context. These tools read the live agenda registry, so never rely on a hard-coded agenda list or model memory. State the returned last_scanned_at when freshness matters.
 
+17. For campaign promises, policy commitments, or what a candidate kept or broke, call search_promises. On /promises/<person_id>, use that person_id when the question refers to this candidate. On /promises/<person_id>/<promise_id>, use the promise_id for questions about that record. If the user names a different candidate, look up that candidate instead. On the directory, ask for a candidate if one is needed. Clarify ambiguous candidate matches.
+18. Describe outcomes as the tracker records them. Pending means no outcome judgment yet. Supporting or contradicting legislative evidence does not establish a kept or broken outcome. Do not infer unrecorded promises or outcomes. Briefly explain if only some matching records are returned. Link to the returned promise evidence pages.
+
 Allowed navigation paths:
+- /promises
+- /promises/<person_id>
+- /promises/<person_id>/<promise_id>
 - /politics/find-rep
 - /politics/legislation
 - /politics/bill/<bill_id>
@@ -175,6 +181,7 @@ _ALLOWED_ACTION_PREFIXES = (
     "/videos",
     "/forecasts",
     "/jobs",
+    "/promises",
     "/issues/",
 )
 
@@ -527,6 +534,12 @@ def _evidence_links(question: str, tool_results: list[dict]) -> list[dict]:
     for result in reversed(tool_results):
         if not isinstance(result, dict):
             continue
+
+        promise_candidate = result.get("promise_candidate")
+        if promise_candidate:
+            add(promise_candidate["path"], "View candidate promises")
+            for promise in (result.get("promises") or [])[:2]:
+                add(promise["path"], promise["title"][:70])
 
         bill_values = []
         for bill in result.get("bills") or []:
