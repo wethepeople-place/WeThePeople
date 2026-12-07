@@ -10,6 +10,7 @@ from jobs.backfill_tech_patents import (
     collect_company_patent_ids,
     collect_companies_patent_ids,
     iter_matching_patents,
+    resolve_bulk_files,
 )
 from jobs.audit_tech_sources import source_status
 from jobs.sync_tech_data import (
@@ -292,7 +293,17 @@ def test_patent_bulk_parser_scans_a_company_batch_once(tmp_path):
     }
 
 
+def test_patent_bulk_files_use_public_fallback_without_odp_key(monkeypatch, tmp_path):
+    monkeypatch.setattr("jobs.backfill_tech_patents.list_files_for_product", lambda _product: [])
+
+    assignees, patents = resolve_bulk_files(tmp_path, download=False)
+
+    assert assignees == tmp_path / "g_assignee_disambiguated.tsv.zip"
+    assert patents == tmp_path / "g_patent.tsv.zip"
+
+
 def test_source_status_distinguishes_pending_from_real_zero():
     assert source_status(2, True) == "available"
     assert source_status(0, True) == "pending_backfill"
     assert source_status(0, False) == "not_configured"
+

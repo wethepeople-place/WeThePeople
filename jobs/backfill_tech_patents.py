@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, Mapping, Optional, Sequence, Set, Tuple
 
+import requests
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -46,6 +48,23 @@ logger = get_logger(__name__)
 PRODUCT_ID = "PVGPATDIS"
 DEFAULT_CACHE_DIR = ROOT / "var" / "cache" / "uspto"
 BATCH_SIZE = 500
+PUBLIC_FALLBACK_FILES = {
+    "g_assignee_disambiguated": {
+        "fileName": "g_assignee_disambiguated.tsv.zip",
+        "fileDownloadURI": (
+            "https://zenodo.org/records/15783125/files/"
+            "g_assignee_disambiguated.tsv.zip?download=1"
+        ),
+        "md5": "7fa0f23627570ce599d81d6fbb97fb98",
+    },
+    "g_patent": {
+        "fileName": "g_patent.tsv.zip",
+        "fileDownloadURI": (
+            "https://zenodo.org/records/15783125/files/g_patent.tsv.zip?download=1"
+        ),
+        "md5": "f74fbde4b2adbf980b8e4ed5394f16d2",
+    },
+}
 
 
 def _normalize_org(value: str) -> str:
@@ -228,6 +247,39 @@ def _select_manifest_file(files: Sequence[Dict[str, object]], stem: str) -> Dict
     return matches[0]
 
 
+def _download_public_file(file_info: Dict[str, object], destination: Path) -> Path:
+    """Download a public USPTO-authored fallback archive atomically."""
+    uri = str(file_info["fileDownloadURI"])
+    expected_md5 = str(file_info.get("md5") or "")
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_suffix(destination.suffix + ".part")
+    digest = hashlib.md5()
+    try:
+        with requests.get(
+            uri,
+            headers={"User-Agent": "WeThePeople-Patent-Sync/1.0"},
+            stream=True,
+            timeout=(30, 120),
+        ) as response:
+            response.raise_for_status()
+            with partial.open("wb") as output:
+                for chunk in response.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        digest.update(chunk)
+                        output.write(chunk)
+        if expected_md5 and digest.hexdigest() != expected_md5:
+            raise RuntimeError(
+                f"Checksum mismatch for {destination.name}: "
+                f"expected {expected_md5}, received {digest.hexdigest()}"
+            )
+        partial.replace(destination)
+        return destination
+    except Exception:
+        partial.unlink(missing_ok=True)
+        raise
+
+
 def resolve_bulk_files(
     cache_dir: Path,
     assignee_file: Optional[Path] = None,
@@ -240,18 +292,31 @@ def resolve_bulk_files(
         return Path(assignee_file), Path(patent_file)
 
     manifest = list_files_for_product(PRODUCT_ID)
-    if not manifest:
-        raise RuntimeError("USPTO PVGPATDIS manifest is unavailable; verify USPTO_API_KEY")
-    assignee_info = _select_manifest_file(manifest, "g_assignee_disambiguated")
-    patent_info = _select_manifest_file(manifest, "g_patent")
+    using_public_fallback = not manifest
+    if using_public_fallback:
+        logger.warning(
+            "USPTO ODP manifest unavailable; using the USPTO-authored "
+            "PatentsView 2024 public archive fallback"
+        )
+        assignee_info = PUBLIC_FALLBACK_FILES["g_assignee_disambiguated"]
+        patent_info = PUBLIC_FALLBACK_FILES["g_patent"]
+    else:
+        assignee_info = _select_manifest_file(manifest, "g_assignee_disambiguated")
+        patent_info = _select_manifest_file(manifest, "g_patent")
     cache_dir = Path(cache_dir)
     assignee_path = cache_dir / _manifest_name(assignee_info)
     patent_path = cache_dir / _manifest_name(patent_info)
     if download:
         if not assignee_path.exists():
-            download_product_file(assignee_info, assignee_path)
+            if using_public_fallback:
+                _download_public_file(assignee_info, assignee_path)
+            else:
+                download_product_file(assignee_info, assignee_path)
         if not patent_path.exists():
-            download_product_file(patent_info, patent_path)
+            if using_public_fallback:
+                _download_public_file(patent_info, patent_path)
+            else:
+                download_product_file(patent_info, patent_path)
     return assignee_path, patent_path
 
 
