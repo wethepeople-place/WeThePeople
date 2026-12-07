@@ -48,6 +48,16 @@ def test_tech_companies_search_no_match(client):
     assert data["total"] == 0
 
 
+def test_tech_company_detail_reports_unsynced_source_status(client):
+    """An empty cache must not be presented as authoritative source zero."""
+    r = client.get("/tech/companies/test-tech")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["patent_data_status"] == "not_configured"
+    assert data["contract_data_status"] == "not_configured"
+    assert "last_full_refresh_at" in data
+
+
 def test_tech_recent_activity(client):
     """Recent activity returns 200 with items list."""
     r = client.get("/tech/dashboard/recent-activity")
