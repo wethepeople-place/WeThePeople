@@ -144,7 +144,7 @@ jobs:
           finally:
               db.close()
           PY
-              '
+              ' | grep -E '^[a-z0-9-]+$'
           )
 
           printf 'Selected %d companies:\n' "${#selected[@]}"
@@ -184,7 +184,7 @@ jobs:
                 shift
                 exec python -m jobs.sync_tech_data \
                   --company-id "$company_id" --skip-sec --skip-patents --skip-stocks \
-                  --skip-lobbying --skip-ftc "$@"
+                  --skip-lobbying --skip-ftc --fail-on-error "$@"
               ' sh "$company_id" "${dry_run_flag[@]}"; then
                 failures+=("$company_id:contracts")
               fi

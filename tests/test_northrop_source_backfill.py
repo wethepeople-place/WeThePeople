@@ -1,5 +1,6 @@
 import zipfile
 from datetime import date
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,8 +14,10 @@ from jobs.backfill_tech_patents import (
 from jobs.audit_tech_sources import source_status
 from jobs.sync_tech_data import (
     _contract_parent_key,
+    _fetch_contract_period,
     _current_fiscal_year,
-    _fiscal_year_quarters,
+    _fiscal_year_months,
+    sync_all,
 )
 from utils.company_source_identities import (
     TECH_USASPENDING_IDENTITIES,
@@ -61,12 +64,11 @@ def test_contract_parent_key_and_federal_fiscal_year():
     assert _contract_parent_key("HQ014711C0006") == "HQ014711C0006"
     assert _current_fiscal_year(date(2026, 9, 30)) == 2026
     assert _current_fiscal_year(date(2026, 10, 1)) == 2027
-    assert _fiscal_year_quarters(2026) == [
-        ("2025-10-01", "2025-12-31"),
-        ("2026-01-01", "2026-03-31"),
-        ("2026-04-01", "2026-06-30"),
-        ("2026-07-01", "2026-09-30"),
-    ]
+    periods = _fiscal_year_months(2026)
+    assert len(periods) == 12
+    assert periods[0] == ("2025-10-01", "2025-10-31")
+    assert periods[4] == ("2026-02-01", "2026-02-28")
+    assert periods[-1] == ("2026-09-01", "2026-09-30")
 
 
 def test_guarded_contract_fetch_fails_instead_of_returning_a_capped_result(monkeypatch):
@@ -94,6 +96,70 @@ def test_guarded_contract_fetch_fails_instead_of_returning_a_capped_result(monke
             limit=1,
             max_pages=1,
             fail_on_page_cap=True,
+        )
+
+
+def test_capped_contract_period_is_split_without_losing_dates(monkeypatch):
+    calls = []
+
+    def fake_fetch(_name, *, start_date, end_date, **_kwargs):
+        calls.append((start_date, end_date))
+        if (start_date, end_date) == ("2026-01-01", "2026-01-31"):
+            raise USASpendingResultCapError("capped")
+        return [{"award_id": start_date, "dedupe_hash": start_date}]
+
+    monkeypatch.setattr("jobs.sync_tech_data.fetch_contracts", fake_fetch)
+    identity = SimpleNamespace(search_text="TEST", allowed_recipient_patterns=())
+
+    rows = _fetch_contract_period(identity, "2026-01-01", "2026-01-31")
+
+    assert calls == [
+        ("2026-01-01", "2026-01-31"),
+        ("2026-01-01", "2026-01-16"),
+        ("2026-01-17", "2026-01-31"),
+    ]
+    assert [row["award_id"] for row in rows] == ["2026-01-01", "2026-01-17"]
+
+
+def test_guarded_sync_propagates_company_failures(monkeypatch):
+    company = SimpleNamespace(
+        company_id="northrop-grumman",
+        display_name="Northrop Grumman Corporation",
+    )
+
+    class Query:
+        def filter(self, *_args, **_kwargs):
+            return self
+
+        def all(self):
+            return [company]
+
+    class Database:
+        def query(self, *_args, **_kwargs):
+            return Query()
+
+        def rollback(self):
+            return None
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("jobs.sync_tech_data.SessionLocal", Database)
+    monkeypatch.setattr(
+        "jobs.sync_tech_data.sync_government_contracts",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(USASpendingResultCapError("capped")),
+    )
+
+    with pytest.raises(RuntimeError, match="northrop-grumman"):
+        sync_all(
+            company_id="northrop-grumman",
+            skip_sec=True,
+            skip_patents=True,
+            skip_stocks=True,
+            skip_lobbying=True,
+            skip_ftc=True,
+            dry_run=True,
+            fail_on_error=True,
         )
 
 
