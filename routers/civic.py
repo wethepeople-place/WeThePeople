@@ -26,7 +26,7 @@ from sqlalchemy import desc, func, text
 from models.database import get_db, Bill, Person, TrackedMember
 from models.auth_models import User
 from models.civic_models import (
-    Promise, Milestone, CivicVote, Proposal, BillAnnotation,
+    Promise, PromiseEvidenceReview, Milestone, CivicVote, Proposal, BillAnnotation,
     Badge, UserBadge, wilson_score, hot_score,
 )
 from services.jwt_auth import get_current_user, get_optional_user
@@ -86,6 +86,41 @@ class VerifyResidenceRequest(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────
 
 
+def _serialize_evidence_review(review: PromiseEvidenceReview) -> dict:
+    return {
+        "id": review.id,
+        "evidence_type": review.evidence_type,
+        "evidence_key": review.evidence_key,
+        "bill_id": review.bill_id,
+        "vote_id": review.vote_id,
+        "disposition": review.disposition,
+        "rationale": review.rationale,
+        "confidence": review.confidence,
+        "reviewer": review.reviewer,
+        "source_revision": review.source_revision,
+        "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+    }
+
+
+def _evidence_process(reviews) -> dict:
+    reviews = list(reviews or [])
+    approved = [row for row in reviews if row.review_status == "approved"]
+    rejected = [row for row in reviews if row.review_status == "rejected"]
+    pending = [row for row in reviews if row.review_status == "pending"]
+    reviewed_dates = [row.reviewed_at for row in approved + rejected if row.reviewed_at]
+    revisions = sorted({row.source_revision for row in approved + rejected if row.source_revision})
+    return {
+        "discovered": len(reviews),
+        "reviewed": len(approved) + len(rejected),
+        "approved": len(approved),
+        "rejected": len(rejected),
+        "pending": len(pending),
+        "last_reviewed_at": max(reviewed_dates).isoformat() if reviewed_dates else None,
+        "revisions": revisions,
+        "rule": "Only approved, directionally reviewed evidence affects the action assessment.",
+    }
+
+
 def _serialize_promise(p: Promise) -> dict:
     return {
         "id": p.id,
@@ -103,6 +138,12 @@ def _serialize_promise(p: Promise) -> dict:
         "hot_score": p.hot_score,
         "linked_bill_ids": json.loads(p.linked_bill_ids) if p.linked_bill_ids else [],
         "linked_action_ids": json.loads(p.linked_action_ids) if p.linked_action_ids else [],
+        "evidence_reviews": [
+            _serialize_evidence_review(review)
+            for review in (p.evidence_reviews or [])
+            if review.review_status == "approved"
+        ],
+        "evidence_process": _evidence_process(p.evidence_reviews),
         "milestones": [
             {
                 "id": m.id,
