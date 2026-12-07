@@ -107,7 +107,7 @@ def discover(person_id: str, max_per_promise: int = 12, dry_run: bool = False) -
                 bill = bills.get(related_bill_id) if related_bill_id else None
                 text = " ".join([
                     vote.question or "", vote.ai_summary or "",
-                    bill.title if bill else "", bill.summary_text if bill else "",
+                    (bill.title or "") if bill else "", (bill.summary_text or "") if bill else "",
                 ])
                 hits = matched_terms(text, terms)
                 if not hits:
