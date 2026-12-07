@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PromiseItem } from '../api/civic';
-import { matchPromiseEvidence } from '../lib/promiseEvidence';
+import { isSponsorRole, matchPromiseEvidence } from '../lib/promiseEvidence';
 
 const basePromise: PromiseItem = {
   id: 1,
@@ -23,6 +23,12 @@ const basePromise: PromiseItem = {
 };
 
 describe('matchPromiseEvidence', () => {
+  it('recognizes both API sponsor role spellings', () => {
+    expect(isSponsorRole('sponsor')).toBe(true);
+    expect(isSponsorRole('sponsored')).toBe(true);
+    expect(isSponsorRole('cosponsor')).toBe(false);
+    expect(isSponsorRole('cosponsored')).toBe(false);
+  });
   it('links directly relevant sponsored bills and exact recorded votes', () => {
     const result = matchPromiseEvidence(basePromise, [{
       bill_id: 's2057-119', role: 'sponsor', congress: 119, bill_type: 'S', bill_number: 2057,
