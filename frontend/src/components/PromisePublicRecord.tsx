@@ -1,6 +1,6 @@
 import { FileText, Scale, Vote } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { PromiseEvidenceMatch } from '../lib/promiseEvidence';
+import { isSponsorRole, type PromiseEvidenceMatch } from '../lib/promiseEvidence';
 import { summaryToPoints } from '../utils/summaryPoints';
 
 type Props = {
@@ -165,7 +165,7 @@ export default function PromisePublicRecord({ evidence, loading = false, compact
     {bills.length > 0 && <div className="border-b border-white/10 p-4 sm:p-5">
       <div className="mb-3 flex items-center gap-2 text-[11px] font-black uppercase tracking-[.12em] text-slate-400"><FileText className="h-4 w-4" />Sponsored and cosponsored bills</div>
       <div className="space-y-3">{bills.map((bill) => <div key={`${bill.bill_id}-${bill.role}`} className="rounded-xl border border-white/8 bg-white/[.035] p-3">
-        <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-white/[.07] px-2 py-0.5 text-[10px] font-black uppercase tracking-[.08em] text-slate-200">{bill.role === 'sponsor' ? 'Sponsor' : 'Cosponsor'}</span><StrengthBadge value={bill.evidence_strength} /><DispositionBadge value={bill.evidence_disposition} /><span className="text-[11px] font-bold uppercase text-slate-500">{bill.bill_id}</span></div>
+        <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-white/[.07] px-2 py-0.5 text-[10px] font-black uppercase tracking-[.08em] text-slate-200">{isSponsorRole(bill.role) ? 'Sponsor' : 'Cosponsor'}</span><StrengthBadge value={bill.evidence_strength} /><DispositionBadge value={bill.evidence_disposition} /><span className="text-[11px] font-bold uppercase text-slate-500">{bill.bill_id}</span></div>
         <Link to={`/politics/bill/${encodeURIComponent(bill.bill_id)}`} className="mt-2 block text-sm font-black leading-5 text-white no-underline hover:text-sky-200">{bill.title}</Link>
         <KeyPoints label={`Key points for ${bill.title}`} points={billKeyPoints(bill, compact)} />
       </div>)}</div>
