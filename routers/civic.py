@@ -23,10 +23,10 @@ from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, func, text
 
-from models.database import get_db, Bill, Person, TrackedMember
+from models.database import get_db, Bill, Person, TrackedMember, Vote as RollCallVote, MemberVote
 from models.auth_models import User
 from models.civic_models import (
-    Promise, PromiseEvidenceReview, Milestone, CivicVote, Proposal, BillAnnotation,
+    Promise, PromiseEvidenceReview, PromiseEvidenceCommunityVote, Milestone, CivicVote, Proposal, BillAnnotation,
     Badge, UserBadge, wilson_score, hot_score,
 )
 from services.jwt_auth import get_current_user, get_optional_user
@@ -80,6 +80,10 @@ class VoteRequest(BaseModel):
     value: int = Field(..., ge=-1, le=1)  # +1 or -1
 
 
+class CommunityEvidenceVoteRequest(BaseModel):
+    choice: str = Field(..., max_length=20)
+
+
 class VerifyResidenceRequest(BaseModel):
     zip_code: str = Field(..., min_length=5, max_length=10)
 
@@ -100,6 +104,31 @@ def _serialize_evidence_review(review: PromiseEvidenceReview) -> dict:
         "reviewer": review.reviewer,
         "source_revision": review.source_revision,
         "reviewed_at": review.reviewed_at.isoformat() if review.reviewed_at else None,
+    }
+
+
+def _community_vote_summary(rows, current_user_id: Optional[int] = None) -> dict:
+    choices = ("supports", "contradicts", "related", "irrelevant")
+    counts = {choice: 0 for choice in choices}
+    my_choice = None
+    for row in rows:
+        if row.choice in counts:
+            counts[row.choice] += 1
+        if current_user_id is not None and row.user_id == current_user_id:
+            my_choice = row.choice
+    total = sum(counts.values())
+    leading_choice = None
+    consensus_percent = None
+    if total:
+        leading_choice = max(choices, key=lambda choice: counts[choice])
+        consensus_percent = round(counts[leading_choice] / total * 100)
+    return {
+        "total": total,
+        "counts": counts,
+        "leading_choice": leading_choice,
+        "consensus_percent": consensus_percent,
+        "my_choice": my_choice,
+        "official_effect": False,
     }
 
 
@@ -428,6 +457,211 @@ def get_candidate_promises(person_id: str, db: Session = Depends(get_db)):
             "action_counts": action_summary,
         },
         "items": [_serialize_promise(promise) for promise in promises],
+    }
+
+
+
+@router.get("/promises/candidates/{person_id}/community-review")
+def list_promise_community_review(
+    person_id: str,
+    promise_id: Optional[int] = Query(None),
+    limit: int = Query(100, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    user: Optional[User] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Show unresolved evidence for transparent, advisory community review."""
+    member = db.query(TrackedMember).filter(TrackedMember.person_id == person_id).first()
+    if not member:
+        raise HTTPException(status_code=404, detail="Candidate not found")
+
+    query = (
+        db.query(PromiseEvidenceReview, Promise)
+        .join(Promise, Promise.id == PromiseEvidenceReview.promise_id)
+        .filter(
+            PromiseEvidenceReview.person_id == person_id,
+            PromiseEvidenceReview.review_status == "pending",
+            Promise.status != "retired",
+        )
+    )
+    if promise_id is not None:
+        query = query.filter(Promise.id == promise_id)
+
+    total = query.count()
+    pairs = (
+        query.order_by(
+            desc(PromiseEvidenceReview.discovery_score),
+            desc(PromiseEvidenceReview.created_at),
+        )
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    reviews = [review for review, _promise in pairs]
+    review_ids = [review.id for review in reviews]
+    bill_ids = [review.bill_id for review in reviews if review.bill_id]
+    vote_ids = [review.vote_id for review in reviews if review.vote_id is not None]
+
+    bills = {
+        bill.bill_id: bill
+        for bill in db.query(Bill).filter(Bill.bill_id.in_(bill_ids)).all()
+    } if bill_ids else {}
+    roll_calls = {
+        vote.id: vote
+        for vote in db.query(RollCallVote).filter(RollCallVote.id.in_(vote_ids)).all()
+    } if vote_ids else {}
+    member_votes = {
+        row.vote_id: row
+        for row in db.query(MemberVote).filter(
+            MemberVote.vote_id.in_(vote_ids),
+            MemberVote.person_id == person_id,
+        ).all()
+    } if vote_ids else {}
+
+    community_rows = (
+        db.query(PromiseEvidenceCommunityVote)
+        .filter(PromiseEvidenceCommunityVote.review_id.in_(review_ids))
+        .all()
+    ) if review_ids else []
+    community_by_review = {}
+    for row in community_rows:
+        community_by_review.setdefault(row.review_id, []).append(row)
+
+    items = []
+    for review, promise in pairs:
+        try:
+            metadata = json.loads(review.metadata_json or "{}")
+        except (TypeError, ValueError):
+            metadata = {}
+
+        evidence = {
+            "title": "Recorded legislative evidence",
+            "summary": review.rationale or "",
+            "member_action": None,
+            "source_url": None,
+            "destination": None,
+        }
+        if review.evidence_type == "bill":
+            bill = bills.get(review.bill_id)
+            evidence.update({
+                "title": (bill.title if bill else None) or metadata.get("title") or review.evidence_key,
+                "summary": (
+                    (bill.summary_text if bill else None)
+                    or (bill.latest_action_text if bill else None)
+                    or review.rationale
+                    or ""
+                ),
+                "member_action": metadata.get("role") or "Sponsored or cosponsored bill",
+                "source_url": bill.full_text_url if bill else None,
+                "destination": f"/politics/bill/{review.bill_id}" if review.bill_id else None,
+            })
+        else:
+            vote = roll_calls.get(review.vote_id)
+            member_vote = member_votes.get(review.vote_id)
+            evidence.update({
+                "title": (vote.question if vote else None) or metadata.get("question") or review.evidence_key,
+                "summary": (vote.ai_summary if vote else None) or review.rationale or "",
+                "member_action": (
+                    f"Voted {member_vote.position}" if member_vote
+                    else metadata.get("position")
+                ),
+                "source_url": vote.source_url if vote else None,
+                "destination": f"/politics/vote/{review.vote_id}" if review.vote_id else None,
+            })
+
+        items.append({
+            "review_id": review.id,
+            "promise": {
+                "id": promise.id,
+                "title": promise.title,
+                "description": promise.description,
+                "category": promise.category,
+            },
+            "evidence_type": review.evidence_type,
+            "evidence_key": review.evidence_key,
+            "bill_id": review.bill_id,
+            "vote_id": review.vote_id,
+            "discovery_score": review.discovery_score,
+            "evidence": evidence,
+            "community": _community_vote_summary(
+                community_by_review.get(review.id, []),
+                user.id if user else None,
+            ),
+        })
+
+    return {
+        "candidate": {
+            "person_id": member.person_id,
+            "display_name": member.display_name,
+        },
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "items": items,
+        "rule": (
+            "Community judgments are advisory. They are visible to editors and "
+            "never change the official Kept, Broken, Mixed, or Pending verdict directly."
+        ),
+    }
+
+
+@router.post("/promises/evidence/{review_id}/community-vote")
+@limiter.limit("30/minute")
+def vote_on_promise_evidence(
+    review_id: int,
+    body: CommunityEvidenceVoteRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create or change one advisory community judgment."""
+    choices = {"supports", "contradicts", "related", "irrelevant"}
+    if body.choice not in choices:
+        raise HTTPException(
+            status_code=400,
+            detail="choice must be supports, contradicts, related, or irrelevant",
+        )
+
+    review = (
+        db.query(PromiseEvidenceReview)
+        .filter(PromiseEvidenceReview.id == review_id)
+        .first()
+    )
+    if not review:
+        raise HTTPException(status_code=404, detail="Evidence review not found")
+    if review.review_status != "pending":
+        raise HTTPException(
+            status_code=409,
+            detail="This evidence has already received an editorial decision.",
+        )
+
+    existing = (
+        db.query(PromiseEvidenceCommunityVote)
+        .filter(
+            PromiseEvidenceCommunityVote.review_id == review_id,
+            PromiseEvidenceCommunityVote.user_id == user.id,
+        )
+        .first()
+    )
+    if existing:
+        existing.choice = body.choice
+    else:
+        db.add(PromiseEvidenceCommunityVote(
+            review_id=review_id,
+            user_id=user.id,
+            choice=body.choice,
+        ))
+    db.commit()
+
+    rows = (
+        db.query(PromiseEvidenceCommunityVote)
+        .filter(PromiseEvidenceCommunityVote.review_id == review_id)
+        .all()
+    )
+    return {
+        "review_id": review_id,
+        "community": _community_vote_summary(rows, user.id),
+        "message": "Judgment saved for community consensus and editorial review.",
     }
 
 
