@@ -1,13 +1,21 @@
 import zipfile
 from datetime import date
 
+import pytest
+
+from connectors.usaspending import USASpendingResultCapError, fetch_contracts
+
 from jobs.backfill_tech_patents import (
     collect_company_patent_ids,
     collect_companies_patent_ids,
     iter_matching_patents,
 )
 from jobs.audit_tech_sources import source_status
-from jobs.sync_tech_data import _contract_parent_key, _current_fiscal_year
+from jobs.sync_tech_data import (
+    _contract_parent_key,
+    _current_fiscal_year,
+    _fiscal_year_quarters,
+)
 from utils.company_source_identities import (
     TECH_USASPENDING_IDENTITIES,
     get_tech_usaspending_identity,
@@ -53,6 +61,40 @@ def test_contract_parent_key_and_federal_fiscal_year():
     assert _contract_parent_key("HQ014711C0006") == "HQ014711C0006"
     assert _current_fiscal_year(date(2026, 9, 30)) == 2026
     assert _current_fiscal_year(date(2026, 10, 1)) == 2027
+    assert _fiscal_year_quarters(2026) == [
+        ("2025-10-01", "2025-12-31"),
+        ("2026-01-01", "2026-03-31"),
+        ("2026-04-01", "2026-06-30"),
+        ("2026-07-01", "2026-09-30"),
+    ]
+
+
+def test_guarded_contract_fetch_fails_instead_of_returning_a_capped_result(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "results": [
+                    {
+                        "Award ID": "TEST-1",
+                        "Award Amount": 1,
+                        "Recipient Name": "TEST COMPANY",
+                    }
+                ]
+            }
+
+    monkeypatch.setattr("connectors.usaspending.time.sleep", lambda _seconds: None)
+    monkeypatch.setattr("connectors.usaspending.requests.post", lambda *args, **kwargs: Response())
+
+    with pytest.raises(USASpendingResultCapError):
+        fetch_contracts(
+            "TEST COMPANY",
+            limit=1,
+            max_pages=1,
+            fail_on_page_cap=True,
+        )
 
 
 def test_patent_bulk_parser_matches_northrop_family_and_rejects_other_companies(tmp_path):
