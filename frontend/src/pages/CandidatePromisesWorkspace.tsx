@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Bell,
@@ -179,6 +179,7 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [methodOpen, setMethodOpen] = useState(false);
   const [desktop, setDesktop] = useState(() => typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 1024px)').matches);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!window.matchMedia) return;
@@ -231,6 +232,11 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
   }, [selectedId, visibleItems]);
 
   const selected = visibleItems.find((item) => item.promise.id === selectedId) || visibleItems[0] || null;
+  const selectDesktopPromise = (promiseId: number) => {
+    if (promiseId === selectedId) return;
+    setSelectedId(promiseId);
+    detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   const coverage = getPromiseCoverage(personId);
   const counts = candidate?.promise_counts;
   const derivedActionCounts = items.reduce((total, item) => {
@@ -285,7 +291,7 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
       </section>
 
       <div className="mt-3 text-xs text-slate-400">Showing {visibleItems.length} of {items.length} promises</div>
-      {visibleItems.length === 0 ? <div className="mt-5 rounded-xl border border-[#27334A] bg-[#111A2A] p-8 text-center text-slate-400">No promises match these filters.</div> : desktop ? <div className="mt-5 grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]"><aside className="sticky top-4 space-y-2" aria-label="Promise index">{visibleItems.map((item, index) => <PromiseIndexButton key={item.promise.id} item={item} number={index + 1} selected={selected?.promise.id === item.promise.id} onClick={() => setSelectedId(item.promise.id)} />)}</aside>{selected && <PromiseDetail item={selected} coverage={coverage} recordLoading={recordLoading} />}</div> : <div className="mt-5 space-y-3">{visibleItems.map((item, index) => <div key={item.promise.id}><PromiseIndexButton item={item} number={index + 1} selected={selectedId === item.promise.id} onClick={() => setSelectedId(selectedId === item.promise.id ? null : item.promise.id)} />{selectedId === item.promise.id && <div className="mt-2"><PromiseDetail item={item} coverage={coverage} recordLoading={recordLoading} /></div>}</div>)}</div>}
+      {visibleItems.length === 0 ? <div className="mt-5 rounded-xl border border-[#27334A] bg-[#111A2A] p-8 text-center text-slate-400">No promises match these filters.</div> : desktop ? <div className="mt-5 grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]"><aside className="sticky top-4 space-y-2" aria-label="Promise index">{visibleItems.map((item, index) => <PromiseIndexButton key={item.promise.id} item={item} number={index + 1} selected={selected?.promise.id === item.promise.id} onClick={() => selectDesktopPromise(item.promise.id)} />)}</aside>{selected && <div ref={detailRef} className="scroll-mt-28"><PromiseDetail item={selected} coverage={coverage} recordLoading={recordLoading} /></div>}</div> : <div className="mt-5 space-y-3">{visibleItems.map((item, index) => <div key={item.promise.id}><PromiseIndexButton item={item} number={index + 1} selected={selectedId === item.promise.id} onClick={() => setSelectedId(selectedId === item.promise.id ? null : item.promise.id)} />{selectedId === item.promise.id && <div className="mt-2"><PromiseDetail item={item} coverage={coverage} recordLoading={recordLoading} /></div>}</div>)}</div>}
     </div>
 
     {methodOpen && <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="methodology-heading" onMouseDown={(event) => { if (event.target === event.currentTarget) setMethodOpen(false); }}><section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#3A465C] bg-[#111A2A] p-5 sm:rounded-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-[#25BFAD]">Transparent methodology</p><h2 id="methodology-heading" className="mt-2 text-2xl font-black text-white">How this was assessed</h2></div><button type="button" aria-label="Close methodology" onClick={() => setMethodOpen(false)} className="grid h-10 w-10 place-items-center rounded-full border border-[#3A465C] text-slate-300"><X className="h-5 w-5" /></button></div><div className="mt-5 space-y-4 text-sm leading-6 text-slate-300"><p><strong className="text-white">Promises made:</strong> sourced statements from the candidate's official campaign platform. {coverage ? `${coverage.reviewedSections} of ${coverage.totalSections} platform sections were reviewed.` : 'Each promise requires an original source.'}</p><p><strong className="text-white">Kept by actions:</strong> approved votes or sponsored bills support the promise and none contradict it.</p><p><strong className="text-white">Broken by actions:</strong> approved legislative evidence contradicts the promise and none supports it. Evidence in both directions produces a Mixed verdict.</p><p><strong className="text-white">Important:</strong> this measures the authenticity of legislative conduct, not whether the promised real-world policy outcome happened.</p>{coverage && <p><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p>}<div className="rounded-xl border border-[#27334A] bg-[#080D1A] p-4"><h3 className="m-0 text-sm font-black text-white">Evidence review pipeline</h3><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5"><div><strong className="block text-xl text-white">{pipeline.discovered}</strong><span className="text-[10px] text-slate-400">Found</span></div><div><strong className="block text-xl text-blue-200">{pipeline.reviewed}</strong><span className="text-[10px] text-slate-400">Reviewed</span></div><div><strong className="block text-xl text-emerald-200">{pipeline.approved}</strong><span className="text-[10px] text-slate-400">Published</span></div><div><strong className="block text-xl text-red-200">{pipeline.rejected}</strong><span className="text-[10px] text-slate-400">Excluded</span></div><div><strong className="block text-xl text-amber-200">{pipeline.pending}</strong><span className="text-[10px] text-slate-400">Pending</span></div></div></div>{coverage && <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-black text-[#F5C438] no-underline">Open campaign source <ExternalLink className="h-4 w-4" /></a>}</div></section></div>}
