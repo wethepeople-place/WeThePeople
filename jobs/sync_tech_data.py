@@ -13,8 +13,9 @@ Usage:
 import argparse
 import re
 import sys
+from calendar import monthrange
 from pathlib import Path
-from datetime import datetime, date, timezone
+from datetime import datetime, date, timedelta, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -37,7 +38,7 @@ from connectors.sec_edgar import fetch_company_submissions, extract_filings
 # as a deprecation shim that returns []; importing from there would
 # silently produce no data, hence the explicit switch here.
 from connectors.uspto_odp import fetch_patents
-from connectors.usaspending import fetch_contracts
+from connectors.usaspending import USASpendingResultCapError, fetch_contracts
 from connectors.alpha_vantage import fetch_company_overview
 from connectors.senate_lda import fetch_lobbying_filings
 from connectors.ftc_cases import fetch_ftc_cases, get_curated_enforcement_actions
@@ -168,15 +169,53 @@ def _current_fiscal_year(today: date | None = None) -> int:
     return today.year + 1 if today.month >= 10 else today.year
 
 
-def _fiscal_year_quarters(fiscal_year: int) -> list[tuple[str, str]]:
-    """Return non-overlapping calendar dates for one federal fiscal year."""
-    prior_year = fiscal_year - 1
-    return [
-        (f"{prior_year}-10-01", f"{prior_year}-12-31"),
-        (f"{fiscal_year}-01-01", f"{fiscal_year}-03-31"),
-        (f"{fiscal_year}-04-01", f"{fiscal_year}-06-30"),
-        (f"{fiscal_year}-07-01", f"{fiscal_year}-09-30"),
-    ]
+def _fiscal_year_months(fiscal_year: int) -> list[tuple[str, str]]:
+    """Return non-overlapping monthly dates for one federal fiscal year."""
+    periods = []
+    for month in (10, 11, 12):
+        year = fiscal_year - 1
+        periods.append(
+            (f"{year}-{month:02d}-01", f"{year}-{month:02d}-{monthrange(year, month)[1]:02d}")
+        )
+    for month in range(1, 10):
+        periods.append(
+            (
+                f"{fiscal_year}-{month:02d}-01",
+                f"{fiscal_year}-{month:02d}-{monthrange(fiscal_year, month)[1]:02d}",
+            )
+        )
+    return periods
+
+
+def _fetch_contract_period(identity, start_date: str | None, end_date: str | None):
+    """Fetch one period, recursively splitting it if USAspending caps it."""
+    try:
+        return fetch_contracts(
+            identity.search_text,
+            start_date=start_date,
+            end_date=end_date,
+            allowed_recipient_patterns=list(identity.allowed_recipient_patterns) or None,
+            fail_on_page_cap=True,
+        )
+    except USASpendingResultCapError:
+        if not start_date or not end_date:
+            raise
+        start = date.fromisoformat(start_date)
+        end = date.fromisoformat(end_date)
+        if start >= end:
+            raise
+        midpoint = start + timedelta(days=(end - start).days // 2)
+        logger.warning(
+            "Splitting capped USAspending period for %s: %s through %s",
+            identity.search_text,
+            start_date,
+            end_date,
+        )
+        return _fetch_contract_period(identity, start.isoformat(), midpoint.isoformat()) + _fetch_contract_period(
+            identity,
+            (midpoint + timedelta(days=1)).isoformat(),
+            end.isoformat(),
+        )
 
 
 def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = False) -> int:
@@ -207,18 +246,12 @@ def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = F
         query_periods = [
             period
             for fiscal_year in fiscal_years
-            for period in _fiscal_year_quarters(fiscal_year)
+            for period in _fiscal_year_months(fiscal_year)
         ]
 
     by_parent = {}
     for start_date, end_date in query_periods:
-        fetched = fetch_contracts(
-            identity.search_text,
-            start_date=start_date,
-            end_date=end_date,
-            allowed_recipient_patterns=list(identity.allowed_recipient_patterns) or None,
-            fail_on_page_cap=True,
-        )
+        fetched = _fetch_contract_period(identity, start_date, end_date)
         for contract in fetched:
             parent_key = _contract_parent_key(contract.get("award_id")) or contract["dedupe_hash"]
             previous = by_parent.get(parent_key)
@@ -448,6 +481,7 @@ def sync_all(
     skip_lobbying: bool = False,
     skip_ftc: bool = False,
     dry_run: bool = False,
+    fail_on_error: bool = False,
 ):
     """Run full sync for all (or one) tracked tech companies."""
     if dry_run and not (skip_sec and skip_patents and skip_stocks and skip_lobbying and skip_ftc):
@@ -463,6 +497,7 @@ def sync_all(
         logger.info("Syncing %d tech company(ies)...", len(companies))
 
         totals = {"sec_filings": 0, "patents": 0, "contracts": 0, "stocks": 0, "lobbying": 0, "ftc": 0}
+        failures = []
 
         for company in companies:
             cid = company.company_id
@@ -496,10 +531,14 @@ def sync_all(
             except Exception as e:
                 logger.error("FAILED %s: %s", cid, e, exc_info=True)
                 db.rollback()
+                failures.append((cid, e))
 
         logger.info("=== TECH SYNC COMPLETE ===")
         for k, v in totals.items():
             logger.info("New %s: %d", k, v)
+        if failures and fail_on_error:
+            failed_ids = ", ".join(cid for cid, _error in failures)
+            raise RuntimeError(f"Tech sync failed for: {failed_ids}") from failures[0][1]
 
     finally:
         db.close()
@@ -515,6 +554,7 @@ if __name__ == "__main__":
     parser.add_argument("--skip-lobbying", action="store_true", help="Skip Senate LDA lobbying data")
     parser.add_argument("--skip-ftc", action="store_true", help="Skip FTC/DOJ enforcement actions")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and validate contracts without writing")
+    parser.add_argument("--fail-on-error", action="store_true", help="Exit non-zero if any company sync fails")
     args = parser.parse_args()
 
     sync_all(
@@ -526,5 +566,6 @@ if __name__ == "__main__":
         skip_lobbying=args.skip_lobbying,
         skip_ftc=args.skip_ftc,
         dry_run=args.dry_run,
+        fail_on_error=args.fail_on_error,
     )
 
