@@ -191,6 +191,41 @@ describe('PromisesPage', () => {
     expect(screen.getAllByText('0').length).toBeGreaterThan(0);
     expect(screen.getByText('Promises assessed')).toBeTruthy();
   });
+
+  it('scrolls the detail card into view when a different desktop promise is selected', async () => {
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView });
+    const basePromise = {
+      person_id: 'chris_van_hollen',
+      person_name: 'Chris Van Hollen',
+      description: 'Official issue-page commitment.',
+      source_url: 'https://example.com/issues',
+      promise_date: null,
+      category: 'economy',
+      status: 'pending',
+      retire_reason: null,
+      progress: 0,
+      confidence_score: null,
+      hot_score: null,
+      linked_bill_ids: [],
+      linked_action_ids: [],
+      milestones: [],
+      created_at: '2026-12-07T00:00:00Z',
+    };
+    api.fetchCandidatePromises.mockResolvedValue({
+      candidate: { ...chris, promise_counts: { ...chris.promise_counts, total: 2, pending: 2 } },
+      items: [
+        { ...basePromise, id: 1, title: 'First campaign promise' },
+        { ...basePromise, id: 2, title: 'Second campaign promise' },
+      ],
+    });
+
+    render(<MemoryRouter initialEntries={['/promises/chris_van_hollen']}><Routes><Route path="/promises/:personId" element={<PromisesPage />} /></Routes></MemoryRouter>);
+
+    fireEvent.click(await screen.findByRole('button', { name: /Second campaign promise/i }));
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+    expect(screen.getByRole('heading', { name: 'Second campaign promise' })).toBeTruthy();
+  });
 });
 
 
