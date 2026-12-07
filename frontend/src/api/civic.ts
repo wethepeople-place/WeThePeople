@@ -52,8 +52,35 @@ export interface PromiseItem {
   hot_score: number | null;
   linked_bill_ids: string[];
   linked_action_ids: number[];
+  evidence_reviews?: PromiseEvidenceReviewItem[];
+  evidence_process?: PromiseEvidenceProcess;
   milestones: MilestoneItem[];
   created_at: string;
+}
+
+export interface PromiseEvidenceReviewItem {
+  id: number;
+  evidence_type: 'bill' | 'vote';
+  evidence_key: string;
+  bill_id: string | null;
+  vote_id: number | null;
+  disposition: 'supports' | 'contradicts' | 'related';
+  rationale: string;
+  confidence: number | null;
+  reviewer: string | null;
+  source_revision: string | null;
+  reviewed_at: string | null;
+}
+
+export interface PromiseEvidenceProcess {
+  discovered: number;
+  reviewed: number;
+  approved: number;
+  rejected: number;
+  pending: number;
+  last_reviewed_at: string | null;
+  revisions: string[];
+  rule: string;
 }
 
 export interface MilestoneItem {

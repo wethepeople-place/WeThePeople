@@ -251,6 +251,13 @@ function CandidatePromises({ personId }: { personId: string }) {
   const mixedOrContraryRecords = actionAssessments.filter(
     (assessment) => assessment.status === 'Mixed record' || assessment.status === 'Contradicts promise',
   ).length;
+  const evidencePipeline = promises.reduce((totals, promise) => ({
+    discovered: totals.discovered + (promise.evidence_process?.discovered || 0),
+    reviewed: totals.reviewed + (promise.evidence_process?.reviewed || 0),
+    approved: totals.approved + (promise.evidence_process?.approved || 0),
+    rejected: totals.rejected + (promise.evidence_process?.rejected || 0),
+    pending: totals.pending + (promise.evidence_process?.pending || 0),
+  }), { discovered: 0, reviewed: 0, approved: 0, rejected: 0, pending: 0 });
   const coverage = getPromiseCoverage(personId);
   if (loading) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
   if (error || !candidate) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
@@ -276,6 +283,17 @@ function CandidatePromises({ personId }: { personId: string }) {
         </div>
         <div className="mt-4 grid gap-2 border-t border-emerald-300/15 pt-4 text-xs leading-5 text-slate-300 sm:grid-cols-2"><p className="m-0"><strong className="text-white">Source type:</strong> {coverage.sourceType}. Reviewed {coverage.reviewedOn}.</p><p className="m-0"><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p></div>
         <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">Action assessment compares reviewed sponsored or cosponsored bills and clear recorded votes with each promise. It measures conduct—not whether the promised result was ultimately achieved.</p>
+        {evidencePipeline.discovered > 0 && <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-4">
+          <p className="m-0 text-[10px] font-black uppercase tracking-[.13em] text-amber-300">Complete evidence pipeline</p>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <div><strong className="block text-xl text-white">{evidencePipeline.discovered}</strong><span className="text-[10px] uppercase text-slate-400">Candidates found</span></div>
+            <div><strong className="block text-xl text-sky-200">{evidencePipeline.reviewed}</strong><span className="text-[10px] uppercase text-slate-400">Reviewed</span></div>
+            <div><strong className="block text-xl text-emerald-200">{evidencePipeline.approved}</strong><span className="text-[10px] uppercase text-slate-400">Published evidence</span></div>
+            <div><strong className="block text-xl text-red-200">{evidencePipeline.rejected}</strong><span className="text-[10px] uppercase text-slate-400">Excluded</span></div>
+            <div><strong className="block text-xl text-amber-200">{evidencePipeline.pending}</strong><span className="text-[10px] uppercase text-slate-400">Awaiting review</span></div>
+          </div>
+          <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">1. Scan every bill and vote. 2. Review whether it supports, contradicts, or is merely related. 3. Publish approved evidence. 4. Calculate action alignment. Pending and excluded matches never affect the score.</p>
+        </div>}
       </section>}
 
       <div className="mt-6 flex gap-2 overflow-x-auto pb-2">{[['all', 'All'], ['pending', 'Documented'], ['in_progress', 'In progress'], ['partially_fulfilled', 'Partially kept'], ['fulfilled', 'Kept'], ['broken', 'Broken']].map(([value, label]) => <button key={value} onClick={() => setStatus(value)} className={`min-h-10 shrink-0 rounded-full px-4 text-xs font-black ${status === value ? 'bg-white text-slate-950' : 'border border-white/10 bg-white/[.03] text-slate-300'}`}>{label}</button>)}</div>

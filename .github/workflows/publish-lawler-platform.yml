@@ -41,7 +41,7 @@ jobs:
           ready=false
           for attempt in {1..60}; do
             if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from jobs.publish_lawler_platform import LAWLER_PLATFORM_COMMITMENTS, PUBLISHER_REVISION; assert len(LAWLER_PLATFORM_COMMITMENTS) == 15; assert PUBLISHER_REVISION == \"2026-12-07-lawler-platform-v3\"'"; then
+              "docker exec wtp-api python -c 'from jobs.publish_lawler_platform import LAWLER_PLATFORM_COMMITMENTS, PUBLISHER_REVISION; assert len(LAWLER_PLATFORM_COMMITMENTS) == 15; assert PUBLISHER_REVISION == \"2026-12-07-lawler-platform-v4\"'"; then
               ready=true
               break
             fi
@@ -60,12 +60,19 @@ jobs:
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
             "docker exec wtp-api python jobs/publish_lawler_platform.py"
 
+      - name: Discover the complete Lawler evidence queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/discover_promise_evidence.py --person-id michael_lawler --max-per-promise 12"
+
       - name: Verify production database rows
         shell: bash
         run: |
           set -euo pipefail
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker exec wtp-api python -c 'import json; from jobs.publish_lawler_platform import CAMPAIGN_SOURCE, LAWLER_PLATFORM_COMMITMENTS; from models.civic_models import Promise; from models.database import SessionLocal, TrackedMember; db=SessionLocal(); member=db.query(TrackedMember).filter(TrackedMember.bioguide_id==\"L000599\").one(); rows=db.query(Promise).filter(Promise.person_id==member.person_id, Promise.source_url==CAMPAIGN_SOURCE, Promise.status!=\"retired\").all(); assert len(rows)==15, len(rows); assert {r.title for r in rows}=={p[\"title\"] for p in LAWLER_PLATFORM_COMMITMENTS}; assert all(isinstance(json.loads(r.linked_bill_ids or \"[]\"), list) for r in rows); db.close(); print(\"Verified 15 reviewed Lawler campaign priorities\")'"
+            "docker exec wtp-api python -c 'import json; from jobs.publish_lawler_platform import CAMPAIGN_SOURCE, LAWLER_PLATFORM_COMMITMENTS; from models.civic_models import Promise, PromiseEvidenceReview; from models.database import SessionLocal, TrackedMember; db=SessionLocal(); member=db.query(TrackedMember).filter(TrackedMember.bioguide_id==\"L000599\").one(); rows=db.query(Promise).filter(Promise.person_id==member.person_id, Promise.source_url==CAMPAIGN_SOURCE, Promise.status!=\"retired\").all(); assert len(rows)==15, len(rows); assert {r.title for r in rows}=={p[\"title\"] for p in LAWLER_PLATFORM_COMMITMENTS}; assert all(isinstance(json.loads(r.linked_bill_ids or \"[]\"), list) for r in rows); reviews=db.query(PromiseEvidenceReview).filter(PromiseEvidenceReview.person_id==member.person_id).all(); approved=sum(r.review_status==\"approved\" for r in reviews); rejected=sum(r.review_status==\"rejected\" for r in reviews); pending=sum(r.review_status==\"pending\" for r in reviews); assert len(reviews)>=50, len(reviews); assert approved>=35, approved; assert rejected>=10, rejected; assert pending>=1, pending; db.close(); print(f\"Verified Lawler evidence pipeline: {len(reviews)} discovered / {approved} approved / {rejected} excluded / {pending} pending\")'"
 
       - name: Verify public API
         shell: bash
@@ -86,8 +93,11 @@ jobs:
                   last.get("candidate", {}).get("promise_counts", {}).get("total") == 15
                   and len(items) == 15
                   and all(item.get("source_url") == "https://www.lawlerforcongress.com/issues/" for item in items)
+                  and sum(item.get("evidence_process", {}).get("approved", 0) for item in items) >= 35
+                  and sum(item.get("evidence_process", {}).get("rejected", 0) for item in items) >= 10
+                  and sum(item.get("evidence_process", {}).get("pending", 0) for item in items) >= 1
               ):
-                  print("Public Lawler platform total: 15")
+                  print("Public Lawler platform and reviewed evidence pipeline verified")
                   break
               time.sleep(5)
           else:

@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from jobs.lawler_evidence_review import seed_reviewed_evidence  # noqa: E402
 from models.civic_models import Promise  # noqa: E402
 from models.database import SessionLocal, TrackedMember  # noqa: E402
 
@@ -23,7 +24,7 @@ PERSON_NAME = "Michael Lawler"
 CAMPAIGN_SOURCE = "https://www.lawlerforcongress.com/issues/"
 LEGACY_TITLE = "Prioritize affordable, high-quality healthcare access"
 LEGACY_SOURCE = "https://lawler.house.gov/Issues/Issue/?IssueID=14901"
-PUBLISHER_REVISION = "2026-12-07-lawler-platform-v3"
+PUBLISHER_REVISION = "2026-12-07-lawler-platform-v4"
 
 LAWLER_PLATFORM_COMMITMENTS = [
     {
@@ -255,6 +256,11 @@ def publish() -> dict:
             if not isinstance(linked, list):
                 raise RuntimeError(f"Invalid linked bills for {promise.title}")
 
+        promises_by_category = {promise.category: promise for promise in rows}
+        evidence_review = seed_reviewed_evidence(db, promises_by_category, person_id)
+        if evidence_review["resolved"] < 40:
+            raise RuntimeError(f"Too few Lawler evidence decisions resolved: {evidence_review}")
+
         db.commit()
         result = {
             "person_id": person_id,
@@ -266,6 +272,7 @@ def publish() -> dict:
             "source": CAMPAIGN_SOURCE,
             "status": "pending",
             "progress": 0,
+            "evidence_review": evidence_review,
         }
         print("LAWLER_PLATFORM_PUBLISH_BEGIN")
         print(json.dumps(result, indent=2))
