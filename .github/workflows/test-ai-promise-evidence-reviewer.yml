@@ -1,0 +1,106 @@
+name: Test AI promise evidence reviewer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/test-ai-promise-evidence-reviewer.yml"
+      - "jobs/test_ai_promise_evidence_reviewer.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-ai-promise-evidence-reviewer
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Compare AI with reviewed Omar evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for dry-run reviewer to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.test_ai_promise_evidence_reviewer import VALID_CLASSES; assert VALID_CLASSES == {\"supports\", \"contradicts\", \"related\", \"irrelevant\"}'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          test "${ready}" = true
+
+      - name: Run no-write AI evaluation
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote_output="/tmp/wtp-ai-promise-review-${GITHUB_RUN_ID}.json"
+          local_output="${RUNNER_TEMP}/ai-promise-review.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "bash -s -- '${GITHUB_RUN_ID}'" <<'REMOTE'
+            set -Eeuo pipefail
+            run_id="$1"
+            container_output="/tmp/ai-promise-review-${run_id}.json"
+            host_output="/tmp/wtp-ai-promise-review-${run_id}.json"
+            docker exec wtp-api python jobs/test_ai_promise_evidence_reviewer.py \
+              --person-id ilhan_omar \
+              --gold-limit 20 \
+              --pending-limit 20 \
+              --batch-size 10 \
+              --output "${container_output}"
+            docker cp "wtp-api:${container_output}" "${host_output}"
+            docker exec wtp-api rm -f "${container_output}"
+            chmod 600 "${host_output}"
+          REMOTE
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "${local_output}"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
+
+      - name: Validate no-write result
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}/ai-promise-review.json" <<'PY'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "dry_run_no_writes"
+          assert payload["database_writes"] == 0
+          assert payload["database_snapshot_before"] == payload["database_snapshot_after"]
+          assert payload["gold_metrics"]["sample_size"] == 20
+          assert payload["pending_metrics"]["sample_size"] == 20
+          assert len(payload["gold_results"]) == 20
+          assert len(payload["pending_results"]) == 20
+          print(json.dumps({
+              "gold_metrics": payload["gold_metrics"],
+              "pending_metrics": payload["pending_metrics"],
+              "database_snapshot": payload["database_snapshot_after"],
+          }, indent=2))
+          PY
+
+      - name: Upload test report
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-promise-evidence-review-test
+          path: ${{ runner.temp }}/ai-promise-review.json
+          if-no-files-found: error
+          retention-days: 30
+
