@@ -57,24 +57,9 @@ jobs:
           for offset in 0 31 62 93; do
             remote_output="/tmp/wtp-ai-promise-pending-${GITHUB_RUN_ID}-${offset}.json"
             local_output="${RUNNER_TEMP}/ai-promise-pending-${offset}.json"
+            container_output="/tmp/ai-promise-pending-${GITHUB_RUN_ID}-${offset}.json"
             ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "bash -s -- '${GITHUB_RUN_ID}' '${offset}'" <<'REMOTE'
-              set -Eeuo pipefail
-              run_id="$1"
-              offset="$2"
-              container_output="/tmp/ai-promise-pending-${run_id}-${offset}.json"
-              host_output="/tmp/wtp-ai-promise-pending-${run_id}-${offset}.json"
-              docker exec wtp-api python jobs/test_ai_promise_evidence_reviewer.py \
-                --person-id ilhan_omar \
-                --gold-limit 0 \
-                --pending-limit 31 \
-                --pending-offset "${offset}" \
-                --batch-size 8 \
-                --output "${container_output}"
-              docker cp "wtp-api:${container_output}" "${host_output}"
-              docker exec wtp-api rm -f "${container_output}"
-              chmod 600 "${host_output}"
-            REMOTE
+              "docker exec wtp-api python jobs/test_ai_promise_evidence_reviewer.py --person-id ilhan_omar --gold-limit 0 --pending-limit 31 --pending-offset '${offset}' --batch-size 8 --output '${container_output}' && docker cp 'wtp-api:${container_output}' '${remote_output}' && docker exec wtp-api rm -f '${container_output}' && chmod 600 '${remote_output}'"
             scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "${local_output}"
             ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
           done
