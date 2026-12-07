@@ -1,0 +1,95 @@
+name: Publish Lawler campaign platform
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-lawler-platform.yml"
+      - "jobs/publish_lawler_platform.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-lawler-platform
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish 15 Lawler platform commitments
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for the Lawler publisher to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.publish_lawler_platform import LAWLER_PLATFORM_COMMITMENTS; assert len(LAWLER_PLATFORM_COMMITMENTS) == 15'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          if [[ "${ready}" != "true" ]]; then
+            echo "The production API did not receive the Lawler publisher in time." >&2
+            exit 1
+          fi
+
+      - name: Publish the reviewed campaign platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/publish_lawler_platform.py"
+
+      - name: Verify production database rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -c 'import json; from jobs.publish_lawler_platform import CAMPAIGN_SOURCE, LAWLER_PLATFORM_COMMITMENTS; from models.civic_models import Promise; from models.database import SessionLocal, TrackedMember; db=SessionLocal(); member=db.query(TrackedMember).filter(TrackedMember.bioguide_id==\"L000599\").one(); rows=db.query(Promise).filter(Promise.person_id==member.person_id, Promise.source_url==CAMPAIGN_SOURCE, Promise.status!=\"retired\").all(); assert len(rows)==15, len(rows); assert {r.title for r in rows}=={p[\"title\"] for p in LAWLER_PLATFORM_COMMITMENTS}; assert all(isinstance(json.loads(r.linked_bill_ids or \"[]\"), list) for r in rows); db.close(); print(\"Verified 15 reviewed Lawler campaign priorities\")'"
+
+      - name: Verify public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "https://api.wethepeople.place/civic/promises/candidates/michael_lawler"
+          last = None
+          for _ in range(12):
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  last = json.load(response)
+              items = last.get("items", [])
+              if (
+                  last.get("candidate", {}).get("promise_counts", {}).get("total") == 15
+                  and len(items) == 15
+                  and all(item.get("source_url") == "https://www.lawlerforcongress.com/issues/" for item in items)
+              ):
+                  print("Public Lawler platform total: 15")
+                  break
+              time.sleep(5)
+          else:
+              raise AssertionError(f"Public API did not expose the complete Lawler platform: {last}")
+          PY

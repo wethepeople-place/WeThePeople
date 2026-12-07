@@ -12,6 +12,7 @@ import {
 import PromisePublicRecord from '../components/PromisePublicRecord';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { matchPromiseEvidence } from '../lib/promiseEvidence';
+import { getPromiseCoverage, promiseSourceType } from '../lib/promiseCoverage';
 
 const STATUS_META: Record<string, { label: string; classes: string }> = {
   pending: { label: 'Documented', classes: 'border-slate-500/35 bg-slate-500/10 text-slate-300' },
@@ -142,7 +143,7 @@ function StitchCandidateDirectory() {
             <div className="rounded-xl border border-[#26324B] bg-[#141D30] p-3 sm:p-4"><strong className="block text-xl tabular-nums text-[#F5C438] sm:text-2xl">{loading ? '-' : sourcedCommitments.toLocaleString()}</strong><span className="mt-1 block text-[11px] font-bold text-slate-400 sm:text-xs">Sourced pledges</span></div>
           </div>
         </div>
-        <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#26324B] bg-[#141D30] p-3 text-sm leading-6 text-slate-300 sm:p-4"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#4D8EFF]" /><span><strong className="text-white">Methodology:</strong> Official Issues pages are recorded as policy commitments. Only specific, measurable statements are scored <strong className="text-[#25BFAD]">Kept</strong> or <strong className="text-[#FF897D]">Broken</strong>.</span></div>
+        <div className="mt-5 flex items-start gap-3 rounded-xl border border-[#26324B] bg-[#141D30] p-3 text-sm leading-6 text-slate-300 sm:p-4"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#4D8EFF]" /><span><strong className="text-white">Methodology:</strong> Official campaign platforms are used for campaign promises; congressional pages are recorded separately as current policy commitments. Only specific, measurable statements are scored <strong className="text-[#25BFAD]">Kept</strong> or <strong className="text-[#FF897D]">Broken</strong>.</span></div>
       </div>
     </section>
 
@@ -195,16 +196,20 @@ function StitchCandidateDirectory() {
 function CommitmentCard({ promise, publicRecord, recordLoading }: { promise: PromiseItem; publicRecord: PromisePublicRecordData | null; recordLoading: boolean }) {
   const meta = STATUS_META[promise.status] || STATUS_META.pending;
   const showProgress = promise.progress > 0 || promise.status !== 'pending' || promise.milestones.length > 0;
+  const coverage = getPromiseCoverage(promise.person_id);
+  const sourceType = promiseSourceType(promise.person_id);
+  const outcomeCriterion = coverage?.criteria[promise.title] || null;
   const evidence = useMemo(
     () => publicRecord ? matchPromiseEvidence(promise, publicRecord.activity, publicRecord.votes) : null,
     [promise, publicRecord],
   );
   return <article className="rounded-2xl border border-white/10 bg-[#0d1420] p-5 sm:p-6">
-    <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-amber-300/25 bg-amber-300/[.08] px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] text-amber-200">{promise.promise_date ? 'Documented promise' : 'Official policy commitment'}</span><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[.1em] ${meta.classes}`}>{meta.label}</span>{promise.category && <span className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">{promise.category.replace(/_/g, ' ')}</span>}</div>
+    <div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-amber-300/25 bg-amber-300/[.08] px-2.5 py-1 text-[10px] font-black uppercase tracking-[.12em] text-amber-200">{sourceType || (promise.promise_date ? 'Documented promise' : 'Official policy commitment')}</span><span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-[.1em] ${meta.classes}`}>{meta.label}</span>{promise.category && <span className="text-[10px] font-bold uppercase tracking-[.12em] text-slate-500">{promise.category.replace(/_/g, ' ')}</span>}</div>
     <h3 className="mt-4 text-xl font-black leading-7 text-white">{promise.title}</h3>
     {promise.description && <p className="mt-3 text-sm leading-6 text-slate-300">{promise.description}</p>}
+    {outcomeCriterion && <div className="mt-4 rounded-xl border border-blue-400/25 bg-blue-400/[.07] px-3 py-3"><div className="text-[10px] font-black uppercase tracking-[.11em] text-blue-200">How WeThePeople will judge it</div><p className="mb-0 mt-1.5 text-xs leading-5 text-slate-300">{outcomeCriterion}</p></div>}
     {showProgress ? <div className="mt-5"><div className="mb-2 flex justify-between text-xs font-bold text-slate-400"><span>Documented progress</span><span>{promise.progress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-white/[.07]"><div className="h-full rounded-full bg-sky-400" style={{ width: `${Math.max(0, Math.min(100, promise.progress))}%` }} /></div></div> : <p className="mt-4 rounded-xl bg-white/[.04] px-3 py-2 text-xs leading-5 text-slate-400">Not scored yet. A measurable outcome and sourced evidence are required before this receives a kept or broken judgment.</p>}
-    <PromisePublicRecord evidence={evidence} loading={recordLoading} compact />
+    <PromisePublicRecord evidence={evidence} loading={recordLoading} compact personName={promise.person_name || promise.person_id} showEmpty={Boolean(coverage)} />
     <div className="mt-5 flex flex-wrap gap-3"><Link to={`/promises/${encodeURIComponent(promise.person_id)}/${promise.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#0a84ff] px-4 text-sm font-black text-white no-underline">View evidence <ChevronRight className="h-4 w-4" /></Link>{promise.source_url && <a href={promise.source_url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-white/10 px-4 text-sm font-bold text-slate-200 no-underline hover:border-white/25">Original source <ExternalLink className="h-4 w-4" /></a>}</div>
   </article>;
 }
@@ -235,6 +240,7 @@ function CandidatePromises({ personId }: { personId: string }) {
   }, [personId]);
 
   const visiblePromises = useMemo(() => status === 'all' ? promises : promises.filter((promise) => promise.status === status), [promises, status]);
+  const coverage = getPromiseCoverage(personId);
   if (loading) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
   if (error || !candidate) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
 
@@ -244,8 +250,16 @@ function CandidatePromises({ personId }: { personId: string }) {
       <Link to="/promises" className="inline-flex items-center gap-2 text-sm font-bold text-slate-400 no-underline hover:text-white"><ArrowLeft className="h-4 w-4" />All candidates</Link>
       <header className="mt-5 rounded-[1.75rem] border border-white/10 bg-[radial-gradient(circle_at_10%_0%,rgba(42,113,181,.24),transparent_44%),#0d1420] p-6 sm:p-8">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center"><CandidateAvatar candidate={candidate} large /><div className="min-w-0 flex-1"><p className="text-[10px] font-black uppercase tracking-[.18em] text-amber-300">Promises &amp; commitments</p><h1 className="mt-2 text-3xl font-black tracking-[-.035em] sm:text-5xl">{candidate.display_name}</h1><p className="mt-2 text-sm font-semibold uppercase tracking-[.1em] text-slate-400">{candidate.state || '-'} / {candidate.chamber} / {partyLabel(candidate.party)}</p></div><Link to={`/politics/people/${encodeURIComponent(candidate.person_id)}`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-white/12 px-4 text-sm font-bold text-slate-100 no-underline">Full public record</Link></div>
-        <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-xl bg-white/[.05] p-3"><strong className="block text-2xl">{counts.total}</strong><span className="text-xs text-slate-400">Documented</span></div><div className="rounded-xl bg-blue-400/[.08] p-3"><strong className="block text-2xl text-blue-200">{counts.in_progress + counts.partially_fulfilled}</strong><span className="text-xs text-slate-400">In progress</span></div><div className="rounded-xl bg-emerald-400/[.08] p-3"><strong className="block text-2xl text-emerald-200">{counts.fulfilled}</strong><span className="text-xs text-slate-400">Kept</span></div><div className="rounded-xl bg-red-400/[.08] p-3"><strong className="block text-2xl text-red-200">{counts.broken}</strong><span className="text-xs text-slate-400">Broken</span></div></div>
+        <div className="mt-6 grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded-xl bg-white/[.05] p-3"><strong className="block text-2xl">{counts.total}</strong><span className="text-xs text-slate-400">{coverage ? 'Campaign priorities' : 'Documented'}</span></div><div className="rounded-xl bg-blue-400/[.08] p-3"><strong className="block text-2xl text-blue-200">{counts.partially_fulfilled + counts.fulfilled + counts.broken}</strong><span className="text-xs text-slate-400">Assessed</span></div><div className="rounded-xl bg-emerald-400/[.08] p-3"><strong className="block text-2xl text-emerald-200">{counts.fulfilled}</strong><span className="text-xs text-slate-400">Kept</span></div><div className="rounded-xl bg-red-400/[.08] p-3"><strong className="block text-2xl text-red-200">{counts.broken}</strong><span className="text-xs text-slate-400">Broken</span></div></div>
       </header>
+
+      {coverage && <section className="mt-5 rounded-2xl border border-emerald-400/25 bg-emerald-400/[.07] p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-emerald-200">Campaign platform coverage</p><h2 className="mt-2 text-xl font-black text-white">{coverage.reviewedSections} of {coverage.totalSections} official priority sections reviewed</h2><p className="mb-0 mt-2 max-w-3xl text-sm leading-6 text-slate-300">{coverage.scope}</p></div>
+          <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-emerald-300/25 px-4 text-sm font-black text-emerald-100 no-underline">Campaign source <ExternalLink className="h-4 w-4" /></a>
+        </div>
+        <div className="mt-4 grid gap-2 border-t border-emerald-300/15 pt-4 text-xs leading-5 text-slate-300 sm:grid-cols-2"><p className="m-0"><strong className="text-white">Source type:</strong> {coverage.sourceType}. Reviewed {coverage.reviewedOn}.</p><p className="m-0"><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p></div>
+      </section>}
 
       <div className="mt-6 flex gap-2 overflow-x-auto pb-2">{[['all', 'All'], ['pending', 'Documented'], ['in_progress', 'In progress'], ['partially_fulfilled', 'Partially kept'], ['fulfilled', 'Kept'], ['broken', 'Broken']].map(([value, label]) => <button key={value} onClick={() => setStatus(value)} className={`min-h-10 shrink-0 rounded-full px-4 text-xs font-black ${status === value ? 'bg-white text-slate-950' : 'border border-white/10 bg-white/[.03] text-slate-300'}`}>{label}</button>)}</div>
 

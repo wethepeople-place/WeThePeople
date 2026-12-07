@@ -126,8 +126,54 @@ describe('PromisesPage', () => {
     expect(screen.getByText('Promise connection: the Chesapeake Bay and conservation.')).toBeTruthy();
     expect(screen.getByText('Nay')).toBeTruthy();
     expect(screen.getByRole('list', { name: 'Key points for On Passage of H.R. 2347' })).toBeTruthy();
-    expect(screen.getByText('Van Hollen voted Nay; the official result was Bill Passed.')).toBeTruthy();
+    expect(screen.getByText('Chris Van Hollen voted Nay; the official result was Bill Passed.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /View evidence/i }).getAttribute('href')).toBe('/promises/chris_van_hollen/42');
+  });
+
+  it('shows complete campaign coverage and explicit-evidence rules for Lawler', async () => {
+    const lawler = {
+      ...chris,
+      person_id: 'michael_lawler',
+      bioguide_id: 'L000599',
+      display_name: 'Michael Lawler',
+      chamber: 'house',
+      state: 'NY',
+      party: 'R',
+      promise_counts: { total: 15, pending: 15, in_progress: 0, partially_fulfilled: 0, fulfilled: 0, broken: 0, retired: 0 },
+    };
+    api.fetchCandidatePromises.mockResolvedValue({
+      candidate: lawler,
+      items: [{
+        id: 16,
+        person_id: 'michael_lawler',
+        person_name: 'Michael Lawler',
+        title: 'Make healthcare more affordable and accessible',
+        description: 'Lower healthcare costs and expand access.',
+        source_url: 'https://www.lawlerforcongress.com/issues/',
+        promise_date: null,
+        category: 'healthcare',
+        status: 'pending',
+        retire_reason: null,
+        progress: 0,
+        confidence_score: null,
+        hot_score: null,
+        linked_bill_ids: ['hr1878-119'],
+        linked_action_ids: [],
+        milestones: [],
+        created_at: '2026-12-07T00:00:00Z',
+      }],
+    });
+    api.fetchPromisePublicRecord.mockResolvedValue({ activity: [], votes: [] });
+
+    render(<MemoryRouter initialEntries={['/promises/michael_lawler']}><Routes><Route path="/promises/:personId" element={<PromisesPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: 'Michael Lawler' })).toBeTruthy();
+    expect(screen.getByText('15 of 15 official priority sections reviewed')).toBeTruthy();
+    expect(screen.getByText('Official campaign platform')).toBeTruthy();
+    expect(screen.getByText('How WeThePeople will judge it')).toBeTruthy();
+    expect(screen.getByText('No explicitly linked legislative action yet.')).toBeTruthy();
+    expect(screen.getAllByText('0').length).toBeGreaterThan(0);
+    expect(screen.getByText('Assessed')).toBeTruthy();
   });
 });
 
