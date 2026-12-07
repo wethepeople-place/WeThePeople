@@ -282,7 +282,8 @@ def _promise_status_counts(db: Session, person_ids: List[str]) -> dict:
             "broken": 0,
             "retired": 0,
         })
-        summary["total"] += count
+        if promise_status != "retired":
+            summary["total"] += count
         if promise_status in summary:
             summary[promise_status] = count
     return counts
@@ -348,13 +349,16 @@ def list_promise_candidates(
 
 @router.get("/promises/candidates/{person_id}")
 def get_candidate_promises(person_id: str, db: Session = Depends(get_db)):
-    """Return one candidate and every sourced promise or policy commitment."""
+    """Return one candidate and every active sourced promise or policy commitment."""
     member = db.query(TrackedMember).filter(TrackedMember.person_id == person_id).first()
     if not member:
         raise HTTPException(status_code=404, detail="Candidate not found")
     promises = (
         db.query(Promise)
-        .filter(Promise.person_id == person_id)
+        .filter(
+            Promise.person_id == person_id,
+            Promise.status != "retired",
+        )
         .order_by(desc(Promise.promise_date), desc(Promise.created_at))
         .all()
     )
