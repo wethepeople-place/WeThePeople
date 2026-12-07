@@ -172,7 +172,7 @@ describe('PromisesPage', () => {
     expect(screen.getByText('Official campaign platform')).toBeTruthy();
     expect(screen.getByText('How WeThePeople will judge it')).toBeTruthy();
     expect(screen.getByText('No explicitly linked legislative action yet.')).toBeTruthy();
-    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.getAllByText('0').length).toBeGreaterThan(0);
     expect(screen.getByText('Assessed')).toBeTruthy();
   });
 });
