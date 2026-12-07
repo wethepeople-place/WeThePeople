@@ -263,6 +263,7 @@ jobs:
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_proposals
+            docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python jobs/seed_promises.py
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python jobs/rebuild_search_index.py
             docker run --detach               --name "$api_container"               --restart "$restart_policy"               --network "$network_mode"               --publish "$port_spec"               --volumes-from "$previous_container"               --env-file "$env_file"               "$image_tag" > /dev/null
