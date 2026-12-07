@@ -22,6 +22,7 @@ BIOGUIDE_ID = "L000599"
 PERSON_NAME = "Michael Lawler"
 CAMPAIGN_SOURCE = "https://www.lawlerforcongress.com/issues/"
 LEGACY_TITLE = "Prioritize affordable, high-quality healthcare access"
+LEGACY_SOURCE = "https://lawler.house.gov/Issues/Issue/?IssueID=14901"
 
 LAWLER_PLATFORM_COMMITMENTS = [
     {
@@ -143,20 +144,7 @@ def publish() -> dict:
             raise RuntimeError(f"Could not resolve Bioguide {BIOGUIDE_ID}")
 
         person_id = member.person_id
-        first = LAWLER_PLATFORM_COMMITMENTS[1]
-        legacy = db.query(Promise).filter(
-            Promise.person_id == person_id,
-            Promise.title == LEGACY_TITLE,
-        ).first()
-        replacement = db.query(Promise).filter(
-            Promise.person_id == person_id,
-            Promise.title == first["title"],
-        ).first()
-        migrated_legacy = 0
-        if legacy and not replacement:
-            legacy.title = first["title"]
-            replacement = legacy
-            migrated_legacy = 1
+        healthcare_title = LAWLER_PLATFORM_COMMITMENTS[1]["title"]
 
         created = 0
         updated = 0
@@ -164,6 +152,8 @@ def publish() -> dict:
             promise = db.query(Promise).filter(
                 Promise.person_id == person_id,
                 Promise.title == row["title"],
+                Promise.source_url == CAMPAIGN_SOURCE,
+                Promise.status != "retired",
             ).first()
             if not promise:
                 promise = Promise(person_id=person_id, title=row["title"])
@@ -181,6 +171,29 @@ def publish() -> dict:
             promise.progress = 0
             promise.linked_bill_ids = json.dumps(row["linked_bill_ids"])
             promise.linked_action_ids = json.dumps([])
+
+        db.flush()
+
+        # The first backfill created one generic healthcare record from Lawler's
+        # congressional-office page. Keep it for auditability, but retire it once
+        # the reviewed campaign-source healthcare commitment exists. This exact
+        # source/title guard prevents any community-authored promise from being
+        # changed.
+        retired_legacy = 0
+        legacy_rows = db.query(Promise).filter(
+            Promise.person_id == person_id,
+            Promise.source_url == LEGACY_SOURCE,
+            Promise.title.in_([LEGACY_TITLE, healthcare_title]),
+            Promise.status != "retired",
+        ).all()
+        for legacy in legacy_rows:
+            if legacy.created_by is not None:
+                raise RuntimeError(
+                    f"Refusing to retire user-created legacy promise {legacy.id}"
+                )
+            legacy.status = "retired"
+            legacy.retire_reason = "duplicated"
+            retired_legacy += 1
 
         db.flush()
         rows = db.query(Promise).filter(
@@ -207,7 +220,7 @@ def publish() -> dict:
             "platform_sections": len(LAWLER_PLATFORM_COMMITMENTS),
             "created": created,
             "updated": updated,
-            "migrated_legacy": migrated_legacy,
+            "retired_legacy": retired_legacy,
             "source": CAMPAIGN_SOURCE,
             "status": "pending",
             "progress": 0,
