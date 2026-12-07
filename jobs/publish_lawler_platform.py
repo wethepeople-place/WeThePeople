@@ -23,6 +23,7 @@ PERSON_NAME = "Michael Lawler"
 CAMPAIGN_SOURCE = "https://www.lawlerforcongress.com/issues/"
 LEGACY_TITLE = "Prioritize affordable, high-quality healthcare access"
 LEGACY_SOURCE = "https://lawler.house.gov/Issues/Issue/?IssueID=14901"
+PUBLISHER_REVISION = "2026-12-07-lawler-platform-v3"
 
 LAWLER_PLATFORM_COMMITMENTS = [
     {
@@ -131,6 +132,19 @@ def validate_platform() -> None:
         assert all(bill_id == bill_id.lower() for bill_id in row["linked_bill_ids"])
 
 
+def apply_commitment(promise: Promise, row: dict) -> None:
+    promise.person_name = PERSON_NAME
+    promise.description = row["description"]
+    promise.source_url = CAMPAIGN_SOURCE
+    promise.promise_date = None
+    promise.category = row["category"]
+    promise.status = "pending"
+    promise.retire_reason = None
+    promise.progress = 0
+    promise.linked_bill_ids = json.dumps(row["linked_bill_ids"])
+    promise.linked_action_ids = json.dumps([])
+
+
 def publish() -> dict:
     validate_platform()
     db = SessionLocal()
@@ -161,16 +175,43 @@ def publish() -> dict:
                 created += 1
             else:
                 updated += 1
-            promise.person_name = PERSON_NAME
-            promise.description = row["description"]
-            promise.source_url = CAMPAIGN_SOURCE
-            promise.promise_date = None
-            promise.category = row["category"]
-            promise.status = "pending"
-            promise.retire_reason = None
-            promise.progress = 0
-            promise.linked_bill_ids = json.dumps(row["linked_bill_ids"])
-            promise.linked_action_ids = json.dumps([])
+            apply_commitment(promise, row)
+
+        db.flush()
+
+        # A previous migration briefly produced two active copies of the same
+        # campaign healthcare commitment. Deduplicate only records in this exact
+        # candidate/source/title set. Prefer the copy carrying the most public
+        # evidence, then the oldest ID, so milestones and citizen votes survive.
+        retired_duplicates = 0
+        for row in LAWLER_PLATFORM_COMMITMENTS:
+            matches = db.query(Promise).filter(
+                Promise.person_id == person_id,
+                Promise.source_url == CAMPAIGN_SOURCE,
+                Promise.title == row["title"],
+                Promise.status != "retired",
+            ).order_by(Promise.id.asc()).all()
+            if not matches:
+                raise RuntimeError(f"Missing published commitment: {row['title']}")
+            keeper = max(
+                matches,
+                key=lambda promise: (
+                    len(promise.milestones),
+                    len(promise.votes),
+                    -promise.id,
+                ),
+            )
+            apply_commitment(keeper, row)
+            for duplicate in matches:
+                if duplicate.id == keeper.id:
+                    continue
+                if duplicate.created_by is not None:
+                    raise RuntimeError(
+                        f"Refusing to retire user-created duplicate promise {duplicate.id}"
+                    )
+                duplicate.status = "retired"
+                duplicate.retire_reason = "duplicated"
+                retired_duplicates += 1
 
         db.flush()
 
@@ -203,7 +244,7 @@ def publish() -> dict:
         ).all()
         published_titles = {row.title for row in rows}
         expected_titles = {row["title"] for row in LAWLER_PLATFORM_COMMITMENTS}
-        if published_titles != expected_titles:
+        if len(rows) != len(expected_titles) or published_titles != expected_titles:
             missing = sorted(expected_titles - published_titles)
             unexpected = sorted(published_titles - expected_titles)
             raise RuntimeError(
@@ -221,6 +262,7 @@ def publish() -> dict:
             "created": created,
             "updated": updated,
             "retired_legacy": retired_legacy,
+            "retired_duplicates": retired_duplicates,
             "source": CAMPAIGN_SOURCE,
             "status": "pending",
             "progress": 0,
