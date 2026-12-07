@@ -24,6 +24,11 @@ TECH_USASPENDING_IDENTITIES = {
     # Defense contractors produce enough awards to hit USAspending's 5,000-row
     # per-query safety cap.  Slice each audited family by fiscal year so a
     # successful run cannot silently publish a truncated lifetime result set.
+    "anduril": USASpendingIdentity(
+        search_text="ANDURIL INDUSTRIES",
+        allowed_recipient_patterns=("ANDURIL INDUSTRIES",),
+        backfill_start_fiscal_year=2015,
+    ),
     "bae-systems": USASpendingIdentity(
         search_text="BAE SYSTEMS",
         allowed_recipient_patterns=("BAE SYSTEMS",),
@@ -77,10 +82,21 @@ TECH_USASPENDING_IDENTITIES = {
 
 
 TECH_USPTO_ASSIGNEE_PATTERNS = {
-    # PatentsView/ODP canonical assignee names vary between Corporation,
-    # Systems Corporation, and older Northrop legal entities. Matching stays
-    # prefix-boundary based in the importer so unrelated names are rejected.
+    # PatentsView/ODP canonical assignee names vary between parent companies,
+    # named subsidiaries, and older legal entities.  These distinctive legal
+    # prefixes intentionally aggregate each tracked company family.  Matching
+    # stays prefix-boundary based in the importer so unrelated names are
+    # rejected (for example, "Unrelated Northrop Supply" does not match).
+    "anduril": ("ANDURIL INDUSTRIES",),
+    "bae-systems": ("BAE SYSTEMS",),
+    "booz-allen": ("BOOZ ALLEN HAMILTON",),
+    "general-dynamics": ("GENERAL DYNAMICS",),
+    "l3harris": ("L3HARRIS TECHNOLOGIES",),
+    "leidos": ("LEIDOS",),
+    "lockheed-martin": ("LOCKHEED MARTIN",),
     "northrop-grumman": ("NORTHROP GRUMMAN",),
+    "raytheon": ("RAYTHEON",),
+    "saic": ("SCIENCE APPLICATIONS INTERNATIONAL",),
 }
 
 
