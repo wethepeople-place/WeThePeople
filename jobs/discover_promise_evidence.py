@@ -38,6 +38,13 @@ CATEGORY_TERMS = {
     "foreign_policy": ["israel", "antisemitism", "iran sanction", "abraham accords", "boycott israel", "hamas"],
     "environment": ["environment", "clean water", "clean air", "hudson river", "watershed", "climate resilience", "conservation", "pollution"],
     "healthcare": ["healthcare", "health care", "health insurance", "premium tax credit", "medical care", "hospital", "doctor", "cancer screening", "fertility treatment"],
+    "lgbtq_rights": ["lgbtq", "transgender", "gender identity", "sexual orientation", "equality act", "conversion therapy", "gender affirming", "anti bullying"],
+    "arts": ["national endowment for the arts", "national endowment for the humanities", "museum", "library services", "arts education", "music education", "cultural exchange"],
+    "economic_justice": ["minimum wage", "paid family leave", "paid sick", "fair scheduling", "equal pay", "wage theft", "collective bargaining", "labor union", "overtime pay", "jobs guarantee"],
+    "disability_rights": ["disability", "disabled", "idea full funding", "accessible housing", "subminimum wage", "air carrier access", "long covid", "social security disability", "blind"],
+    "democracy": ["voting rights", "right to vote", "campaign finance", "dark money", "disclose act", "citizens united", "election day", "voter registration", "supreme court", "judicial ethics"],
+    "infrastructure": ["infrastructure", "high speed rail", "public transit", "broadband", "clean water", "drinking water", "electric grid", "pedestrian", "net neutrality"],
+    "criminal_justice": ["criminal justice", "private prison", "solitary confinement", "racial profiling", "mandatory minimum", "cannabis", "marijuana", "police misuse of force", "police brutality", "militarizing law enforcement"],
 }
 
 
