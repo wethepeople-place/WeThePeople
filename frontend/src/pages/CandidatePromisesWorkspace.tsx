@@ -37,13 +37,21 @@ type PromiseWithEvidence = {
 
 type ActionFilter = 'all' | 'supportive' | 'mixed' | 'not-assessed';
 
-const OUTCOME_META: Record<string, { label: string; color: string; border: string }> = {
+function actionVerdict(item: PromiseWithEvidence): 'kept' | 'broken' | 'mixed' | 'pending' {
+  if (item.promise.action_verdict?.verdict) return item.promise.action_verdict.verdict;
+  const assessment = item.evidence?.assessment;
+  if (!assessment || assessment.status === 'Not assessed') return 'pending';
+  if (assessment.supporting_actions > 0 && assessment.contradicting_actions > 0) return 'mixed';
+  if (assessment.supporting_actions > 0) return 'kept';
+  if (assessment.contradicting_actions > 0) return 'broken';
+  return 'pending';
+}
+
+const ACTION_VERDICT_META = {
+  kept: { label: 'Kept by actions', color: 'text-emerald-200', border: 'border-emerald-400/40 bg-emerald-400/10' },
+  broken: { label: 'Broken by actions', color: 'text-red-200', border: 'border-red-400/40 bg-red-400/10' },
+  mixed: { label: 'Mixed record', color: 'text-amber-200', border: 'border-amber-400/40 bg-amber-400/10' },
   pending: { label: 'Pending', color: 'text-slate-200', border: 'border-slate-500/40 bg-slate-500/10' },
-  in_progress: { label: 'In progress', color: 'text-blue-200', border: 'border-blue-400/40 bg-blue-400/10' },
-  partially_fulfilled: { label: 'Partially kept', color: 'text-amber-200', border: 'border-amber-400/40 bg-amber-400/10' },
-  fulfilled: { label: 'Kept', color: 'text-emerald-200', border: 'border-emerald-400/40 bg-emerald-400/10' },
-  broken: { label: 'Broken', color: 'text-red-200', border: 'border-red-400/40 bg-red-400/10' },
-  retired: { label: 'Retired', color: 'text-slate-300', border: 'border-slate-500/40 bg-slate-500/10' },
 };
 
 function partyLabel(party: string | null) {
@@ -100,7 +108,7 @@ function EvidenceRow({ entry, kind }: { entry: PromiseEvidenceMatch['bills'][num
 
 function PromiseDetail({ item, coverage, recordLoading }: { item: PromiseWithEvidence; coverage: ReturnType<typeof getPromiseCoverage>; recordLoading: boolean }) {
   const { promise, evidence } = item;
-  const meta = OUTCOME_META[promise.status] || OUTCOME_META.pending;
+  const meta = ACTION_VERDICT_META[actionVerdict(item)];
   const criterion = coverage?.criteria[promise.title] || null;
   const assessment = evidence?.assessment;
   const evidenceCount = (evidence?.bills.length || 0) + (evidence?.votes.length || 0);
@@ -152,7 +160,7 @@ function PromiseDetail({ item, coverage, recordLoading }: { item: PromiseWithEvi
 }
 
 function PromiseIndexButton({ item, selected, onClick, number }: { item: PromiseWithEvidence; selected: boolean; onClick: () => void; number: number }) {
-  const meta = OUTCOME_META[item.promise.status] || OUTCOME_META.pending;
+  const meta = ACTION_VERDICT_META[actionVerdict(item)];
   return <button type="button" onClick={onClick} aria-expanded={selected} className={`w-full rounded-xl border p-3 text-left transition ${selected ? 'border-[#F5C438] bg-[#1B2230]' : 'border-[#27334A] bg-[#111A2A] hover:border-[#43516A]'}`}>
     <div className="flex items-start gap-3"><span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full text-xs font-black ${selected ? 'bg-[#F5C438] text-[#070B12]' : 'bg-[#202B3E] text-slate-300'}`}>{number}</span><span className="min-w-0 flex-1"><span className="block text-sm font-black leading-5 text-white">{item.promise.title}</span><span className="mt-2 flex flex-wrap items-center gap-2"><span className={`text-[10px] font-black uppercase ${meta.color}`}>{meta.label}</span><ActionBadge evidence={item.evidence} /></span></span><ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-slate-400 transition ${selected ? 'rotate-180' : ''}`} /></div>
   </button>;
@@ -225,7 +233,11 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
   const selected = visibleItems.find((item) => item.promise.id === selectedId) || visibleItems[0] || null;
   const coverage = getPromiseCoverage(personId);
   const counts = candidate?.promise_counts;
-  const pending = counts ? counts.pending + counts.in_progress + counts.partially_fulfilled : 0;
+  const derivedActionCounts = items.reduce((total, item) => {
+    total[actionVerdict(item)] += 1;
+    return total;
+  }, { kept: 0, broken: 0, mixed: 0, pending: 0 });
+  const actionCounts = candidate?.action_counts || { total: items.length, ...derivedActionCounts };
   const assessed = items.filter((item) => item.evidence?.assessment.status !== 'Not assessed').length;
   const supportive = items.filter((item) => item.evidence?.assessment.status === 'Supports promise').length;
   const mixed = items.filter((item) => ['Mixed record', 'Contradicts promise'].includes(item.evidence?.assessment.status || '')).length;
@@ -252,15 +264,15 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
 
         <div className="mt-6 grid grid-cols-2 gap-2 lg:grid-cols-4 lg:gap-3">
           <ScoreCard value={counts.total} label="Promises made" detail="Sourced campaign promises" tone="text-white" icon={<Target className="h-5 w-5" />} />
-          <ScoreCard value={counts.fulfilled} label="Kept" detail="Outcome achieved" tone="text-emerald-300" icon={<Check className="h-5 w-5" />} />
-          <ScoreCard value={counts.broken} label="Broken" detail="Outcome contradicted" tone="text-red-300" icon={<X className="h-5 w-5" />} />
-          <ScoreCard value={pending} label="Pending" detail="Not yet outcome-scored" tone="text-amber-200" icon={<Clock3 className="h-5 w-5" />} />
+          <ScoreCard value={actionCounts.kept} label="Kept" detail="Reviewed actions align" tone="text-emerald-300" icon={<Check className="h-5 w-5" />} />
+          <ScoreCard value={actionCounts.broken} label="Broken" detail="Reviewed actions contradict" tone="text-red-300" icon={<X className="h-5 w-5" />} />
+          <ScoreCard value={actionCounts.mixed + actionCounts.pending} label="Mixed / pending" detail={`${actionCounts.mixed} mixed, ${actionCounts.pending} pending`} tone="text-amber-200" icon={<Clock3 className="h-5 w-5" />} />
         </div>
 
         <section className="mt-4 rounded-xl border border-[#27334A] bg-[#111A2A] p-4" aria-labelledby="action-summary-heading">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-[#4D8EFF]">Separate from promise outcomes</p><h2 id="action-summary-heading" className="mt-1 text-base font-black text-white">Legislative action so far</h2></div><button type="button" onClick={() => setMethodOpen(true)} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#3A465C] px-3 text-xs font-black text-slate-200"><ShieldCheck className="h-4 w-4 text-[#25BFAD]" />How this was assessed</button></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-[#4D8EFF]">Automatic authenticity verdict</p><h2 id="action-summary-heading" className="mt-1 text-base font-black text-white">Votes and sponsored bills vs. promises</h2></div><button type="button" onClick={() => setMethodOpen(true)} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#3A465C] px-3 text-xs font-black text-slate-200"><ShieldCheck className="h-4 w-4 text-[#25BFAD]" />How this was assessed</button></div>
           <div className="mt-4 grid grid-cols-3 gap-2"><div><strong className="block text-xl text-white">{assessed}</strong><span className="text-[10px] text-slate-400">Promises assessed</span></div><div><strong className="block text-xl text-emerald-200">{supportive}</strong><span className="text-[10px] text-slate-400">Supportive records</span></div><div><strong className="block text-xl text-amber-200">{mixed}</strong><span className="text-[10px] text-slate-400">Mixed / contrary</span></div></div>
-          <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">Bills and votes show conduct. They do not turn a pending promise into a kept promise unless the promised outcome is actually achieved.</p>
+          <p className="mb-0 mt-3 text-xs leading-5 text-slate-400"><strong className="text-white">Kept and Broken measure authenticity:</strong> whether approved votes and bill sponsorship align with the campaign promise. They do not claim that the real-world policy result was achieved.</p>
         </section>
       </div>
     </section>
@@ -276,7 +288,7 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
       {visibleItems.length === 0 ? <div className="mt-5 rounded-xl border border-[#27334A] bg-[#111A2A] p-8 text-center text-slate-400">No promises match these filters.</div> : desktop ? <div className="mt-5 grid items-start gap-5 lg:grid-cols-[360px_minmax(0,1fr)]"><aside className="sticky top-4 space-y-2" aria-label="Promise index">{visibleItems.map((item, index) => <PromiseIndexButton key={item.promise.id} item={item} number={index + 1} selected={selected?.promise.id === item.promise.id} onClick={() => setSelectedId(item.promise.id)} />)}</aside>{selected && <PromiseDetail item={selected} coverage={coverage} recordLoading={recordLoading} />}</div> : <div className="mt-5 space-y-3">{visibleItems.map((item, index) => <div key={item.promise.id}><PromiseIndexButton item={item} number={index + 1} selected={selectedId === item.promise.id} onClick={() => setSelectedId(selectedId === item.promise.id ? null : item.promise.id)} />{selectedId === item.promise.id && <div className="mt-2"><PromiseDetail item={item} coverage={coverage} recordLoading={recordLoading} /></div>}</div>)}</div>}
     </div>
 
-    {methodOpen && <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="methodology-heading" onMouseDown={(event) => { if (event.target === event.currentTarget) setMethodOpen(false); }}><section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#3A465C] bg-[#111A2A] p-5 sm:rounded-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-[#25BFAD]">Transparent methodology</p><h2 id="methodology-heading" className="mt-2 text-2xl font-black text-white">How this was assessed</h2></div><button type="button" aria-label="Close methodology" onClick={() => setMethodOpen(false)} className="grid h-10 w-10 place-items-center rounded-full border border-[#3A465C] text-slate-300"><X className="h-5 w-5" /></button></div><div className="mt-5 space-y-4 text-sm leading-6 text-slate-300"><p><strong className="text-white">Promises made:</strong> sourced statements from the candidate's official campaign platform. {coverage ? `${coverage.reviewedSections} of ${coverage.totalSections} platform sections were reviewed.` : 'Each promise requires an original source.'}</p><p><strong className="text-white">Kept or broken:</strong> an outcome judgment. Bills and votes alone cannot decide this score.</p><p><strong className="text-white">Legislative action:</strong> sponsored or cosponsored bills and clear recorded votes are individually reviewed as supportive, contradictory, or related.</p>{coverage && <p><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p>}<div className="rounded-xl border border-[#27334A] bg-[#080D1A] p-4"><h3 className="m-0 text-sm font-black text-white">Evidence review pipeline</h3><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5"><div><strong className="block text-xl text-white">{pipeline.discovered}</strong><span className="text-[10px] text-slate-400">Found</span></div><div><strong className="block text-xl text-blue-200">{pipeline.reviewed}</strong><span className="text-[10px] text-slate-400">Reviewed</span></div><div><strong className="block text-xl text-emerald-200">{pipeline.approved}</strong><span className="text-[10px] text-slate-400">Published</span></div><div><strong className="block text-xl text-red-200">{pipeline.rejected}</strong><span className="text-[10px] text-slate-400">Excluded</span></div><div><strong className="block text-xl text-amber-200">{pipeline.pending}</strong><span className="text-[10px] text-slate-400">Pending</span></div></div></div>{coverage && <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-black text-[#F5C438] no-underline">Open campaign source <ExternalLink className="h-4 w-4" /></a>}</div></section></div>}
+    {methodOpen && <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/70 p-0 backdrop-blur-sm sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-labelledby="methodology-heading" onMouseDown={(event) => { if (event.target === event.currentTarget) setMethodOpen(false); }}><section className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#3A465C] bg-[#111A2A] p-5 sm:rounded-2xl sm:p-6"><div className="flex items-start justify-between gap-4"><div><p className="m-0 text-[10px] font-black uppercase tracking-[.14em] text-[#25BFAD]">Transparent methodology</p><h2 id="methodology-heading" className="mt-2 text-2xl font-black text-white">How this was assessed</h2></div><button type="button" aria-label="Close methodology" onClick={() => setMethodOpen(false)} className="grid h-10 w-10 place-items-center rounded-full border border-[#3A465C] text-slate-300"><X className="h-5 w-5" /></button></div><div className="mt-5 space-y-4 text-sm leading-6 text-slate-300"><p><strong className="text-white">Promises made:</strong> sourced statements from the candidate's official campaign platform. {coverage ? `${coverage.reviewedSections} of ${coverage.totalSections} platform sections were reviewed.` : 'Each promise requires an original source.'}</p><p><strong className="text-white">Kept by actions:</strong> approved votes or sponsored bills support the promise and none contradict it.</p><p><strong className="text-white">Broken by actions:</strong> approved legislative evidence contradicts the promise and none supports it. Evidence in both directions produces a Mixed verdict.</p><p><strong className="text-white">Important:</strong> this measures the authenticity of legislative conduct, not whether the promised real-world policy outcome happened.</p>{coverage && <p><strong className="text-white">Evidence rule:</strong> {coverage.evidencePolicy}</p>}<div className="rounded-xl border border-[#27334A] bg-[#080D1A] p-4"><h3 className="m-0 text-sm font-black text-white">Evidence review pipeline</h3><div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5"><div><strong className="block text-xl text-white">{pipeline.discovered}</strong><span className="text-[10px] text-slate-400">Found</span></div><div><strong className="block text-xl text-blue-200">{pipeline.reviewed}</strong><span className="text-[10px] text-slate-400">Reviewed</span></div><div><strong className="block text-xl text-emerald-200">{pipeline.approved}</strong><span className="text-[10px] text-slate-400">Published</span></div><div><strong className="block text-xl text-red-200">{pipeline.rejected}</strong><span className="text-[10px] text-slate-400">Excluded</span></div><div><strong className="block text-xl text-amber-200">{pipeline.pending}</strong><span className="text-[10px] text-slate-400">Pending</span></div></div></div>{coverage && <a href={coverage.sourceUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 font-black text-[#F5C438] no-underline">Open campaign source <ExternalLink className="h-4 w-4" /></a>}</div></section></div>}
   </main>;
 }
 
