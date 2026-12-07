@@ -54,8 +54,30 @@ export interface PromiseItem {
   linked_action_ids: number[];
   evidence_reviews?: PromiseEvidenceReviewItem[];
   evidence_process?: PromiseEvidenceProcess;
+  action_verdict?: PromiseActionVerdict;
   milestones: MilestoneItem[];
   created_at: string;
+}
+
+export interface PromiseActionVerdict {
+  verdict: 'kept' | 'broken' | 'mixed' | 'pending';
+  label: string;
+  supporting_actions: number;
+  contradicting_actions: number;
+  related_actions: number;
+  support_weight: number;
+  contradict_weight: number;
+  alignment_percent: number | null;
+  explanation: string;
+  basis: 'approved_votes_and_bill_sponsorship';
+}
+
+export interface PromiseActionCounts {
+  total: number;
+  kept: number;
+  broken: number;
+  mixed: number;
+  pending: number;
 }
 
 export interface PromiseEvidenceReviewItem {
@@ -111,6 +133,7 @@ export interface PromiseCandidate {
   party: string | null;
   photo_url: string | null;
   promise_counts: PromiseCounts;
+  action_counts?: PromiseActionCounts;
 }
 
 export function fetchPromises(params: Record<string, string | number> = {}) {
@@ -721,6 +744,8 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
+
 
 
 
