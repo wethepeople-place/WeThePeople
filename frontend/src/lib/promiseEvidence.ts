@@ -188,7 +188,7 @@ function assessActions(
   else if (contradicting.length) status = 'Contradicts promise';
 
   const explanation = status === 'Supports promise'
-    ? `${supporting.length} reviewed action${supporting.length === 1 ? '' : 's'} align with this promise; no reviewed contradictory action was found.`
+    ? `${supporting.length} reviewed action${supporting.length === 1 ? ' aligns' : 's align'} with this promise; no reviewed contradictory action was found.`
     : status === 'Contradicts promise'
       ? `${contradicting.length} reviewed action${contradicting.length === 1 ? '' : 's'} run against this promise; no reviewed supportive action was found.`
       : status === 'Mixed record'
