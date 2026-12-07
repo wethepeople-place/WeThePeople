@@ -1,0 +1,157 @@
+name: Review all pending Omar evidence with AI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/review-pending-promise-evidence-ai.yml"
+      - "jobs/test_ai_promise_evidence_reviewer.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-pending-omar-evidence-ai
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: Review 124 pending records without writes
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for chunked reviewer to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'import inspect; from jobs.test_ai_promise_evidence_reviewer import run; assert \"pending_offset\" in inspect.signature(run).parameters'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          test "${ready}" = true
+
+      - name: Review four restartable chunks
+        shell: bash
+        run: |
+          set -euo pipefail
+          for offset in 0 31 62 93; do
+            remote_output="/tmp/wtp-ai-promise-pending-${GITHUB_RUN_ID}-${offset}.json"
+            local_output="${RUNNER_TEMP}/ai-promise-pending-${offset}.json"
+            ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "bash -s -- '${GITHUB_RUN_ID}' '${offset}'" <<'REMOTE'
+              set -Eeuo pipefail
+              run_id="$1"
+              offset="$2"
+              container_output="/tmp/ai-promise-pending-${run_id}-${offset}.json"
+              host_output="/tmp/wtp-ai-promise-pending-${run_id}-${offset}.json"
+              docker exec wtp-api python jobs/test_ai_promise_evidence_reviewer.py \
+                --person-id ilhan_omar \
+                --gold-limit 0 \
+                --pending-limit 31 \
+                --pending-offset "${offset}" \
+                --batch-size 8 \
+                --output "${container_output}"
+              docker cp "wtp-api:${container_output}" "${host_output}"
+              docker exec wtp-api rm -f "${container_output}"
+              chmod 600 "${host_output}"
+            REMOTE
+            scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${remote_output}" "${local_output}"
+            ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" "rm -f '${remote_output}'"
+          done
+
+      - name: Aggregate and validate complete queue
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - "${RUNNER_TEMP}" "${RUNNER_TEMP}/ai-promise-pending-all.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+          from collections import Counter, defaultdict
+          from datetime import datetime, timezone
+
+          source = pathlib.Path(sys.argv[1])
+          output = pathlib.Path(sys.argv[2])
+          chunks = [json.loads(path.read_text()) for path in sorted(source.glob("ai-promise-pending-[0-9]*.json"))]
+          assert len(chunks) == 4, len(chunks)
+          assert [chunk["pending_offset"] for chunk in chunks] == [0, 31, 62, 93]
+          assert all(chunk["mode"] == "dry_run_no_writes" for chunk in chunks)
+          assert all(chunk["database_writes"] == 0 for chunk in chunks)
+          assert all(chunk["database_snapshot_before"] == chunk["database_snapshot_after"] for chunk in chunks)
+          snapshot = chunks[0]["database_snapshot_after"]
+          assert all(chunk["database_snapshot_after"] == snapshot for chunk in chunks)
+          results = [item for chunk in chunks for item in chunk["pending_results"]]
+          assert len(results) == 124, len(results)
+          assert len({item["item_id"] for item in results}) == 124
+          classifications = Counter(item["ai"]["classification"] for item in results)
+          auto = [item for item in results if item["ai"]["automation_eligible"]]
+          gates = Counter(item["ai"]["deterministic_gate"] for item in results if item["ai"]["deterministic_gate"])
+          by_promise = defaultdict(lambda: {"total": 0, "automatic": 0, "supports": 0, "contradicts": 0, "irrelevant": 0, "related": 0, "needs_human_review": 0})
+          for item in results:
+              row = by_promise[item["promise"]["title"]]
+              row["total"] += 1
+              row[item["ai"]["classification"]] += 1
+              row["automatic"] += int(item["ai"]["automation_eligible"])
+          payload = {
+              "schema_version": 1,
+              "mode": "dry_run_no_writes",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "person_id": "ilhan_omar",
+              "database_writes": 0,
+              "database_snapshot": snapshot,
+              "pending_reviewed": len(results),
+              "automation_eligible": len(auto),
+              "human_review_required": len(results) - len(auto),
+              "estimated_queue_reduction": round(len(auto) / len(results), 4),
+              "classifications": dict(sorted(classifications.items())),
+              "deterministic_gates": dict(sorted(gates.items())),
+              "by_promise": dict(sorted(by_promise.items())),
+              "automatic_decisions": [
+                  {
+                      "item_id": item["item_id"],
+                      "promise": item["promise"]["title"],
+                      "evidence_key": item["evidence"]["evidence_key"],
+                      "classification": item["ai"]["classification"],
+                      "confidence_floor": item["ai"]["confidence_floor"],
+                  }
+                  for item in auto
+              ],
+              "results": results,
+          }
+          output.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+          print("AI_PENDING_REVIEW_SUMMARY_BEGIN")
+          print(json.dumps({key: payload[key] for key in (
+              "pending_reviewed", "automation_eligible", "human_review_required",
+              "estimated_queue_reduction", "classifications", "deterministic_gates", "by_promise",
+          )}, indent=2))
+          print("AI_PENDING_REVIEW_SUMMARY_END")
+          PY
+
+      - name: Upload complete review proposal
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-omar-pending-evidence-review
+          path: ${{ runner.temp }}/ai-promise-pending-all.json
+          if-no-files-found: error
+          retention-days: 30
+
