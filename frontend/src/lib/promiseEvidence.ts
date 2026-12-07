@@ -2,9 +2,11 @@ import type { PromiseItem } from '../api/civic';
 import type { PersonActivityEntry, PersonVoteEntry } from '../api/types';
 
 export type EvidenceStrength = 'Direct' | 'Supporting';
+export type EvidenceDisposition = 'Supports' | 'Contradicts' | 'Related';
 
 export type PromiseBillEvidence = PersonActivityEntry & {
   evidence_strength: EvidenceStrength;
+  evidence_disposition: EvidenceDisposition;
   evidence_reason: string;
   relevance_score: number;
 };
@@ -12,6 +14,7 @@ export type PromiseBillEvidence = PersonActivityEntry & {
 export type PromiseVoteEvidence = PersonVoteEntry & {
   bill_id: string | null;
   evidence_strength: EvidenceStrength;
+  evidence_disposition: EvidenceDisposition;
   evidence_reason: string;
   relevance_score: number;
 };
@@ -114,6 +117,9 @@ export function matchPromiseEvidence(
   const category = normalized(promise.category).replace(/ /g, '_');
   const curated = CURATED_BILL_IDS[`${promise.person_id}:${category}`] || [];
   const explicitlyLinked = new Set([...promise.linked_bill_ids, ...curated].map((id) => id.toLowerCase()));
+  // Lawler is the reference implementation: never imply a connection from
+  // topic keywords alone. Every displayed record must be editorially linked.
+  const explicitOnly = promise.person_id === 'michael_lawler';
 
   const bills = activity.flatMap<PromiseBillEvidence>((entry) => {
     const titleMatches = matchedSets(entry.title, sets);
@@ -121,7 +127,7 @@ export function matchPromiseEvidence(
     const allMatches = [...titleMatches, ...summaryMatches];
     const explicit = explicitlyLinked.has(entry.bill_id.toLowerCase());
     const curatedIndex = curated.indexOf(entry.bill_id.toLowerCase());
-    if (!explicit && titleMatches.length === 0 && summaryMatches.length === 0) return [];
+    if (explicitOnly ? !explicit : (!explicit && titleMatches.length === 0 && summaryMatches.length === 0)) return [];
 
     const strength: EvidenceStrength = explicit || titleMatches.length > 0 || allMatches.length > 1
       ? 'Direct'
@@ -133,6 +139,7 @@ export function matchPromiseEvidence(
     return [{
       ...entry,
       evidence_strength: strength,
+      evidence_disposition: explicit ? 'Supports' : 'Related',
       evidence_reason: reason(
         entry.role === 'sponsor' ? 'Sponsored legislation addressing' : 'Cosponsored legislation addressing',
         allMatches,
@@ -148,15 +155,20 @@ export function matchPromiseEvidence(
     const billId = billIdForVote(vote);
     const explicit = Boolean(billId && explicitlyLinked.has(billId.toLowerCase()));
     const curatedIndex = billId ? curated.indexOf(billId.toLowerCase()) : -1;
-    if (!explicit && titleMatches.length === 0 && summaryMatches.length === 0) return [];
+    if (explicitOnly ? !explicit : (!explicit && titleMatches.length === 0 && summaryMatches.length === 0)) return [];
 
     const strength: EvidenceStrength = explicit || titleMatches.length > 0 || allMatches.length > 1
       ? 'Direct'
       : 'Supporting';
+    const position = normalized(vote.position);
+    const disposition: EvidenceDisposition = explicit
+      ? (position === 'yea' || position === 'aye' ? 'Supports' : position === 'nay' || position === 'no' ? 'Contradicts' : 'Related')
+      : 'Related';
     return [{
       ...vote,
       bill_id: billId,
       evidence_strength: strength,
+      evidence_disposition: disposition,
       evidence_reason: reason('Recorded vote on legislation addressing', allMatches),
       relevance_score: (curatedIndex >= 0 ? 1000 - curatedIndex * 20 : explicit ? 900 : 0)
         + titleMatches.length * 12
