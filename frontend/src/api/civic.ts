@@ -52,8 +52,8 @@ export interface PromiseItem {
   hot_score: number | null;
   linked_bill_ids: string[];
   linked_action_ids: number[];
-  evidence_reviews: PromiseEvidenceReviewItem[];
-  evidence_process: PromiseEvidenceProcess;
+  evidence_reviews?: PromiseEvidenceReviewItem[];
+  evidence_process?: PromiseEvidenceProcess;
   milestones: MilestoneItem[];
   created_at: string;
 }
