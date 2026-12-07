@@ -48,6 +48,14 @@ def test_candidate_directory_includes_empty_records_and_status_counts(tmp_path):
                 status="fulfilled",
                 progress=100,
             ),
+            Promise(
+                person_id="chris_van_hollen",
+                person_name="Chris Van Hollen",
+                title="Superseded generic commitment",
+                source_url="https://www.congress.gov/",
+                status="retired",
+                retire_reason="duplicated",
+            ),
         ])
         session.commit()
 
@@ -69,7 +77,7 @@ def test_candidate_directory_includes_empty_records_and_status_counts(tmp_path):
             "partially_fulfilled": 0,
             "fulfilled": 1,
             "broken": 0,
-            "retired": 0,
+            "retired": 1,
         }
         assert by_id["candidate_without_promises"]["promise_counts"]["total"] == 0
 
