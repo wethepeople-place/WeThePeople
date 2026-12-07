@@ -19,6 +19,10 @@ from models.tech_models import (
 from models.market_models import StockFundamentals
 from models.database import CompanyDonation
 from utils.db_compat import extract_year, lobby_spend
+from utils.company_source_identities import (
+    get_tech_usaspending_identity,
+    get_tech_uspto_assignee_patterns,
+)
 
 router = APIRouter(prefix="/tech", tags=["technology"])
 
@@ -129,7 +133,12 @@ def get_tech_company(company_id: str, db: Session = Depends(get_db)):
     except Exception as e:
         logger.warning("Patent-policy bill query failed for %s: %s", company_id, e)
     patent_policy_summary = {"patent_count": patent_count, "lobbying_on_ip_policy": lobbying_on_ip, "related_bills": related_bills_count}
-    return {"company_id": co.company_id, "display_name": co.display_name, "ticker": co.ticker, "sector_type": co.sector_type, "headquarters": co.headquarters, "logo_url": co.logo_url, "sec_cik": co.sec_cik, "patent_count": patent_count, "contract_count": contract_count, "filing_count": filing_count, "total_contract_value": total_contract_value, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend_total, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "donation_count": donation_count, "donation_total": donation_total, "latest_stock": latest_stock, "ai_profile_summary": co.ai_profile_summary, "sanctions_status": co.sanctions_status, "patent_policy_summary": patent_policy_summary}
+    patent_source_configured = bool(get_tech_uspto_assignee_patterns(company_id, co.uspto_assignee_name))
+    contract_source_configured = bool(get_tech_usaspending_identity(company_id, co.usaspending_recipient_name))
+    patent_data_status = "available" if patent_count else ("pending_backfill" if patent_source_configured else "not_configured")
+    contract_data_status = "available" if contract_count else ("pending_backfill" if contract_source_configured else "not_configured")
+    last_full_refresh_at = getattr(co, "last_full_refresh_at", None)
+    return {"company_id": co.company_id, "display_name": co.display_name, "ticker": co.ticker, "sector_type": co.sector_type, "headquarters": co.headquarters, "logo_url": co.logo_url, "sec_cik": co.sec_cik, "patent_count": patent_count, "contract_count": contract_count, "filing_count": filing_count, "total_contract_value": total_contract_value, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend_total, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "donation_count": donation_count, "donation_total": donation_total, "latest_stock": latest_stock, "ai_profile_summary": co.ai_profile_summary, "sanctions_status": co.sanctions_status, "patent_policy_summary": patent_policy_summary, "patent_data_status": patent_data_status, "contract_data_status": contract_data_status, "last_full_refresh_at": last_full_refresh_at.isoformat() if last_full_refresh_at else None}
 
 
 @router.get("/companies/{company_id}/filings")

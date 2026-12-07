@@ -65,6 +65,7 @@ file downloads.
 import hashlib
 import os
 import time
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import requests
@@ -259,6 +260,34 @@ def list_files_for_product(product_identifier: str) -> List[Dict[str, Any]]:
     if isinstance(bag, list):
         return [x for x in bag if isinstance(x, dict)]
     return []
+
+
+def download_product_file(file_info: Dict[str, Any], destination: Path) -> Path:
+    """Download one ODP manifest file atomically.
+
+    The caller selects the product file explicitly; this helper only handles
+    authenticated streaming and never extracts the archive.
+    """
+    if not API_KEY:
+        raise RuntimeError("USPTO_API_KEY is required to download ODP bulk data")
+
+    uri = file_info.get("fileDownloadURI") or file_info.get("fileDownloadUri")
+    if not uri:
+        raise ValueError("ODP file manifest is missing fileDownloadURI")
+    if not str(uri).startswith(("http://", "https://")):
+        uri = f"https://api.uspto.gov{str(uri) if str(uri).startswith('/') else '/' + str(uri)}"
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = destination.with_suffix(destination.suffix + ".part")
+    with requests.get(uri, headers=_headers(), stream=True, timeout=TIMEOUT) as resp:
+        resp.raise_for_status()
+        with partial.open("wb") as output:
+            for chunk in resp.iter_content(chunk_size=1024 * 1024):
+                if chunk:
+                    output.write(chunk)
+    partial.replace(destination)
+    return destination
 
 
 # ─── Public: legacy shim for the existing sync_tech_data job ────────────────

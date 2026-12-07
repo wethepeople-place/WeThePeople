@@ -208,7 +208,11 @@ export default function TechCompanyProfilePage() {
             </div>
           )}
           <ProfileRecordList
-            empty="No contracts found"
+            empty={detail?.contract_data_status === 'pending_backfill'
+              ? 'Contract source connected — historical backfill pending'
+              : detail?.contract_data_status === 'not_configured'
+                ? 'Contract source is not configured for this company'
+                : 'No contracts found'}
             records={contracts.map((c) => (
               <ProfileRecordCard
                 key={c.id}
@@ -294,7 +298,11 @@ export default function TechCompanyProfilePage() {
             </div>
           )}
           <ProfileRecordList
-            empty="No patents found"
+            empty={detail?.patent_data_status === 'pending_backfill'
+              ? 'USPTO source connected — historical patent backfill pending'
+              : detail?.patent_data_status === 'not_configured'
+                ? 'USPTO source is not configured for this company'
+                : 'No patents found'}
             records={patents.map((p) => (
               <ProfileRecordCard
                 key={p.id}

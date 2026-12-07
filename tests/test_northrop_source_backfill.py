@@ -1,0 +1,62 @@
+import zipfile
+from datetime import date
+
+from jobs.backfill_tech_patents import (
+    collect_company_patent_ids,
+    iter_matching_patents,
+)
+from jobs.sync_tech_data import _contract_parent_key, _current_fiscal_year
+from utils.company_source_identities import (
+    get_tech_usaspending_identity,
+    get_tech_uspto_assignee_patterns,
+)
+
+
+def _write_zip(path, member, contents):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(member, contents)
+
+
+def test_northrop_source_identity_explicitly_includes_current_legal_names():
+    spending = get_tech_usaspending_identity("northrop-grumman", "NORTHROP GRUMMAN CORPORATION")
+    assert spending.search_text == "NORTHROP GRUMMAN"
+    assert spending.allowed_recipient_patterns == ("NORTHROP GRUMMAN",)
+    assert spending.backfill_start_fiscal_year == 2015
+    assert get_tech_uspto_assignee_patterns("northrop-grumman") == ("NORTHROP GRUMMAN",)
+
+
+def test_contract_parent_key_and_federal_fiscal_year():
+    assert _contract_parent_key("HQ014711C0006_P00012") == "HQ014711C0006"
+    assert _contract_parent_key("HQ014711C0006") == "HQ014711C0006"
+    assert _current_fiscal_year(date(2026, 9, 30)) == 2026
+    assert _current_fiscal_year(date(2026, 10, 1)) == 2027
+
+
+def test_patent_bulk_parser_matches_northrop_family_and_rejects_other_companies(tmp_path):
+    assignees = tmp_path / "g_assignee_disambiguated.tsv.zip"
+    patents = tmp_path / "g_patent.tsv.zip"
+    _write_zip(
+        assignees,
+        "g_assignee_disambiguated.tsv",
+        "patent_id\tdisambig_assignee_organization\n"
+        "1001\tNorthrop Grumman Systems Corporation\n"
+        "1002\tUnrelated Northrop Supply LLC\n"
+        "1003\tNorthrop Grumman Innovation Systems, Inc.\n",
+    )
+    _write_zip(
+        patents,
+        "g_patent.tsv",
+        "patent_id\tpatent_title\tpatent_date\tpatent_abstract\tnum_claims\n"
+        "1001\tRadar signal processor\t2026-01-02\tSignal processing system\t18\n"
+        "1002\tUnrelated fastener\t2026-01-03\tFastener\t4\n"
+        "1003\tAutonomous flight control\t2026-02-03\tFlight control system\t22\n",
+    )
+
+    ids, scanned = collect_company_patent_ids(assignees, ("NORTHROP GRUMMAN",))
+    assert scanned == 3
+    assert ids == {"1001", "1003"}
+
+    rows = list(iter_matching_patents(patents, ids))
+    assert [row["patent_number"] for row in rows] == ["1001", "1003"]
+    assert rows[0]["num_claims"] == 18
+

@@ -47,6 +47,9 @@ export interface TechCompanyDetail {
   sec_cik: string | null;
   patent_count: number;
   contract_count: number;
+  patent_data_status?: 'available' | 'pending_backfill' | 'not_configured';
+  contract_data_status?: 'available' | 'pending_backfill' | 'not_configured';
+  last_full_refresh_at?: string | null;
   filing_count: number;
   total_contract_value: number;
   latest_stock: {

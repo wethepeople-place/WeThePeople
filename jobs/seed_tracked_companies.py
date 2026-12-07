@@ -398,7 +398,7 @@ TECH_COMPANIES = [
     # ── Defense / Gov Tech ──
     {"company_id": "raytheon", "display_name": "RTX Corporation (Raytheon)", "ticker": "RTX", "sector_type": "defense", "sec_cik": "0000101829", "usaspending_recipient_name": "RAYTHEON COMPANY"},
     {"company_id": "lockheed-martin", "display_name": "Lockheed Martin Corporation", "ticker": "LMT", "sector_type": "defense", "sec_cik": "0000936468", "usaspending_recipient_name": "LOCKHEED MARTIN CORPORATION"},
-    {"company_id": "northrop-grumman", "display_name": "Northrop Grumman Corporation", "ticker": "NOC", "sector_type": "defense", "sec_cik": "0001133421", "usaspending_recipient_name": "NORTHROP GRUMMAN CORPORATION"},
+    {"company_id": "northrop-grumman", "display_name": "Northrop Grumman Corporation", "ticker": "NOC", "sector_type": "defense", "sec_cik": "0001133421", "uspto_assignee_name": "Northrop Grumman", "usaspending_recipient_name": "NORTHROP GRUMMAN"},
     {"company_id": "general-dynamics", "display_name": "General Dynamics Corporation", "ticker": "GD", "sector_type": "defense", "sec_cik": "0000040533", "usaspending_recipient_name": "GENERAL DYNAMICS CORPORATION"},
     {"company_id": "l3harris", "display_name": "L3Harris Technologies Inc.", "ticker": "LHX", "sector_type": "defense", "sec_cik": "0000202058", "usaspending_recipient_name": "L3HARRIS TECHNOLOGIES INC"},
     {"company_id": "bae-systems", "display_name": "BAE Systems plc", "ticker": "BAESY", "sector_type": "defense", "usaspending_recipient_name": "BAE SYSTEMS"},
