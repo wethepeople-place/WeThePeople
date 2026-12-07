@@ -1,0 +1,66 @@
+"""Audited external-source identities for companies with multiple legal names.
+
+Display names are not reliable identifiers for government and patent sources.
+Keep exceptions here so subsidiary aggregation is explicit, reviewable, and
+shared by scheduled syncs and one-time backfills.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+
+@dataclass(frozen=True)
+class USASpendingIdentity:
+    """One explicit USAspending search for a tracked company family."""
+
+    search_text: str
+    allowed_recipient_patterns: Tuple[str, ...] = ()
+    backfill_start_fiscal_year: Optional[int] = None
+
+
+TECH_USASPENDING_IDENTITIES = {
+    # Northrop's current federal awards are commonly recorded under
+    # NORTHROP GRUMMAN SYSTEMS CORPORATION, while the public company and our
+    # tracked record use NORTHROP GRUMMAN CORPORATION.  The distinctive parent
+    # prefix intentionally aggregates both names and named Northrop entities.
+    "northrop-grumman": USASpendingIdentity(
+        search_text="NORTHROP GRUMMAN",
+        allowed_recipient_patterns=("NORTHROP GRUMMAN",),
+        backfill_start_fiscal_year=2015,
+    ),
+}
+
+
+TECH_USPTO_ASSIGNEE_PATTERNS = {
+    # PatentsView/ODP canonical assignee names vary between Corporation,
+    # Systems Corporation, and older Northrop legal entities. Matching stays
+    # prefix-boundary based in the importer so unrelated names are rejected.
+    "northrop-grumman": ("NORTHROP GRUMMAN",),
+}
+
+
+def get_tech_usaspending_identity(
+    company_id: str,
+    fallback_recipient_name: Optional[str] = None,
+) -> Optional[USASpendingIdentity]:
+    configured = TECH_USASPENDING_IDENTITIES.get(company_id)
+    if configured:
+        return configured
+    if fallback_recipient_name:
+        return USASpendingIdentity(search_text=fallback_recipient_name)
+    return None
+
+
+def get_tech_uspto_assignee_patterns(
+    company_id: str,
+    fallback_assignee_name: Optional[str] = None,
+) -> Tuple[str, ...]:
+    configured = TECH_USPTO_ASSIGNEE_PATTERNS.get(company_id)
+    if configured:
+        return configured
+    if fallback_assignee_name:
+        return (fallback_assignee_name,)
+    return ()
+
