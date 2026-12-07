@@ -14,6 +14,10 @@ vi.mock('../api/civic', async () => {
   return { ...actual, ...api };
 });
 
+vi.mock('../components/FollowButton', () => ({
+  default: ({ entityId }: { entityId: string }) => <button type="button">Follow promise {entityId}</button>,
+}));
+
 const chris = {
   person_id: 'chris_van_hollen',
   bioguide_id: 'V000128',
@@ -76,7 +80,7 @@ describe('PromisesPage', () => {
     expect(screen.getByRole('link', { name: /View promises for Chris Van Hollen/i })).toBeTruthy();
   });
 
-  it('prepopulates the selected candidate and labels an undated issue-page record as a policy commitment', async () => {
+  it('separates promise outcomes from reviewed bills and votes', async () => {
     api.fetchPromisePublicRecord.mockResolvedValue({
       activity: [{
         bill_id: 's971-119', role: 'sponsor', congress: 119, bill_type: 'S', bill_number: 971,
@@ -118,16 +122,18 @@ describe('PromisesPage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Chris Van Hollen' })).toBeTruthy();
     expect(screen.getByText('Official policy commitment')).toBeTruthy();
-    expect(screen.getByText(/Not scored yet/)).toBeTruthy();
-    expect(await screen.findByRole('region', { name: 'Related public record' })).toBeTruthy();
+    expect(screen.getByText('Promises made')).toBeTruthy();
+    expect(screen.getByText('Kept')).toBeTruthy();
+    expect(screen.getByText('Broken')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('Legislative action so far')).toBeTruthy();
+    expect(screen.getByText('How sponsored bills and votes line up')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Key points for Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
-    expect(screen.getByText('Supports Chesapeake Bay conservation.')).toBeTruthy();
-    expect(screen.getByText('Promise connection: the Chesapeake Bay and conservation.')).toBeTruthy();
-    expect(screen.getByText('Nay')).toBeTruthy();
-    expect(screen.getByRole('list', { name: 'Key points for On Passage of H.R. 2347' })).toBeTruthy();
-    expect(screen.getByText('Chris Van Hollen voted Nay; the official result was Bill Passed.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /View evidence/i }).getAttribute('href')).toBe('/promises/chris_van_hollen/42');
+    expect(screen.getByText(/Sponsored legislation addressing/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'On Passage of H.R. 2347' })).toBeTruthy();
+    expect(screen.getByText('Voted Nay')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Follow promise 42' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: /View full evidence/i }).getAttribute('href')).toBe('/promises/chris_van_hollen/42');
   });
 
   it('shows complete campaign coverage and explicit-evidence rules for Lawler', async () => {
@@ -168,12 +174,23 @@ describe('PromisesPage', () => {
     render(<MemoryRouter initialEntries={['/promises/michael_lawler']}><Routes><Route path="/promises/:personId" element={<PromisesPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Michael Lawler' })).toBeTruthy();
-    expect(screen.getByText('15 of 15 official priority sections reviewed')).toBeTruthy();
+    expect(screen.getByText('Promises made')).toBeTruthy();
+    expect(screen.getByText('Kept')).toBeTruthy();
+    expect(screen.getByText('Broken')).toBeTruthy();
+    expect(screen.getByText('Pending')).toBeTruthy();
+    expect(screen.getByText('15')).toBeTruthy();
     expect(screen.getByText('Official campaign platform')).toBeTruthy();
-    expect(screen.getByText('How WeThePeople will judge it')).toBeTruthy();
-    expect(screen.getByText('No explicitly linked legislative action yet.')).toBeTruthy();
+    expect(screen.getByText('What would count as kept?')).toBeTruthy();
+    expect(screen.getByText('Legislative action so far')).toBeTruthy();
+    expect(screen.getByText('No action has passed editorial review for this promise yet. It remains pending-not kept or broken.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Follow promise 16' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'How this was assessed' }));
+    expect(screen.getByRole('dialog', { name: 'How this was assessed' })).toBeTruthy();
+    expect(screen.getByText(/15 of 15 platform sections were reviewed/)).toBeTruthy();
     expect(screen.getAllByText('0').length).toBeGreaterThan(0);
-    expect(screen.getByText('Assessed')).toBeTruthy();
+    expect(screen.getByText('Promises assessed')).toBeTruthy();
   });
 });
+
+
 
