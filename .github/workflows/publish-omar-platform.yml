@@ -1,0 +1,115 @@
+name: Publish Omar campaign platform
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-omar-platform.yml"
+      - "jobs/publish_omar_platform.py"
+      - "jobs/omar_evidence_review.py"
+      - "jobs/discover_promise_evidence.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-omar-platform
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish 15 Omar platform commitments
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for the Omar publisher to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.publish_omar_platform import OMAR_PLATFORM_COMMITMENTS, PUBLISHER_REVISION; assert len(OMAR_PLATFORM_COMMITMENTS) == 15; assert PUBLISHER_REVISION == \"2026-12-07-omar-platform-v1\"'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          if [[ "${ready}" != "true" ]]; then
+            echo "The production API did not receive the Omar publisher in time." >&2
+            exit 1
+          fi
+
+      - name: Ensure the promise evidence table exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -m jobs.migrate_promise_evidence_reviews"
+
+      - name: Publish the reviewed campaign platform and evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/publish_omar_platform.py"
+
+      - name: Discover additional evidence for future review
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/discover_promise_evidence.py --person-id ilhan_omar --max-per-promise 12"
+
+      - name: Verify production database rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -c 'from jobs.publish_omar_platform import OMAR_PLATFORM_COMMITMENTS; from models.civic_models import Promise, PromiseEvidenceReview; from models.database import SessionLocal, TrackedMember; db=SessionLocal(); member=db.query(TrackedMember).filter(TrackedMember.bioguide_id==\"O000173\").one(); rows=db.query(Promise).filter(Promise.person_id==member.person_id, Promise.status!=\"retired\").all(); expected={p[\"title\"] for p in OMAR_PLATFORM_COMMITMENTS}; published=[r for r in rows if r.title in expected]; assert len(published)==15, len(published); assert {r.title for r in published}==expected; reviews=db.query(PromiseEvidenceReview).filter(PromiseEvidenceReview.person_id==member.person_id).all(); approved=sum(r.review_status==\"approved\" for r in reviews); rejected=sum(r.review_status==\"rejected\" for r in reviews); pending=sum(r.review_status==\"pending\" for r in reviews); assert approved>=58, approved; assert rejected>=2, rejected; assert pending>=1, pending; db.close(); print(f\"Verified Omar evidence pipeline: {len(reviews)} discovered / {approved} approved / {rejected} excluded / {pending} pending\")'"
+
+      - name: Verify public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "https://api.wethepeople.place/civic/promises/candidates/ilhan_omar"
+          last = None
+          for _ in range(12):
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  last = json.load(response)
+              items = last.get("items", [])
+              counts = last.get("candidate", {}).get("promise_counts", {})
+              if (
+                  counts.get("total") == 15
+                  and len(items) == 15
+                  and all(item.get("source_url", "").startswith("https://ilhanomar.com/issue/") for item in items)
+                  and sum(item.get("evidence_process", {}).get("approved", 0) for item in items) >= 58
+                  and sum(item.get("evidence_process", {}).get("rejected", 0) for item in items) >= 2
+              ):
+                  print("Public Omar platform and reviewed evidence pipeline verified")
+                  break
+              time.sleep(5)
+          else:
+              raise AssertionError(f"Public Omar API verification failed: {last}")
+          PY
+
