@@ -53,6 +53,13 @@ jobs:
             exit 1
           fi
 
+      - name: Ensure the promise evidence table exists
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python -m jobs.migrate_promise_evidence_reviews"
+
       - name: Publish the reviewed campaign platform
         shell: bash
         run: |
