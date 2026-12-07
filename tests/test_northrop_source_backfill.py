@@ -9,6 +9,7 @@ from jobs.backfill_tech_patents import (
 from jobs.audit_tech_sources import source_status
 from jobs.sync_tech_data import _contract_parent_key, _current_fiscal_year
 from utils.company_source_identities import (
+    TECH_USASPENDING_IDENTITIES,
     get_tech_usaspending_identity,
     get_tech_uspto_assignee_patterns,
 )
@@ -25,6 +26,26 @@ def test_northrop_source_identity_explicitly_includes_current_legal_names():
     assert spending.allowed_recipient_patterns == ("NORTHROP GRUMMAN",)
     assert spending.backfill_start_fiscal_year == 2015
     assert get_tech_uspto_assignee_patterns("northrop-grumman") == ("NORTHROP GRUMMAN",)
+
+
+def test_audited_defense_contract_identities_are_fiscal_year_sliced():
+    expected = {
+        "bae-systems",
+        "booz-allen",
+        "general-dynamics",
+        "l3harris",
+        "leidos",
+        "lockheed-martin",
+        "northrop-grumman",
+        "raytheon",
+        "saic",
+    }
+
+    assert expected <= TECH_USASPENDING_IDENTITIES.keys()
+    for company_id in expected:
+        identity = TECH_USASPENDING_IDENTITIES[company_id]
+        assert identity.backfill_start_fiscal_year == 2015
+        assert identity.allowed_recipient_patterns
 
 
 def test_contract_parent_key_and_federal_fiscal_year():

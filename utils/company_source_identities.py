@@ -21,6 +21,39 @@ class USASpendingIdentity:
 
 
 TECH_USASPENDING_IDENTITIES = {
+    # Defense contractors produce enough awards to hit USAspending's 5,000-row
+    # per-query safety cap.  Slice each audited family by fiscal year so a
+    # successful run cannot silently publish a truncated lifetime result set.
+    "bae-systems": USASpendingIdentity(
+        search_text="BAE SYSTEMS",
+        allowed_recipient_patterns=("BAE SYSTEMS",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "booz-allen": USASpendingIdentity(
+        search_text="BOOZ ALLEN HAMILTON",
+        allowed_recipient_patterns=("BOOZ ALLEN HAMILTON",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "general-dynamics": USASpendingIdentity(
+        search_text="GENERAL DYNAMICS",
+        allowed_recipient_patterns=("GENERAL DYNAMICS",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "l3harris": USASpendingIdentity(
+        search_text="L3HARRIS TECHNOLOGIES",
+        allowed_recipient_patterns=("L3HARRIS TECHNOLOGIES",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "leidos": USASpendingIdentity(
+        search_text="LEIDOS",
+        allowed_recipient_patterns=("LEIDOS",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "lockheed-martin": USASpendingIdentity(
+        search_text="LOCKHEED MARTIN",
+        allowed_recipient_patterns=("LOCKHEED MARTIN",),
+        backfill_start_fiscal_year=2015,
+    ),
     # Northrop's current federal awards are commonly recorded under
     # NORTHROP GRUMMAN SYSTEMS CORPORATION, while the public company and our
     # tracked record use NORTHROP GRUMMAN CORPORATION.  The distinctive parent
@@ -28,6 +61,16 @@ TECH_USASPENDING_IDENTITIES = {
     "northrop-grumman": USASpendingIdentity(
         search_text="NORTHROP GRUMMAN",
         allowed_recipient_patterns=("NORTHROP GRUMMAN",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "raytheon": USASpendingIdentity(
+        search_text="RAYTHEON",
+        allowed_recipient_patterns=("RAYTHEON",),
+        backfill_start_fiscal_year=2015,
+    ),
+    "saic": USASpendingIdentity(
+        search_text="SCIENCE APPLICATIONS INTERNATIONAL",
+        allowed_recipient_patterns=("SCIENCE APPLICATIONS INTERNATIONAL",),
         backfill_start_fiscal_year=2015,
     ),
 }
