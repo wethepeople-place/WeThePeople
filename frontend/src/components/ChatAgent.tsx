@@ -30,11 +30,19 @@ interface Message {
   loading?: boolean;
 }
 
-const suggestedQuestions = (path: string) => path.startsWith('/act') || path.startsWith('/elections')
+const suggestedQuestions = (path: string) => {
+  const promisePage = path.split("/").filter(Boolean);
+  if (promisePage[0] === "promises") {
+    if (promisePage.length >= 3) return ["What is the evidence for this promise?", "What is the recorded outcome?"];
+    if (promisePage.length === 2) return ["Summarize this candidate’s promises", "Which promises has this candidate kept?", "Which promises have evidence from bills or votes?"];
+    return ["Find Michael Lawler’s promises", "How does the Promises tracker judge outcomes?"];
+  }
+  return path.startsWith('/act') || path.startsWith('/elections')
   ? ["Help me plan my vote", "Find my representatives", "How do I verify a political claim?", "What data sources do you use?"]
   : path.startsWith('/politics')
     ? ["Find my representatives", "Show me congressional trades", "Open the legislation tracker", "How do I verify a political claim?"]
     : ["Help me plan my vote", "Who represents me?", "Show me where political money flows", "What data sources do you use?"];
+};
 
 const QUICK_ACTIONS = [
   { label: 'Help me', description: 'Guide me through this page', prompt: 'Help me use this page. What should I do first?' },
