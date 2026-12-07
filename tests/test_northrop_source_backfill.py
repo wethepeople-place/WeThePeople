@@ -23,6 +23,7 @@ from jobs.sync_tech_data import (
 )
 from utils.company_source_identities import (
     TECH_USASPENDING_IDENTITIES,
+    TECH_USPTO_ASSIGNEE_PATTERNS,
     get_tech_usaspending_identity,
     get_tech_uspto_assignee_patterns,
 )
@@ -43,6 +44,7 @@ def test_northrop_source_identity_explicitly_includes_current_legal_names():
 
 def test_audited_defense_contract_identities_are_fiscal_year_sliced():
     expected = {
+        "anduril",
         "bae-systems",
         "booz-allen",
         "general-dynamics",
@@ -59,6 +61,24 @@ def test_audited_defense_contract_identities_are_fiscal_year_sliced():
         identity = TECH_USASPENDING_IDENTITIES[company_id]
         assert identity.backfill_start_fiscal_year == 2015
         assert identity.allowed_recipient_patterns
+
+
+def test_audited_defense_patent_identities_use_distinctive_legal_prefixes():
+    expected = {
+        "anduril": ("ANDURIL INDUSTRIES",),
+        "bae-systems": ("BAE SYSTEMS",),
+        "booz-allen": ("BOOZ ALLEN HAMILTON",),
+        "general-dynamics": ("GENERAL DYNAMICS",),
+        "l3harris": ("L3HARRIS TECHNOLOGIES",),
+        "leidos": ("LEIDOS",),
+        "lockheed-martin": ("LOCKHEED MARTIN",),
+        "northrop-grumman": ("NORTHROP GRUMMAN",),
+        "raytheon": ("RAYTHEON",),
+        "saic": ("SCIENCE APPLICATIONS INTERNATIONAL",),
+    }
+
+    actual = {company_id: TECH_USPTO_ASSIGNEE_PATTERNS[company_id] for company_id in expected}
+    assert actual == expected
 
 
 def test_contract_parent_key_and_federal_fiscal_year():
