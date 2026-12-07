@@ -11,6 +11,7 @@ Usage:
 """
 
 import argparse
+import re
 import sys
 from pathlib import Path
 from datetime import datetime, date, timezone
@@ -41,6 +42,10 @@ from connectors.alpha_vantage import fetch_company_overview
 from connectors.senate_lda import fetch_lobbying_filings
 from connectors.ftc_cases import fetch_ftc_cases, get_curated_enforcement_actions
 from utils.logging import get_logger, setup_logging
+from utils.company_source_identities import (
+    get_tech_usaspending_identity,
+    get_tech_uspto_assignee_patterns,
+)
 
 setup_logging()
 logger = get_logger(__name__)
@@ -113,11 +118,18 @@ def sync_sec_filings(company: TrackedTechCompany, db) -> int:
 
 def sync_patents(company: TrackedTechCompany, db) -> int:
     """Sync USPTO patents from PatentsView for tech companies."""
-    if not company.uspto_assignee_name:
+    assignee_patterns = get_tech_uspto_assignee_patterns(
+        company.company_id,
+        company.uspto_assignee_name,
+    )
+    if not assignee_patterns:
         logger.info("Skipping patents for %s (no assignee name)", company.company_id)
         return 0
 
-    patents = fetch_patents(company.uspto_assignee_name)
+    # ODP is bulk-data only. This call is retained for companies that can use
+    # a future incremental connector; today it returns [] and the historical
+    # ingest is handled by jobs/backfill_tech_patents.py.
+    patents = fetch_patents(assignee_patterns[0])
     inserted = 0
     for p in patents:
         # Dedupe on patent_number (unique constraint)
@@ -146,16 +158,73 @@ def sync_patents(company: TrackedTechCompany, db) -> int:
     return inserted
 
 
+def _contract_parent_key(award_id: str) -> str:
+    """Collapse USAspending modification suffixes to a stable award key."""
+    return re.sub(r"[-_][PAM]\d+$", "", str(award_id or ""), flags=re.IGNORECASE)
+
+
+def _current_fiscal_year(today: date | None = None) -> int:
+    today = today or date.today()
+    return today.year + 1 if today.month >= 10 else today.year
+
+
 def sync_government_contracts(company: TrackedTechCompany, db) -> int:
-    """Sync federal government contracts from USASpending.gov."""
-    if not company.usaspending_recipient_name:
+    """Sync federal contracts using audited company-family identities."""
+    identity = get_tech_usaspending_identity(
+        company.company_id,
+        company.usaspending_recipient_name,
+    )
+    if not identity:
         logger.info("Skipping contracts for %s (no recipient name)", company.company_id)
         return 0
 
-    contracts = fetch_contracts(company.usaspending_recipient_name)
+    existing_records = db.query(GovernmentContract).filter_by(company_id=company.company_id).all()
+    existing_count = len(existing_records)
+    existing_by_parent = {
+        _contract_parent_key(record.award_id) or record.dedupe_hash: record
+        for record in existing_records
+    }
+    fiscal_years = [None]
+    if identity.backfill_start_fiscal_year:
+        current_fy = _current_fiscal_year()
+        # First successful ingest gets the complete supported history. Routine
+        # weekly refreshes only revisit the current and previous fiscal year.
+        if existing_count == 0:
+            fiscal_years = list(range(identity.backfill_start_fiscal_year, current_fy + 1))
+        else:
+            fiscal_years = [current_fy - 1, current_fy]
+
+    by_parent = {}
+    for fiscal_year in fiscal_years:
+        fetched = fetch_contracts(
+            identity.search_text,
+            fiscal_year=fiscal_year,
+            allowed_recipient_patterns=list(identity.allowed_recipient_patterns) or None,
+        )
+        for contract in fetched:
+            parent_key = _contract_parent_key(contract.get("award_id")) or contract["dedupe_hash"]
+            previous = by_parent.get(parent_key)
+            if previous is None or (contract.get("award_amount") or 0) > (previous.get("award_amount") or 0):
+                by_parent[parent_key] = contract
+
+    contracts = list(by_parent.values())
     inserted = 0
+    updated = 0
     for c in contracts:
-        # Dedupe on hash
+        parent_key = _contract_parent_key(c.get("award_id")) or c["dedupe_hash"]
+        existing_parent = existing_by_parent.get(parent_key)
+        if existing_parent:
+            existing_parent.award_id = c.get("award_id") or existing_parent.award_id
+            existing_parent.award_amount = c.get("award_amount")
+            existing_parent.awarding_agency = c.get("awarding_agency")
+            existing_parent.description = c.get("description")
+            existing_parent.start_date = _parse_date(c.get("start_date"))
+            existing_parent.end_date = _parse_date(c.get("end_date"))
+            existing_parent.contract_type = c.get("contract_type")
+            updated += 1
+            continue
+
+        # Cross-company safety: dedupe_hash is globally unique in this table.
         exists = db.query(GovernmentContract).filter_by(dedupe_hash=c["dedupe_hash"]).first()
         if exists:
             continue
@@ -172,11 +241,18 @@ def sync_government_contracts(company: TrackedTechCompany, db) -> int:
             dedupe_hash=c["dedupe_hash"],
         )
         db.add(record)
+        existing_by_parent[parent_key] = record
         inserted += 1
 
-    if inserted:
+    if inserted or updated:
         db.commit()
-    logger.info("Contracts for %s: %d new of %d total", company.company_id, inserted, len(contracts))
+    logger.info(
+        "Contracts for %s: %d new, %d refreshed of %d source awards",
+        company.company_id,
+        inserted,
+        updated,
+        len(contracts),
+    )
     return inserted
 
 
@@ -414,3 +490,4 @@ if __name__ == "__main__":
         skip_lobbying=args.skip_lobbying,
         skip_ftc=args.skip_ftc,
     )
+
