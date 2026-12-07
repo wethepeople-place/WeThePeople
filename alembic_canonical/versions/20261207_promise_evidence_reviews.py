@@ -1,15 +1,15 @@
 """Add the promise evidence discovery and editorial-review queue.
 
-Revision ID: canonical_promise_evidence_012
-Revises: canonical_agenda_proposals_011
+Revision ID: canonical_promise_evidence_013
+Revises: canonical_agenda_guide_012
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "canonical_promise_evidence_012"
-down_revision = "canonical_agenda_proposals_011"
+revision = "canonical_promise_evidence_013"
+down_revision = "canonical_agenda_guide_012"
 branch_labels = None
 depends_on = None
 
