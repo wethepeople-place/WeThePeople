@@ -20,9 +20,19 @@ function evidenceSummaryBullets(summary: string, title: string) {
   if (cleaned.toLowerCase().startsWith(title.toLowerCase())) {
     cleaned = cleaned.slice(title.length).replace(/^[:.\-\s]+/, '');
   }
-  const sentences = cleaned
+  const protectedSummary = cleaned
+    .replace(/\b([A-Z])\.([A-Z])\./g, '$1§$2§')
+    .replace(/\bSec\./g, 'Sec§')
+    .replace(/\be\.g\./gi, 'e§g§')
+    .replace(/\bi\.e\./gi, 'i§e§');
+  const sentences = protectedSummary
     .split(/(?<=[.!?])\s+(?=[A-Z0-9(])/)
-    .map((sentence) => sentence.trim())
+    .map((sentence) => sentence
+      .replace(/\b([A-Z])§([A-Z])§/g, '$1.$2.')
+      .replace(/\bSec§/g, 'Sec.')
+      .replace(/\be§g§/g, 'e.g.')
+      .replace(/\bi§e§/g, 'i.e.')
+      .trim())
     .filter((sentence) => sentence.length > 10);
 
   return (sentences.length ? sentences : [cleaned]).slice(0, 3).map((sentence) => (
