@@ -1,5 +1,5 @@
 """
-Technology sector routes — Companies, filings, patents, contracts, lobbying, enforcement, stock.
+Technology sector routes - Companies, filings, patents, contracts, lobbying, enforcement, stock.
 """
 
 import logging
@@ -19,6 +19,10 @@ from models.tech_models import (
 from models.market_models import StockFundamentals
 from models.database import CompanyDonation
 from utils.db_compat import extract_year, lobby_spend
+from utils.company_source_identities import (
+    get_tech_usaspending_identity,
+    get_tech_uspto_assignee_patterns,
+)
 
 router = APIRouter(prefix="/tech", tags=["technology"])
 
@@ -62,10 +66,10 @@ def get_tech_recent_activity(limit: int = Query(10, ge=1, le=30), db: Session = 
     for p in patents:
         items.append({"type": "patent", "title": p.patent_title or f"Patent #{p.patent_number}", "description": p.patent_abstract[:200] + "..." if p.patent_abstract and len(p.patent_abstract) > 200 else p.patent_abstract, "date": str(p.patent_date) if p.patent_date else None, "company_id": p.company_id, "company_name": company_names.get(p.company_id, p.company_id), "url": None, "meta": {"patent_number": p.patent_number, "num_claims": p.num_claims}})
     for ct in contracts:
-        items.append({"type": "contract", "title": ct.description or f"Contract Award — {ct.awarding_agency or 'Unknown Agency'}", "description": ct.description, "date": str(ct.start_date) if ct.start_date else None, "company_id": ct.company_id, "company_name": company_names.get(ct.company_id, ct.company_id), "url": None, "meta": {"award_amount": ct.award_amount, "awarding_agency": ct.awarding_agency}})
+        items.append({"type": "contract", "title": ct.description or f"Contract Award - {ct.awarding_agency or 'Unknown Agency'}", "description": ct.description, "date": str(ct.start_date) if ct.start_date else None, "company_id": ct.company_id, "company_name": company_names.get(ct.company_id, ct.company_id), "url": None, "meta": {"award_amount": ct.award_amount, "awarding_agency": ct.awarding_agency}})
     for r in lobbying:
         period_str = f"{r.filing_year}" + (f" {r.filing_period}" if r.filing_period else "")
-        items.append({"type": "lobbying", "title": f"Lobbying Filing — {r.client_name or r.registrant_name or 'Unknown'}", "description": r.lobbying_issues, "date": f"{r.filing_year}-01-01" if r.filing_year else None, "company_id": r.company_id, "company_name": company_names.get(r.company_id, r.company_id), "url": f"https://lda.senate.gov/filings/public/filing/{r.filing_uuid}/" if r.filing_uuid else None, "meta": {"income": r.income, "expenses": r.expenses, "total_spend": (r.income or 0) + (r.expenses or 0), "filing_period": period_str, "registrant_name": r.registrant_name}})
+        items.append({"type": "lobbying", "title": f"Lobbying Filing - {r.client_name or r.registrant_name or 'Unknown'}", "description": r.lobbying_issues, "date": f"{r.filing_year}-01-01" if r.filing_year else None, "company_id": r.company_id, "company_name": company_names.get(r.company_id, r.company_id), "url": f"https://lda.senate.gov/filings/public/filing/{r.filing_uuid}/" if r.filing_uuid else None, "meta": {"income": r.income, "expenses": r.expenses, "total_spend": (r.income or 0) + (r.expenses or 0), "filing_period": period_str, "registrant_name": r.registrant_name}})
     items.sort(key=lambda x: x["date"] or "0000-00-00", reverse=True)
     return {"items": items[:limit]}
 
@@ -129,7 +133,12 @@ def get_tech_company(company_id: str, db: Session = Depends(get_db)):
     except Exception as e:
         logger.warning("Patent-policy bill query failed for %s: %s", company_id, e)
     patent_policy_summary = {"patent_count": patent_count, "lobbying_on_ip_policy": lobbying_on_ip, "related_bills": related_bills_count}
-    return {"company_id": co.company_id, "display_name": co.display_name, "ticker": co.ticker, "sector_type": co.sector_type, "headquarters": co.headquarters, "logo_url": co.logo_url, "sec_cik": co.sec_cik, "patent_count": patent_count, "contract_count": contract_count, "filing_count": filing_count, "total_contract_value": total_contract_value, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend_total, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "donation_count": donation_count, "donation_total": donation_total, "latest_stock": latest_stock, "ai_profile_summary": co.ai_profile_summary, "sanctions_status": co.sanctions_status, "patent_policy_summary": patent_policy_summary}
+    patent_source_configured = bool(get_tech_uspto_assignee_patterns(company_id, co.uspto_assignee_name))
+    contract_source_configured = bool(get_tech_usaspending_identity(company_id, co.usaspending_recipient_name))
+    patent_data_status = "available" if patent_count else ("pending_backfill" if patent_source_configured else "not_configured")
+    contract_data_status = "available" if contract_count else ("pending_backfill" if contract_source_configured else "not_configured")
+    last_full_refresh_at = getattr(co, "last_full_refresh_at", None)
+    return {"company_id": co.company_id, "display_name": co.display_name, "ticker": co.ticker, "sector_type": co.sector_type, "headquarters": co.headquarters, "logo_url": co.logo_url, "sec_cik": co.sec_cik, "patent_count": patent_count, "contract_count": contract_count, "filing_count": filing_count, "total_contract_value": total_contract_value, "lobbying_count": lobbying_count, "lobbying_spend": lobbying_spend_total, "enforcement_count": enforcement_count, "penalty_total": penalty_total, "donation_count": donation_count, "donation_total": donation_total, "latest_stock": latest_stock, "ai_profile_summary": co.ai_profile_summary, "sanctions_status": co.sanctions_status, "patent_policy_summary": patent_policy_summary, "patent_data_status": patent_data_status, "contract_data_status": contract_data_status, "last_full_refresh_at": last_full_refresh_at.isoformat() if last_full_refresh_at else None}
 
 
 @router.get("/companies/{company_id}/filings")
@@ -325,7 +334,7 @@ def get_tech_company_donations(company_id: str, limit: int = Query(50, ge=1, le=
     return {"total": total, "total_amount": total_amount, "limit": limit, "offset": offset, "donations": [{"id": d.id, "committee_name": d.committee_name, "committee_id": d.committee_id, "candidate_name": d.candidate_name, "candidate_id": d.candidate_id, "person_id": d.person_id, "amount": d.amount, "cycle": d.cycle, "donation_date": str(d.donation_date) if d.donation_date else None, "source_url": d.source_url} for d in donations]}
 
 
-# ── Trend Data ──────────────────────────────────────────────────────────
+# �� Trend Data ����������������������������������������������������������
 
 @router.get("/companies/{company_id}/trends")
 def get_tech_company_trends(company_id: str, db: Session = Depends(get_db)):
@@ -352,3 +361,4 @@ def get_tech_company_trends(company_id: str, db: Session = Depends(get_db)):
     if not all_years_set: all_years_set = set(range(min_year, current_year + 1))
     years = sorted(all_years_set)
     return {"years": years, "series": {"lobbying": [lobby_by_year.get(y, 0) for y in years], "contracts": [contracts_by_year.get(y, 0) for y in years], "enforcement": [enforcement_by_year.get(y, 0) for y in years], "patents": [patents_by_year.get(y, 0) for y in years]}}
+
