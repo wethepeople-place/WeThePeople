@@ -113,15 +113,36 @@ function AssessmentSummary({ evidence }: { evidence: PromiseEvidenceMatch }) {
   </div>;
 }
 
+function EvidenceReviewProcess({ evidence, compact }: { evidence: PromiseEvidenceMatch; compact: boolean }) {
+  const process = evidence.process;
+  if (!process?.discovered) return null;
+  return <div className="border-b border-white/10 bg-white/[.025] p-4 sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="text-[10px] font-black uppercase tracking-[.12em] text-amber-300">Evidence review process</div>
+      <span className="text-[11px] font-bold text-slate-400">{process.reviewed} of {process.discovered} candidates reviewed</span>
+    </div>
+    <div className={`mt-3 grid gap-2 ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
+      <div className="rounded-lg bg-white/[.05] px-3 py-2"><strong className="block text-base text-white">{process.discovered}</strong><span className="text-[10px] uppercase text-slate-400">Discovered</span></div>
+      <div className="rounded-lg bg-emerald-400/[.08] px-3 py-2"><strong className="block text-base text-emerald-200">{process.approved}</strong><span className="text-[10px] uppercase text-slate-400">Approved</span></div>
+      <div className="rounded-lg bg-red-400/[.08] px-3 py-2"><strong className="block text-base text-red-200">{process.rejected}</strong><span className="text-[10px] uppercase text-slate-400">Excluded</span></div>
+      <div className="rounded-lg bg-amber-400/[.08] px-3 py-2"><strong className="block text-base text-amber-200">{process.pending}</strong><span className="text-[10px] uppercase text-slate-400">Awaiting review</span></div>
+    </div>
+    {!compact && <p className="mb-0 mt-3 text-xs leading-5 text-slate-400">{process.rule} Discovery matches are never treated as proof on their own.</p>}
+  </div>;
+}
+
 export default function PromisePublicRecord({ evidence, loading = false, compact = false, personName = 'The candidate', showEmpty = false }: Props) {
   if (loading) {
     return <section aria-label="Related public record" className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-4"><p className="m-0 text-sm text-slate-400">Finding related bills and recorded votes.</p></section>;
   }
   if (!evidence || (!evidence.bills.length && !evidence.votes.length)) {
     if (!showEmpty) return null;
-    return <section aria-label="Promise evidence status" className="mt-5 rounded-2xl border border-white/10 bg-black/20 p-4">
-      <p className="m-0 text-sm font-bold text-slate-200">No explicitly linked legislative action yet.</p>
-      <p className="mb-0 mt-1 text-xs leading-5 text-slate-400">This does not mean the commitment was kept or broken. We do not use broad topic-keyword matches as evidence.</p>
+    return <section aria-label="Promise evidence status" className="mt-5 overflow-hidden rounded-2xl border border-white/10 bg-black/20">
+      {evidence && <EvidenceReviewProcess evidence={evidence} compact={compact} />}
+      <div className="p-4">
+        <p className="m-0 text-sm font-bold text-slate-200">No approved legislative action yet.</p>
+        <p className="mb-0 mt-1 text-xs leading-5 text-slate-400">This does not mean the commitment was kept or broken. Broad topic matches remain pending or excluded until their direction is reviewed.</p>
+      </div>
     </section>;
   }
 
@@ -136,6 +157,8 @@ export default function PromisePublicRecord({ evidence, loading = false, compact
       </div>
       <p className="mb-0 mt-2 text-xs leading-5 text-slate-400">Support or contradiction describes the direction of this individual action. It does not by itself determine the final kept-or-broken verdict.</p>
     </div>
+
+    <EvidenceReviewProcess evidence={evidence} compact={compact} />
 
     <AssessmentSummary evidence={evidence} />
 
