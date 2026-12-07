@@ -3,8 +3,10 @@ from datetime import date
 
 from jobs.backfill_tech_patents import (
     collect_company_patent_ids,
+    collect_companies_patent_ids,
     iter_matching_patents,
 )
+from jobs.audit_tech_sources import source_status
 from jobs.sync_tech_data import _contract_parent_key, _current_fiscal_year
 from utils.company_source_identities import (
     get_tech_usaspending_identity,
@@ -59,4 +61,34 @@ def test_patent_bulk_parser_matches_northrop_family_and_rejects_other_companies(
     rows = list(iter_matching_patents(patents, ids))
     assert [row["patent_number"] for row in rows] == ["1001", "1003"]
     assert rows[0]["num_claims"] == 18
+
+
+def test_patent_bulk_parser_scans_a_company_batch_once(tmp_path):
+    assignees = tmp_path / "g_assignee_disambiguated.tsv.zip"
+    _write_zip(
+        assignees,
+        "g_assignee_disambiguated.tsv",
+        "patent_id\tdisambig_assignee_organization\n"
+        "1001\tNorthrop Grumman Systems Corporation\n"
+        "2001\tMicrosoft Technology Licensing, LLC\n"
+        "3001\tUnrelated Company\n",
+    )
+    matched, scanned = collect_companies_patent_ids(
+        assignees,
+        {
+            "northrop-grumman": ("NORTHROP GRUMMAN",),
+            "microsoft": ("MICROSOFT TECHNOLOGY LICENSING",),
+        },
+    )
+    assert scanned == 3
+    assert matched == {
+        "northrop-grumman": {"1001"},
+        "microsoft": {"2001"},
+    }
+
+
+def test_source_status_distinguishes_pending_from_real_zero():
+    assert source_status(2, True) == "available"
+    assert source_status(0, True) == "pending_backfill"
+    assert source_status(0, False) == "not_configured"
 
