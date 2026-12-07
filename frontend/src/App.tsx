@@ -426,7 +426,7 @@ const App: React.FC = () => (
           <Route path="/civic/state/:state" element={<CivicStatePage />} />
           <Route path="/promises" element={<PromisesPage />} />
           <Route path="/promises/:personId" element={<PromisesPage />} />
-          <Route path="/promises/:personId/:promiseId" element={<><PoliticsSectorHeader /><PromiseDetailPage /></>} />
+          <Route path="/promises/:personId/:promiseId" element={<PromiseDetailPage />} />
           <Route path="/civic/promises" element={<Navigate to="/promises" replace />} />
           <Route path="/civic/promises/:promiseId" element={<PromiseDetailPage />} />
           <Route path="/civic/proposals" element={<CivicHubPage />} />
