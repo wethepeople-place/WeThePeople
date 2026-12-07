@@ -292,7 +292,7 @@ def _reconcile(item: dict, analyst: dict, verifier: dict) -> dict:
     }
 
 
-def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, output: Path, model: str) -> dict:
+def run(person_id: str, gold_limit: int, pending_limit: int, pending_offset: int, batch_size: int, output: Path, model: str) -> dict:
     api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY is required")
@@ -309,7 +309,8 @@ def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, ou
             PromiseEvidenceReview.review_status == "pending",
         ).all()
         gold_rows = _gold_sample(reviewed, gold_limit)
-        pending_rows = _stratified(pending, pending_limit)
+        pending_order = _stratified(pending, len(pending))
+        pending_rows = pending_order[pending_offset:pending_offset + pending_limit]
         gold_items = [_record(db, member, row, "gold") for row in gold_rows]
         pending_items = [_record(db, member, row, "pending") for row in pending_rows]
         all_items = gold_items + pending_items
@@ -375,6 +376,7 @@ def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, ou
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "person_id": person_id,
             "model": model,
+            "pending_offset": pending_offset,
             "database_writes": 0,
             "database_snapshot_before": before,
             "database_snapshot_after": after,
@@ -430,13 +432,16 @@ def main() -> None:
     parser.add_argument("--person-id", default="ilhan_omar")
     parser.add_argument("--gold-limit", type=int, default=20)
     parser.add_argument("--pending-limit", type=int, default=20)
+    parser.add_argument("--pending-offset", type=int, default=0)
     parser.add_argument("--batch-size", type=int, default=10)
     parser.add_argument("--model", default=os.environ.get("PROMISE_EVIDENCE_REVIEW_MODEL", DEFAULT_MODEL))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if min(args.gold_limit, args.pending_limit, args.batch_size) < 1:
-        raise SystemExit("limits and batch size must be positive")
-    run(args.person_id, args.gold_limit, args.pending_limit, args.batch_size, args.output, args.model)
+    if args.gold_limit < 0 or args.pending_offset < 0:
+        raise SystemExit("gold limit and pending offset cannot be negative")
+    if args.pending_limit < 1 or args.batch_size < 1:
+        raise SystemExit("pending limit and batch size must be positive")
+    run(args.person_id, args.gold_limit, args.pending_limit, args.pending_offset, args.batch_size, args.output, args.model)
 
 
 if __name__ == "__main__":
