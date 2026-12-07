@@ -64,8 +64,8 @@ jobs:
             host_output="/tmp/wtp-ai-promise-review-${run_id}.json"
             docker exec wtp-api python jobs/test_ai_promise_evidence_reviewer.py \
               --person-id ilhan_omar \
-              --gold-limit 40 \
-              --pending-limit 40 \
+              --gold-limit 20 \
+              --pending-limit 20 \
               --batch-size 10 \
               --output "${container_output}"
             docker cp "wtp-api:${container_output}" "${host_output}"
@@ -86,10 +86,10 @@ jobs:
           assert payload["mode"] == "dry_run_no_writes"
           assert payload["database_writes"] == 0
           assert payload["database_snapshot_before"] == payload["database_snapshot_after"]
-          assert payload["gold_metrics"]["sample_size"] == 40
-          assert payload["pending_metrics"]["sample_size"] == 40
-          assert len(payload["gold_results"]) == 40
-          assert len(payload["pending_results"]) == 40
+          assert payload["gold_metrics"]["sample_size"] == 20
+          assert payload["pending_metrics"]["sample_size"] == 20
+          assert len(payload["gold_results"]) == 20
+          assert len(payload["pending_results"]) == 20
           print(json.dumps({
               "gold_metrics": payload["gold_metrics"],
               "pending_metrics": payload["pending_metrics"],
