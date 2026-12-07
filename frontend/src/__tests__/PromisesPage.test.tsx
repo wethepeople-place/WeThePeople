@@ -126,7 +126,8 @@ describe('PromisesPage', () => {
     expect(screen.getByText('Kept')).toBeTruthy();
     expect(screen.getByText('Broken')).toBeTruthy();
     expect(screen.getByText('Pending')).toBeTruthy();
-    expect(screen.getByText('Legislative action so far')).toBeTruthy();
+    expect(screen.getByText('Votes and sponsored bills vs. promises')).toBeTruthy();
+    expect(screen.getByText(/Kept and Broken measure authenticity/)).toBeTruthy();
     expect(screen.getByText('How sponsored bills and votes line up')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Chesapeake Bay Conservation Acceleration Act of 2025' })).toBeTruthy();
     expect(screen.getByText(/Sponsored legislation addressing/)).toBeTruthy();
@@ -181,7 +182,7 @@ describe('PromisesPage', () => {
     expect(screen.getByText('15')).toBeTruthy();
     expect(screen.getByText('Official campaign platform')).toBeTruthy();
     expect(screen.getByText('What would count as kept?')).toBeTruthy();
-    expect(screen.getByText('Legislative action so far')).toBeTruthy();
+    expect(screen.getByText('Votes and sponsored bills vs. promises')).toBeTruthy();
     expect(screen.getByText('No action has passed editorial review for this promise yet. It remains pending-not kept or broken.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Follow promise 16' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'How this was assessed' }));
