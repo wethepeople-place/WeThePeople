@@ -41,7 +41,7 @@ jobs:
           ready=false
           for attempt in {1..60}; do
             if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from jobs.publish_lawler_platform import LAWLER_PLATFORM_COMMITMENTS; assert len(LAWLER_PLATFORM_COMMITMENTS) == 15'"; then
+              "docker exec wtp-api python -c 'from jobs.publish_lawler_platform import LAWLER_PLATFORM_COMMITMENTS, PUBLISHER_REVISION; assert len(LAWLER_PLATFORM_COMMITMENTS) == 15; assert PUBLISHER_REVISION == \"2026-12-07-lawler-platform-v3\"'"; then
               ready=true
               break
             fi
