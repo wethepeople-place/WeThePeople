@@ -60,7 +60,48 @@ class Promise(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     milestones = relationship("Milestone", back_populates="promise", cascade="all, delete-orphan")
+    evidence_reviews = relationship("PromiseEvidenceReview", back_populates="promise", cascade="all, delete-orphan")
     votes = relationship("CivicVote", primaryjoin="and_(CivicVote.target_type=='promise', foreign(CivicVote.target_id)==Promise.id)", viewonly=True)
+
+
+class PromiseEvidenceReview(Base):
+    """Editorial review of a discovered bill or vote against one promise.
+
+    Discovery can be broad, but only approved rows are eligible for the public
+    action assessment. Rejected and pending rows remain available for audit.
+    """
+
+    __tablename__ = "promise_evidence_reviews"
+    __table_args__ = (
+        UniqueConstraint("promise_id", "evidence_key", name="uq_promise_evidence_review"),
+        CheckConstraint("evidence_type IN ('bill','vote')", name="ck_promise_evidence_type"),
+        CheckConstraint("review_status IN ('pending','approved','rejected')", name="ck_promise_evidence_status"),
+        CheckConstraint(
+            "disposition IS NULL OR disposition IN ('supports','contradicts','related')",
+            name="ck_promise_evidence_disposition",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    promise_id = Column(Integer, ForeignKey("promises.id", ondelete="CASCADE"), nullable=False, index=True)
+    person_id = Column(String(100), nullable=False, index=True)
+    evidence_type = Column(String(10), nullable=False, index=True)
+    evidence_key = Column(String(200), nullable=False)
+    bill_id = Column(String(100), nullable=True, index=True)
+    vote_id = Column(Integer, nullable=True, index=True)
+    review_status = Column(String(20), nullable=False, server_default="pending", index=True)
+    disposition = Column(String(20), nullable=True, index=True)
+    rationale = Column(Text, nullable=True)
+    discovery_score = Column(Float, nullable=True)
+    confidence = Column(Float, nullable=True)
+    reviewer = Column(String(200), nullable=True)
+    source_revision = Column(String(100), nullable=True)
+    metadata_json = Column(Text, nullable=True)
+    reviewed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    promise = relationship("Promise", back_populates="evidence_reviews")
 
 
 class Milestone(Base):
