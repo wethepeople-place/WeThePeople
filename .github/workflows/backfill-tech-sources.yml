@@ -38,6 +38,16 @@ on:
         required: true
         default: true
         type: boolean
+      contract_start_date:
+        description: Optional contract window start (YYYY-MM-DD; requires end)
+        required: false
+        default: ""
+        type: string
+      contract_end_date:
+        description: Optional contract window end (YYYY-MM-DD; requires start)
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: sync-sector-source-production
@@ -74,6 +84,8 @@ jobs:
           BATCH_START: ${{ inputs.batch_start }}
           BATCH_SIZE: ${{ inputs.batch_size }}
           DRY_RUN: ${{ inputs.dry_run }}
+          CONTRACT_START_DATE: ${{ inputs.contract_start_date }}
+          CONTRACT_END_DATE: ${{ inputs.contract_end_date }}
         run: |
           set -euo pipefail
           [[ "$ACTION" =~ ^(audit|contracts|patents|both)$ ]]
@@ -81,6 +93,13 @@ jobs:
           [[ "$SECTOR" =~ ^[a-z0-9_-]*$ ]]
           [[ "$BATCH_START" =~ ^[0-9]+$ ]]
           [[ "$BATCH_SIZE" =~ ^[0-9]+$ ]]
+          [[ -z "$CONTRACT_START_DATE" || "$CONTRACT_START_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          [[ -z "$CONTRACT_END_DATE" || "$CONTRACT_END_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+          if [[ -n "$CONTRACT_START_DATE" && -z "$CONTRACT_END_DATE" ]] || \
+             [[ -z "$CONTRACT_START_DATE" && -n "$CONTRACT_END_DATE" ]]; then
+            echo "contract_start_date and contract_end_date must be provided together" >&2
+            exit 1
+          fi
           (( BATCH_SIZE >= 1 && BATCH_SIZE <= 25 ))
 
           ssh \
@@ -96,6 +115,8 @@ jobs:
               "BATCH_START=$BATCH_START" \
               "BATCH_SIZE=$BATCH_SIZE" \
               "DRY_RUN=$DRY_RUN" \
+              "CONTRACT_START_DATE=$CONTRACT_START_DATE" \
+              "CONTRACT_END_DATE=$CONTRACT_END_DATE" \
               bash -s <<'REMOTE'
           set -Eeuo pipefail
           api_container="wtp-api"
@@ -173,6 +194,11 @@ jobs:
           if [[ "$DRY_RUN" == "true" ]]; then
             dry_run_flag+=(--dry-run)
           fi
+          contract_window_args=()
+          if [[ -n "$CONTRACT_START_DATE" ]]; then
+            contract_window_args+=(--contract-start-date "$CONTRACT_START_DATE")
+            contract_window_args+=(--contract-end-date "$CONTRACT_END_DATE")
+          fi
 
           if [[ "$ACTION" == "contracts" || "$ACTION" == "both" ]]; then
             for company_id in "${selected[@]}"; do
@@ -185,7 +211,7 @@ jobs:
                 exec python -m jobs.sync_tech_data \
                   --company-id "$company_id" --skip-sec --skip-patents --skip-stocks \
                   --skip-lobbying --skip-ftc --fail-on-error "$@"
-              ' sh "$company_id" "${dry_run_flag[@]}"; then
+              ' sh "$company_id" "${dry_run_flag[@]}" "${contract_window_args[@]}"; then
                 failures+=("$company_id:contracts")
               fi
               echo "::endgroup::"
@@ -254,4 +280,3 @@ jobs:
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
             'https://api.wethepeople.place/tech/companies?limit=1' >/dev/null
-

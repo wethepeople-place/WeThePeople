@@ -218,7 +218,13 @@ def _fetch_contract_period(identity, start_date: str | None, end_date: str | Non
         )
 
 
-def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = False) -> int:
+def sync_government_contracts(
+    company: TrackedTechCompany,
+    db,
+    dry_run: bool = False,
+    contract_start_date: str | None = None,
+    contract_end_date: str | None = None,
+) -> int:
     """Sync federal contracts using audited company-family identities."""
     identity = get_tech_usaspending_identity(
         company.company_id,
@@ -234,8 +240,17 @@ def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = F
         _contract_parent_key(record.award_id) or record.dedupe_hash: record
         for record in existing_records
     }
+    if bool(contract_start_date) != bool(contract_end_date):
+        raise ValueError("contract_start_date and contract_end_date must be provided together")
+
     query_periods = [(None, None)]
-    if identity.backfill_start_fiscal_year:
+    if contract_start_date and contract_end_date:
+        start = date.fromisoformat(contract_start_date)
+        end = date.fromisoformat(contract_end_date)
+        if start > end:
+            raise ValueError("contract_start_date must not be after contract_end_date")
+        query_periods = [(start.isoformat(), end.isoformat())]
+    elif identity.backfill_start_fiscal_year:
         current_fy = _current_fiscal_year()
         # First successful ingest gets the complete supported history. Routine
         # weekly refreshes only revisit the current and previous fiscal year.
@@ -251,6 +266,12 @@ def sync_government_contracts(company: TrackedTechCompany, db, dry_run: bool = F
 
     by_parent = {}
     for start_date, end_date in query_periods:
+        logger.info(
+            "Fetching contracts for %s: %s through %s",
+            company.company_id,
+            start_date or "all-time",
+            end_date or "all-time",
+        )
         fetched = _fetch_contract_period(identity, start_date, end_date)
         for contract in fetched:
             parent_key = _contract_parent_key(contract.get("award_id")) or contract["dedupe_hash"]
@@ -482,6 +503,8 @@ def sync_all(
     skip_ftc: bool = False,
     dry_run: bool = False,
     fail_on_error: bool = False,
+    contract_start_date: str | None = None,
+    contract_end_date: str | None = None,
 ):
     """Run full sync for all (or one) tracked tech companies."""
     if dry_run and not (skip_sec and skip_patents and skip_stocks and skip_lobbying and skip_ftc):
@@ -510,7 +533,13 @@ def sync_all(
                     totals["patents"] += sync_patents(company, db)
 
                 if not skip_contracts:
-                    totals["contracts"] += sync_government_contracts(company, db, dry_run=dry_run)
+                    totals["contracts"] += sync_government_contracts(
+                        company,
+                        db,
+                        dry_run=dry_run,
+                        contract_start_date=contract_start_date,
+                        contract_end_date=contract_end_date,
+                    )
 
                 if not skip_stocks:
                     totals["stocks"] += sync_stock_fundamentals(company, db)
@@ -555,6 +584,8 @@ if __name__ == "__main__":
     parser.add_argument("--skip-ftc", action="store_true", help="Skip FTC/DOJ enforcement actions")
     parser.add_argument("--dry-run", action="store_true", help="Fetch and validate contracts without writing")
     parser.add_argument("--fail-on-error", action="store_true", help="Exit non-zero if any company sync fails")
+    parser.add_argument("--contract-start-date", help="Limit contract sync to YYYY-MM-DD (requires end date)")
+    parser.add_argument("--contract-end-date", help="Limit contract sync to YYYY-MM-DD (requires start date)")
     args = parser.parse_args()
 
     sync_all(
@@ -567,5 +598,6 @@ if __name__ == "__main__":
         skip_ftc=args.skip_ftc,
         dry_run=args.dry_run,
         fail_on_error=args.fail_on_error,
+        contract_start_date=args.contract_start_date,
+        contract_end_date=args.contract_end_date,
     )
-
