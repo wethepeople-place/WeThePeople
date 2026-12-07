@@ -50,6 +50,32 @@ Rules:
 - Base the answer only on the supplied record. Keep rationales short and factual.
 """
 
+VERIFIER_PROMPT = """You are the independent second-pass auditor for a nonpartisan civic
+evidence system. Classify every record from scratch; you are not shown another review.
+
+Use exactly these classes:
+- supports: a substantive member action clearly advances the exact promise.
+- contradicts: a substantive member action clearly works against the exact promise.
+- related: relevant, but procedural, ambiguous, indirect, or missing enough measure text.
+- irrelevant: only broad-topic or keyword overlap; it does not address the exact promise.
+
+Be especially alert to false positives. Sponsorship is an action but not an enacted outcome.
+For votes, interpret Yea/Nay against the measure's policy direction. A rule, previous-question
+motion, recommittal motion, or poorly described amendment is not directional evidence.
+Set needs_human_review=true whenever the direction or underlying policy cannot be established
+from the supplied record. Keep the rationale short and factual.
+"""
+
+PROCEDURAL_PATTERNS = (
+    "previous question",
+    "motion to recommit",
+    "motion to adjourn",
+    "on ordering",
+    "providing for consideration",
+    "on agreeing to the resolution",
+    "on the rule",
+)
+
 
 def _snapshot(db, person_id: str) -> dict:
     reviews = db.query(PromiseEvidenceReview).filter(
@@ -107,6 +133,25 @@ def _clip(value, limit=1600) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()[:limit]
 
 
+def _deterministic_gate(item: dict) -> str | None:
+    """Return why an item cannot be auto-decided, without assigning direction."""
+    evidence = item["evidence"]
+    if evidence["type"] == "bill":
+        if not evidence.get("title"):
+            return "missing_bill_title"
+        if not evidence.get("summary") and not evidence.get("latest_action"):
+            return "insufficient_bill_text"
+        return None
+    question = str(evidence.get("question") or "").lower()
+    if any(pattern in question for pattern in PROCEDURAL_PATTERNS):
+        return "procedural_vote"
+    if not evidence.get("bill_title") and not evidence.get("bill_summary") and not evidence.get("vote_summary"):
+        return "insufficient_vote_context"
+    if not evidence.get("member_position"):
+        return "missing_member_position"
+    return None
+
+
 def _record(db, member: TrackedMember, row: PromiseEvidenceReview, set_name: str) -> dict:
     evidence = {"type": row.evidence_type, "evidence_key": row.evidence_key}
     if row.evidence_type == "bill":
@@ -156,7 +201,7 @@ def _record(db, member: TrackedMember, row: PromiseEvidenceReview, set_name: str
     }
 
 
-def _review_batch(items: list[dict], api_key: str, model: str) -> list[dict]:
+def _review_batch(items: list[dict], api_key: str, model: str, system_prompt: str) -> list[dict]:
     schema = {
         "name": "promise_evidence_reviews",
         "strict": True,
@@ -199,7 +244,7 @@ def _review_batch(items: list[dict], api_key: str, model: str) -> list[dict]:
             "max_completion_tokens": 5000,
             "response_format": {"type": "json_schema", "json_schema": schema},
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps({"items": items}, ensure_ascii=False)},
             ],
         },
@@ -217,6 +262,34 @@ def _review_batch(items: list[dict], api_key: str, model: str) -> list[dict]:
     if returned != expected:
         raise RuntimeError(f"AI returned wrong item ids: missing={expected-returned}, extra={returned-expected}")
     return result
+
+
+def _reconcile(item: dict, analyst: dict, verifier: dict) -> dict:
+    gate = _deterministic_gate(item)
+    agreement = analyst["classification"] == verifier["classification"]
+    classification = analyst["classification"] if agreement else "needs_human_review"
+    confidence_floor = min(float(analyst["confidence"]), float(verifier["confidence"]))
+    directional = classification in {"supports", "contradicts"}
+    substantive = bool(analyst["substantive_action"] and verifier["substantive_action"])
+    automation_eligible = bool(
+        not gate
+        and agreement
+        and classification in {"supports", "contradicts", "irrelevant"}
+        and confidence_floor >= 0.90
+        and not analyst["needs_human_review"]
+        and not verifier["needs_human_review"]
+        and (not directional or substantive)
+    )
+    return {
+        "classification": classification,
+        "agreement": agreement,
+        "confidence_floor": confidence_floor,
+        "deterministic_gate": gate,
+        "automation_eligible": automation_eligible,
+        "needs_human_review": not automation_eligible,
+        "analyst": analyst,
+        "verifier": verifier,
+    }
 
 
 def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, output: Path, model: str) -> dict:
@@ -240,32 +313,64 @@ def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, ou
         gold_items = [_record(db, member, row, "gold") for row in gold_rows]
         pending_items = [_record(db, member, row, "pending") for row in pending_rows]
         all_items = gold_items + pending_items
-        predictions = []
+        analyst_predictions = []
+        verifier_predictions = []
         for start in range(0, len(all_items), batch_size):
-            predictions.extend(_review_batch(all_items[start:start + batch_size], api_key, model))
-        by_id = {str(item["item_id"]): item for item in predictions}
+            batch = all_items[start:start + batch_size]
+            analyst_predictions.extend(_review_batch(batch, api_key, model, SYSTEM_PROMPT))
+            verifier_predictions.extend(_review_batch(batch, api_key, model, VERIFIER_PROMPT))
+        analyst_by_id = {str(item["item_id"]): item for item in analyst_predictions}
+        verifier_by_id = {str(item["item_id"]): item for item in verifier_predictions}
 
         gold_results = []
         for row, item in zip(gold_rows, gold_items):
-            prediction = by_id[str(row.id)]
+            decision = _reconcile(item, analyst_by_id[str(row.id)], verifier_by_id[str(row.id)])
             truth = row.disposition if row.review_status == "approved" else "irrelevant"
             gold_results.append({
                 **item,
                 "human_review_status": row.review_status,
                 "human_classification": truth,
                 "human_rationale": row.rationale,
-                "ai": prediction,
-                "exact_agreement": prediction["classification"] == truth,
+                "ai": decision,
+                "exact_agreement": decision["classification"] == truth,
             })
-        pending_results = [{**item, "ai": by_id[item["item_id"]]} for item in pending_items]
+        pending_results = [
+            {**item, "ai": _reconcile(item, analyst_by_id[item["item_id"]], verifier_by_id[item["item_id"]])}
+            for item in pending_items
+        ]
         exact = sum(item["exact_agreement"] for item in gold_results)
-        high_conf = [item for item in gold_results if item["ai"]["confidence"] >= 0.85 and not item["ai"]["needs_human_review"]]
-        high_exact = sum(item["exact_agreement"] for item in high_conf)
+        automated_gold = [item for item in gold_results if item["ai"]["automation_eligible"]]
+        automated_exact = sum(item["exact_agreement"] for item in automated_gold)
+        automated_pending = [item for item in pending_results if item["ai"]["automation_eligible"]]
+        gold_disagreements = [
+            {
+                "item_id": item["item_id"],
+                "promise": item["promise"]["title"],
+                "evidence_key": item["evidence"]["evidence_key"],
+                "human": item["human_classification"],
+                "analyst": item["ai"]["analyst"]["classification"],
+                "verifier": item["ai"]["verifier"]["classification"],
+                "final": item["ai"]["classification"],
+                "gate": item["ai"]["deterministic_gate"],
+                "automation_eligible": item["ai"]["automation_eligible"],
+            }
+            for item in gold_results if not item["exact_agreement"]
+        ]
+        pending_auto_candidates = [
+            {
+                "item_id": item["item_id"],
+                "promise": item["promise"]["title"],
+                "evidence_key": item["evidence"]["evidence_key"],
+                "classification": item["ai"]["classification"],
+                "confidence_floor": item["ai"]["confidence_floor"],
+            }
+            for item in automated_pending
+        ]
         after = _snapshot(db, person_id)
         if after != before:
             raise RuntimeError(f"Dry run changed database snapshot: before={before}, after={after}")
         payload = {
-            "schema_version": 1,
+            "schema_version": 2,
             "mode": "dry_run_no_writes",
             "generated_at": datetime.now(timezone.utc).isoformat(),
             "person_id": person_id,
@@ -277,22 +382,29 @@ def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, ou
                 "sample_size": len(gold_results),
                 "exact_agreement_count": exact,
                 "exact_agreement_rate": round(exact / len(gold_results), 4) if gold_results else None,
-                "high_confidence_count": len(high_conf),
-                "high_confidence_exact_count": high_exact,
-                "high_confidence_exact_rate": round(high_exact / len(high_conf), 4) if high_conf else None,
+                "automation_eligible_count": len(automated_gold),
+                "automation_coverage": round(len(automated_gold) / len(gold_results), 4) if gold_results else None,
+                "automation_exact_count": automated_exact,
+                "automation_precision": round(automated_exact / len(automated_gold), 4) if automated_gold else None,
+                "automated_false_contradictions": sum(
+                    item["ai"]["classification"] == "contradicts" and item["human_classification"] != "contradicts"
+                    for item in automated_gold
+                ),
                 "ai_classifications": dict(sorted(Counter(item["ai"]["classification"] for item in gold_results).items())),
                 "human_classifications": dict(sorted(Counter(item["human_classification"] for item in gold_results).items())),
                 "human_review_required": sum(item["ai"]["needs_human_review"] for item in gold_results),
+                "deterministic_gates": dict(sorted(Counter(item["ai"]["deterministic_gate"] for item in gold_results if item["ai"]["deterministic_gate"]).items())),
             },
             "pending_metrics": {
                 "sample_size": len(pending_results),
                 "ai_classifications": dict(sorted(Counter(item["ai"]["classification"] for item in pending_results).items())),
-                "high_confidence_auto_review_candidates": sum(
-                    item["ai"]["confidence"] >= 0.85 and not item["ai"]["needs_human_review"]
-                    for item in pending_results
-                ),
+                "automation_eligible_count": len(automated_pending),
+                "estimated_queue_reduction": round(len(automated_pending) / len(pending_results), 4) if pending_results else None,
                 "human_review_required": sum(item["ai"]["needs_human_review"] for item in pending_results),
+                "deterministic_gates": dict(sorted(Counter(item["ai"]["deterministic_gate"] for item in pending_results if item["ai"]["deterministic_gate"]).items())),
             },
+            "gold_disagreements": gold_disagreements,
+            "pending_auto_candidates": pending_auto_candidates,
             "gold_results": gold_results,
             "pending_results": pending_results,
         }
@@ -303,6 +415,8 @@ def run(person_id: str, gold_limit: int, pending_limit: int, batch_size: int, ou
             "database_writes": 0,
             "gold_metrics": payload["gold_metrics"],
             "pending_metrics": payload["pending_metrics"],
+            "gold_disagreements": payload["gold_disagreements"],
+            "pending_auto_candidates": payload["pending_auto_candidates"],
         }, indent=2))
         print("AI_PROMISE_REVIEW_TEST_END")
         return payload
