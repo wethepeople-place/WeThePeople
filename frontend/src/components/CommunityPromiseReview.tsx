@@ -15,6 +15,21 @@ const CHOICES: Array<{ value: CommunityEvidenceChoice; label: string }> = [
   { value: 'irrelevant', label: 'Not relevant' },
 ];
 
+function evidenceSummaryBullets(summary: string, title: string) {
+  let cleaned = summary.replace(/\s+/g, ' ').trim();
+  if (cleaned.toLowerCase().startsWith(title.toLowerCase())) {
+    cleaned = cleaned.slice(title.length).replace(/^[:.\-\s]+/, '');
+  }
+  const sentences = cleaned
+    .split(/(?<=[.!?])\s+(?=[A-Z0-9(])/)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence.length > 10);
+
+  return (sentences.length ? sentences : [cleaned]).slice(0, 3).map((sentence) => (
+    sentence.length > 180 ? `${sentence.slice(0, 177).trimEnd()}...` : sentence
+  ));
+}
+
 function EvidenceCard({
   item,
   onVote,
@@ -25,7 +40,7 @@ function EvidenceCard({
   busy: boolean;
 }) {
   const destination = item.evidence.destination;
-  const summary = item.evidence.summary?.trim();
+  const summaryBullets = item.evidence.summary?.trim() ? evidenceSummaryBullets(item.evidence.summary, item.evidence.title) : [];
   return <article className="rounded-xl border border-[#2F3C53] bg-[#0A1220] p-4">
     <div className="flex flex-wrap items-center gap-2 text-[10px] font-black uppercase tracking-[.1em]">
       <span className="rounded-full bg-[#4D8EFF]/10 px-2 py-1 text-blue-200">{item.evidence_type === 'bill' ? 'Bill' : 'Recorded vote'}</span>
@@ -33,7 +48,9 @@ function EvidenceCard({
     </div>
     <p className="mb-0 mt-3 text-[11px] font-black uppercase tracking-[.08em] text-[#F5C438]">Promise: {item.promise.title}</p>
     <h4 className="mt-2 text-sm font-black leading-5 text-white">{item.evidence.title}</h4>
-    {summary && <p className="mb-0 mt-2 text-xs leading-5 text-slate-400">{summary.length > 320 ? `${summary.slice(0, 320)}...` : summary}</p>}
+    {summaryBullets.length > 0 && <ul className="mb-0 mt-2 space-y-1.5 pl-5 text-xs leading-5 text-slate-400">
+      {summaryBullets.map((bullet, index) => <li key={`${item.review_id}-summary-${index}`}>{bullet}</li>)}
+    </ul>}
     <div className="mt-3 flex flex-wrap gap-3">
       {destination && <Link to={destination} className="inline-flex items-center gap-1.5 text-xs font-black text-[#F5C438] no-underline">Open record <ExternalLink className="h-3.5 w-3.5" /></Link>}
       {item.evidence.source_url && <a href={item.evidence.source_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-black text-slate-300 no-underline">Official source <ExternalLink className="h-3.5 w-3.5" /></a>}
