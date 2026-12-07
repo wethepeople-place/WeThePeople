@@ -30,6 +30,7 @@ from models.civic_models import (
     Badge, UserBadge, wilson_score, hot_score,
 )
 from services.jwt_auth import get_current_user, get_optional_user
+from services.promise_verdict import assess_promise_actions, summarize_promise_action_verdicts
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ def _serialize_promise(p: Promise) -> dict:
             if review.review_status == "approved"
         ],
         "evidence_process": _evidence_process(p.evidence_reviews),
+        "action_verdict": assess_promise_actions(p.evidence_reviews or []),
         "milestones": [
             {
                 "id": m.id,
@@ -403,6 +405,7 @@ def get_candidate_promises(person_id: str, db: Session = Depends(get_db)):
         .order_by(desc(Promise.promise_date), desc(Promise.created_at))
         .all()
     )
+    action_summary = summarize_promise_action_verdicts(promises)
     summary = _promise_status_counts(db, [person_id]).get(person_id, {
         "total": 0,
         "pending": 0,
@@ -422,6 +425,7 @@ def get_candidate_promises(person_id: str, db: Session = Depends(get_db)):
             "party": member.party,
             "photo_url": member.photo_url,
             "promise_counts": summary,
+            "action_counts": action_summary,
         },
         "items": [_serialize_promise(promise) for promise in promises],
     }
