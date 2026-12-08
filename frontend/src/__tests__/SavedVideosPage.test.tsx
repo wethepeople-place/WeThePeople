@@ -35,6 +35,7 @@ describe('SavedVideosPage', () => {
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Senate Passes Housing Bill' })).toBeTruthy())
     expect(screen.getByRole('link', { name: /Senate Passes Housing Bill/ }).getAttribute('href')).toBe('/videos/housing-rent-road-act-explained')
+    expect(document.querySelector('img')?.getAttribute('src')).toBe('/api/watch-thumbnails/housing-rent-road-act-explained.jpg')
     expect(screen.getByText(/Only you can see this collection\./)).toBeTruthy()
     expect(auth.authedFetch).toHaveBeenCalledWith(expect.stringMatching(/\/videos\/saved$/), { cache: 'no-store' })
   })
