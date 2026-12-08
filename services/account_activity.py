@@ -35,7 +35,7 @@ def list_account_activity(db: Session, user_id: int, limit: int, offset: int) ->
         ).select_from(source)
 
     rows = [
-        entry(model, action, Video.video_id, Video.title, "videos")
+        entry(model, action, Video.video_id, func.substr(Video.caption, 1, 160), "videos")
         .join(Video, Video.video_id == model.video_id)
         .where(model.user_id == user_id)
         for model, action in (
