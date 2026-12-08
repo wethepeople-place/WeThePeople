@@ -43,7 +43,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
-  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('renders text and video in one natural-height 740px feed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
@@ -379,6 +379,50 @@ describe('WatchVideoPage civic feed redesign', () => {
     const stableIdsAfterThirdPage = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'))
       .map((node) => node.dataset.feedPostId ? `post-${node.dataset.feedPostId}` : `video-${node.dataset.videoId}`);
     expect(stableIdsAfterThirdPage).toEqual(['post-7', 'video-community-42', 'video-community-43', 'post-8', 'post-9']);
+  });
+
+  it('stops a hung continuation request and keeps content returned by the healthy feed source', async () => {
+    let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/discussions')) {
+        const continuation = url.includes('offset=1');
+        return Promise.resolve({ ok: true, json: async () => ({
+          total: 2,
+          limit: 4,
+          offset: continuation ? 1 : 0,
+          items: continuation ? [{ ...post, id: 8, body: 'Community post loaded while videos timed out.' }] : [post],
+        }) });
+      }
+      if (url.includes('cursor=hung-page')) {
+        return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+      }
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: 'hung-page', has_more: true }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await screen.findByText(post.body);
+    vi.useFakeTimers();
+
+    await act(async () => { intersect?.([{ isIntersecting: true }]); });
+    expect(screen.getByText('Loading more posts.')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(12_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText('Community post loaded while videos timed out.')).toBeTruthy();
+    expect(screen.getByText('Loading more posts took too long. Try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
   it('turns a pasted TikTok share URL into a thumbnail preview card', async () => {
