@@ -3,7 +3,7 @@ import type { PersonActivityEntry, PersonVoteEntry } from './types';
 
 const BASE = getApiBaseUrl();
 
-async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache }): Promise<T> {
+async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache; signal?: AbortSignal }): Promise<T> {
   // BASE can be a relative path like "/api" (prod, same-origin) or an absolute
   // URL like "https://api.wethepeople.place" (local dev with VITE_API_BASE_URL).
   // `new URL("/api/...")` without a base throws "Invalid URL" - that's the
@@ -21,6 +21,7 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   const res = await fetch(url.toString(), {
     method,
     cache: options?.cache,
+    signal: options?.signal,
     headers: {
       'Content-Type': 'application/json',
       ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
@@ -484,8 +485,8 @@ export interface PublicDiscussionPost {
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
 
-export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all') {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), offset, limit } });
+export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal) {
+  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), offset, limit }, signal });
 }
 
 export type DiscussionContinuation = {

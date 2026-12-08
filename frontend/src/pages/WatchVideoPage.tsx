@@ -45,7 +45,21 @@ type CivicFallback = AgendaFallback | BillFallback;
 const VIDEO_PAGE_SIZE = 6;
 const COMMUNITY_PAGE_SIZE = 4;
 const CIVIC_PAGE_SIZE = 10;
+const CONTINUATION_TIMEOUT_MS = 12_000;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
+
+async function fetchFeedContinuation<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), CONTINUATION_TIMEOUT_MS);
+  try {
+    return await request(controller.signal);
+  } catch (reason) {
+    if (controller.signal.aborted) throw new Error('Loading more posts took too long. Try again.');
+    throw reason;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
 
 export function publishedFeedPath(postId: number, kind: PublishedPostKind) {
   return kind === 'video' ? `/videos/community-${postId}` : `/videos?post=${postId}`;
@@ -257,6 +271,7 @@ export default function WatchVideoPage() {
   const [nextVideoCursor, setNextVideoCursor] = useState<string | null>(null);
   const [videoCatalogExhausted, setVideoCatalogExhausted] = useState(false);
   const [communityCatalogExhausted, setCommunityCatalogExhausted] = useState(false);
+  const [communityOffset, setCommunityOffset] = useState(0);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [billOffset, setBillOffset] = useState(0);
   const [billCatalogExhausted, setBillCatalogExhausted] = useState(false);
@@ -324,7 +339,7 @@ export default function WatchVideoPage() {
     const controller = new AbortController();
     const loadFeed = async () => {
       resetFeedScroll();
-      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false);
+      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
       const [feedResponse, community] = await Promise.all([
         authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }),
@@ -345,6 +360,7 @@ export default function WatchVideoPage() {
       continuationBatchByKey.current.clear();
       continuationBatchCounter.current = 0;
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems);
+      setCommunityOffset(communityItems.length);
       setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
       setActiveId(requestedId || items[0]?.video_id || ''); setLoaded(true);
@@ -369,7 +385,7 @@ export default function WatchVideoPage() {
   }), []);
   const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => setFallbacks((current) => { const seen = new Set(current.map((item) => item.key)); return [...current, ...incoming.filter((item) => !seen.has(item.key))]; }), []);
   const loadContinuation = useCallback(async () => {
-    if (continuationInFlight.current || loadingContinuation) return;
+    if (continuationInFlight.current) return;
     continuationInFlight.current = true;
     setLoadingContinuation(true); setContinuationError('');
     const continuationBatch = ++continuationBatchCounter.current;
@@ -378,7 +394,7 @@ export default function WatchVideoPage() {
       if (!videoCatalogExhausted && nextVideoCursor) {
         realContentRequests.push((async () => {
           const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-          const response = await authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`);
+          const response = await fetchFeedContinuation((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`, { signal }));
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
           appendUniqueVideos(page.videos, continuationBatch);
@@ -389,14 +405,19 @@ export default function WatchVideoPage() {
       }
       if (!communityCatalogExhausted) {
         realContentRequests.push((async () => {
-          const page = await fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, posts.length, COMMUNITY_PAGE_SIZE, 'discussions');
+          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, 'discussions', signal));
           const items = Array.isArray(page.items) ? page.items : [];
           appendUniquePosts(items, continuationBatch);
-          setCommunityCatalogExhausted(items.length === 0 || posts.length + items.length >= page.total);
+          const pageOffset = Number.isFinite(page.offset) ? page.offset : communityOffset;
+          const nextOffset = pageOffset + items.length;
+          setCommunityOffset(nextOffset);
+          setCommunityCatalogExhausted(items.length === 0 || nextOffset >= page.total);
         })());
       }
       if (realContentRequests.length) {
-        await Promise.all(realContentRequests);
+        const results = await Promise.allSettled(realContentRequests);
+        const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
+        if (failed) throw failed.reason;
         return;
       }
       if (!agendaLoaded) {
@@ -415,7 +436,7 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, loadingContinuation, nextVideoCursor, posts.length, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityOffset, nextVideoCursor, selectedIssueSlug, videoCatalogExhausted]);
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
