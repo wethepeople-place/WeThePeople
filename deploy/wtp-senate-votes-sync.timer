@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Senate roll-call votes daily
+
+[Timer]
+OnCalendar=*-*-* 02:10:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-senate-votes-sync.service
+
+[Install]
+WantedBy=timers.target
+
+
