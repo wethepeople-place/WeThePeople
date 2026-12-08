@@ -17,6 +17,12 @@ type SavedVideo = {
 
 type SavedResponse = { total: number; videos: SavedVideo[]; has_more: boolean };
 
+function savedVideoPosterUrl(video: SavedVideo) {
+  const poster = video.delivery?.poster_url;
+  if (!poster) return null;
+  return poster.startsWith('/') ? `${getApiBaseUrl()}${poster}` : poster;
+}
+
 export default function SavedVideosPage() {
   const location = useLocation();
   const { isAuthenticated, loading: authLoading, authedFetch } = useAuth();
@@ -81,7 +87,7 @@ export default function SavedVideosPage() {
         {videos.map((video) => <li key={video.video_id} className="min-w-0 overflow-hidden rounded-2xl border border-white/15 bg-slate-900">
           <Link className="group block outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-amber-300/70" to={`/videos/${video.video_id}`}>
             <div className="relative aspect-video bg-gradient-to-br from-slate-700 to-slate-950">
-              {video.delivery?.poster_url && <img className="h-full w-full object-cover" src={video.delivery.poster_url} alt="" />}
+              {savedVideoPosterUrl(video) && <img className="h-full w-full object-cover" src={savedVideoPosterUrl(video) ?? undefined} alt="" loading="lazy" />}
               <div className="absolute inset-0 bg-black/35 transition group-hover:bg-black/20" />
               <span className="absolute inset-0 grid place-content-center"><span className="grid h-14 w-14 place-content-center rounded-full bg-white text-slate-950"><Play className="ml-1 h-6 w-6 fill-current" aria-hidden="true" /></span></span>
             </div>
