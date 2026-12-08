@@ -212,7 +212,18 @@ jobs:
           if [[ "$ACTION" == "contracts" || "$ACTION" == "both" ]]; then
             for company_id in "${selected[@]}"; do
               echo "::group::$company_id contracts"
-              for contract_window in "${contract_windows[@]}"; do
+              company_contract_windows=("${contract_windows[@]}")
+              if [[ "$company_id" == "dell" && -z "$CONTRACT_START_DATE" ]]; then
+                company_contract_windows=()
+                for (( fiscal_year=2010; fiscal_year<=current_fy; fiscal_year++ )); do
+                  company_contract_windows+=(
+                    "$((fiscal_year - 1))-10-01|${fiscal_year}-03-31"
+                    "${fiscal_year}-04-01|${fiscal_year}-09-30"
+                  )
+                done
+                echo "Using half-year contract windows for $company_id to stay below the USAspending row cap"
+              fi
+              for contract_window in "${company_contract_windows[@]}"; do
                 IFS='|' read -r window_start window_end <<< "$contract_window"
                 echo "Running $company_id contract window $window_start through $window_end"
                 if ! docker exec "$api_container" sh -c '
