@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-07",
+  "version": "2026-12-08",
   "canonical_identity": {
     "table": "users",
     "primary_key": "id"
@@ -43,6 +43,8 @@
     },
     "forecast_markets": {
       "identity_columns": [
+        "created_by_user_id",
+        "reviewed_by_user_id",
         "resolved_by_user_id"
       ],
       "classification": "public_civic_record",
@@ -301,3 +303,4 @@
     }
   }
 }
+
