@@ -2292,7 +2292,6 @@ function IndustryDonorsTab({
   );
 }
 
-
 function SummaryStat({
   label,
   value,
