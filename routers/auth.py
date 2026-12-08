@@ -470,6 +470,14 @@ def refresh(
     )
 
 
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+@limiter.limit("30/minute")
+def logout(request: Request, response: Response):
+    """Clear the secure cross-subdomain session cookie."""
+    _clear_session_cookie(response)
+    return None
+
+
 # ─────────────────────────────────────────────────────────────────────
 # Forgot / reset password
 # ─────────────────────────────────────────────────────────────────────

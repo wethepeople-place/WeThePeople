@@ -121,6 +121,22 @@ def test_auth_refresh_token(client):
     assert "refresh_token" in data
 
 
+def test_auth_logout_clears_session_cookie(client):
+    """POST /auth/logout clears the secure session cookie."""
+    login_r = client.post("/auth/login", json={
+        "email": "testuser@example.com",
+        "password": "securepassword123",
+    })
+    assert login_r.status_code == 200
+    assert "wtp_session=" in login_r.headers.get("set-cookie", "")
+
+    r = client.post("/auth/logout")
+    assert r.status_code == 204
+    set_cookie = r.headers.get("set-cookie", "")
+    assert "wtp_session=" in set_cookie
+    assert "Max-Age=0" in set_cookie
+
+
 def test_auth_api_key_create(client):
     """POST /auth/api-keys creates a new API key."""
     login_r = client.post("/auth/login", json={
