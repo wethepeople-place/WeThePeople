@@ -122,6 +122,14 @@ TECH_USASPENDING_IDENTITIES = {
 }
 
 
+# Completed all supported USAspending fiscal-year windows but returned no
+# matching awards.  These sources are covered even though their row count is
+# zero; a future award automatically takes precedence through the normal count.
+TECH_USASPENDING_VERIFIED_EMPTY = frozenset({
+    "salesforce",
+})
+
+
 TECH_USPTO_ASSIGNEE_PATTERNS = {
     # PatentsView/ODP canonical assignee names vary between parent companies,
     # named subsidiaries, and older legal entities.  These distinctive legal
@@ -151,6 +159,11 @@ def get_tech_usaspending_identity(
     if fallback_recipient_name:
         return USASpendingIdentity(search_text=fallback_recipient_name)
     return None
+
+
+def is_tech_usaspending_verified_empty(company_id: str) -> bool:
+    """Return whether a configured recipient completed with zero awards."""
+    return company_id in TECH_USASPENDING_VERIFIED_EMPTY
 
 
 def get_tech_uspto_assignee_patterns(
