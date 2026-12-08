@@ -21,6 +21,47 @@ class USASpendingIdentity:
 
 
 TECH_USASPENDING_IDENTITIES = {
+    # Audited enterprise recipient identities.  USAspending's recipient search
+    # is punctuation-sensitive for several legal names, while short parent
+    # names (AT&T, HP, Verizon) produce overly broad result sets.  Use the
+    # federal contracting entity shown on the official recipient/award record,
+    # and slice by fiscal year so a large family cannot silently hit the
+    # connector's 5,000-row safety cap.
+    "amazon": USASpendingIdentity(
+        search_text="AMAZON WEB SERVICES, INC.",
+        allowed_recipient_patterns=("AMAZON WEB SERVICES",),
+        backfill_start_fiscal_year=2010,
+    ),
+    "att": USASpendingIdentity(
+        search_text="AT&T CORP.",
+        allowed_recipient_patterns=("AT&T CORP",),
+        backfill_start_fiscal_year=2010,
+    ),
+    "dell": USASpendingIdentity(
+        search_text="DELL FEDERAL SYSTEMS L.P",
+        allowed_recipient_patterns=("DELL FEDERAL SYSTEMS",),
+        backfill_start_fiscal_year=2010,
+    ),
+    "hp-inc": USASpendingIdentity(
+        search_text="HPI FEDERAL LLC",
+        allowed_recipient_patterns=("HPI FEDERAL",),
+        backfill_start_fiscal_year=2010,
+    ),
+    "salesforce": USASpendingIdentity(
+        search_text="SALESFORCE, INC.",
+        allowed_recipient_patterns=("SALESFORCE", "SALESFORCE.COM"),
+        backfill_start_fiscal_year=2010,
+    ),
+    "tesla": USASpendingIdentity(
+        search_text="TESLA, INC.",
+        allowed_recipient_patterns=("TESLA", "TESLA MOTORS"),
+        backfill_start_fiscal_year=2010,
+    ),
+    "verizon": USASpendingIdentity(
+        search_text="VERIZON BUSINESS NETWORK SERVICES LLC",
+        allowed_recipient_patterns=("VERIZON BUSINESS NETWORK SERVICES",),
+        backfill_start_fiscal_year=2010,
+    ),
     # Defense contractors produce enough awards to hit USAspending's 5,000-row
     # per-query safety cap.  Slice each audited family by fiscal year so a
     # successful run cannot silently publish a truncated lifetime result set.
