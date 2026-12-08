@@ -18,10 +18,26 @@ describe('DiscussionVideoEmbed', () => {
     expect(player).not.toBeNull();
     expect(player?.className).toContain('aspect-[9/16]');
     expect(player?.className).toContain('max-w-[28rem]');
+    expect((player as HTMLElement)?.style.maxWidth).toContain('75vh');
 
     fireEvent.click(screen.getByRole('button', { name: 'Play video from Facebook' }));
     const frame = screen.getByTitle('Facebook reel');
     expect(frame.getAttribute('allow')).toContain('autoplay');
+  });
+
+  it('uses a landscape frame for standard Facebook watch videos', () => {
+    const { container } = render(<DiscussionVideoEmbed
+      title="Facebook video"
+      video={{
+        provider: 'facebook',
+        provider_video_id: '9988776655443322',
+        canonical_url: 'https://www.facebook.com/watch/?v=9988776655443322',
+      }}
+    />);
+
+    const player = container.querySelector('[data-video-layout="landscape"]');
+    expect(player).not.toBeNull();
+    expect(player?.className).toContain('aspect-video');
   });
 
   it('keeps standard videos in a landscape frame', () => {
