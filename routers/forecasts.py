@@ -4,14 +4,15 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
+import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from jose import JWTError
-from pydantic import BaseModel, Field
-from sqlalchemy import or_
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -53,6 +54,9 @@ def _approved_resolution_source(market: ForecastMarket, source_url: str) -> bool
     if market.market_type == "election":
         original_host = (urlparse(market.source_url).hostname or "").lower()
         return host.endswith(".gov") or host == original_host
+    if market.market_type == "community":
+        original_host = (urlparse(market.source_url).hostname or "").lower()
+        return bool(original_host) and host == original_host
     return False
 
 
@@ -66,6 +70,26 @@ class ElectionPredictionWrite(PredictionWrite):
 
 class ElectionMarketLookup(BaseModel):
     contest_token: str = Field(min_length=20, max_length=5000)
+
+
+class CommunityForecastWrite(BaseModel):
+    question: str = Field(min_length=12, max_length=500)
+    topic_slug: str = Field(min_length=1, max_length=100, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+    closes_at: datetime
+    resolves_at: datetime
+    resolution_criteria: str = Field(min_length=40, max_length=3000)
+    source_url: str = Field(min_length=8, max_length=500, pattern=r"^https://")
+    background_url: str | None = Field(default=None, max_length=500, pattern=r"^https://")
+
+    @field_validator("question", "resolution_criteria")
+    @classmethod
+    def clean_text(cls, value: str) -> str:
+        return re.sub(r"\s+", " ", value).strip()
+
+
+class CommunityForecastReview(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason: str = Field(min_length=10, max_length=2000)
 
 
 class ResolutionWrite(BaseModel):
@@ -114,6 +138,48 @@ def _utc(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
+def _normalized_question(value: str) -> str:
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", value.lower()).split())
+
+
+def _question_similarity(left: str, right: str) -> float:
+    left_words = set(_normalized_question(left).split())
+    right_words = set(_normalized_question(right).split())
+    if not left_words or not right_words:
+        return 0.0
+    return len(left_words & right_words) / len(left_words | right_words)
+
+
+def _similar_forecasts(db: Session, question: str, limit: int = 5) -> list[dict]:
+    normalized = _normalized_question(question)
+    candidates = db.query(ForecastMarket).filter(
+        ForecastMarket.status.in_(("pending", "open", "locked")),
+    ).order_by(ForecastMarket.created_at.desc()).limit(250).all()
+    matches = []
+    for market in candidates:
+        score = 1.0 if _normalized_question(market.question) == normalized else _question_similarity(question, market.question)
+        if score >= 0.42:
+            matches.append({"id": market.id, "question": market.question, "status": market.status, "score": round(score, 2)})
+    return sorted(matches, key=lambda item: (-item["score"], item["id"]))[:limit]
+
+
+def _validate_community_dates(body: CommunityForecastWrite) -> None:
+    now = datetime.now(timezone.utc)
+    closes_at = _utc(body.closes_at)
+    resolves_at = _utc(body.resolves_at)
+    if closes_at <= now:
+        raise HTTPException(status_code=422, detail="The prediction closing date must be in the future")
+    if resolves_at < closes_at:
+        raise HTTPException(status_code=422, detail="The resolution date cannot be earlier than the prediction closing date")
+    if resolves_at > now + timedelta(days=3653):
+        raise HTTPException(status_code=422, detail="The resolution date must be within ten years")
+    question = body.question.strip()
+    if not question.endswith("?"):
+        raise HTTPException(status_code=422, detail="Write the forecast as a clear question ending with a question mark")
+    if not re.match(r"^(will|is|are|does|do|has|have|can|could|would|should)\b", question, flags=re.I):
+        raise HTTPException(status_code=422, detail="Write an objective Yes or No question, such as: Will ...?")
+
+
 def _context_bullets(text: str | None, limit: int = 4) -> list[str]:
     """Turn sourced civic text into short, scan-friendly statements."""
     clean = re.sub(r"\s+", " ", str(text or "")).strip()
@@ -156,6 +222,11 @@ def promise_forecasts_enabled() -> bool:
 def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> dict:
     bill = db.get(Bill, market.subject_id) if market.market_type == "bill" else None
     context_title, context_bullets, context_source = _bill_context(bill)
+    creator = db.get(User, market.created_by_user_id) if market.created_by_user_id else None
+    if market.market_type == "community":
+        context_title = "How this community forecast will be decided"
+        context_bullets = _context_bullets(market.resolution_criteria, limit=4)
+        context_source = (urlparse(market.source_url).hostname or market.source_url).removeprefix("www.")
     rows = db.query(ForecastPrediction.option_key).filter_by(market_id=market.id).all()
     counts = {str(option["key"]): 0 for option in market.options_json}
     for (choice,) in rows:
@@ -180,6 +251,12 @@ def _market_payload(market: ForecastMarket, db: Session, user: User | None) -> d
         "status": "locked" if market.status == "open" and _utc(market.closes_at) <= datetime.now(timezone.utc) else market.status,
         "closes_at": market.closes_at.isoformat(),
         "source_url": market.source_url,
+        "topic_slug": market.topic_slug,
+        "resolves_at": market.resolves_at.isoformat() if market.resolves_at else None,
+        "resolution_criteria": market.resolution_criteria,
+        "background_url": market.background_url,
+        "community_submitted": market.market_type == "community",
+        "creator": ({"id": creator.id, "display_name": creator.display_name or "Community member"} if creator else None),
         "response_count": total if visible else None,
         "privacy_threshold": MIN_PUBLIC_RESPONSES,
         "current_user_choice": current,
@@ -294,7 +371,7 @@ def _election_market_identity(contest_token: str) -> tuple[dict, str]:
 
 
 @router.get("")
-def open_forecasts(response: Response, market_type: Literal["bill", "election"] | None = None,
+def open_forecasts(response: Response, market_type: Literal["bill", "election", "community"] | None = None,
                    issue_slug: str | None = Query(default=None, min_length=1, max_length=100),
                    limit: int = Query(default=50, ge=1, le=100),
                    user: User | None = Depends(get_optional_user), db: Session = Depends(get_db)):
@@ -306,14 +383,116 @@ def open_forecasts(response: Response, market_type: Literal["bill", "election"] 
     if market_type:
         query = query.filter(ForecastMarket.market_type == market_type)
     if issue_slug:
-        query = query.join(
-            IssueBill, IssueBill.bill_id == ForecastMarket.subject_id
-        ).filter(
-            ForecastMarket.market_type == "bill",
-            IssueBill.issue_slug == issue_slug,
+        matching_bill_ids = db.query(IssueBill.bill_id).filter(IssueBill.issue_slug == issue_slug)
+        query = query.filter(
+            or_(
+                and_(ForecastMarket.market_type == "bill", ForecastMarket.subject_id.in_(matching_bill_ids)),
+                and_(ForecastMarket.market_type == "community", ForecastMarket.topic_slug == issue_slug),
+            )
         )
     markets = query.order_by(ForecastMarket.closes_at.asc(), ForecastMarket.id.asc()).limit(limit).all()
     return {"items": [_market_payload(market, db, user) for market in markets], "privacy_threshold": MIN_PUBLIC_RESPONSES}
+
+
+@router.get("/community/similar")
+def similar_community_forecasts(question: str = Query(min_length=8, max_length=500),
+                                db: Session = Depends(get_db)):
+    return {"items": _similar_forecasts(db, question)}
+
+
+@router.post("/community", status_code=201)
+def submit_community_forecast(body: CommunityForecastWrite, request: Request, response: Response,
+                              user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    _reject_synthetic_user(user)
+    _validate_community_dates(body)
+    pending_count = db.query(ForecastMarket).filter_by(
+        market_type="community", created_by_user_id=user.id, status="pending",
+    ).count()
+    if pending_count >= 5:
+        raise HTTPException(status_code=429, detail="You already have five forecasts waiting for review")
+    similar = _similar_forecasts(db, body.question)
+    if similar and similar[0]["score"] >= 0.72:
+        raise HTTPException(status_code=409, detail=f"A very similar forecast already exists: {similar[0]['question']}")
+    market = ForecastMarket(
+        market_type="community",
+        subject_id=f"community-{uuid.uuid4().hex}",
+        question=body.question,
+        options_json=[{"key": "yes", "label": "Yes"}, {"key": "no", "label": "No"}],
+        status="pending",
+        closes_at=_utc(body.closes_at),
+        resolves_at=_utc(body.resolves_at),
+        source_url=body.source_url,
+        topic_slug=body.topic_slug,
+        resolution_criteria=body.resolution_criteria,
+        background_url=body.background_url,
+        created_by_user_id=user.id,
+    )
+    db.add(market)
+    db.flush()
+    log_from_request(db, request, action="community_forecast_submitted", user_id=user.id,
+                     resource="forecast_market", resource_id=str(market.id),
+                     details={"question": market.question, "topic_slug": market.topic_slug})
+    db.refresh(market)
+    return {"id": market.id, "status": market.status, "question": market.question,
+            "message": "Your forecast was submitted for review."}
+
+
+@router.get("/community/mine")
+def my_community_forecasts(response: Response, user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    rows = db.query(ForecastMarket).filter_by(
+        market_type="community", created_by_user_id=user.id,
+    ).order_by(ForecastMarket.created_at.desc()).limit(50).all()
+    return {"items": [{"id": row.id, "question": row.question, "status": row.status,
+                       "topic_slug": row.topic_slug, "review_reason": row.review_reason,
+                       "created_at": row.created_at.isoformat()} for row in rows]}
+
+
+@router.put("/community/{market_id}/prediction")
+def predict_community(market_id: int, body: PredictionWrite, response: Response,
+                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    market = db.get(ForecastMarket, market_id)
+    if market is None or market.market_type != "community" or market.status != "open":
+        raise HTTPException(status_code=404, detail="Community forecast not found")
+    _save_prediction(market, body.option_key, user, db)
+    return _market_payload(market, db, user)
+
+
+@router.get("/admin/community-submissions")
+def community_forecast_review_queue(response: Response,
+                                    status: Literal["pending", "approved", "rejected"] = "pending",
+                                    admin: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    stored_status = "open" if status == "approved" else status
+    rows = db.query(ForecastMarket).filter_by(
+        market_type="community", status=stored_status,
+    ).order_by(ForecastMarket.created_at.asc()).limit(100).all()
+    return {"items": [{**_market_payload(row, db, admin), "review_reason": row.review_reason,
+                       "created_at": row.created_at.isoformat()} for row in rows]}
+
+
+@router.post("/admin/community-submissions/{market_id}/review")
+def review_community_forecast(market_id: int, body: CommunityForecastReview, request: Request,
+                              response: Response, admin: User = Depends(require_role("admin")),
+                              db: Session = Depends(get_db)):
+    _protect_private_forecast_response(response)
+    market = db.get(ForecastMarket, market_id)
+    if market is None or market.market_type != "community":
+        raise HTTPException(status_code=404, detail="Community forecast submission not found")
+    if market.status != "pending":
+        raise HTTPException(status_code=409, detail="This forecast has already been reviewed")
+    market.status = "open" if body.decision == "approved" else "rejected"
+    market.reviewed_by_user_id = admin.id
+    market.reviewed_at = datetime.now(timezone.utc)
+    market.review_reason = body.reason.strip()
+    log_from_request(db, request, action=f"community_forecast_{body.decision}", user_id=admin.id,
+                     resource="forecast_market", resource_id=str(market.id),
+                     details={"reason": market.review_reason, "creator_user_id": market.created_by_user_id})
+    db.refresh(market)
+    return {"id": market.id, "status": market.status, "question": market.question}
 
 
 @router.get("/external")
