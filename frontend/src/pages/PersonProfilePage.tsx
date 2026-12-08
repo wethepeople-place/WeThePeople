@@ -1602,7 +1602,7 @@ function VotingRecordTab({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: `repeat(${summary.length}, 1fr)`,
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 112px), 1fr))',
           gap: 10,
           marginBottom: 16,
         }}
