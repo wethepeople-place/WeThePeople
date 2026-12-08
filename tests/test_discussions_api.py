@@ -515,20 +515,31 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
     app, _, Session = _environment()
     alice_id, _ = _seed(Session)
     with Session() as session:
-        post = DiscussionPost(
+        legacy_post = DiscussionPost(
             author_id=alice_id,
             author_label="Alice",
             body="Shared a Facebook video.",
             moderation_status="published",
         )
-        post.video_link = DiscussionVideoLink(
+        legacy_post.video_link = DiscussionVideoLink(
             provider="facebook",
             provider_video_id="1F74VrrQ7k",
             canonical_url="https://www.facebook.com/share/v/1F74VrrQ7k/",
         )
-        session.add(post)
+        redirected_post = DiscussionPost(
+            author_id=alice_id,
+            author_label="Alice",
+            body="Shared a Facebook video.",
+            moderation_status="published",
+        )
+        redirected_post.video_link = DiscussionVideoLink(
+            provider="facebook",
+            provider_video_id="4568169360103777",
+            canonical_url="https://www.facebook.com/reel/4568169360103777",
+        )
+        session.add_all((legacy_post, redirected_post))
         session.commit()
-        post_id = post.id
+        post_ids = (legacy_post.id, redirected_post.id)
 
     monkeypatch.setattr(
         "routers.discussions.requests.get",
@@ -536,11 +547,21 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
     )
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)
-        row = session.query(DiscussionVideoLink).filter_by(post_id=post_id).one()
-        assert updated == 1
+        rows = (
+            session.query(DiscussionVideoLink)
+            .filter(DiscussionVideoLink.post_id.in_(post_ids))
+            .order_by(DiscussionVideoLink.post_id.asc())
+            .all()
+        )
+        assert updated == 2
         assert failures == []
-        assert row.provider_video_id == "4568169360103777"
-        assert row.canonical_url == "https://www.facebook.com/watch/?v=4568169360103777"
+        assert [row.provider_video_id for row in rows] == [
+            "4568169360103777",
+            "4568169360103777",
+        ]
+        assert {row.canonical_url for row in rows} == {
+            "https://www.facebook.com/watch/?v=4568169360103777",
+        }
 
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)
