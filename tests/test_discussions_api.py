@@ -405,6 +405,10 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
         calls.append((url, kwargs))
         return ResolvedFacebook()
 
+    monkeypatch.setattr(
+        "routers.discussions._webshare_proxy_url",
+        lambda: "http://proxy-user:proxy-password@p.webshare.io:80",
+    )
     monkeypatch.setattr("routers.discussions.requests.get", resolve)
     created = client.post("/discussions", json={
         "body": "",
@@ -415,6 +419,10 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     assert created.status_code == 201
     assert calls[0][0] == "https://www.facebook.com/share/v/1F74VrrQ7k/"
     assert calls[0][1]["allow_redirects"] is True
+    assert calls[0][1]["proxies"] == {
+        "http": "http://proxy-user:proxy-password@p.webshare.io:80",
+        "https": "http://proxy-user:proxy-password@p.webshare.io:80",
+    }
     detail = client.get(f"/discussions/{created.json()['id']}").json()
     assert detail["video_link"] == {
         "provider": "facebook",
@@ -466,13 +474,10 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         session.commit()
         post_id = post.id
 
+    resolver_calls = []
     monkeypatch.setattr(
         "jobs.migrate_facebook_share_video_links._resolve_facebook_video_share",
-        lambda url: (
-            "facebook",
-            "4568169360103777",
-            "https://www.facebook.com/reel/4568169360103777",
-        ),
+        lambda url: resolver_calls.append(url),
     )
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)
@@ -481,6 +486,7 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         assert failures == []
         assert row.provider_video_id == "4568169360103777"
         assert row.canonical_url == "https://www.facebook.com/reel/4568169360103777"
+        assert resolver_calls == []
 
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)

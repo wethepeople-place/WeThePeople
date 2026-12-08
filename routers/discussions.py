@@ -45,7 +45,7 @@ from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.social_link_classifier import confidence_for, fetch_social_metadata, rank_agenda_issues
 from services.content_moderation import moderate_discussion_record
-from services.video_summaries import summarize_discussion_video, summarize_uploaded_video
+from services.video_summaries import _webshare_proxy_url, summarize_discussion_video, summarize_uploaded_video
 
 router = APIRouter(prefix="/discussions", tags=["discussions"])
 
@@ -362,6 +362,7 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
 
 def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
     """Resolve Facebook's opaque /share/r/ and /share/v/ links before embedding."""
+    proxy_url = _webshare_proxy_url()
     try:
         response = requests.get(
             raw_url.strip(),
@@ -375,6 +376,7 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
             timeout=(2, 7),
             allow_redirects=True,
             stream=True,
+            proxies={"http": proxy_url, "https": proxy_url} if proxy_url else None,
         )
         response.raise_for_status()
         resolved = urlparse(response.url)
