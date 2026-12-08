@@ -196,7 +196,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           <Link
             to="/videos?compose=1"
             aria-label="Create a civic post"
-            className="hidden min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-3 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] lg:inline-flex"
+            className="hidden min-h-9 items-center gap-2 rounded-lg border border-[#F5B800] bg-[#F5B800] px-3 text-xs font-black text-[#07090C] no-underline shadow-[0_6px_18px_rgba(245,184,0,.2)] transition hover:border-[#FFD13D] hover:bg-[#FFD13D] focus-visible:ring-2 focus-visible:ring-[#FFE082] lg:inline-flex"
           >
             <SquarePen className="h-4 w-4" aria-hidden="true" />
             <span>Post</span>
@@ -204,7 +204,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           <a
             href="/agenda?quiz=1"
             aria-label="Take agenda quiz"
-            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-[#C5A028] bg-[#C5A028] px-2.5 text-xs font-black text-[#07090C] no-underline transition hover:bg-[#D8B84A] sm:px-3"
+            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-3"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Take Quiz</span>
