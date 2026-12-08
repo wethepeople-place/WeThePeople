@@ -1,18 +1,13 @@
-import { BarChart3, BriefcaseBusiness, Landmark, LayoutList, ScrollText, Users } from 'lucide-react';
+import { LayoutList, ScrollText, SquarePen, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
-const desktop = [
-  { label: 'Feed', to: '/videos' },
-  { label: 'Agenda', to: '/agenda' },
-  { label: 'Jobs', to: '/jobs' },
-  { label: 'ACT', to: '/act' },
-  { label: 'Reps', to: '/politics/find-rep' },
-  { label: 'Laws', to: '/politics/legislation' },
-  { label: 'Forecasts', to: '/forecasts' },
+const mobileItems = [
+  { label: 'Feed', to: '/videos', icon: LayoutList, primary: false },
+  { label: 'Agenda', to: '/agenda', icon: ScrollText, primary: false },
+  { label: 'Post', to: '/videos?compose=1', icon: SquarePen, primary: true },
+  { label: 'Profile', to: '/account', icon: UserRound, primary: false },
 ] as const;
-
-const desktopIcons = { Feed: LayoutList, Agenda: ScrollText, Jobs: BriefcaseBusiness, ACT: Landmark, Reps: Users, Laws: ScrollText, Forecasts: BarChart3 } as const;
 
 const navLink = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[9px] font-semibold text-[#9ba6b8] outline-none transition hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0A84FF] sm:text-[10px]';
 
@@ -111,14 +106,22 @@ export default function CivicJourneyNav() {
       data-hidden={mobileNavHidden ? 'true' : 'false'}
       className={`fixed inset-x-2 bottom-2 z-[70] rounded-[1.2rem] border border-white/10 bg-[#070b12]/92 px-1 pb-[max(.15rem,env(safe-area-inset-bottom))] pt-1 text-[#9ba6b8] shadow-[0_18px_50px_rgba(0,0,0,.5)] backdrop-blur-2xl transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none lg:hidden ${mobileNavHidden ? 'pointer-events-none translate-y-[120%] opacity-0' : 'translate-y-0 opacity-100'}`}
     >
-      <div className="mx-auto grid max-w-xl grid-cols-7 gap-0.5">
-        {desktop.map((item) => {
-          const Icon = desktopIcons[item.label];
-          const active = item.label === 'Agenda' && location.pathname.startsWith('/issues/');
+      <div className="mx-auto grid max-w-xl grid-cols-4 gap-1">
+        {mobileItems.map((item) => {
+          const Icon = item.icon;
+          const composeOpen = new URLSearchParams(location.search).get('compose') === '1';
+          const active = (item.label === 'Agenda' && location.pathname.startsWith('/issues/'))
+            || (item.label === 'Post' && location.pathname === '/videos' && composeOpen);
           const content = <><Icon className="h-[17px] w-[17px]" aria-hidden="true" /><span>{item.label}</span></>;
-          return 'external' in item && item.external
-            ? <a key={item.label} href={item.to} className={navLink}>{content}</a>
-            : <NavLink key={item.label} to={item.to} className={({ isActive }) => `${navLink} ${(isActive || active) ? 'bg-[#0A84FF]/18 text-[#63b3ff]' : ''}`}>{content}</NavLink>;
+          return <NavLink
+            key={item.label}
+            to={item.to}
+            className={({ isActive }) => {
+              const selected = active || (isActive && !(item.label === 'Feed' && composeOpen));
+              if (item.primary) return `${navLink} bg-[#F5B800] text-[#090D14] shadow-[0_6px_18px_rgba(245,184,0,.22)] hover:bg-[#FFD13D] hover:text-[#090D14] focus-visible:ring-[#F5B800] ${selected ? 'ring-2 ring-[#FFE082]' : ''}`;
+              return `${navLink} ${selected ? 'bg-[#0A84FF]/18 text-[#63b3ff]' : ''}`;
+            }}
+          >{content}</NavLink>;
         })}
       </div>
     </nav>
