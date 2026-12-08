@@ -299,7 +299,7 @@ def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
 
     poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
 
-    assert poster == "https://scontent-bkk1-1.xx.fbcdn.net/preview.jpg?x=1&y=2"
+    assert poster == "https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&y=2"
     assert calls[0][0] == "https://www.facebook.com/plugins/video.php"
     assert calls[0][1]["params"]["href"] == "https://www.facebook.com/reel/1381393410775584"
     assert calls[0][1]["proxies"] == {
