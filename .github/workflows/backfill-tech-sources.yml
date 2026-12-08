@@ -61,7 +61,7 @@ permissions:
 
 jobs:
   backfill:
-    name: guarded IBM contract production 2010-2019
+    name: guarded IBM contract production 2020-2026
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: production
@@ -87,8 +87,8 @@ jobs:
           BATCH_START: "0"
           BATCH_SIZE: "1"
           DRY_RUN: "false"
-          CONTRACT_START_DATE: "2010-01-01"
-          CONTRACT_END_DATE: "2019-12-31"
+          CONTRACT_START_DATE: "2020-01-01"
+          CONTRACT_END_DATE: "2026-12-08"
         run: |
           set -euo pipefail
           [[ "$ACTION" =~ ^(audit|contracts|patents|both)$ ]]
