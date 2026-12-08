@@ -1,4 +1,7 @@
-from utils.company_source_identities import get_tech_usaspending_identity
+from utils.company_source_identities import (
+    get_tech_usaspending_identity,
+    is_tech_usaspending_verified_empty,
+)
 
 
 EXPECTED_ENTERPRISE_RECIPIENTS = {
@@ -22,3 +25,8 @@ def test_audited_enterprise_recipient_identities_are_explicit():
         assert identity.search_text == recipient_name
         assert identity.backfill_start_fiscal_year == 2010
         assert identity.allowed_recipient_patterns
+
+
+def test_salesforce_completed_zero_result_scan_is_covered():
+    assert is_tech_usaspending_verified_empty("salesforce")
+    assert not is_tech_usaspending_verified_empty("dell")
