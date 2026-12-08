@@ -18,7 +18,7 @@ from models.auth_models import User
 from models.issue_models import Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink
 from middleware.security import SecurityHeadersMiddleware
-from routers.videos import _mix_issue_categories, router
+from routers.videos import _facebook_thumbnail_url, _mix_issue_categories, router
 from services.jwt_auth import get_current_user, get_optional_user
 from tests.test_housing_rent_loader import _fixture as housing_fixture
 
@@ -273,6 +273,34 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
     assert plain_link_poster.status_code == 200
     assert plain_link_poster.content == b"tiktok-thumbnail"
 
+
+
+
+def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
+    class PageResponse:
+        url = "https://www.facebook.com/reel/1381393410775584"
+        text = '<meta property="og:image" content="https://scontent-bkk1-1.xx.fbcdn.net/preview.jpg?x=1&amp;y=2">'
+        content = text.encode()
+
+        def raise_for_status(self):
+            return None
+
+    calls = []
+
+    def fake_get(url, *args, **kwargs):
+        calls.append((url, kwargs))
+        return PageResponse()
+
+    monkeypatch.setattr("routers.videos._webshare_proxy_url", lambda: "http://proxy.example:9000")
+    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+
+    poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
+
+    assert poster == "https://scontent-bkk1-1.xx.fbcdn.net/preview.jpg?x=1&y=2"
+    assert calls[0][1]["proxies"] == {
+        "http": "http://proxy.example:9000",
+        "https": "http://proxy.example:9000",
+    }
 
 
 def test_plain_youtube_links_get_proxied_posters(tmp_path, monkeypatch):
