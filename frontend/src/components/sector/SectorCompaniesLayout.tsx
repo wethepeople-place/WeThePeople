@@ -479,6 +479,172 @@ function GridCard<E extends CompanyEntity>({
   );
 }
 
+// Mobile intentionally uses a card instead of shrinking the desktop table.
+// This component is shared by every sector directory, so long company names,
+// sparse values, and sector-specific metrics all receive the same safe layout.
+function MobileCompanyCard<E extends CompanyEntity>({
+  company,
+  stats,
+  subMeta,
+  profilePath,
+  accent,
+}: {
+  company: E;
+  stats: CompanyStat[];
+  subMeta: SubSectorMeta;
+  profilePath: (id: string) => string;
+  accent: string;
+}) {
+  return (
+    <Link
+      className="sector-company-mobile-card"
+      to={profilePath(company.company_id)}
+      style={{
+        display: 'block',
+        minWidth: 0,
+        padding: 16,
+        borderRadius: 12,
+        border: `1px solid ${B}`,
+        background: SURF,
+        color: 'var(--color-text-1)',
+        textDecoration: 'none',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, minWidth: 0 }}>
+        <div
+          style={{
+            width: 42,
+            height: 42,
+            borderRadius: 10,
+            background: `${accent}14`,
+            border: `1px solid ${accent}22`,
+            display: 'grid',
+            placeItems: 'center',
+            flexShrink: 0,
+            overflow: 'hidden',
+          }}
+        >
+          <CompanyLogo
+            id={company.company_id}
+            name={company.display_name}
+            logoUrl={company.logo_url ?? null}
+            size={34}
+            iconFallback
+          />
+        </div>
+
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              gap: 8,
+              minWidth: 0,
+            }}
+          >
+            <div
+              style={{
+                minWidth: 0,
+                fontFamily: 'var(--font-body)',
+                fontSize: 15,
+                fontWeight: 700,
+                lineHeight: 1.35,
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {company.display_name}
+            </div>
+            <span
+              style={{
+                flexShrink: 0,
+                padding: '3px 7px',
+                borderRadius: 5,
+                background: `${subMeta.color}18`,
+                color: subMeta.color,
+                fontFamily: 'var(--font-mono)',
+                fontSize: 9,
+                fontWeight: 700,
+                letterSpacing: '0.05em',
+                textTransform: 'uppercase',
+                maxWidth: '42%',
+                whiteSpace: 'normal',
+                textAlign: 'right',
+                overflowWrap: 'anywhere',
+              }}
+            >
+              {subMeta.label}
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 6,
+              marginTop: 4,
+              color: 'var(--color-text-3)',
+              fontFamily: 'var(--font-body)',
+              fontSize: 11,
+            }}
+          >
+            {company.ticker && (
+              <span style={{ color: accent, fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                {company.ticker}
+              </span>
+            )}
+            {company.headquarters && <span>{company.headquarters}</span>}
+          </div>
+        </div>
+      </div>
+
+      <div
+        className="sector-company-mobile-metrics"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: `repeat(${Math.min(Math.max(stats.length, 1), 3)}, minmax(0, 1fr))`,
+          gap: 8,
+          marginTop: 14,
+          paddingTop: 12,
+          borderTop: `1px solid ${B}`,
+        }}
+      >
+        {stats.map((stat, index) => {
+          const value = stat.value ?? 0;
+          return (
+            <div key={stat.label} style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  color: stat.accent ?? defaultStatColor(index, value, accent),
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: 14,
+                  fontWeight: 800,
+                  lineHeight: 1.2,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {stat.display ?? value.toLocaleString()}
+              </div>
+              <div
+                style={{
+                  marginTop: 4,
+                  color: 'var(--color-text-3)',
+                  fontFamily: 'var(--font-body)',
+                  fontSize: 10,
+                  lineHeight: 1.25,
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                {stat.label}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Link>
+  );
+}
+
 // ── Main layout ──
 
 interface SectorCompaniesLayoutProps<E extends CompanyEntity> {
@@ -582,9 +748,10 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
     <main id="main-content" style={{ ...pageShell, ...sectorCssVars(config.key) }}>
       <Header />
 
-      <div style={contentWrap}>
+      <div className="sector-companies-content" style={contentWrap}>
         {/* Header row: title + toolbar */}
         <div
+          className="sector-companies-hero"
           style={{
             display: 'flex',
             alignItems: 'flex-end',
@@ -594,7 +761,7 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
             marginBottom: 16,
           }}
         >
-          <div>
+          <div className="sector-companies-copy">
             <h1 style={titleStyle}>{resolvedTitle}</h1>
             <p style={trackedStyle}>
               {filtered.length.toLocaleString()} of {entities.length.toLocaleString()} entities tracked
@@ -615,9 +782,10 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="sector-companies-toolbar" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             {/* Search */}
             <div
+              className="sector-company-search"
               style={{
                 position: 'relative',
                 display: 'flex',
@@ -658,31 +826,68 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
             </div>
 
             {/* View toggle */}
-            <ToggleGroup<'table' | 'grid'>
-              options={[
-                { key: 'table', label: <Rows size={14} />, title: 'Table view' },
-                { key: 'grid', label: <LayoutGrid size={14} />, title: 'Grid view' },
-              ]}
-              value={view}
-              onChange={setView}
-              accent={config.accent}
-            />
+            <div className="sector-company-view-toggle">
+              <ToggleGroup<'table' | 'grid'>
+                options={[
+                  { key: 'table', label: <Rows size={14} />, title: 'Table view' },
+                  { key: 'grid', label: <LayoutGrid size={14} />, title: 'Grid view' },
+                ]}
+                value={view}
+                onChange={setView}
+                accent={config.accent}
+              />
+            </div>
 
             {/* Sort toggle (only if we have stats) */}
             {sampleStats.length > 0 && (
-              <ToggleGroup<string>
-                options={sampleStats.map((s, i) => ({ key: String(i), label: s.label }))}
-                value={String(sortIndex)}
-                onChange={(v) => setSortIndex(Number(v))}
-                accent={config.accent}
-              />
+              <div className="sector-company-sort-toggle">
+                <ToggleGroup<string>
+                  options={sampleStats.map((s, i) => ({ key: String(i), label: s.label }))}
+                  value={String(sortIndex)}
+                  onChange={(v) => setSortIndex(Number(v))}
+                  accent={config.accent}
+                />
+              </div>
             )}
           </div>
+        </div>
+
+        <div className="sector-company-mobile-controls">
+          {subSectorRows.length > 0 && (
+            <label className="sector-company-mobile-select-label">
+              <span>Company type</span>
+              <select
+                aria-label="Company type"
+                value={activeSector ?? ''}
+                onChange={(event) => handleSectorChange(event.target.value || null)}
+              >
+                <option value="">All companies ({entities.length})</option>
+                {subSectorRows.map((row) => (
+                  <option key={row.key} value={row.key}>{row.label} ({row.count})</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {sampleStats.length > 0 && (
+            <label className="sector-company-mobile-select-label">
+              <span>Sort by</span>
+              <select
+                aria-label="Sort companies by"
+                value={sortIndex}
+                onChange={(event) => setSortIndex(Number(event.target.value))}
+              >
+                {sampleStats.map((stat, index) => (
+                  <option key={stat.label} value={index}>{stat.label}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
 
         {/* Sub-sector filter pills (kept for usability — design HTML doesn't show them) */}
         {subSectorRows.length > 0 && (
           <div
+            className="sector-company-filter-pills"
             style={{
               display: 'flex',
               gap: 6,
@@ -729,7 +934,34 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
             }}
             showClear={Boolean(search || activeSector)}
           />
-        ) : view === 'table' ? (
+        ) : (
+          <>
+            <div className="sector-company-mobile-results" aria-label={`${config.label} companies`}>
+              <div className="sector-company-mobile-result-count">
+                {sorted.length.toLocaleString()} {sorted.length === 1 ? 'company' : 'companies'}
+              </div>
+              {sorted.map(({ c, stats }) => {
+                const key = (c.sector_type || '').toLowerCase();
+                const subMeta: SubSectorMeta = {
+                  key,
+                  label: subSectors[key]?.label || key.toUpperCase().replace(/_/g, ' ') || '-',
+                  color: subSectors[key]?.color || config.accent,
+                };
+                return (
+                  <MobileCompanyCard
+                    key={c.company_id}
+                    company={c}
+                    stats={stats}
+                    subMeta={subMeta}
+                    profilePath={config.profilePath}
+                    accent={config.accent}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="sector-company-desktop-results">
+              {view === 'table' ? (
           <div
             style={{
               background: SURF,
@@ -789,7 +1021,7 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
               );
             })}
           </div>
-        ) : (
+              ) : (
           <div
             style={{
               display: 'grid',
@@ -816,6 +1048,9 @@ export function SectorCompaniesLayout<E extends CompanyEntity>({
               );
             })}
           </div>
+              )}
+            </div>
+          </>
         )}
       </div>
     </main>
