@@ -18,11 +18,12 @@ from models.tech_models import GovernmentContract, TechPatent, TrackedTechCompan
 from utils.company_source_identities import (
     get_tech_usaspending_identity,
     get_tech_uspto_assignee_patterns,
+    is_tech_usaspending_verified_empty,
 )
 
 
-def source_status(count: int, configured: bool) -> str:
-    if count:
+def source_status(count: int, configured: bool, verified_empty: bool = False) -> str:
+    if count or verified_empty:
         return "available"
     return "pending_backfill" if configured else "not_configured"
 
@@ -67,7 +68,11 @@ def build_report(company_ids: Optional[Sequence[str]] = None, sector: Optional[s
                 "patent_count": patents,
                 "patent_status": source_status(patents, patent_configured),
                 "contract_count": contracts,
-                "contract_status": source_status(contracts, contract_configured),
+                "contract_status": source_status(
+                    contracts,
+                    contract_configured,
+                    is_tech_usaspending_verified_empty(company.company_id),
+                ),
                 "last_full_refresh_at": (
                     str(company.last_full_refresh_at) if company.last_full_refresh_at else None
                 ),
