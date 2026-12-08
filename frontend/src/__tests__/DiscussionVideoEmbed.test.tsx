@@ -1,0 +1,42 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import DiscussionVideoEmbed from '../components/DiscussionVideoEmbed';
+
+describe('DiscussionVideoEmbed', () => {
+  it('uses a centered portrait frame for Facebook reels', () => {
+    const { container } = render(<DiscussionVideoEmbed
+      title="Facebook reel"
+      video={{
+        provider: 'facebook',
+        provider_video_id: '1381393410775584',
+        canonical_url: 'https://www.facebook.com/reel/1381393410775584',
+      }}
+    />);
+
+    const player = container.querySelector('[data-video-layout="portrait"]');
+    expect(player).not.toBeNull();
+    expect(player?.className).toContain('aspect-[9/16]');
+    expect(player?.className).toContain('max-w-[28rem]');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play video from Facebook' }));
+    const frame = screen.getByTitle('Facebook reel');
+    expect(frame.getAttribute('allow')).toContain('autoplay');
+  });
+
+  it('keeps standard videos in a landscape frame', () => {
+    const { container } = render(<DiscussionVideoEmbed
+      title="YouTube video"
+      video={{
+        provider: 'youtube',
+        provider_video_id: 'dQw4w9WgXcQ',
+        canonical_url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      }}
+    />);
+
+    const player = container.querySelector('[data-video-layout="landscape"]');
+    expect(player).not.toBeNull();
+    expect(player?.className).toContain('aspect-video');
+  });
+});
+
