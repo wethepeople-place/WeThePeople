@@ -279,13 +279,13 @@ export function castVote(targetType: string, targetId: number, value: 1 | -1) {
 
 export interface ForecastMarket {
   id: number;
-  market_type: 'bill' | 'election';
+  market_type: 'bill' | 'election' | 'community';
   subject_id: string;
   question: string;
   bill_title: string | null;
   bill_summary: string | null;
   options: Array<{ key: string; label: string; party?: string | null; responses: number | null; share: number | null }>;
-  status: 'open' | 'locked' | 'resolved' | 'void';
+  status: 'pending' | 'open' | 'locked' | 'resolved' | 'void' | 'rejected';
   closes_at: string;
   source_url: string;
   response_count: number | null;
@@ -299,9 +299,17 @@ export interface ForecastMarket {
   resolution_reason: string | null;
   resolved_at: string | null;
   rules: string;
+  topic_slug?: string | null;
+  resolves_at?: string | null;
+  resolution_criteria?: string | null;
+  background_url?: string | null;
+  community_submitted?: boolean;
+  creator?: { id: number; display_name: string } | null;
+  review_reason?: string | null;
+  created_at?: string;
 }
 
-export function fetchOpenForecasts(marketType?: 'bill' | 'election', issueSlug?: string) {
+export function fetchOpenForecasts(marketType?: 'bill' | 'election' | 'community', issueSlug?: string) {
   return apiFetch<{ items: ForecastMarket[]; privacy_threshold: number }>('/forecasts', {
     params: {
       ...(marketType ? { market_type: marketType } : {}),
@@ -343,6 +351,45 @@ export function setElectionForecast(contestToken: string, optionKey: string) {
 
 export function fetchElectionForecast(contestToken: string) {
   return apiFetch<ForecastMarket>('/forecasts/elections/market', { method: 'POST', body: { contest_token: contestToken } });
+}
+
+export interface CommunityForecastDraft {
+  question: string;
+  topic_slug: string;
+  closes_at: string;
+  resolves_at: string;
+  resolution_criteria: string;
+  source_url: string;
+  background_url?: string;
+}
+
+export interface SimilarForecast {
+  id: number;
+  question: string;
+  status: string;
+  score: number;
+}
+
+export function findSimilarForecasts(question: string) {
+  return apiFetch<{ items: SimilarForecast[] }>('/forecasts/community/similar', { params: { question } });
+}
+
+export function submitCommunityForecast(data: CommunityForecastDraft) {
+  return apiFetch<{ id: number; status: 'pending'; question: string; message: string }>('/forecasts/community', { method: 'POST', body: data });
+}
+
+export function setCommunityForecast(marketId: number, optionKey: string) {
+  return apiFetch<ForecastMarket>(`/forecasts/community/${marketId}/prediction`, { method: 'PUT', body: { option_key: optionKey } });
+}
+
+export function fetchCommunityForecastReviewQueue() {
+  return apiFetch<{ items: ForecastMarket[] }>('/forecasts/admin/community-submissions');
+}
+
+export function reviewCommunityForecast(marketId: number, decision: 'approved' | 'rejected', reason: string) {
+  return apiFetch<{ id: number; status: string; question: string }>(`/forecasts/admin/community-submissions/${marketId}/review`, {
+    method: 'POST', body: { decision, reason },
+  });
 }
 
 export interface CitizenSolution {

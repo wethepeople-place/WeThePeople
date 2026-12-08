@@ -213,6 +213,64 @@ def test_issue_filter_returns_only_related_community_and_external_forecasts():
     assert [item["provider_market_id"] for item in external["items"]] == ["border"]
 
 
+def test_community_forecast_is_reviewed_before_public_predictions_open():
+    app, client, Session = _environment(); user_ids = _seed(Session)
+    now = datetime.now(timezone.utc)
+    body = {
+        "question": "Will Maryland enact a statewide privacy law before 2028?",
+        "topic_slug": "ai-safety",
+        "closes_at": (now + timedelta(days=30)).isoformat(),
+        "resolves_at": (now + timedelta(days=180)).isoformat(),
+        "resolution_criteria": "Resolves Yes if the official Maryland General Assembly site records an enacted statewide privacy law before the deadline.",
+        "source_url": "https://mgaleg.maryland.gov/",
+        "background_url": "https://mgaleg.maryland.gov/mgawebsite/Legislation/Index/privacy",
+    }
+    assert client.post("/forecasts/community", json=body).status_code == 401
+    _as_user(app, Session, user_ids[0])
+    submitted = client.post("/forecasts/community", json=body)
+    assert submitted.status_code == 201
+    market_id = submitted.json()["id"]
+    assert submitted.json()["status"] == "pending"
+    assert client.get("/forecasts").json()["items"] == []
+    assert client.put(f"/forecasts/community/{market_id}/prediction", json={"option_key": "yes"}).status_code == 404
+
+    duplicate = client.post("/forecasts/community", json={**body, "question": "Will Maryland enact a statewide privacy law before 2028?"})
+    assert duplicate.status_code == 409
+    assert client.get("/forecasts/community/similar", params={"question": body["question"]}).json()["items"][0]["score"] == 1.0
+
+    _as_user(app, Session, user_ids[-1])
+    queue = client.get("/forecasts/admin/community-submissions")
+    assert queue.status_code == 200
+    assert queue.json()["items"][0]["creator"]["display_name"] == "User 0"
+    approved = client.post(
+        f"/forecasts/admin/community-submissions/{market_id}/review",
+        json={"decision": "approved", "reason": "The wording is neutral and the official source can resolve it."},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "open"
+
+    _as_user(app, Session, user_ids[0])
+    public = client.get("/forecasts?issue_slug=ai-safety").json()["items"][0]
+    assert public["community_submitted"] is True
+    assert public["topic_slug"] == "ai-safety"
+    assert public["resolution_criteria"].startswith("Resolves Yes")
+    assert client.put(f"/forecasts/community/{market_id}/prediction", json={"option_key": "yes"}).json()["current_user_choice"] == "yes"
+
+
+def test_community_forecast_rejects_ambiguous_dates_and_records_rejection():
+    app, client, Session = _environment(); user_ids = _seed(Session); _as_user(app, Session, user_ids[0])
+    now = datetime.now(timezone.utc)
+    body = {
+        "question": "Maryland privacy law someday",
+        "topic_slug": "ai-safety",
+        "closes_at": (now + timedelta(days=30)).isoformat(),
+        "resolves_at": (now + timedelta(days=20)).isoformat(),
+        "resolution_criteria": "This deliberately long rule still cannot rescue an ambiguous non-question forecast submission.",
+        "source_url": "https://mgaleg.maryland.gov/",
+    }
+    assert client.post("/forecasts/community", json=body).status_code == 422
+
+
 def test_election_forecast_accepts_only_signed_official_contest():
     app, client, Session = _environment(); user_ids = _seed(Session); _as_user(app, Session, user_ids[0])
     token = sign_election_contest({

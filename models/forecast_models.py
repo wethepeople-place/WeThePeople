@@ -23,6 +23,14 @@ class ForecastMarket(Base):
     status = Column(String(20), nullable=False, server_default="open", index=True)
     closes_at = Column(DateTime(timezone=True), nullable=False, index=True)
     source_url = Column(String(500), nullable=False)
+    topic_slug = Column(String(100), index=True)
+    resolves_at = Column(DateTime(timezone=True))
+    resolution_criteria = Column(Text)
+    background_url = Column(String(500))
+    created_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    reviewed_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"))
+    reviewed_at = Column(DateTime(timezone=True))
+    review_reason = Column(Text)
     resolved_option = Column(String(120))
     resolution_source_url = Column(String(500))
     resolution_reason = Column(Text)
@@ -33,8 +41,8 @@ class ForecastMarket(Base):
 
     __table_args__ = (
         UniqueConstraint("market_type", "subject_id", name="uq_forecast_market_subject"),
-        CheckConstraint("market_type IN ('bill','election')", name="ck_forecast_market_type"),
-        CheckConstraint("status IN ('open','locked','resolved','void')", name="ck_forecast_market_status"),
+        CheckConstraint("market_type IN ('bill','election','community')", name="ck_forecast_market_type"),
+        CheckConstraint("status IN ('pending','open','locked','resolved','void','rejected')", name="ck_forecast_market_status"),
     )
 
 

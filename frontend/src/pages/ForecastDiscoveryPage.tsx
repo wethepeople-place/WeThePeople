@@ -7,12 +7,14 @@ import {
   fetchExternalForecasts,
   fetchOpenForecasts,
   setBillForecast,
+  setCommunityForecast,
   setElectionForecast,
   setExternalForecast,
   type ExternalForecastMarket,
   type ForecastMarket,
 } from '../api/civic';
 import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
+import CommunityForecastComposer from '../components/CommunityForecastComposer';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 type ExternalTopic = 'all' | 'geopolitics' | 'economy' | 'climate' | 'civic';
@@ -69,7 +71,9 @@ const communityTopic = (market: ForecastMarket): Exclude<ExternalTopic, 'all'> =
   return 'civic';
 };
 
-const communityTopicLabel = (market: ForecastMarket) => EXTERNAL_TOPICS.find((item) => item.key === communityTopic(market))?.label || 'Civic policy';
+const communityTopicLabel = (market: ForecastMarket) => market.topic_slug
+  ? personNameFromSlug(market.topic_slug)
+  : EXTERNAL_TOPICS.find((item) => item.key === communityTopic(market))?.label || 'Civic policy';
 
 const relevanceScore = (external: ExternalForecastMarket, market: ForecastMarket) => {
   if (external.matched_market_id === market.id) return 100;
@@ -203,7 +207,9 @@ export default function ForecastDiscoveryPage() {
     try {
       const result = market.market_type === 'bill'
         ? await setBillForecast(market.subject_id, optionKey)
-        : await setElectionForecast(market.subject_id, optionKey);
+        : market.market_type === 'community'
+          ? await setCommunityForecast(market.id, optionKey)
+          : await setElectionForecast(market.subject_id, optionKey);
       setMarkets((current) => current.map((item) => item.id === result.id ? result : item));
       saveNotice(key, 'saved');
     } catch (reason) {
@@ -331,9 +337,12 @@ export default function ForecastDiscoveryPage() {
               {topicsError && <span className="mt-1.5 block text-xs text-[#F7BE1D]">The topic directory is temporarily unavailable. Current forecasts are unaffected.</span>}
             </label>
           </div>
-          <div aria-label="Forecast sources" className="inline-flex shrink-0 flex-wrap gap-2">
+          <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
+            <CommunityForecastComposer topics={forecastTopics} initialTopic={issueSlug} initialOpen={searchParams.get('create') === '1'} />
+          <div aria-label="Forecast sources" className="inline-flex flex-wrap gap-2">
             <span className="inline-flex min-h-10 items-center rounded-lg border border-[#434655] bg-[#131B2E] px-3.5 text-xs font-semibold text-[#DAE2FD]">WeThePeople <span className="forecast-mono ml-2 text-[#4FDBC8]">{loading ? '...' : filteredMarkets.length}</span></span>
             <span className="inline-flex min-h-10 items-center rounded-lg border border-[#434655] bg-[#131B2E] px-3.5 text-xs font-semibold text-[#DAE2FD]">Polymarket <span className="forecast-mono ml-2 text-[#4FDBC8]">{externalTotal}</span></span>
+          </div>
           </div>
         </div>
       </section>
@@ -371,7 +380,7 @@ export default function ForecastDiscoveryPage() {
           const notice = notices[key];
           return <article id={`community-card-${index}`} key={market.id} className="scroll-mt-24 rounded-2xl border border-[#434655] bg-[#171F33] p-5 sm:p-6">
             <ForecastFlow revealed={Boolean(selected)} />
-            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><span className="rounded-full border border-[#434655] bg-[#222A3D] px-2.5 py-1 text-xs font-semibold text-[#B4C5FF]">{communityTopicLabel(market)}</span><span className="rounded-full border border-[#434655] bg-[#131B2E] px-2.5 py-1 text-xs font-semibold text-[#C3C6D7]">WeThePeople</span></div><span className="forecast-mono text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-[#434655] bg-[#222A3D] px-2.5 py-1 text-xs font-semibold text-[#B4C5FF]">{communityTopicLabel(market)}</span><span className="rounded-full border border-[#434655] bg-[#131B2E] px-2.5 py-1 text-xs font-semibold text-[#C3C6D7]">{market.community_submitted ? 'Community submitted' : 'WeThePeople'}</span>{market.creator && <span className="text-xs text-[#C3C6D7]">by {market.creator.display_name}</span>}</div><span className="forecast-mono text-xs text-[#C3C6D7]">Closes {closeLabel(market.closes_at)}</span></div>
             <h2 className="forecast-headline mt-3 text-[24px] leading-8 text-[#DAE2FD] sm:text-[28px] sm:leading-[34px]">{market.question}</h2>
             <div className="mt-2 flex items-center justify-between gap-4"><span className="flex items-center gap-2 text-sm text-[#C3C6D7]"><Users className="h-4 w-4 text-[#4FDBC8]" />{visible ? `${market.response_count} participants � community threshold met` : `Community totals unlock after ${market.privacy_threshold} participants`}</span><div className="h-2 w-28 overflow-hidden rounded-full bg-[#060E20]"><div className="h-full rounded-full bg-[#4FDBC8]" style={{ width: visible ? '100%' : '0%' }} /></div></div>
             <ExpertQuickRead title={market.context_title} bullets={market.context_bullets} source={market.context_source} />
@@ -390,7 +399,7 @@ export default function ForecastDiscoveryPage() {
               {related.length > 1 && <div className="mt-4 border-t border-[#434655] pt-4"><p className="text-xs font-semibold text-[#C3C6D7]">More related questions</p>{related.slice(1).map((item) => <button key={item.id} type="button" onClick={() => { const index = filteredExternal.findIndex((candidate) => candidate.id === item.id); if (index >= 0) { setVisibleExternal(Math.max(visibleExternal, index + 1)); setActiveExternalIndex(index); scrollForecastIntoView(externalForecastRef.current); } }} className="mt-2 flex w-full items-center justify-between gap-3 rounded-lg bg-[#222A3D] px-3 py-3 text-left text-sm font-semibold hover:bg-[#2D3449]"><span>{item.question}</span><ArrowRight className="h-4 w-4 shrink-0" /></button>)}</div>}
             </section> : <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#434655] bg-[#060E20] px-4 py-3 text-sm text-[#C3C6D7]"><span className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-[#8D90A0]" />Market probabilities and community totals are hidden so you can form an independent view first.</span><span className="shrink-0 text-xs font-semibold text-[#8D90A0]">Blind call</span></div>}
             {!selected && related.length > 0 && <p className="mt-3 flex items-center gap-2 text-xs font-semibold text-[#F7BE1D]"><Sparkles className="h-4 w-4" />Related Polymarket odds are ready after your forecast.</p>}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.</p>{market.market_type === 'bill' ? <Link to={destination} className="mt-2 inline-flex text-xs font-semibold text-[#F7BE1D] underline">Open tracked bill</Link> : <a href={destination} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">Official election source <ExternalLink className="h-3.5 w-3.5" /></a>}</div>{filteredMarkets.length > 1 && <button type="button" onClick={nextCommunity} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB]">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-[#434655] pt-4"><div><p className="max-w-md text-sm leading-5 text-[#C3C6D7]">{market.community_submitted ? `This question was submitted by a community member and approved for forecasting. It resolves from the published source${market.resolves_at ? ` by ${closeLabel(market.resolves_at)}` : ''}.` : 'External odds are sourced from Polymarket for civic context only. No wagers or financial trades occur on WeThePeople.'}</p>{market.market_type === 'bill' ? <Link to={destination} className="mt-2 inline-flex text-xs font-semibold text-[#F7BE1D] underline">Open tracked bill</Link> : <a href={destination} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#F7BE1D] underline">{market.market_type === 'community' ? 'Resolution source' : 'Official election source'} <ExternalLink className="h-3.5 w-3.5" /></a>}{market.background_url && <a href={market.background_url} target="_blank" rel="noreferrer" className="ml-4 mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#B4C5FF] underline">Background <ExternalLink className="h-3.5 w-3.5" /></a>}</div>{filteredMarkets.length > 1 && <button type="button" onClick={nextCommunity} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#2563EB] px-5 text-sm font-semibold text-[#EEEFFF] hover:bg-[#0053DB]">Next forecast <ArrowRight className="h-4 w-4" /></button>}</div>
           </article>;
         })}</section>
         {filteredMarkets.length > 1 && <aside aria-label="Up next in community forecasts" className="lg:col-span-4 lg:sticky lg:top-24">
