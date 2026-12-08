@@ -58,6 +58,8 @@ def list_account_activity(db: Session, user_id: int, limit: int, offset: int) ->
         )
     reply_target = DiscussionReply.__table__.alias("reacted_reply")
     rows.extend([
+        entry(ForecastMarket, "Submitted forecast", ForecastMarket.id, ForecastMarket.question, "forecasts")
+        .where(ForecastMarket.market_type == "community", ForecastMarket.created_by_user_id == user_id),
         entry(
             PromiseEvidenceCommunityVote, "Judged promise evidence", Promise.person_id, Promise.title, "promises",
             occurred_at=PromiseEvidenceCommunityVote.updated_at, detail=PromiseEvidenceCommunityVote.choice,
