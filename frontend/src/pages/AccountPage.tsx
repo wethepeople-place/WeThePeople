@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getApiBaseUrl } from '../api/client';
 import { PRESS_TIER_PRICE } from '../config';
 import AccountActivity from '../components/AccountActivity';
+import './AccountPage.css';
 
 const API_BASE = getApiBaseUrl();
 
@@ -78,16 +79,21 @@ type TabId =
   | 'billing'
   | 'dangerzone';
 
-const TABS: Array<{ id: TabId; label: string }> = [
+const PRIMARY_TABS: Array<{ id: TabId; label: string }> = [
   { id: 'profile', label: 'Profile' },
   { id: 'activity', label: 'Activity' },
   { id: 'personalization', label: 'Personalization' },
   { id: 'notifications', label: 'Notifications' },
+];
+
+const ACCOUNT_TOOL_TABS: Array<{ id: TabId; label: string }> = [
   { id: 'follows', label: 'Follows' },
   { id: 'apikeys', label: 'API Keys' },
   { id: 'billing', label: 'Billing' },
   { id: 'dangerzone', label: 'Danger Zone' },
 ];
+
+const TABS = [...PRIMARY_TABS, ...ACCOUNT_TOOL_TABS];
 
 const ROLE_BADGE: Record<string, { label: string; token: string; bg: string }> = {
   free: {
@@ -220,7 +226,7 @@ export default function AccountPage() {
   // land on the right pane (e.g. /account?tab=follows for the watchlist).
   // Falls back to 'profile' for unknown / missing values.
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: TabId[] = ['profile', 'personalization', 'notifications', 'follows', 'apikeys', 'billing', 'dangerzone'];
+  const validTabs: TabId[] = TABS.map((item) => item.id);
   const initialTab = (() => {
     const q = searchParams.get('tab');
     return (q && (validTabs as string[]).includes(q)) ? (q as TabId) : 'profile';
@@ -636,10 +642,53 @@ export default function AccountPage() {
     }
   };
 
+  const saveProfile = async () => {
+    setProfileError(null);
+    const trimmed = zipCode.trim();
+    if (trimmed && !/^\d{5}$/.test(trimmed)) {
+      setProfileError('ZIP code must be exactly 5 digits.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const response = await authedFetch(`${API_BASE}/auth/preferences`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zip_code: trimmed }),
+      });
+      if (!response.ok) {
+        const detail = await response.json().catch(() => null);
+        throw new Error(
+          (detail && (detail.detail || detail.message)) || `HTTP ${response.status}`,
+        );
+      }
+      setProfileSavedAt(Date.now());
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Could not save profile');
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
   const badge = useMemo(
     () => ROLE_BADGE[user?.role || 'free'] || ROLE_BADGE.free,
     [user?.role],
   );
+
+  const profileName = user?.display_name || user?.email?.split('@')[0] || 'Your account';
+  const profileHandle = (user?.email?.split('@')[0] || 'member').replace(/[^a-zA-Z0-9_.-]/g, '');
+  const joinedLabel = user?.created_at
+    ? new Date(user.created_at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
+    : null;
+  const profileCompleteness = [
+    Boolean(displayName.trim()),
+    Boolean(zipCode.trim()),
+    persSectors.length > 0,
+    persConcerns.length > 0,
+  ].filter(Boolean).length * 25;
+  const profileInterests = persSectors
+    .map((value) => PERS_SECTORS.find((option) => option.value === value)?.label || value)
+    .slice(0, 5);
 
   if (loading) {
     return (
@@ -668,107 +717,187 @@ export default function AccountPage() {
   if (!isAuthenticated) return <Navigate to="/login" replace />;
 
   return (
-    <div style={pageShell}>
-      <div style={{ maxWidth: 1040, margin: '0 auto', padding: '40px 32px 80px' }}>
-        {/* Header */}
-        <div style={{ marginBottom: 28 }}>
-          <div style={overlineStyle}>Account Settings</div>
-          <h1
-            style={{
-              fontFamily: "'Playfair Display', Georgia, serif",
-              fontStyle: 'italic',
-              fontWeight: 700,
-              fontSize: 'clamp(28px, 4vw, 36px)',
-              color: 'var(--color-text-1)',
-              marginBottom: 6,
-            }}
-          >
-            {user?.display_name || user?.email?.split('@')[0] || 'Your account'}
-          </h1>
-          <div
-            style={{
-              fontFamily: "'Inter', sans-serif",
-              fontSize: 13,
-              color: 'var(--color-text-3)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              flexWrap: 'wrap',
-            }}
-          >
-            <span>{user?.email}</span>
-            <span
-              style={{
-                fontFamily: "'Inter', sans-serif",
-                fontSize: 11,
-                fontWeight: 600,
-                padding: '2px 8px',
-                borderRadius: 999,
-                color: badge.token,
-                background: badge.bg,
-              }}
+    <div style={pageShell} className="account-page">
+      <div className="account-page__container">
+        <header className="account-page__header">
+          <div className="account-page__brandline">
+            <Link to="/" className="account-page__brand">WTP</Link>
+            <span>Account settings</span>
+          </div>
+          <div className="account-page__identity">
+            <div className="account-page__avatar" aria-hidden="true">
+              {profileName.charAt(0).toUpperCase()}
+            </div>
+            <div className="account-page__identity-copy">
+              <div className="account-page__name-row">
+                <h1>{profileName}</h1>
+                <span style={{ color: badge.token, background: badge.bg }}>{badge.label}</span>
+              </div>
+              <p>{user?.email}</p>
+            </div>
+          </div>
+        </header>
+
+        <nav className="account-primary-tabs" aria-label="Account sections">
+          {PRIMARY_TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={tab === item.id ? 'page' : undefined}
+              className={tab === item.id ? 'is-active' : ''}
+              onClick={() => setTab(item.id)}
             >
-              {badge.label}
-            </span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="account-tool-nav" aria-label="Additional account tools">
+          <span>Account tools</span>
+          <div>
+            {ACCOUNT_TOOL_TABS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={tab === item.id ? 'page' : undefined}
+                className={tab === item.id ? 'is-active' : ''}
+                onClick={() => setTab(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Tabs */}
-        <div
-          style={{
-            display: 'flex',
-            gap: 20,
-            borderBottom: '1px solid var(--color-border)',
-            marginBottom: 28,
-            overflowX: 'auto',
-            flexWrap: 'nowrap',
-          }}
-        >
-          {TABS.map((t) => {
-            const isActive = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                style={{
-                  padding: '10px 0',
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  fontFamily: "'Inter', sans-serif",
-                  fontSize: 13,
-                  fontWeight: isActive ? 600 : 400,
-                  color: isActive ? 'var(--color-text-1)' : 'var(--color-text-3)',
-                  position: 'relative',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {t.label}
-                {isActive && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      bottom: -1,
-                      left: 0,
-                      right: 0,
-                      height: 1.5,
-                      background: 'var(--color-accent)',
-                    }}
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
-
         {/* Tab content */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="account-page__content">
           {tab === 'activity' && (
-            <section style={card}><AccountActivity key={user?.id} /></section>
+            <AccountActivity key={user?.id} />
           )}
 
           {tab === 'profile' && (
+            <div className="account-profile">
+              <section className="account-profile__identity-card">
+                <div className="account-profile__identity-top">
+                  <div>
+                    <h2>{profileName}</h2>
+                    <span>@{profileHandle}</span>
+                  </div>
+                  <span className="account-profile__visibility">Private</span>
+                </div>
+                <div className="account-profile__meta">
+                  <span>{zipCode ? `ZIP ${zipCode}` : 'Location not set'}</span>
+                  {joinedLabel && <span>Joined {joinedLabel}</span>}
+                </div>
+                <p>
+                  Your civic profile powers personalized issues, representatives,
+                  and your private action history.
+                </p>
+                <button
+                  type="button"
+                  className="account-profile__primary-action"
+                  onClick={() => document.getElementById('account-profile-editor')?.scrollIntoView({ behavior: 'smooth' })}
+                >
+                  Edit profile
+                </button>
+              </section>
+
+              <section className="account-profile__card account-profile__completeness">
+                <div className="account-profile__card-heading">
+                  <h3>Profile completeness</h3>
+                  <strong>{profileCompleteness}%</strong>
+                </div>
+                <div className="account-profile__progress" aria-label={`Profile ${profileCompleteness}% complete`}>
+                  <span style={{ width: `${profileCompleteness}%` }} />
+                </div>
+                <p>
+                  Add your ZIP and civic interests to unlock tailored local
+                  representatives, stories, and ballot alerts.
+                </p>
+              </section>
+
+              <section className="account-profile__card">
+                <div className="account-profile__card-heading">
+                  <h3>Civic interests</h3>
+                  <span>{persSectors.length} topics</span>
+                </div>
+                {profileInterests.length > 0 ? (
+                  <div className="account-profile__chips">
+                    {profileInterests.map((interest) => <span key={interest}>{interest}</span>)}
+                  </div>
+                ) : (
+                  <p>No interests selected yet.</p>
+                )}
+                <button type="button" className="account-profile__text-action" onClick={() => setTab('personalization')}>
+                  Manage interests
+                </button>
+              </section>
+
+              <section className="account-profile__card account-profile__edit-card" id="account-profile-editor">
+                <h3>Profile details</h3>
+                <div className="account-profile__fields">
+                  <div>
+                    <label htmlFor="account-display-name">Display name</label>
+                    <input id="account-display-name" value={displayName} readOnly />
+                  </div>
+                  <div>
+                    <label htmlFor="account-email">Email</label>
+                    <input id="account-email" type="email" value={email} readOnly />
+                  </div>
+                  <div>
+                    <label htmlFor="account-zip">ZIP code</label>
+                    <input
+                      id="account-zip"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={zipCode}
+                      onChange={(event) => setZipCode(event.target.value.replace(/\D/g, '').slice(0, 5))}
+                      placeholder="e.g. 21136"
+                    />
+                    <small>Used to find your representatives and local issues.</small>
+                  </div>
+                </div>
+                <button type="button" className="account-profile__primary-action" disabled={profileSaving} onClick={saveProfile}>
+                  {profileSaving ? 'Saving...' : 'Save changes'}
+                </button>
+                {profileError && <p className="account-profile__message is-error">{profileError}</p>}
+                {profileSavedAt && !profileError && <p className="account-profile__message">Saved.</p>}
+              </section>
+
+              <section className="account-profile__card account-profile__details">
+                <h3>Account details</h3>
+                <dl>
+                  <div><dt>Plan</dt><dd>{badge.label}</dd></div>
+                  <div><dt>Visibility</dt><dd>Private account</dd></div>
+                  <div><dt>Location</dt><dd>{zipCode ? `ZIP ${zipCode}` : 'Not set'}</dd></div>
+                  {joinedLabel && <div><dt>Joined</dt><dd>{joinedLabel}</dd></div>}
+                </dl>
+              </section>
+
+              <section className="account-profile__card account-profile__impact">
+                <h3>Your civic impact</h3>
+                <div>
+                  <button type="button" onClick={() => setTab('follows')}>
+                    <strong>{watchlist.length}</strong><span>followed</span>
+                  </button>
+                  <button type="button" onClick={() => setTab('apikeys')}>
+                    <strong>{apiKeys.length}</strong><span>API keys</span>
+                  </button>
+                </div>
+              </section>
+
+              <section className="account-profile__card account-profile__security">
+                <h3>Password and access</h3>
+                <p>Password changes are handled by account support.</p>
+                <div>
+                  <a href="mailto:wethepeopleforus@gmail.com?subject=Password%20reset%20request">Request password reset</a>
+                  <button type="button" onClick={logout}>Log out</button>
+                </div>
+              </section>
+            </div>
+          )}
+
+          {false && tab === 'profile' && (
             <div
               style={{
                 display: 'grid',

@@ -6,6 +6,8 @@ interface AuthUser {
   email: string;
   role: string;
   display_name?: string;
+  created_at?: string;
+  email_verified?: boolean;
 }
 
 interface RegisterOptions {
@@ -142,7 +144,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (r.ok) {
         const data = await r.json();
-        setUser({ id: data.id, email: data.email, role: data.role, display_name: data.display_name });
+        setUser({
+          id: data.id,
+          email: data.email,
+          role: data.role,
+          display_name: data.display_name,
+          created_at: data.created_at,
+          email_verified: data.email_verified,
+        });
       } else if (r.status === 401) {
         // Refresh succeeded yet still 401 — token is genuinely revoked.
         clearTokens();
