@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import ForecastDiscoveryPage from '../pages/ForecastDiscoveryPage';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 const communityMarket = {
   id: 1, market_type: 'bill', subject_id: 'hr2725-119', question: 'Will H.R. 2725 become law?',
@@ -202,6 +202,34 @@ it('scopes agenda forecast routes to the selected issue', async () => {
     const urls = fetchMock.mock.calls.map(([url]) => String(url));
     expect(urls.some((url) => url.includes('issue_slug=health-care-reform'))).toBe(true);
   });
+});
+
+it('lets a signed-in user submit a structured community forecast for review', async () => {
+  window.localStorage.setItem('wtp_access_token', 'test-token');
+  const baseFetch = forecastFetch();
+  const fetchMock = vi.fn((urlValue: string, init?: RequestInit) => {
+    const url = String(urlValue);
+    if (url.includes('/forecasts/community/similar')) {
+      return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+    }
+    if (url.endsWith('/forecasts/community') && init?.method === 'POST') {
+      return Promise.resolve({ ok: true, json: async () => ({ id: 99, status: 'pending', question: 'Will Maryland enact a statewide privacy law before 2028?', message: 'Your forecast was submitted for review.' }) });
+    }
+    return baseFetch(urlValue, init);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(<MemoryRouter><ForecastDiscoveryPage /></MemoryRouter>);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Submit a Forecast' }));
+  fireEvent.change(screen.getByLabelText('Yes or No question'), { target: { value: 'Will Maryland enact a statewide privacy law before 2028?' } });
+  fireEvent.change(screen.getByLabelText('Agenda topic'), { target: { value: 'economy' } });
+  fireEvent.change(screen.getByLabelText('Exactly what makes the answer Yes?'), { target: { value: 'Resolves Yes if the official state website records the law as enacted before the stated deadline.' } });
+  fireEvent.change(screen.getByLabelText('Authoritative resolution source'), { target: { value: 'https://mgaleg.maryland.gov/' } });
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/forecasts/community/similar'), expect.anything()));
+  fireEvent.click(screen.getByRole('button', { name: 'Submit for review' }));
+
+  expect(await screen.findByRole('heading', { name: 'Submitted for review' })).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/forecasts\/community$/), expect.objectContaining({ method: 'POST' }));
 });
 
 
