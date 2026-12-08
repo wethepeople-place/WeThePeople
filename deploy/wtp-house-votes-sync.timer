@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh House roll-call votes daily
+
+[Timer]
+OnCalendar=*-*-* 01:10:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-house-votes-sync.service
+
+[Install]
+WantedBy=timers.target
+
+

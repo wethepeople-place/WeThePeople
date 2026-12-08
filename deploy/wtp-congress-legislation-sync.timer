@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Congress.gov bill actions every six hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:05:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-congress-legislation-sync.service
+
+[Install]
+WantedBy=timers.target
+
+

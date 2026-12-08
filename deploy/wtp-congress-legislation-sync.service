@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Congress.gov bill actions for WeThePeople
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/flock -w 14400 /opt/wethepeople/data/.legislative-activity-sync.lock /usr/bin/docker exec wtp-api python -m jobs.sync_congress_legislation --max-requests 4400
+TimeoutStartSec=15000
+NoNewPrivileges=true
+
+
