@@ -10,7 +10,6 @@ import json
 import logging
 import re
 from datetime import date, datetime, timezone
-from pathlib import Path
 from typing import Optional, Dict, Any
 
 from fastapi import APIRouter, Query, HTTPException, Request, Depends
@@ -34,64 +33,7 @@ from models.database import (
 )
 from utils.congress_urls import congress_bill_url
 
-_ACTIVITY_SOURCE_JOBS = {
-    "sync_congress_legislation": ("Congress.gov bill actions", 6),
-    "sync_votes": ("House roll calls", 24),
-    "sync_senate_votes": ("Senate roll calls", 24),
-}
-
-
-def _activity_source_health() -> list[dict[str, Any]]:
-    """Return a small, public-safe freshness summary for activity sources."""
-    state_path = Path(__file__).resolve().parents[1] / "scheduler_state.json"
-    try:
-        state = json.loads(state_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
-        state = {}
-
-    if isinstance(state, dict):
-        entries = state.items()
-    elif isinstance(state, list):
-        entries = ((item.get("name", "unknown"), item) for item in state if isinstance(item, dict))
-    else:
-        entries = []
-
-    by_name: dict[str, dict[str, Any]] = {}
-    for key, value in entries:
-        if isinstance(value, dict):
-            by_name[str(value.get("job") or key)] = value
-
-    now = datetime.now(timezone.utc)
-    sources: list[dict[str, Any]] = []
-    for job_name, (label, interval_hours) in _ACTIVITY_SOURCE_JOBS.items():
-        value = by_name.get(job_name, {})
-        last_run = value.get("finished_at") or value.get("last_run")
-        last_run_dt = None
-        if last_run:
-            try:
-                last_run_dt = datetime.fromisoformat(str(last_run).replace("Z", "+00:00"))
-                if last_run_dt.tzinfo is None:
-                    last_run_dt = last_run_dt.replace(tzinfo=timezone.utc)
-            except ValueError:
-                last_run_dt = None
-
-        overdue = last_run_dt is None or (now - last_run_dt).total_seconds() > interval_hours * 7200
-        raw_status = str(value.get("status") or "unknown").lower()
-        if raw_status in {"failed", "error", "timeout"}:
-            status = "failed"
-        elif overdue:
-            status = "overdue" if last_run_dt else "unknown"
-        else:
-            status = "healthy"
-
-        sources.append({
-            "job": job_name,
-            "label": label,
-            "status": status,
-            "last_run": last_run_dt.isoformat() if last_run_dt else None,
-            "expected_interval_hours": interval_hours,
-        })
-    return sources
+from services.activity_sync_health import activity_source_health
 
 
 # Pattern for the broken legacy congress.gov URLs we ingested before
@@ -310,7 +252,7 @@ def recent_legislative_activity(
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "latest_event_at": events[0]["date"] if events else None,
         "auto_refresh_seconds": 300,
-        "sources": _activity_source_health(),
+        "sources": activity_source_health(db),
     }
 
 
