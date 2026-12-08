@@ -236,7 +236,9 @@ def test_community_forecast_is_reviewed_before_public_predictions_open():
 
     duplicate = client.post("/forecasts/community", json={**body, "question": "Will Maryland enact a statewide privacy law before 2028?"})
     assert duplicate.status_code == 409
-    assert client.get("/forecasts/community/similar", params={"question": body["question"]}).json()["items"][0]["score"] == 1.0
+    assert duplicate.json()["detail"] == "A similar forecast submission is already awaiting review"
+    assert body["question"] not in duplicate.json()["detail"]
+    assert client.get("/forecasts/community/similar", params={"question": body["question"]}).json()["items"] == []
 
     _as_user(app, Session, user_ids[-1])
     queue = client.get("/forecasts/admin/community-submissions")
@@ -248,6 +250,10 @@ def test_community_forecast_is_reviewed_before_public_predictions_open():
     )
     assert approved.status_code == 200
     assert approved.json()["status"] == "open"
+
+    similar = client.get("/forecasts/community/similar", params={"question": body["question"]}).json()["items"]
+    assert similar[0]["score"] == 1.0
+    assert similar[0]["question"] == body["question"]
 
     _as_user(app, Session, user_ids[0])
     public = client.get("/forecasts?issue_slug=ai-safety").json()["items"][0]
