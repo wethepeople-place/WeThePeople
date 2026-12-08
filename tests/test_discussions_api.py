@@ -503,7 +503,7 @@ def test_facebook_video_share_link_rejects_a_redirect_outside_facebook(monkeypat
 
     monkeypatch.setattr("routers.discussions.requests.get", lambda *args, **kwargs: UnsafeRedirect())
     created = client.post("/discussions", json={
-        "video_url": "https://www.facebook.com/share/r/1ALhfU2adW/",
+        "video_url": "https://www.facebook.com/share/r/1UnsafeRedirectToken/",
         "issue_slug": "housing-rent",
     })
 
