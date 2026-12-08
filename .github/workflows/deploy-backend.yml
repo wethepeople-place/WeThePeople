@@ -265,6 +265,7 @@ jobs:
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_proposals
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
+            docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_forecasts
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python jobs/seed_promises.py
             docker run --rm --network "$network_mode" --volumes-from "$previous_container" --env-file "$env_file" "$image_tag" python jobs/rebuild_search_index.py
             docker run --detach               --name "$api_container"               --restart "$restart_policy"               --network "$network_mode"               --publish "$port_spec"               --volumes-from "$previous_container"               --env-file "$env_file"               "$image_tag" > /dev/null
@@ -298,9 +299,11 @@ jobs:
         run: |
           set -euo pipefail
           curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             https://api.wethepeople.place/health > /dev/null
+          curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             "https://api.wethepeople.place/forecasts/community/similar?question=Will%20Congress%20pass%20a%20federal%20bill%20in%202027%3F" > /dev/null
 
   sync-market:
     needs: deploy
     if: needs.deploy.outputs.market_job_changed == 'true'
     uses: ./.github/workflows/sync-stock-fundamentals.yml
     secrets: inherit
+
