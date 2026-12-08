@@ -38,15 +38,15 @@ export function StatCard({ label, value, icon: Icon, color, to, subLabel }: Stat
       onClick={() => navigate(to)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      className="relative w-full text-left focus:outline-none"
+      className="relative w-full min-w-0 p-3 text-left focus:outline-none sm:p-6"
       style={{
         background: hovered ? 'var(--color-surface-2)' : 'var(--color-surface)',
         border: `1px solid ${hovered ? 'var(--color-border-hover)' : 'var(--color-border)'}`,
         borderRadius: 'var(--radius-lg)',
-        padding: 24,
         cursor: 'pointer',
         transition: 'background 0.2s, border-color 0.2s',
         overflow: 'hidden',
+        minWidth: 0,
       }}
     >
       <span
@@ -62,7 +62,7 @@ export function StatCard({ label, value, icon: Icon, color, to, subLabel }: Stat
           transition: 'opacity 0.2s',
         }}
       />
-      <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
+      <div className="flex min-w-0 items-start justify-between gap-2" style={{ marginBottom: 10 }}>
         <span
           style={{
             fontFamily: "'Inter', sans-serif",
@@ -71,20 +71,29 @@ export function StatCard({ label, value, icon: Icon, color, to, subLabel }: Stat
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: 'var(--color-text-3)',
+            minWidth: 0,
+            overflowWrap: 'anywhere',
           }}
         >
           {label}
         </span>
-        <Icon size={16} style={{ color, opacity: 0.6 }} />
+        <Icon size={16} style={{ color, opacity: 0.6, flexShrink: 0 }} />
       </div>
       <div
         style={{
           fontFamily: "'JetBrains Mono', monospace",
-          fontSize: 36,
+          fontSize: value.length > 10
+            ? 'clamp(13px, 3.8vw, 24px)'
+            : 'clamp(16px, 4.6vw, 36px)',
           fontWeight: 700,
           color: 'var(--color-text-1)',
           letterSpacing: '-0.03em',
           lineHeight: 1,
+          minWidth: 0,
+          width: '100%',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
         }}
       >
         {value}
@@ -96,6 +105,7 @@ export function StatCard({ label, value, icon: Icon, color, to, subLabel }: Stat
             fontFamily: "'Inter', sans-serif",
             fontSize: 12,
             color: 'var(--color-text-3)',
+            overflowWrap: 'anywhere',
           }}
         >
           {subLabel}
@@ -194,6 +204,7 @@ export function SectorHero({
             letterSpacing: '-0.01em',
             color: 'var(--color-text-1)',
             margin: 0,
+            overflowWrap: 'anywhere',
           }}
         >
           {titleLine1}
@@ -225,7 +236,7 @@ export function SectorHero({
           {sub}
         </p>
         {ctas.length > 0 && (
-          <div className="flex flex-wrap" style={{ gap: 12, marginTop: 24 }}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" style={{ marginTop: 24 }}>
             {ctas.map((cta) => {
               const style: React.CSSProperties = cta.primary
                 ? {
@@ -273,7 +284,7 @@ export function SectorHero({
                   href={cta.to}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center no-underline"
+                  className="inline-flex min-h-11 w-full items-center justify-center no-underline"
                   style={style}
                 >
                   {body}
@@ -282,7 +293,7 @@ export function SectorHero({
                 <Link
                   key={cta.label}
                   to={cta.to}
-                  className="inline-flex items-center no-underline"
+                  className="inline-flex min-h-11 w-full items-center justify-center no-underline"
                   style={style}
                 >
                   {body}
@@ -295,10 +306,8 @@ export function SectorHero({
       {/* Stats — 4-col row below hero, Politics template */}
       {rightSlot && (
         <div
-          className="grid"
+          className="grid grid-cols-2 gap-3 md:grid-cols-4"
           style={{
-            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-            gap: 12,
             marginBottom: 32,
           }}
         >
@@ -366,35 +375,56 @@ function SectorDistribution({
       viewport={{ once: true }}
       className="w-full"
     >
-      <motion.div variants={distroItemV} style={{ marginBottom: 16 }}>
-        <h2
+      <motion.div
+        variants={distroItemV}
+        className="flex min-w-0 items-start justify-between gap-3"
+        style={{ marginBottom: 16 }}
+      >
+        <div style={{ minWidth: 0 }}>
+          <h2
+            style={{
+              fontFamily: "'Playfair Display', serif",
+              fontStyle: 'italic',
+              fontWeight: 700,
+              fontSize: 22,
+              color: 'var(--color-text-1)',
+              letterSpacing: '-0.01em',
+              margin: 0,
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {title}
+          </h2>
+          <p
+            style={{
+              fontFamily: "'Inter', sans-serif",
+              fontSize: 12,
+              color: 'var(--color-text-3)',
+              margin: '4px 0 0',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {description}
+          </p>
+        </div>
+        <span
           style={{
-            fontFamily: "'Playfair Display', serif",
-            fontStyle: 'italic',
-            fontWeight: 700,
-            fontSize: 22,
-            color: 'var(--color-text-1)',
-            letterSpacing: '-0.01em',
-            margin: 0,
-          }}
-        >
-          {title}
-        </h2>
-        <p
-          style={{
-            fontFamily: "'Inter', sans-serif",
-            fontSize: 12,
+            flexShrink: 0,
+            fontFamily: "'JetBrains Mono', monospace",
+            fontSize: 10,
+            fontWeight: 600,
+            letterSpacing: '0.06em',
             color: 'var(--color-text-3)',
-            margin: '4px 0 0',
+            textTransform: 'uppercase',
           }}
         >
-          {description}
-        </p>
+          {total.toLocaleString()} {total === 1 ? 'company' : 'companies'}
+        </span>
       </motion.div>
 
       <motion.div
         variants={distroItemV}
-        className="flex overflow-hidden"
+        className="flex w-full min-w-0 overflow-hidden"
         style={{ height: 10, borderRadius: 6, gap: 1 }}
       >
         {sectors.map((sector, idx) => (
@@ -410,9 +440,8 @@ function SectorDistribution({
       </motion.div>
 
       <div
-        className="grid"
+        className="grid grid-cols-1 md:grid-cols-2"
         style={{
-          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: 12,
           marginTop: 16,
         }}
@@ -421,28 +450,27 @@ function SectorDistribution({
           <Link
             key={sector.key}
             to={`${linkPrefix}${encodeURIComponent(sector.key)}`}
-            className="no-underline"
+            className="min-w-0 no-underline"
           >
             <motion.div
               variants={distroItemV}
+              className="flex min-w-0 items-center justify-between gap-3"
               style={{
                 background: 'var(--color-surface)',
                 border: '1px solid var(--color-border)',
                 borderRadius: 'var(--radius-lg)',
                 padding: 14,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8,
                 transition: 'background 0.2s, border-color 0.2s',
               }}
             >
-              <div className="flex items-center" style={{ gap: 8 }}>
+              <div className="flex min-w-0 items-center" style={{ gap: 8 }}>
                 <span
                   style={{
                     width: 8,
                     height: 8,
                     borderRadius: 2,
                     background: getColor(sector.key),
+                    flexShrink: 0,
                   }}
                 />
                 <span
@@ -453,16 +481,18 @@ function SectorDistribution({
                     letterSpacing: '0.08em',
                     textTransform: 'uppercase',
                     color: 'var(--color-text-3)',
+                    minWidth: 0,
+                    overflowWrap: 'anywhere',
                   }}
                 >
                   {getLabel(sector.key)}
                 </span>
               </div>
-              <div className="flex items-end" style={{ gap: 8 }}>
+              <div className="flex shrink-0 items-baseline" style={{ gap: 8 }}>
                 <span
                   style={{
                     fontFamily: "'JetBrains Mono', monospace",
-                    fontSize: 22,
+                    fontSize: 18,
                     fontWeight: 700,
                     color: 'var(--color-text-1)',
                     letterSpacing: '-0.02em',
@@ -476,7 +506,8 @@ function SectorDistribution({
                     fontFamily: "'JetBrains Mono', monospace",
                     fontSize: 11,
                     color: 'var(--color-text-3)',
-                    marginBottom: 2,
+                    minWidth: 44,
+                    textAlign: 'right',
                   }}
                 >
                   {sector.percentage.toFixed(1)}%
@@ -511,7 +542,7 @@ export function SectorDistributionCard(props: SectorDistributionProps) {
           borderRadius: 'var(--radius-lg)',
         }}
       >
-        <div style={{ padding: 24 }}>
+        <div className="p-4 sm:p-6">
           <SectorDistribution {...props} />
         </div>
       </SpotlightCard>
@@ -823,7 +854,7 @@ export function DashboardShellLayout({
       }}
     >
       {header}
-      <div className="mx-auto" style={{ maxWidth: 1280, padding: '40px 40px 80px' }}>
+      <div className="mx-auto max-w-[1280px] px-4 pb-24 pt-4 sm:px-6 sm:pt-8 lg:px-10 lg:pb-20 lg:pt-10">
         {children}
       </div>
     </div>
