@@ -7,7 +7,7 @@ import './ClosedLoopPage.css';
 
 const API_BASE = getApiBaseUrl();
 
-// �� Design tokens ������������������������������������������������������
+// ── Design tokens ──────────────────────────────────────────────────────
 const BG = '#07090C';
 const SURF = '#0D1117';
 const SURF2 = '#141C25';
@@ -101,8 +101,8 @@ const YEAR_OPTIONS = Array.from(
 );
 
 function companyRoute(entityType: string, entityId: string): string {
-  // Map sector  URL prefix. Must match the SPA route table in App.tsx.
-  // Telecom routes live under /telecom (not /telecommunications) - the
+  // Map sector → URL prefix. Must match the SPA route table in App.tsx.
+  // Telecom routes live under /telecom (not /telecommunications) — the
   // previous map sent every telecom company to /telecommunications/{id}
   // which 404s, breaking every closed-loop row sourced from a telecom
   // entity.
@@ -124,9 +124,9 @@ function companyRoute(entityType: string, entityId: string): string {
 }
 
 function fmtDate(iso: string | null): string {
-  if (!iso) return '-';
+  if (!iso) return '—';
   const d = new Date(iso);
-  if (isNaN(d.getTime())) return '-';
+  if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -273,7 +273,7 @@ export default function ClosedLoopPage() {
             fontFamily: 'var(--font-mono)',
           }}
         >
-           Influence Explorer
+          ← Influence Explorer
         </Link>
 
         {/* Hero */}
@@ -316,8 +316,8 @@ export default function ClosedLoopPage() {
             }}
           >
             We flag public-record overlaps between corporate lobbying priorities,
-            bills before a politician's committee, and campaign donations to that
-            politician. Correlation, not causation - and not proof of a
+            bills before a politician’s committee, and campaign donations to that
+            politician. Correlation, not causation — and not proof of a
             chronological sequence.
           </p>
         </div>
@@ -336,7 +336,7 @@ export default function ClosedLoopPage() {
               fontSize: 12,
             }}
           >
-            Results may be incomplete - showing top matches within time limit.
+            Results may be incomplete — showing top matches within time limit.
           </div>
         )}
 
@@ -634,10 +634,10 @@ export default function ClosedLoopPage() {
             }}
           >
             Analyzing influence chains across lobbying, bills, committees, and
-            donations.
+            donations…
             <br />
             <span style={{ opacity: 0.65 }}>
-              First load can take 5-10 seconds while we cross-reference 100k+
+              First load can take 5–10 seconds while we cross-reference 100k+
               donations against committee-bill memberships. Subsequent loads
               are cached.
             </span>
@@ -780,13 +780,13 @@ export default function ClosedLoopPage() {
                       .
                     </>
                   ),
-                  date: `${yearStart}-${yearEnd}`,
+                  date: `${yearStart}–${yearEnd}`,
                 },
                 {
                   n: 2,
                   label: 'Bill referred',
                   color: DBL,
-                  icon: '',
+                  icon: '§',
                   detail: (
                     <>
                       <Link
@@ -796,7 +796,7 @@ export default function ClosedLoopPage() {
                       >
                         {loop.bill.title}
                       </Link>{' '}
-                      -{' '}
+                      —{' '}
                       <span style={{ color: T2 }}>{loop.bill.status}</span>
                     </>
                   ),
@@ -806,7 +806,7 @@ export default function ClosedLoopPage() {
                   n: 3,
                   label: 'Committee',
                   color: DPR,
-                  icon: '?',
+                  icon: '⎈',
                   detail: (
                     <>
                       Referred to{' '}
@@ -814,7 +814,7 @@ export default function ClosedLoopPage() {
                       {loop.committee.chamber ? (
                         <span style={{ color: T3 }}>
                           {' '}
-                          � {loop.committee.chamber}
+                          · {loop.committee.chamber}
                         </span>
                       ) : null}
                     </>
@@ -825,7 +825,7 @@ export default function ClosedLoopPage() {
                   n: 4,
                   label: 'Politician seat',
                   color: DGR,
-                  icon: '?',
+                  icon: '⚑',
                   detail: (
                     <>
                       <Link
@@ -843,13 +843,13 @@ export default function ClosedLoopPage() {
                       .
                     </>
                   ),
-                  date: '-',
+                  date: '—',
                 },
                 {
                   n: 5,
                   label: 'Donation',
                   color: DRD,
-                  icon: '�',
+                  icon: '✓',
                   detail: (
                     <>
                       {loop.company.display_name}-linked PAC gave{' '}
@@ -920,7 +920,7 @@ export default function ClosedLoopPage() {
                       >
                         donations / lobbying ={' '}
                         <span style={{ color: T1 }}>
-                          {ratio < 0.01 ? ratio.toFixed(4) : ratio.toFixed(3)}x
+                          {ratio < 0.01 ? ratio.toFixed(4) : ratio.toFixed(3)}×
                         </span>
                       </span>
                     )}
@@ -1099,7 +1099,7 @@ export default function ClosedLoopPage() {
           </div>
         )}
 
-        {/* Load more - visible when the backend says there's another
+        {/* Load more — visible when the backend says there's another
             page available. The button bumps offset by the page size,
             which triggers the fetch effect to append the next batch
             to the running list. */}
@@ -1134,4 +1134,3 @@ export default function ClosedLoopPage() {
     </div>
   );
 }
-
