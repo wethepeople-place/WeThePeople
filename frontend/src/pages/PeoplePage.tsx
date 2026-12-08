@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, SearchX, MapPin, Users, X } from 'lucide-react';
+import { CheckCircle2, Gavel, Landmark, Search, SearchX, MapPin, Users, X } from 'lucide-react';
 import CSVExport from '../components/CSVExport';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { motion } from 'framer-motion';
@@ -107,57 +107,99 @@ const leadStyle: React.CSSProperties = {
   margin: '0 0 40px',
 };
 
-// ── FilterPill ──
+// ── Filter controls ──
 
-function FilterPill({
+function FilterOptionButton({
   label,
   count,
   active,
-  color,
-  hex,
+  dotColor,
+  icon,
   onClick,
 }: {
   label: string;
   count: number;
   active: boolean;
-  color: string;
-  hex?: string;
+  dotColor?: string;
+  icon?: React.ReactNode;
   onClick: () => void;
 }) {
-  const activeHex = hex || '#C5A028';
   return (
     <button
+      type="button"
       onClick={onClick}
       aria-pressed={active}
       style={{
+        width: '100%',
+        minWidth: 0,
+        minHeight: '44px',
+        boxSizing: 'border-box',
         display: 'flex',
         alignItems: 'center',
+        justifyContent: 'space-between',
         gap: '8px',
-        whiteSpace: 'nowrap',
-        borderRadius: '999px',
-        padding: '8px 16px',
-        border: `1px solid ${active ? color : 'rgba(235,229,213,0.12)'}`,
-        background: active ? `${activeHex}1F` : 'transparent',
-        color: active ? color : 'var(--color-text-2)',
-        fontFamily: 'var(--font-body)',
-        fontSize: '13px',
-        fontWeight: 500,
-        letterSpacing: '0.04em',
-        textTransform: 'uppercase',
+        padding: active ? '7px 9px' : '8px 10px',
+        borderRadius: '8px',
+        border: active
+          ? '2px solid var(--color-accent)'
+          : '1px solid rgba(235,229,213,0.12)',
+        background: active ? 'var(--color-surface-2)' : 'var(--color-surface)',
+        color: 'var(--color-text-1)',
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'border-color 0.15s, background 0.15s',
       }}
     >
-      {label}
       <span
         style={{
-          borderRadius: '999px',
-          padding: '2px 8px',
-          background: active ? `${activeHex}33` : 'rgba(235,229,213,0.08)',
-          color: active ? color : 'var(--color-text-3)',
+          minWidth: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+        }}
+      >
+        {active ? (
+          <CheckCircle2
+            size={16}
+            aria-hidden="true"
+            style={{ color: 'var(--color-accent)', flexShrink: 0 }}
+          />
+        ) : dotColor ? (
+          <span
+            aria-hidden="true"
+            style={{
+              width: '10px',
+              height: '10px',
+              borderRadius: '50%',
+              background: dotColor,
+              flexShrink: 0,
+            }}
+          />
+        ) : (
+          icon
+        )}
+        <span
+          style={{
+            minWidth: 0,
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            fontFamily: 'var(--font-body)',
+            fontSize: '12px',
+            fontWeight: 600,
+            letterSpacing: '0.02em',
+          }}
+        >
+          {label}
+        </span>
+      </span>
+      <span
+        style={{
+          flexShrink: 0,
+          color: active ? 'var(--color-accent-text)' : 'var(--color-text-3)',
           fontFamily: 'var(--font-mono)',
           fontSize: '10px',
           fontWeight: 600,
+          fontVariantNumeric: 'tabular-nums',
         }}
       >
         {count}
@@ -165,6 +207,23 @@ function FilterPill({
     </button>
   );
 }
+
+const filterGroupLabelStyle: React.CSSProperties = {
+  display: 'block',
+  marginBottom: '6px',
+  color: 'var(--color-text-3)',
+  fontFamily: 'var(--font-body)',
+  fontSize: '11px',
+  fontWeight: 700,
+  letterSpacing: '0.1em',
+  textTransform: 'uppercase',
+};
+
+const twoColumnFilterGrid: React.CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+  gap: '8px',
+};
 
 // ── PersonCard ──
 
@@ -717,162 +776,191 @@ export default function PeoplePage() {
           </div>
         </motion.div>
 
-        {/* Filters */}
-        <motion.div
+        {/* Compact grouped filters — adapted from the approved Stitch mobile design */}
+        <motion.section
+          aria-label="Filter members"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.15 }}
           style={{
-            display: 'flex',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '10px',
-            paddingBottom: '8px',
-            marginBottom: '24px',
+            width: '100%',
+            maxWidth: '720px',
+            boxSizing: 'border-box',
+            display: 'grid',
+            gap: '16px',
+            padding: '16px',
+            marginBottom: '16px',
+            border: '1px solid rgba(235,229,213,0.1)',
+            borderRadius: '12px',
+            background: 'var(--color-surface)',
           }}
         >
-          <FilterPill
-            label="All"
-            count={people.length}
-            active={partyFilter === 'all'}
-            color="var(--color-text-1)"
-            hex="#EBE5D5"
-            onClick={() => setPartyFilter('all')}
-          />
-          <FilterPill
-            label="Democrat"
-            count={partyCounts.D}
-            active={partyFilter === 'D'}
-            color="var(--color-dem)"
-            hex={PARTY_HEX.D}
-            onClick={() => setPartyFilter(partyFilter === 'D' ? 'all' : 'D')}
-          />
-          <FilterPill
-            label="Republican"
-            count={partyCounts.R}
-            active={partyFilter === 'R'}
-            color="var(--color-rep)"
-            hex={PARTY_HEX.R}
-            onClick={() => setPartyFilter(partyFilter === 'R' ? 'all' : 'R')}
-          />
-          <FilterPill
-            label="Independent"
-            count={partyCounts.I}
-            active={partyFilter === 'I'}
-            color="var(--color-ind)"
-            hex={PARTY_HEX.I}
-            onClick={() => setPartyFilter(partyFilter === 'I' ? 'all' : 'I')}
-          />
-
-          <div style={{ width: '1px', background: 'rgba(235,229,213,0.1)', margin: '0 4px', flexShrink: 0 }} />
-
-          <FilterPill
-            label="House"
-            count={chamberCounts.house}
-            active={chamberFilter === 'house'}
-            color="var(--color-accent-text)"
-            hex="#C5A028"
-            onClick={() => setChamberFilter(chamberFilter === 'house' ? 'all' : 'house')}
-          />
-          <FilterPill
-            label="Senate"
-            count={chamberCounts.senate}
-            active={chamberFilter === 'senate'}
-            color="var(--color-accent-text)"
-            hex="#C5A028"
-            onClick={() => setChamberFilter(chamberFilter === 'senate' ? 'all' : 'senate')}
-          />
-
-          <div style={{ width: '1px', background: 'rgba(235,229,213,0.1)', margin: '0 4px', flexShrink: 0 }} />
-
-          {/* State dropdown */}
-          <select
-            value={stateFilter}
-            onChange={(e) => setStateFilter(e.target.value)}
-            style={{
-              borderRadius: '999px',
-              padding: '8px 32px 8px 16px',
-              border: `1px solid ${stateFilter !== 'all' ? 'var(--color-accent)' : 'rgba(235,229,213,0.12)'}`,
-              background: stateFilter !== 'all' ? 'var(--color-accent-dim)' : 'transparent',
-              color: stateFilter !== 'all' ? 'var(--color-accent-text)' : 'var(--color-text-2)',
-              fontFamily: 'var(--font-body)',
-              fontSize: '13px',
-              fontWeight: 500,
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
-              appearance: 'none',
-              cursor: 'pointer',
-              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23B8A97A' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")`,
-              backgroundRepeat: 'no-repeat',
-              backgroundPosition: 'right 12px center',
-              outline: 'none',
-            }}
-          >
-            <option value="all" style={{ background: '#0D1117', color: '#EBE5D5' }}>
-              State ({stateList.length})
-            </option>
-            {stateList.map(({ state, count }) => (
-              <option key={state} value={state} style={{ background: '#0D1117', color: '#EBE5D5' }}>
-                {state} ({count})
-              </option>
-            ))}
-          </select>
-
-          <div style={{ width: '1px', background: 'rgba(235,229,213,0.1)', margin: '0 4px', flexShrink: 0 }} />
-
-          {/* ZIP filter */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-            <div style={{ position: 'relative' }}>
-              <MapPin
-                size={14}
-                style={{
-                  position: 'absolute',
-                  left: '12px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  color: zipRepIds.length > 0 ? 'var(--color-green)' : 'var(--color-text-3)',
-                }}
+          <div role="group" aria-label="Filter by party">
+            <span style={filterGroupLabelStyle}>Party</span>
+            <div style={twoColumnFilterGrid}>
+              <FilterOptionButton
+                label="All"
+                count={people.length}
+                active={partyFilter === 'all'}
+                onClick={() => setPartyFilter('all')}
               />
-              <input
-                type="text"
-                value={zipCode}
-                onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
-                onKeyDown={(e) => e.key === 'Enter' && handleZipSearch()}
-                placeholder="ZIP"
-                style={{
-                  width: '96px',
-                  borderRadius: '999px',
-                  padding: '8px 12px 8px 32px',
-                  border: `1px solid ${zipRepIds.length > 0 ? 'var(--color-green)' : 'rgba(235,229,213,0.12)'}`,
-                  background: zipRepIds.length > 0 ? 'rgba(61,184,122,0.1)' : 'transparent',
-                  color: zipRepIds.length > 0 ? 'var(--color-green)' : 'var(--color-text-2)',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: '13px',
-                  fontWeight: 500,
-                  outline: 'none',
-                }}
+              <FilterOptionButton
+                label="Democrat"
+                count={partyCounts.D}
+                active={partyFilter === 'D'}
+                dotColor={PARTY_HEX.D}
+                onClick={() => setPartyFilter(partyFilter === 'D' ? 'all' : 'D')}
+              />
+              <FilterOptionButton
+                label="Republican"
+                count={partyCounts.R}
+                active={partyFilter === 'R'}
+                dotColor={PARTY_HEX.R}
+                onClick={() => setPartyFilter(partyFilter === 'R' ? 'all' : 'R')}
+              />
+              <FilterOptionButton
+                label="Independent"
+                count={partyCounts.I}
+                active={partyFilter === 'I'}
+                dotColor={PARTY_HEX.I}
+                onClick={() => setPartyFilter(partyFilter === 'I' ? 'all' : 'I')}
               />
             </div>
-            {zipRepIds.length > 0 && (
-              <button
-                onClick={clearZip}
-                style={{
-                  borderRadius: '999px',
-                  padding: '6px',
-                  border: '1px solid rgba(235,229,213,0.12)',
-                  background: 'transparent',
-                  color: 'var(--color-text-2)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-text-1)'; }}
-                onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
-              >
-                <X size={14} />
-              </button>
-            )}
           </div>
-        </motion.div>
+
+          <div role="group" aria-label="Filter by chamber">
+            <span style={filterGroupLabelStyle}>Chamber</span>
+            <div style={twoColumnFilterGrid}>
+              <FilterOptionButton
+                label="House"
+                count={chamberCounts.house}
+                active={chamberFilter === 'house'}
+                icon={<Landmark size={16} aria-hidden="true" style={{ color: 'var(--color-text-3)', flexShrink: 0 }} />}
+                onClick={() => setChamberFilter(chamberFilter === 'house' ? 'all' : 'house')}
+              />
+              <FilterOptionButton
+                label="Senate"
+                count={chamberCounts.senate}
+                active={chamberFilter === 'senate'}
+                icon={<Gavel size={16} aria-hidden="true" style={{ color: 'var(--color-text-3)', flexShrink: 0 }} />}
+                onClick={() => setChamberFilter(chamberFilter === 'senate' ? 'all' : 'senate')}
+              />
+            </div>
+          </div>
+
+          <div>
+            <span style={filterGroupLabelStyle}>Location</span>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0, 7fr) minmax(0, 5fr)',
+                gap: '8px',
+              }}
+            >
+              <select
+                aria-label="Filter by state"
+                value={stateFilter}
+                onChange={(e) => setStateFilter(e.target.value)}
+                style={{
+                  width: '100%',
+                  minWidth: 0,
+                  minHeight: '44px',
+                  boxSizing: 'border-box',
+                  borderRadius: '8px',
+                  padding: '8px 32px 8px 10px',
+                  border: stateFilter !== 'all'
+                    ? '2px solid var(--color-accent)'
+                    : '1px solid rgba(235,229,213,0.12)',
+                  backgroundColor: stateFilter !== 'all' ? 'var(--color-surface-2)' : 'var(--color-surface)',
+                  color: stateFilter !== 'all' ? 'var(--color-accent-text)' : 'var(--color-text-1)',
+                  fontFamily: 'var(--font-body)',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  appearance: 'none',
+                  cursor: 'pointer',
+                  backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23B8A97A' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E")`,
+                  backgroundRepeat: 'no-repeat',
+                  backgroundPosition: 'right 10px center',
+                  outline: 'none',
+                }}
+              >
+                <option value="all" style={{ background: '#0D1117', color: '#EBE5D5' }}>
+                  All states
+                </option>
+                {stateList.map(({ state, count }) => (
+                  <option key={state} value={state} style={{ background: '#0D1117', color: '#EBE5D5' }}>
+                    {state} ({count})
+                  </option>
+                ))}
+              </select>
+
+              <div style={{ position: 'relative', minWidth: 0 }}>
+                <MapPin
+                  size={14}
+                  aria-hidden="true"
+                  style={{
+                    position: 'absolute',
+                    left: '10px',
+                    top: '50%',
+                    transform: 'translateY(-50%)',
+                    color: zipRepIds.length > 0 ? 'var(--color-green)' : 'var(--color-text-3)',
+                    pointerEvents: 'none',
+                  }}
+                />
+                <input
+                  aria-label="Filter by ZIP code"
+                  inputMode="numeric"
+                  type="text"
+                  value={zipCode}
+                  onChange={(e) => setZipCode(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                  onKeyDown={(e) => e.key === 'Enter' && handleZipSearch()}
+                  placeholder="ZIP"
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    minHeight: '44px',
+                    boxSizing: 'border-box',
+                    borderRadius: '8px',
+                    padding: '8px 42px 8px 30px',
+                    border: zipRepIds.length > 0
+                      ? '2px solid var(--color-green)'
+                      : '1px solid rgba(235,229,213,0.12)',
+                    background: zipRepIds.length > 0 ? 'rgba(61,184,122,0.1)' : 'var(--color-surface)',
+                    color: zipRepIds.length > 0 ? 'var(--color-green)' : 'var(--color-text-1)',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    outline: 'none',
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label={zipRepIds.length > 0 ? 'Clear ZIP filter' : 'Find representatives by ZIP'}
+                  disabled={zipRepIds.length === 0 && zipCode.length < 5}
+                  onClick={zipRepIds.length > 0 ? clearZip : handleZipSearch}
+                  style={{
+                    position: 'absolute',
+                    right: '2px',
+                    top: '2px',
+                    width: '40px',
+                    height: '40px',
+                    display: 'grid',
+                    placeItems: 'center',
+                    padding: 0,
+                    border: 0,
+                    borderRadius: '7px',
+                    background: 'transparent',
+                    color: zipRepIds.length > 0 ? 'var(--color-green)' : 'var(--color-accent-text)',
+                    cursor: zipRepIds.length === 0 && zipCode.length < 5 ? 'not-allowed' : 'pointer',
+                    opacity: zipRepIds.length === 0 && zipCode.length < 5 ? 0.35 : 1,
+                  }}
+                >
+                  {zipRepIds.length > 0 ? <X size={16} /> : <Search size={16} />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </motion.section>
 
         {/* Result count + CSV */}
         <div
@@ -880,8 +968,10 @@ export default function PeoplePage() {
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            marginBottom: '20px',
-            flexWrap: 'wrap',
+            marginBottom: '12px',
+            paddingBottom: '12px',
+            borderBottom: '1px solid rgba(235,229,213,0.1)',
+            flexWrap: 'nowrap',
             gap: '12px',
           }}
         >
