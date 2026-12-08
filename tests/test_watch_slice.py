@@ -279,7 +279,10 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
 def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
     class PageResponse:
         url = "https://www.facebook.com/reel/1381393410775584"
-        text = '<meta property="og:image" content="https://scontent-bkk1-1.xx.fbcdn.net/preview.jpg?x=1&amp;y=2">'
+        text = (
+            '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">'
+            '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t39.30808-1/avatar.jpg">'
+        )
         content = text.encode()
 
         def raise_for_status(self):
@@ -297,6 +300,8 @@ def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
     poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
 
     assert poster == "https://scontent-bkk1-1.xx.fbcdn.net/preview.jpg?x=1&y=2"
+    assert calls[0][0] == "https://www.facebook.com/plugins/video.php"
+    assert calls[0][1]["params"]["href"] == "https://www.facebook.com/reel/1381393410775584"
     assert calls[0][1]["proxies"] == {
         "http": "http://proxy.example:9000",
         "https": "http://proxy.example:9000",
