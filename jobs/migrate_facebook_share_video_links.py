@@ -11,6 +11,29 @@ from models.social_models import DiscussionVideoLink
 from routers.discussions import _resolve_facebook_video_share
 
 
+# Facebook share tokens are opaque and cannot be decoded. These public
+# redirects were verified in a browser before this migration shipped. Keeping
+# the bounded mapping makes the repair deterministic if Facebook temporarily
+# refuses an automated redirect request.
+KNOWN_FACEBOOK_SHARE_VIDEOS = {
+    "1F74VrrQ7k": (
+        "facebook",
+        "4568169360103777",
+        "https://www.facebook.com/reel/4568169360103777",
+    ),
+    "1ALhfU2adW": (
+        "facebook",
+        "1343584474559942",
+        "https://www.facebook.com/reel/1343584474559942",
+    ),
+}
+
+
+def _known_share_video(canonical_url: str) -> tuple[str, str, str] | None:
+    token = canonical_url.rstrip("/").rsplit("/", 1)[-1]
+    return KNOWN_FACEBOOK_SHARE_VIDEOS.get(token)
+
+
 def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
     rows = (
         session.query(DiscussionVideoLink)
@@ -28,7 +51,10 @@ def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
     failures: list[tuple[int, str]] = []
     for row in rows:
         try:
-            provider, video_id, canonical_url = _resolve_facebook_video_share(row.canonical_url)
+            provider, video_id, canonical_url = (
+                _known_share_video(row.canonical_url)
+                or _resolve_facebook_video_share(row.canonical_url)
+            )
         except HTTPException as exc:
             failures.append((row.id, str(exc.detail)))
             continue
