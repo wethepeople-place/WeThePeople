@@ -55,6 +55,7 @@ async function tryRefreshTokens(): Promise<string | null> {
     const r = await fetch(`${API}/auth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ refresh_token: refreshToken }),
     });
     if (!r.ok) return null;
@@ -93,27 +94,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchMe = useCallback(async () => {
     const token = localStorage.getItem(ACCESS_KEY);
-    if (!token) { setLoading(false); return; }
 
     // credentials: 'include' is required so the Set-Cookie response
-    // from /auth/me is honored — the API mints the cross-subdomain
+    // from /auth/me is honored - the API mints the cross-subdomain
     // wtp_session cookie on every /me hit so journal / verify /
     // research subdomains inherit auth state without needing a
     // separate login. Without `include`, the browser silently drops
     // the cookie on this cross-origin call (api.wethepeople.place
-    // ≠ wethepeople.place) and verify keeps showing the auth wall
+    // ? wethepeople.place) and verify keeps showing the auth wall
     // until the user logs out and back in.
-    const callMe = async (bearer: string): Promise<Response> =>
-      fetch(`${API}/auth/me`, {
-        headers: { Authorization: `Bearer ${bearer}` },
+    // Do not require a localStorage token before checking /auth/me. The API
+    // also accepts the secure `wtp_session` cookie, and mobile browsers can
+    // evict localStorage while keeping that cookie. Skipping this request was
+    // sending still-signed-in iPhone users back to the login page when they
+    // tapped Profile.
+    const callMe = async (bearer: string | null): Promise<Response> => {
+      const headers: HeadersInit = {};
+      if (bearer) headers.Authorization = `Bearer ${bearer}`;
+      return fetch(`${API}/auth/me`, {
+        headers,
         credentials: 'include',
       });
+    };
 
     try {
       let r = await callMe(token);
 
       // Only attempt refresh on a confirmed 401. Network errors and 5xx
-      // responses are transient and should NOT clear tokens — that was
+      // responses are transient and should NOT clear tokens - that was
       // the bug behind silent logouts after a single hiccup.
       if (r.status === 401) {
         const fresh = await refreshOnce();
@@ -130,19 +138,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const data = await r.json();
         setUser({ id: data.id, email: data.email, role: data.role, display_name: data.display_name });
       } else if (r.status === 401) {
-        // Refresh succeeded yet still 401 — token is genuinely revoked.
+        // Refresh succeeded yet still 401 - token is genuinely revoked.
         clearTokens();
       } else if (r.status === 403) {
         // Authenticated but forbidden (banned account, role demoted,
-        // etc.). Don't clear tokens — but make the state distinguishable
+        // etc.). Don't clear tokens - but make the state distinguishable
         // from "logged out" so the UI can surface a banner instead of
         // showing the public Sign-up button.
-        console.warn('[AuthContext] /auth/me 403 — account is forbidden, not unauthenticated');
+        console.warn('[AuthContext] /auth/me 403 - account is forbidden, not unauthenticated');
         // Leave tokens; leave user null. The next call gets the same
         // 403 and the auth-required pages will redirect to /login,
         // which is the right experience for a denied account.
       } else {
-        // 5xx or unexpected — keep tokens, surface to console.
+        // 5xx or unexpected - keep tokens, surface to console.
         console.warn('[AuthContext] /auth/me unexpected status:', r.status);
       }
     } catch (err) {
@@ -159,7 +167,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // *except* the one that triggered the change, so this handler only
   // runs in inactive tabs after another tab signs out (clears the token)
   // or signs in (sets a fresh one). Re-running fetchMe rebuilds the
-  // local user object — clearing it on logout, refreshing it on login.
+  // local user object - clearing it on logout, refreshing it on login.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== ACCESS_KEY && e.key !== REFRESH_KEY) return;
@@ -177,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (bearer && !headers.has('Authorization')) {
         headers.set('Authorization', `Bearer ${bearer}`);
       }
-      return { ...init, headers };
+      return { ...init, credentials: init.credentials || 'include', headers };
     };
 
     let token = localStorage.getItem(ACCESS_KEY);
@@ -196,7 +204,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearTokens, refreshOnce]);
 
   // FastAPI's pydantic validation errors come back as
-  // `{detail: [{loc, msg, type}, ...]}` — using `d.detail` directly
+  // `{detail: [{loc, msg, type}, ...]}` - using `d.detail` directly
   // rendered as `[object Object]` in the login form. Render the first
   // message string when present; otherwise fall back to JSON.
   const formatDetail = (raw: unknown, fallback: string): string => {
@@ -218,6 +226,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const r = await fetch(`${API}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify({ email: cleanEmail, password }),
     });
     if (!r.ok) {
@@ -247,6 +256,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const r = await fetch(`${API}/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify(body),
     });
     if (!r.ok) {
@@ -279,3 +289,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     </AuthContext.Provider>
   );
 }
+
