@@ -1,9 +1,6 @@
 name: Backfill technology contracts and patents
 
 on:
-  push:
-    branches:
-      - codex/enterprise-patent-audit-20261208
   workflow_dispatch:
     inputs:
       action:
@@ -61,7 +58,7 @@ permissions:
 
 jobs:
   backfill:
-    name: guarded IBM patent production
+    name: ${{ inputs.action }} technology sources
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: production
@@ -81,14 +78,14 @@ jobs:
       - name: Audit or backfill guarded company batch
         shell: bash
         env:
-          ACTION: patents
-          COMPANY_IDS: ibm
-          SECTOR: ""
-          BATCH_START: "0"
-          BATCH_SIZE: "1"
-          DRY_RUN: "false"
-          CONTRACT_START_DATE: ""
-          CONTRACT_END_DATE: ""
+          ACTION: ${{ inputs.action }}
+          COMPANY_IDS: ${{ inputs.company_ids }}
+          SECTOR: ${{ inputs.sector }}
+          BATCH_START: ${{ inputs.batch_start }}
+          BATCH_SIZE: ${{ inputs.batch_size }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CONTRACT_START_DATE: ${{ inputs.contract_start_date }}
+          CONTRACT_END_DATE: ${{ inputs.contract_end_date }}
         run: |
           set -euo pipefail
           [[ "$ACTION" =~ ^(audit|contracts|patents|both)$ ]]
