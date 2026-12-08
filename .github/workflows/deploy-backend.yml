@@ -137,8 +137,12 @@ jobs:
               stale.unlink()
           PY
 
-            docker image prune --all --force > /dev/null
-            docker builder prune --all --force > /dev/null
+            if ! docker image prune --all --force > /dev/null; then
+              echo "::warning::Docker image prune is already running or unavailable; continuing"
+            fi
+            if ! docker builder prune --all --force > /dev/null; then
+              echo "::warning::Docker builder prune is already running or unavailable; continuing"
+            fi
             df -h /
           REMOTE
 
@@ -247,8 +251,12 @@ jobs:
             while IFS= read -r stale_container; do
               [ -z "$stale_container" ] || docker rm "$stale_container" > /dev/null
             done < <(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}')
-            docker image prune --all --force > /dev/null
-            docker builder prune --all --force > /dev/null
+            if ! docker image prune --all --force > /dev/null; then
+              echo "::warning::Docker image prune is already running or unavailable; continuing"
+            fi
+            if ! docker builder prune --all --force > /dev/null; then
+              echo "::warning::Docker builder prune is already running or unavailable; continuing"
+            fi
 
             docker inspect "$api_container" > /dev/null
             git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
