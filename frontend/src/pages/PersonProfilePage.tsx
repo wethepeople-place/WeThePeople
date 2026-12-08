@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer, useCallback, useMemo, useRef, Suspense } from 'react';
+import React, { useEffect, useReducer, useCallback, useMemo, useRef, useState, Suspense } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
@@ -1882,6 +1882,8 @@ interface DonorData {
   }>;
 }
 
+type DonationSort = 'amount-desc' | 'date-desc' | 'committee-asc';
+
 const SECTOR_TINTS: Record<string, { token: string; hex: string }> = {
   finance: { token: 'var(--color-green)', hex: '#3DB87A' },
   health: { token: 'var(--color-red)', hex: '#E63946' },
@@ -1902,6 +1904,42 @@ function IndustryDonorsTab({
   loading: boolean;
   donors: DonorData | null;
 }) {
+  const [cycleFilter, setCycleFilter] = useState('all');
+  const [sortMode, setSortMode] = useState<DonationSort>('amount-desc');
+  const donations = donors?.donations || [];
+
+  const cycleOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          donations
+            .map((donation) => donation.cycle)
+            .filter((cycle): cycle is string => Boolean(cycle)),
+        ),
+      ).sort((a, b) => b.localeCompare(a, undefined, { numeric: true })),
+    [donations],
+  );
+
+  const activeCycle = cycleOptions.includes(cycleFilter) ? cycleFilter : 'all';
+  const visibleDonations = useMemo(() => {
+    const filtered =
+      activeCycle === 'all'
+        ? donations
+        : donations.filter((donation) => donation.cycle === activeCycle);
+
+    return [...filtered].sort((a, b) => {
+      if (sortMode === 'committee-asc') {
+        return (a.committee_name || '').localeCompare(b.committee_name || '');
+      }
+      if (sortMode === 'date-desc') {
+        const aDate = a.donation_date ? Date.parse(a.donation_date) : 0;
+        const bDate = b.donation_date ? Date.parse(b.donation_date) : 0;
+        return (Number.isNaN(bDate) ? 0 : bDate) - (Number.isNaN(aDate) ? 0 : aDate);
+      }
+      return (b.amount ?? Number.NEGATIVE_INFINITY) - (a.amount ?? Number.NEGATIVE_INFINITY);
+    });
+  }, [activeCycle, donations, sortMode]);
+
   if (loading) return <Spinner />;
   if (!donors || !donors.donations || donors.donations.length === 0) {
     return (
@@ -1921,15 +1959,16 @@ function IndustryDonorsTab({
 
   const totalAmount = donors.total_amount || 0;
   const bySector = donors.by_sector || {};
-  const donations = donors.donations || [];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
       {/* Summary */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+          width: '100%',
+          minWidth: 0,
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
           gap: 10,
         }}
       >
@@ -1946,96 +1985,313 @@ function IndustryDonorsTab({
         ))}
       </div>
 
-      {/* Table */}
+      {/* Compact contribution cards - adapted from the approved Stitch mobile design. */}
       <Card>
-        <CardTitle>Industry Donations</CardTitle>
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--color-border)' }}>
-                {['Sector', 'Committee / PAC', 'Cycle', 'Amount', 'Date'].map((h, i) => (
-                  <th
-                    key={h}
+        <div style={{ width: '100%', minWidth: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginBottom: 12,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <CardTitle>Committee &amp; PAC Contributions</CardTitle>
+              <p
+                style={{
+                  margin: '4px 0 0',
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                  color: 'var(--color-text-3)',
+                }}
+              >
+                Itemized campaign-finance records reported to the Federal Election Commission.
+              </p>
+            </div>
+            <span
+              style={{
+                flexShrink: 0,
+                fontFamily: "'JetBrains Mono', monospace",
+                fontSize: 10,
+                color: 'var(--color-text-3)',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {visibleDonations.length} records
+            </span>
+          </div>
+
+          <div
+            style={{
+              width: '100%',
+              minWidth: 0,
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 8,
+              marginBottom: 12,
+            }}
+          >
+            <label style={{ minWidth: 0 }}>
+              <span
+                style={{
+                  display: 'block',
+                  marginBottom: 5,
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  color: 'var(--color-text-3)',
+                }}
+              >
+                Election cycle
+              </span>
+              <select
+                aria-label="Filter contributions by election cycle"
+                value={activeCycle}
+                onChange={(event) => setCycleFilter(event.target.value)}
+                style={{
+                  width: '100%',
+                  minWidth: 0,
+                  minHeight: 44,
+                  boxSizing: 'border-box',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 8,
+                  padding: '8px 28px 8px 10px',
+                  background: 'var(--color-surface-2)',
+                  color: 'var(--color-text-1)',
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 12,
+                }}
+              >
+                <option value="all">All cycles</option>
+                {cycleOptions.map((cycle) => (
+                  <option key={cycle} value={cycle}>
+                    {cycle}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ minWidth: 0 }}>
+              <span
+                style={{
+                  display: 'block',
+                  marginBottom: 5,
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 10,
+                  fontWeight: 700,
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  color: 'var(--color-text-3)',
+                }}
+              >
+                Sort
+              </span>
+              <select
+                aria-label="Sort contribution records"
+                value={sortMode}
+                onChange={(event) => setSortMode(event.target.value as DonationSort)}
+                style={{
+                  width: '100%',
+                  minWidth: 0,
+                  minHeight: 44,
+                  boxSizing: 'border-box',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 8,
+                  padding: '8px 28px 8px 10px',
+                  background: 'var(--color-surface-2)',
+                  color: 'var(--color-text-1)',
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 12,
+                }}
+              >
+                <option value="amount-desc">Highest amount</option>
+                <option value="date-desc">Most recent</option>
+                <option value="committee-asc">Committee A-Z</option>
+              </select>
+            </label>
+          </div>
+
+          <div
+            role="list"
+            aria-label="Industry contribution records"
+            style={{ width: '100%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            {visibleDonations.map((donation, index) => {
+              const tint = sectorTintFor(donation.entity_type);
+              return (
+                <article
+                  key={donation.id || `${donation.committee_name || 'donation'}-${index}`}
+                  role="listitem"
+                  data-testid="industry-donation-card"
+                  style={{
+                    width: '100%',
+                    minWidth: 0,
+                    boxSizing: 'border-box',
+                    padding: 14,
+                    border: '1px solid var(--color-border)',
+                    borderRadius: 10,
+                    background: 'var(--color-surface-2)',
+                  }}
+                >
+                  <div
                     style={{
-                      padding: '8px 10px',
-                      textAlign: i === 3 ? 'right' : 'left',
-                      fontFamily: "'Inter', sans-serif",
-                      fontSize: 10,
-                      fontWeight: 700,
-                      letterSpacing: '0.08em',
-                      textTransform: 'uppercase',
-                      color: 'var(--color-text-3)',
+                      minWidth: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
                     }}
                   >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {donations.map((d, i) => {
-                const tint = sectorTintFor(d.entity_type);
-                return (
-                  <tr key={d.id || i} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '10px' }}>
-                      <span
-                        style={{
-                          display: 'inline-block',
-                          fontFamily: "'Inter', sans-serif",
-                          fontSize: 10,
-                          fontWeight: 700,
-                          color: tint.token,
-                          background: `${tint.hex}1F`,
-                          borderRadius: 5,
-                          padding: '2px 7px',
-                          textTransform: 'uppercase',
-                          letterSpacing: '0.04em',
-                        }}
-                      >
-                        {d.entity_type || '—'}
-                      </span>
-                    </td>
-                    <td style={{ padding: '10px', fontFamily: "'Inter', sans-serif", fontSize: 13, color: 'var(--color-text-1)' }}>
-                      {d.committee_name || '—'}
-                    </td>
-                    <td style={{ padding: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--color-text-2)' }}>
-                      {d.cycle || '—'}
-                    </td>
-                    <td
+                    <span
                       style={{
-                        padding: '10px',
-                        textAlign: 'right',
-                        fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: 13,
-                        fontWeight: 600,
-                        color: 'var(--color-green)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        minHeight: 24,
+                        maxWidth: '100%',
+                        fontFamily: "'Inter', sans-serif",
+                        fontSize: 10,
+                        fontWeight: 700,
+                        color: tint.token,
+                        background: `${tint.hex}1F`,
+                        borderRadius: 5,
+                        padding: '2px 7px',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.04em',
+                        overflowWrap: 'anywhere',
                       }}
                     >
-                      {d.amount != null ? formatCurrency(d.amount) : '—'}
-                    </td>
-                    <td style={{ padding: '10px', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--color-text-3)' }}>
-                      {d.donation_date ? formatDate(d.donation_date) : '—'}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      {donation.entity_type || 'Finance'}
+                    </span>
+                    {donation.donation_date && (
+                      <span
+                        style={{
+                          flexShrink: 0,
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 10,
+                          color: 'var(--color-text-3)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {formatDate(donation.donation_date)}
+                      </span>
+                    )}
+                  </div>
+
+                  <h4
+                    style={{
+                      minWidth: 0,
+                      margin: '10px 0 14px',
+                      fontFamily: "'Inter', sans-serif",
+                      fontSize: 14,
+                      lineHeight: 1.45,
+                      fontWeight: 600,
+                      color: 'var(--color-text-1)',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
+                    }}
+                  >
+                    {donation.committee_name || 'Committee name unavailable'}
+                  </h4>
+
+                  <div
+                    style={{
+                      minWidth: 0,
+                      display: 'grid',
+                      gridTemplateColumns: 'minmax(0, 1fr) auto',
+                      alignItems: 'end',
+                      gap: 12,
+                      paddingTop: 10,
+                      borderTop: '1px solid var(--color-border)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: 'block',
+                          marginBottom: 3,
+                          fontFamily: "'Inter', sans-serif",
+                          fontSize: 9,
+                          fontWeight: 700,
+                          letterSpacing: '0.08em',
+                          textTransform: 'uppercase',
+                          color: 'var(--color-text-3)',
+                        }}
+                      >
+                        Election cycle
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 11,
+                          color: 'var(--color-text-2)',
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
+                        {donation.cycle || 'Not reported'}
+                      </span>
+                    </div>
+                    <div style={{ textAlign: 'right', minWidth: 0 }}>
+                      <span
+                        style={{
+                          display: 'block',
+                          marginBottom: 3,
+                          fontFamily: "'Inter', sans-serif",
+                          fontSize: 9,
+                          fontWeight: 700,
+                          letterSpacing: '0.08em',
+                          textTransform: 'uppercase',
+                          color: 'var(--color-text-3)',
+                        }}
+                      >
+                        Amount
+                      </span>
+                      <span
+                        style={{
+                          fontFamily: "'JetBrains Mono', monospace",
+                          fontSize: 15,
+                          fontWeight: 700,
+                          color: 'var(--color-green)',
+                          fontVariantNumeric: 'tabular-nums',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {donation.amount != null ? formatCurrency(donation.amount) : 'Not reported'}
+                      </span>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </div>
         <p
           style={{
-            marginTop: 10,
+            margin: '12px 0 0',
             fontFamily: "'JetBrains Mono', monospace",
             fontSize: 10,
             color: 'var(--color-text-3)',
           }}
         >
-          Source: FEC via sync_donations.py
+          Source:{' '}
+          <a
+            href="https://www.fec.gov/data/"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: 'var(--color-accent-text)' }}
+          >
+            Federal Election Commission
+          </a>
         </p>
       </Card>
     </div>
   );
 }
+
 
 function SummaryStat({
   label,
