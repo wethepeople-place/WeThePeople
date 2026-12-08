@@ -132,6 +132,44 @@ jobs:
             test -e "$webshare_password_file"
             chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"
             trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"' EXIT
+
+            # A failed post-cutover task must never leave the API without a
+            # container. Recover the newest retained rollback before doing
+            # any other deployment work.
+            if ! docker inspect "$api_container" > /dev/null 2>&1; then
+              recovery_container="$(
+                docker ps -a --filter 'name=^/wtp-api-rollback-' \
+                  --format '{{.CreatedAt}}\t{{.Names}}' |
+                  sort -r | head -n 1 | cut -f 2-
+              )"
+              if [ -z "$recovery_container" ]; then
+                echo "No API or rollback container is available for recovery" >&2
+                exit 1
+              fi
+              echo "Recovering API from $recovery_container"
+              docker rename "$recovery_container" "$api_container"
+              docker start "$api_container" > /dev/null
+              recovery_healthy=0
+              for attempt in $(seq 1 18); do
+                if curl --fail --silent --show-error http://127.0.0.1:8006/health > /dev/null; then
+                  echo "Recovered API health check passed on attempt $attempt"
+                  recovery_healthy=1
+                  break
+                fi
+                sleep 5
+              done
+              test "$recovery_healthy" = "1"
+            fi
+
+            # Retain only the live container before building. Older rollback
+            # images and build cache are reproducible from Git and otherwise
+            # accumulate until SQLite backups run out of disk.
+            while IFS= read -r stale_container; do
+              [ -z "$stale_container" ] || docker rm "$stale_container" > /dev/null
+            done < <(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}')
+            docker image prune --all --force > /dev/null
+            docker builder prune --all --force > /dev/null
+
             docker inspect "$api_container" > /dev/null
             git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
             if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
@@ -243,9 +281,14 @@ jobs:
             rollback() {
               code=$?
               if [ "$rollback_needed" = "1" ]; then
-                docker rm -f "$api_container" > /dev/null 2>&1 || true
-                docker rename "$previous_container" "$api_container" || true
-                docker start "$api_container" > /dev/null || true
+                if docker inspect "$previous_container" > /dev/null 2>&1; then
+                  docker rm -f "$api_container" > /dev/null 2>&1 || true
+                  docker rename "$previous_container" "$api_container"
+                  docker start "$api_container" > /dev/null
+                else
+                  echo "Rollback container missing; keeping the new API container running" >&2
+                  docker start "$api_container" > /dev/null 2>&1 || true
+                fi
               fi
               rm -f "$inspect_file" "$env_file"
               exit "$code"
@@ -297,24 +340,55 @@ jobs:
           database = Path(engine.url.database).resolve()
           backup_dir = database.parent / "backups"
           backup_dir.mkdir(parents=True, exist_ok=True)
+          # Remove interrupted copies, discard corrupt backups, and keep
+          # only the newest verified backup. A fresh copy is written to a
+          # temporary file and atomically promoted after quick_check passes.
+          for stale in backup_dir.glob("pre-legislative-activity-sync-*.tmp"):
+              stale.unlink(missing_ok=True)
+          valid_backups = []
+          for candidate in backup_dir.glob("pre-legislative-activity-sync-*.db"):
+              try:
+                  probe = sqlite3.connect(candidate)
+                  result = probe.execute("PRAGMA quick_check").fetchone()
+              except sqlite3.DatabaseError:
+                  result = None
+              finally:
+                  if "probe" in locals():
+                      probe.close()
+                      del probe
+              if result and result[0] == "ok":
+                  valid_backups.append(candidate)
+              else:
+                  candidate.unlink(missing_ok=True)
+          for stale in sorted(valid_backups, key=lambda item: item.stat().st_mtime, reverse=True)[1:]:
+              stale.unlink()
+
           destination = backup_dir / (
               "pre-legislative-activity-sync-"
               + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
               + ".db"
           )
+          temporary = destination.with_suffix(".tmp")
           source = sqlite3.connect(database)
           check = source.execute("PRAGMA quick_check").fetchone()
           if not check or check[0] != "ok":
+              source.close()
               raise SystemExit(f"SQLite quick_check failed: {check}")
-          target = sqlite3.connect(destination)
+          target = sqlite3.connect(temporary)
           try:
               source.backup(target)
               copied_check = target.execute("PRAGMA quick_check").fetchone()
               if not copied_check or copied_check[0] != "ok":
                   raise SystemExit(f"backup quick_check failed: {copied_check}")
-          finally:
+          except BaseException:
               target.close()
               source.close()
+              temporary.unlink(missing_ok=True)
+              raise
+          else:
+              target.close()
+              source.close()
+              temporary.replace(destination)
           print(destination)
           PY
             )"
