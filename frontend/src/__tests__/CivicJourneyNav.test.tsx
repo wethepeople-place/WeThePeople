@@ -22,14 +22,23 @@ it('keeps Feed in the mobile navigation and removes the duplicate desktop bottom
   expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
 });
 
-it('keeps the approved seven-item dark mobile navigation', () => {
+it('shows only Feed, Agenda, Post, and Profile in the mobile navigation', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
-  for (const label of ['Feed', 'Agenda', 'Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
-  expect(within(mobile).getByRole('link', { name: 'Jobs' }).getAttribute('href')).toBe('/jobs');
-  expect(within(mobile).queryByText('More')).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Create a civic post' })).toBeNull();
+  for (const label of ['Feed', 'Agenda', 'Post', 'Profile']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
+  for (const label of ['Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts', 'More']) expect(within(mobile).queryByText(label)).toBeNull();
+  expect(within(mobile).getByRole('link', { name: 'Post' }).getAttribute('href')).toBe('/videos?compose=1');
+  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('bg-[#F5B800]');
+  expect(within(mobile).getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/account');
+  expect(mobile.querySelector('.grid')?.className).toContain('grid-cols-4');
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
+});
+
+it('selects Post instead of Feed when the composer query is active', () => {
+  render(<MemoryRouter initialEntries={['/videos?compose=1']}><CivicJourneyNav /></MemoryRouter>);
+  const mobile = screen.getByRole('navigation', { name: 'Primary' });
+  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('ring-2');
+  expect(within(mobile).getByRole('link', { name: 'Feed' }).className).not.toContain('bg-[#0A84FF]/18');
 });
 
 it('hides the mobile navigation when content scrolls up and restores it on reverse scroll', () => {
