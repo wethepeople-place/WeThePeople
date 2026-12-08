@@ -147,6 +147,10 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const embedAllowed = Boolean(embedUrl && (!delivery?.development_only || DEVELOPMENT_EMBED_AUTHORIZED));
   const posterUrl = delivery?.poster_url?.startsWith('/') ? `${getApiBaseUrl()}${delivery.poster_url}` : delivery?.poster_url;
   const native = !delivery || delivery.mode === 'hosted_video';
+  const isFacebookReel = delivery?.provider?.toLowerCase() === 'facebook' && (() => {
+    try { return new URL(delivery.canonical_url).pathname.split('/').filter(Boolean).includes('reel'); }
+    catch { return false; }
+  })();
 
   useEffect(() => {
     if (active && !reducedMotion) setPlayRequested(true);
@@ -190,7 +194,13 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
 
-      {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div data-video-autoplay-id={item.video_id} className="relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black">
+      {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div
+        data-video-autoplay-id={item.video_id}
+        data-video-layout={isFacebookReel ? 'portrait' : 'landscape'}
+        className={isFacebookReel
+          ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black'
+          : 'relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black'}
+      >
         {embedAllowed && playRequested && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
           {posterUrl && !posterFailed && <img src={posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
           <span className="absolute inset-0 bg-black/35" />
