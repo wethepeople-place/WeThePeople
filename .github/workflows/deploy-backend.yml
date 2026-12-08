@@ -9,6 +9,7 @@ on:
       - "models/**"
       - "routers/**"
       - "services/**"
+      - "deploy/**"
       - "utils/**"
       - "main.py"
       - "requirements.txt"
@@ -280,11 +281,81 @@ jobs:
             done
             test "$healthy" = "1"
             git -C "$checkout" switch --detach "$target" > /dev/null
-            # Bill ingestion is production-critical. Do not silently accept a
-            # server where the timer was never installed or has been disabled.
-            systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
-            systemctl restart wtp-congress-legislation-sync.timer
-            systemctl is-active --quiet wtp-congress-legislation-sync.timer
+
+            # Take an online SQLite backup before activating any importer.
+            # sqlite3.Connection.backup() is safe while the API is serving.
+            backup_path="$(docker exec -i "$api_container" python - <<'PY'
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import sqlite3
+
+          from models.database import engine
+
+          if engine.url.get_backend_name() != "sqlite":
+              raise SystemExit("legislative activity activation expects SQLite")
+          database = Path(engine.url.database).resolve()
+          backup_dir = database.parent / "backups"
+          backup_dir.mkdir(parents=True, exist_ok=True)
+          destination = backup_dir / (
+              "pre-legislative-activity-sync-"
+              + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+              + ".db"
+          )
+          source = sqlite3.connect(database)
+          check = source.execute("PRAGMA quick_check").fetchone()
+          if not check or check[0] != "ok":
+              raise SystemExit(f"SQLite quick_check failed: {check}")
+          target = sqlite3.connect(destination)
+          try:
+              source.backup(target)
+              copied_check = target.execute("PRAGMA quick_check").fetchone()
+              if not copied_check or copied_check[0] != "ok":
+                  raise SystemExit(f"backup quick_check failed: {copied_check}")
+          finally:
+              target.close()
+              source.close()
+          print(destination)
+          PY
+            )"
+            test -n "$backup_path"
+            echo "activity_sync_backup=$backup_path"
+
+            unit_dir="/etc/systemd/system"
+            activity_units=(
+              wtp-congress-legislation-sync.service
+              wtp-congress-legislation-sync.timer
+              wtp-house-votes-sync.service
+              wtp-house-votes-sync.timer
+              wtp-senate-votes-sync.service
+              wtp-senate-votes-sync.timer
+            )
+            for unit in "${activity_units[@]}"; do
+              install -m 0644 "$release/deploy/$unit" "$unit_dir/$unit"
+            done
+            systemd-analyze verify "${activity_units[@]/#/$unit_dir/}"
+            systemctl daemon-reload
+
+            activity_timers=(
+              wtp-congress-legislation-sync.timer
+              wtp-house-votes-sync.timer
+              wtp-senate-votes-sync.timer
+            )
+            systemctl enable --now "${activity_timers[@]}"
+            for timer in "${activity_timers[@]}"; do
+              systemctl is-enabled --quiet "$timer"
+              systemctl is-active --quiet "$timer"
+            done
+
+            # Catch up in the background, one writer at a time. Each service
+            # also shares the same flock, so timer overlap cannot create a
+            # second SQLite writer.
+            catchup_unit="wtp-legislative-activity-catchup-$(date +%s)"
+            systemd-run --unit "$catchup_unit" --collect /bin/bash -lc \
+              'set -euo pipefail
+               systemctl start wtp-congress-legislation-sync.service
+               systemctl start wtp-house-votes-sync.service
+               systemctl start wtp-senate-votes-sync.service'
+            echo "activity_sync_catchup_unit=$catchup_unit"
 
             rollback_needed=0
             trap - ERR
