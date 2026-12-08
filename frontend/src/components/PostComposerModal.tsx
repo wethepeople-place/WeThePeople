@@ -95,7 +95,10 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     { id: 'image', label: 'Image', icon: ImageIcon },
     { id: 'video-link', label: 'Video link', icon: Link2 },
   ];
-  const fieldClass = 'mt-2 w-full min-w-0 max-w-full rounded-lg border border-[#263042] bg-[#080E1A] px-3 py-3 font-normal text-[#F1F5F9] outline-none placeholder:text-[#64748B] focus-visible:border-[#38BDF8] focus-visible:ring-2 focus-visible:ring-[#38BDF8]/30';
+  // Mobile browsers zoom focused form controls whose computed text is smaller
+  // than 16px. Keep controls at 16px on phones, then restore the compact
+  // desktop size at the sm breakpoint.
+  const fieldClass = 'mt-2 w-full min-w-0 max-w-full rounded-lg border border-[#263042] bg-[#080E1A] px-3 py-3 text-base font-normal text-[#F1F5F9] outline-none placeholder:text-[#64748B] focus-visible:border-[#38BDF8] focus-visible:ring-2 focus-visible:ring-[#38BDF8]/30 sm:text-sm';
 
   return <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0.5 backdrop-blur-sm sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) resetAndClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="feed-composer-title" className="max-h-[calc(100dvh-0.5rem)] w-full max-w-2xl min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-xl border border-[#263042] bg-[#0D131F] text-[#F1F5F9] shadow-2xl sm:max-h-[94dvh] sm:rounded-xl">
