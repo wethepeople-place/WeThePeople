@@ -61,7 +61,7 @@ permissions:
 
 jobs:
   backfill:
-    name: guarded enterprise patent dry-run audit
+    name: guarded Adobe and Cisco patent production
     runs-on: ubuntu-latest
     timeout-minutes: 360
     environment: production
@@ -82,11 +82,11 @@ jobs:
         shell: bash
         env:
           ACTION: patents
-          COMPANY_IDS: adobe,cisco,ibm
+          COMPANY_IDS: adobe,cisco
           SECTOR: ""
           BATCH_START: "0"
-          BATCH_SIZE: "3"
-          DRY_RUN: "true"
+          BATCH_SIZE: "2"
+          DRY_RUN: "false"
           CONTRACT_START_DATE: ""
           CONTRACT_END_DATE: ""
         run: |
