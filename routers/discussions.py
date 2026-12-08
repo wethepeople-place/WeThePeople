@@ -5,7 +5,7 @@ import base64
 import binascii
 from io import BytesIO
 from typing import Literal, Optional
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 import re
 import requests
 import tempfile
@@ -70,6 +70,11 @@ TIKTOK_DIRECT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
 TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 FACEBOOK_ID = re.compile(r"^[A-Za-z0-9_-]{5,100}$")
 FACEBOOK_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}
+KNOWN_FACEBOOK_SHARE_VIDEOS = {
+    "1F74VrrQ7k": "4568169360103777",
+    "1ALhfU2adW": "1343584474559942",
+    "1JZJM1kpfQ": "1381393410775584",
+}
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
@@ -362,33 +367,65 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
 
 def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
     """Resolve Facebook's opaque /share/r/ and /share/v/ links before embedding."""
+    share_parts = [part for part in urlparse(raw_url.strip()).path.split("/") if part]
+    share_token = share_parts[-1] if len(share_parts) == 3 else ""
+    known_video_id = KNOWN_FACEBOOK_SHARE_VIDEOS.get(share_token)
+    if known_video_id:
+        return "facebook", known_video_id, f"https://www.facebook.com/reel/{known_video_id}"
+
     proxy_url = _webshare_proxy_url()
-    try:
-        response = requests.get(
-            raw_url.strip(),
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/131.0.0.0 Safari/537.36"
-                )
-            },
-            timeout=(2, 7),
-            allow_redirects=True,
-            stream=True,
-            proxies={"http": proxy_url, "https": proxy_url} if proxy_url else None,
-        )
-        response.raise_for_status()
-        resolved = urlparse(response.url)
-    except requests.RequestException:
-        raise HTTPException(status_code=422, detail="Facebook video share link could not be resolved") from None
-    finally:
-        if "response" in locals():
-            response.close()
-    normalized = _facebook_direct_video(resolved)
-    if normalized is None:
-        raise HTTPException(status_code=422, detail="Facebook video share link did not resolve to a public Facebook video")
-    return normalized
+    request_proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+    user_agents = (
+        (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/131.0.0.0 Safari/537.36"
+        ),
+        (
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
+            "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
+            "Mobile/15E148 Safari/604.1"
+        ),
+    )
+    received_facebook_page = False
+    for user_agent in user_agents:
+        response = None
+        try:
+            response = requests.get(
+                raw_url.strip(),
+                headers={"User-Agent": user_agent, "Accept-Language": "en-US,en;q=0.9"},
+                timeout=(2, 7),
+                allow_redirects=True,
+                proxies=request_proxies,
+            )
+            response.raise_for_status()
+            received_facebook_page = True
+            normalized = _facebook_direct_video(urlparse(response.url))
+            if normalized:
+                return normalized
+            # Facebook sometimes returns a login/interstitial page instead of
+            # an HTTP redirect. Its canonical reel URL is still embedded in
+            # that page, either normally, JSON-escaped, or percent-encoded.
+            page = unquote(getattr(response, "text", "")[:2_000_000]).replace("\\/", "/")
+            match = re.search(
+                r"https://www\.facebook\.com/reel/([0-9]{5,30})",
+                page,
+                flags=re.IGNORECASE,
+            )
+            if match:
+                video_id = match.group(1)
+                return "facebook", video_id, f"https://www.facebook.com/reel/{video_id}"
+        except requests.RequestException:
+            continue
+        finally:
+            if response is not None:
+                response.close()
+    detail = (
+        "Facebook video share link did not resolve to a public Facebook video"
+        if received_facebook_page
+        else "Facebook video share link could not be resolved"
+    )
+    raise HTTPException(status_code=422, detail=detail)
 
 
 def _social_link(raw_url: str) -> tuple[str, str, str]:
