@@ -12,7 +12,7 @@ function jsonResponse(status: number, body: unknown) {
 }
 
 function AuthProbe() {
-  const { authedFetch, isAuthenticated, loading, login } = useAuth();
+  const { authedFetch, isAuthenticated, loading, login, logout } = useAuth();
   return (
     <div>
       <span>{loading ? 'loading' : isAuthenticated ? 'signed-in' : 'signed-out'}</span>
@@ -21,6 +21,9 @@ function AuthProbe() {
       </button>
       <button type="button" onClick={() => authedFetch('https://api.wethepeople.place/private')}>
         Load private data
+      </button>
+      <button type="button" onClick={() => logout()}>
+        Log out
       </button>
     </div>
   );
@@ -70,6 +73,7 @@ describe('AuthProvider session restoration', () => {
     render(<AuthProvider><AuthProbe /></AuthProvider>);
     await waitFor(() => expect(screen.getByText('signed-out')).toBeTruthy());
 
+    localStorage.setItem('wtp_signed_out', '1');
     fireEvent.click(screen.getByRole('button', { name: 'Log in' }));
     await waitFor(() => expect(screen.getByText('signed-in')).toBeTruthy());
 
@@ -81,6 +85,7 @@ describe('AuthProvider session restoration', () => {
       expect.stringMatching(/\/auth\/me$/),
       expect.objectContaining({ credentials: 'include' }),
     ]);
+    expect(localStorage.getItem('wtp_signed_out')).toBeNull();
   });
 
   it('uses the session cookie for authenticated API calls by default', async () => {
@@ -101,6 +106,28 @@ describe('AuthProvider session restoration', () => {
     expect(fetchMock.mock.calls[1]).toEqual([
       'https://api.wethepeople.place/private',
       expect.objectContaining({ credentials: 'include' }),
+    ]);
+  });
+
+  it('clears the server cookie and suppresses cookie restoration on logout', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 42,
+        email: 'member@example.com',
+        role: 'free',
+      }))
+      .mockResolvedValueOnce(jsonResponse(204, null));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AuthProvider><AuthProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByText('signed-in')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+    await waitFor(() => expect(screen.getByText('signed-out')).toBeTruthy());
+    expect(localStorage.getItem('wtp_signed_out')).toBe('1');
+    expect(fetchMock.mock.calls[1]).toEqual([
+      expect.stringMatching(/\/auth\/logout$/),
+      expect.objectContaining({ method: 'POST', credentials: 'include' }),
     ]);
   });
 });
