@@ -1,5 +1,5 @@
 /**
- * EcosystemNav — Cross-site navigation bar for the WTP ecosystem (core site).
+ * EcosystemNav - Cross-site navigation bar for the WTP ecosystem (core site).
  *
  * Matches the "WTP Ecosystem Sites" design spec (Apr 2026). Lives as a 52px
  * sticky bar at the top of every page on wethepeople.place so users can
@@ -26,7 +26,8 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
-import { Search, Sparkles } from 'lucide-react';
+import { Search, Sparkles, SquarePen } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { openGlobalSearch } from './searchBus';
 import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 
@@ -101,7 +102,7 @@ const SITES: Record<Exclude<EcosystemSite, 'core'>, SiteDef> & { core: SiteDef }
   },
 };
 
-// Tokenless palette — baked so the nav looks identical across all sites.
+// Tokenless palette - baked so the nav looks identical across all sites.
 const T2 = 'rgba(235,229,213,0.5)';
 const BORDER = 'rgba(255,255,255,0.06)';
 const GOLD = '#C5A028';
@@ -154,7 +155,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           gap: 0,
         }}
       >
-        {/* WTP home link — gold-bordered "WTP" + wordmark */}
+        {/* WTP home link - gold-bordered "WTP" + wordmark */}
         <a
           href={SITES.core.href}
           style={{
@@ -192,6 +193,14 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
         </a>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
+          <Link
+            to="/videos?compose=1"
+            aria-label="Create a civic post"
+            className="hidden min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-3 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] lg:inline-flex"
+          >
+            <SquarePen className="h-4 w-4" aria-hidden="true" />
+            <span>Post</span>
+          </Link>
           <a
             href="/agenda?quiz=1"
             aria-label="Take agenda quiz"
@@ -267,3 +276,4 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
     </>
   );
 }
+
