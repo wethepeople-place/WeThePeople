@@ -28,6 +28,7 @@ from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
+from services.video_summaries import _webshare_proxy_url
 
 router = APIRouter(prefix="/videos", tags=["videos"])
 PUBLIC_WEB_ORIGIN = os.getenv("WTP_PUBLIC_WEB_ORIGIN", "https://app.wethepeople.place").rstrip("/")
@@ -42,7 +43,13 @@ TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu
 TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
 TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
-TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\s*:\s*"([^"]+)"')
+TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\\s*:\\s*"([^"]+)"')
+FACEBOOK_PAGE_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}
+FACEBOOK_IMAGE_HOST_SUFFIXES = ("fbcdn.net", "fbsbx.com")
+FACEBOOK_META_TAG = re.compile(r"<meta\\b[^>]*>", re.IGNORECASE)
+FACEBOOK_META_KIND = re.compile(r"(?:property|name)\\s*=\\s*[\\\"'](?:og:image|twitter:image)[\\\"']", re.IGNORECASE)
+FACEBOOK_META_CONTENT = re.compile(r"content\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']", re.IGNORECASE)
+FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\\s*:\\s*"([^"]+)"')
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -272,7 +279,7 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
     video_id = f"community-{post.id}"
     reply_count = db.query(DiscussionReply).filter_by(post_id=post.id, moderation_status="published").count()
     delivery_mode = "official_embed" if video_link.provider in {"youtube", "tiktok", "facebook"} else "link_out"
-    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider in {"youtube", "tiktok"} else None
+    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider in {"youtube", "tiktok", "facebook"} else None
     summary = db.get(DiscussionVideoSummary, post.id)
     summary_points = summary.points if summary and summary.status == "ready" and isinstance(summary.points, list) else []
     summary_status = summary.status if summary else "pending"
@@ -511,6 +518,97 @@ def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
     return response.content, media_type
 
 
+def _validated_facebook_page_url(raw_url: str) -> str:
+    parsed = urlparse(raw_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+        or (parsed.hostname or "").lower() not in FACEBOOK_PAGE_HOSTS
+    ):
+        raise ValueError("Untrusted Facebook URL")
+    return raw_url
+
+
+def _validated_facebook_image_url(raw_url: str) -> str:
+    candidate = unescape(raw_url).replace("\\/", "/")
+    parsed = urlparse(candidate)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.port is not None
+        or not any(host == suffix or host.endswith(f".{suffix}") for suffix in FACEBOOK_IMAGE_HOST_SUFFIXES)
+    ):
+        raise ValueError("Untrusted Facebook image URL")
+    return candidate
+
+
+def _facebook_thumbnail_url(raw_url: str) -> str:
+    canonical_url = _validated_facebook_page_url(raw_url)
+    proxy_url = _webshare_proxy_url()
+    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+    response = requests.get(
+        canonical_url,
+        headers={
+            "User-Agent": (
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
+                "Mobile/15E148 Safari/604.1"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+        timeout=(2, 8),
+        allow_redirects=True,
+        proxies=proxies,
+    )
+    response.raise_for_status()
+    _validated_facebook_page_url(response.url)
+    if len(response.content) > 2_000_000:
+        raise ValueError("Facebook page is too large")
+
+    for tag in FACEBOOK_META_TAG.findall(response.text):
+        if not FACEBOOK_META_KIND.search(tag):
+            continue
+        match = FACEBOOK_META_CONTENT.search(tag)
+        if match:
+            return _validated_facebook_image_url(match.group(1))
+
+    page = unescape(response.text[:2_000_000]).replace("\\/", "/")
+    for match in FACEBOOK_JSON_IMAGE.finditer(page):
+        try:
+            candidate = json.loads(f'"{match.group(1)}"')
+            return _validated_facebook_image_url(candidate)
+        except (json.JSONDecodeError, ValueError):
+            continue
+    raise ValueError("Facebook thumbnail unavailable")
+
+
+def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
+    canonical_url = _validated_facebook_page_url(raw_url)
+    thumbnail_url = _facebook_thumbnail_url(canonical_url)
+    proxy_url = _webshare_proxy_url()
+    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+    response = requests.get(
+        thumbnail_url,
+        headers={
+            "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)",
+            "Referer": canonical_url,
+        },
+        timeout=(2, 8),
+        allow_redirects=True,
+        proxies=proxies,
+    )
+    response.raise_for_status()
+    _validated_facebook_image_url(response.url)
+    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+    if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
+        raise ValueError("Invalid Facebook thumbnail")
+    return response.content, media_type
+
+
 @router.get("/youtube/poster", include_in_schema=False)
 def get_youtube_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
     try:
@@ -560,12 +658,15 @@ def get_video(video_id: str, user: User | None = Depends(get_optional_user), db:
 @router.get("/community/{post_id}/poster", include_in_schema=False)
 def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
     row = _community_row(db, post_id)
-    if row is None or row[1].provider not in {"youtube", "tiktok"}:
+    if row is None or row[1].provider not in {"youtube", "tiktok", "facebook"}:
         raise HTTPException(status_code=404, detail="Video poster not found")
     provider = row[1].provider
     try:
         if provider == "tiktok":
             content, media_type = _fetch_tiktok_poster(row[1].canonical_url)
+            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
+        elif provider == "facebook":
+            content, media_type = _fetch_facebook_poster(row[1].canonical_url)
             cache_control = "public, max-age=1800, stale-while-revalidate=21600"
         else:
             content, media_type = _fetch_youtube_poster(row[1].provider_video_id)
