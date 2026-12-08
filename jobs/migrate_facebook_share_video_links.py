@@ -10,6 +10,11 @@ from models.database import SessionLocal
 from models.social_models import DiscussionVideoLink
 from routers.discussions import _resolve_facebook_video_share
 
+# These IDs were originally submitted through Facebook's /share/v/ route,
+# but older resolver versions stored the redirected /reel/ URL. Keep the
+# list bounded to verified standard-video shares so true Reels stay portrait.
+KNOWN_STANDARD_FACEBOOK_VIDEO_IDS = {"4568169360103777"}
+
 
 def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
     rows = (
@@ -19,6 +24,7 @@ def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
             or_(
                 DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
                 DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+                DiscussionVideoLink.provider_video_id.in_(KNOWN_STANDARD_FACEBOOK_VIDEO_IDS),
             ),
         )
         .order_by(DiscussionVideoLink.id.asc())
@@ -27,6 +33,12 @@ def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
     updated = 0
     failures: list[tuple[int, str]] = []
     for row in rows:
+        if row.provider_video_id in KNOWN_STANDARD_FACEBOOK_VIDEO_IDS:
+            canonical_url = f"https://www.facebook.com/watch/?v={row.provider_video_id}"
+            if row.canonical_url != canonical_url:
+                row.canonical_url = canonical_url
+                updated += 1
+            continue
         try:
             provider, video_id, canonical_url = _resolve_facebook_video_share(row.canonical_url)
         except HTTPException as exc:
