@@ -21,7 +21,7 @@ interface AuthContextType {
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string, options?: RegisterOptions) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   /**
    * Drop-in replacement for fetch() that auto-attaches the access token,
    * transparently refreshes once on a 401, and forces re-login if the
@@ -42,6 +42,7 @@ export function useAuth() {
 const API = getApiBaseUrl();
 const ACCESS_KEY = 'wtp_access_token';
 const REFRESH_KEY = 'wtp_refresh_token';
+const SIGNED_OUT_KEY = 'wtp_signed_out';
 
 /**
  * Fetch a fresh access+refresh token pair using the stored refresh token.
@@ -94,6 +95,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const fetchMe = useCallback(async () => {
     const token = localStorage.getItem(ACCESS_KEY);
+    if (!token && localStorage.getItem(SIGNED_OUT_KEY) === '1') {
+      setUser(null);
+      setLoading(false);
+      return;
+    }
 
     // credentials: 'include' is required so the Set-Cookie response
     // from /auth/me is honored — the API mints the cross-subdomain
@@ -237,6 +243,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(formatDetail(d?.detail, 'Login failed'));
     }
     const data = await r.json();
+    localStorage.removeItem(SIGNED_OUT_KEY);
     localStorage.setItem(ACCESS_KEY, data.access_token);
     localStorage.setItem(REFRESH_KEY, data.refresh_token);
     await fetchMe();
@@ -269,8 +276,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await login(cleanEmail, password);
   };
 
-  const logout = () => {
+  const logout = async () => {
+    // Suppress cookie restoration immediately so another render or tab cannot
+    // sign the user straight back in while the server clears its HttpOnly
+    // session cookie.
+    localStorage.setItem(SIGNED_OUT_KEY, '1');
     clearTokens();
+    try {
+      await fetch(`${API}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } catch (err) {
+      console.warn('[AuthContext] logout request failed:', err);
+    }
   };
 
   return (
