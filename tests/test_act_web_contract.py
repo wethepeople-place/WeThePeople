@@ -4,6 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
 NAV = (ROOT / "frontend" / "src" / "components" / "CivicJourneyNav.tsx").read_text(encoding="utf-8")
+TOP_NAV = (ROOT / "frontend" / "src" / "components" / "SectorHeader.tsx").read_text(encoding="utf-8")
 PANEL = (ROOT / "frontend" / "src" / "components" / "RepresentativeActPanel.tsx").read_text(encoding="utf-8")
 HUB = (ROOT / "frontend" / "src" / "pages" / "ActHubPage.tsx").read_text(encoding="utf-8")
 ISSUE_ACTIONS = (ROOT / "frontend" / "src" / "components" / "IssueActionStrip.tsx").read_text(encoding="utf-8")
@@ -14,7 +15,8 @@ ROUTES = (ROOT / "frontend" / "scripts" / "generate-spa-routes.mjs").read_text(e
 def test_act_has_navigation_and_static_deep_link_delivery():
     assert '<Route path="/act" element={<><PoliticsSectorHeader /><ActHubPage /></>} />' in APP
     assert '<Route path="/jobs" element={<><PoliticsSectorHeader /><JobsPage /></>} />' in APP
-    assert "{ label: 'ACT', to: '/act' }" in NAV
+    assert "{ label: 'ACT', to: '/act' }" in TOP_NAV
+    assert "{ label: 'ACT', to: '/act' }" not in NAV
     assert "await writeRoute(['act'], indexHtml)" in ROUTES
     assert "target_type=video" in ISSUE_ACTIONS and "target_type=issue" in ISSUE_ACTIONS
     assert "ACT on this conversation" in DISCUSSION
@@ -47,3 +49,4 @@ def test_act_hub_exposes_truthful_voting_and_representative_tools():
     assert 'src="/politics/find-rep?embed=1"' in HUB
     assert "Join lawsuit" not in HUB
     assert "RSVP privately" not in HUB
+
