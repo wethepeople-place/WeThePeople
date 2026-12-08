@@ -62,6 +62,86 @@ jobs:
           )"
           [[ "$changed" = true || "$changed" = false ]]
           echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+      - name: Recover API and reclaim deployment storage
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+            set -Eeuo pipefail
+            api_container="wtp-api"
+
+            if ! docker inspect "$api_container" > /dev/null 2>&1; then
+              recovery_container="$(
+                docker ps -a --filter 'name=^/wtp-api-rollback-' \
+                  --format '{{.CreatedAt}}\t{{.Names}}' |
+                  sort -r | head -n 1 | cut -f 2-
+              )"
+              if [ -z "$recovery_container" ]; then
+                echo "No API or rollback container is available for recovery" >&2
+                exit 1
+              fi
+              echo "Recovering API from $recovery_container"
+              docker rename "$recovery_container" "$api_container"
+            fi
+            docker start "$api_container" > /dev/null 2>&1 || true
+
+            recovered=0
+            for attempt in $(seq 1 18); do
+              if curl --fail --silent --show-error http://127.0.0.1:8006/health > /dev/null; then
+                echo "API health check passed on attempt $attempt"
+                recovered=1
+                break
+              fi
+              sleep 5
+            done
+            test "$recovered" = "1"
+
+            while IFS= read -r stale_container; do
+              [ -z "$stale_container" ] || docker rm "$stale_container" > /dev/null
+            done < <(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}')
+
+            # Remove only generated backup copies. The live database is never
+            # selected. Keep the newest verified backup and discard interrupted
+            # copies before Docker needs room for the next image.
+            docker exec -i "$api_container" python - <<'PY'
+          from pathlib import Path
+          import sqlite3
+
+          from models.database import engine
+
+          if engine.url.get_backend_name() != "sqlite":
+              raise SystemExit(0)
+          database = Path(engine.url.database).resolve()
+          backup_dir = database.parent / "backups"
+          if not backup_dir.exists():
+              raise SystemExit(0)
+          for stale in backup_dir.glob("pre-legislative-activity-sync-*.tmp"):
+              stale.unlink(missing_ok=True)
+          valid = []
+          for candidate in backup_dir.glob("pre-legislative-activity-sync-*.db"):
+              probe = None
+              try:
+                  probe = sqlite3.connect(candidate)
+                  result = probe.execute("PRAGMA quick_check").fetchone()
+              except sqlite3.DatabaseError:
+                  result = None
+              finally:
+                  if probe is not None:
+                      probe.close()
+              if result and result[0] == "ok":
+                  valid.append(candidate)
+              else:
+                  candidate.unlink(missing_ok=True)
+          for stale in sorted(valid, key=lambda item: item.stat().st_mtime, reverse=True)[1:]:
+              stale.unlink()
+          PY
+
+            docker image prune --all --force > /dev/null
+            docker builder prune --all --force > /dev/null
+            df -h /
+          REMOTE
+
       - name: Upload protected API credentials
         shell: bash
         env:
