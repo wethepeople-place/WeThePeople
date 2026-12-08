@@ -378,6 +378,8 @@ export default function RepresentativeLookupPage() {
         color: 'var(--color-text-1)',
       }}
     >
+      {!isEmbedded && <PoliticsSectorHeader />}
+
       <div
         style={{
           maxWidth: 1400,
@@ -385,15 +387,6 @@ export default function RepresentativeLookupPage() {
           padding: isEmbedded ? 'clamp(16px, 5vw, 30px) clamp(12px, 5vw, 24px) 48px' : '40px 24px 64px',
         }}
       >
-        {!isEmbedded && <motion.nav
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          style={{ marginBottom: 40 }}
-        >
-          <PoliticsSectorHeader />
-        </motion.nav>}
-
         {/* Header */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
