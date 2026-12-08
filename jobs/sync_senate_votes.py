@@ -26,10 +26,12 @@ Usage:
 """
 
 import argparse
+import json
 import re
 import sys
 import time
-from datetime import datetime, date
+import uuid
+from datetime import datetime, date, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Any
 
@@ -38,7 +40,7 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models.database import SessionLocal, TrackedMember, Vote, MemberVote
+from models.database import SessionLocal, TrackedMember, Vote, MemberVote, PipelineRun
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -49,6 +51,15 @@ GOVTRACK_WEB = "https://www.govtrack.us/congress/votes"
 REQUEST_DELAY = 0.5   # polite delay between GovTrack requests
 REQUEST_TIMEOUT = 30  # seconds
 MAX_RETRIES = 3
+
+
+def current_congress(moment: datetime | None = None) -> int:
+    """Return the Congress in session, including the January 1-2 boundary."""
+    moment = moment or datetime.now(timezone.utc)
+    year = moment.year
+    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
+        year -= 1
+    return ((year - 1789) // 2) + 1
 
 HEADERS = {
     "User-Agent": "WeThePeople/1.0 (civic transparency; https://app.wethepeople.place; wethepeopleforus@gmail.com)",
@@ -235,8 +246,10 @@ def fetch_vote_list(congress: int, session: int) -> List[Dict[str, Any]]:
             "sort": "created",
         }
         data = _get_json(f"{GOVTRACK_API}/vote", params=params)
-        if not data:
-            break
+        if data is None:
+            raise RuntimeError(
+                f"Senate vote list request failed for Congress {congress} Session {session}"
+            )
         objects = data.get("objects", []) or []
         all_votes.extend(objects)
         total = (data.get("meta") or {}).get("total_count", 0)
@@ -664,12 +677,28 @@ def sync_senate_votes(
     return stats
 
 
-def main() -> None:
+def _finish_pipeline_run(
+    run_id: str,
+    *,
+    status: str,
+    counts: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    with SessionLocal() as db:
+        manifest = db.get(PipelineRun, run_id)
+        manifest.status = status
+        manifest.finished_at = datetime.now(timezone.utc)
+        manifest.counts_json = json.dumps(counts or {}, sort_keys=True)
+        manifest.error = error
+        db.commit()
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Sync Senate roll call votes via GovTrack.us API"
     )
-    parser.add_argument("--congress", type=int, default=119,
-                        help="Congress number (default: 119)")
+    parser.add_argument("--congress", type=int, default=None,
+                        help="Congress number (default: current Congress)")
     parser.add_argument("--session", type=int, default=None,
                         help="Session number 1 or 2 (default: both)")
     parser.add_argument("--start", type=int, default=None,
@@ -679,34 +708,59 @@ def main() -> None:
     parser.add_argument("--refresh-existing", action="store_true",
                         help="Re-fetch voters for rolls already in DB (slow)")
     args = parser.parse_args()
+    congress = args.congress if args.congress is not None else current_congress()
+    run_id = f"senate-votes-{uuid.uuid4()}"
+
+    with SessionLocal() as db:
+        db.add(PipelineRun(
+            run_id=run_id,
+            started_at=datetime.now(timezone.utc),
+            args_json=json.dumps({
+                "congress": congress,
+                "session": args.session,
+                "start": args.start,
+                "end": args.end,
+                "refresh_existing": args.refresh_existing,
+            }),
+            status="running",
+        ))
+        db.commit()
 
     logger.info("=" * 60)
     logger.info("Senate Vote Sync — GovTrack API backend")
-    logger.info(f"Congress: {args.congress}, Session: {args.session or 'both'}, "
-                f"refresh_existing={args.refresh_existing}")
+    logger.info("Congress: %s, Session: %s, refresh_existing=%s",
+                congress, args.session or "both", args.refresh_existing)
     logger.info("=" * 60)
 
-    sessions = [args.session] if args.session else [1, 2]
+    try:
+        sessions = [args.session] if args.session else [1, 2]
+        totals = {"total": 0, "inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
+        per_session: dict[str, dict[str, int]] = {}
+        for session in sessions:
+            logger.info("--- Session %s (year %s) ---", session, session_to_year(congress, session))
+            stats = sync_senate_votes(
+                congress=congress,
+                session=session,
+                start=args.start,
+                end=args.end,
+                refresh_existing=args.refresh_existing,
+            )
+            per_session[str(session)] = stats
+            logger.info("Session %s results: %s", session, stats)
+            for key in totals:
+                totals[key] += stats.get(key, 0)
 
-    total_stats = {"total": 0, "inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
-
-    for session in sessions:
-        logger.info(f"\n--- Session {session} (year {session_to_year(args.congress, session)}) ---")
-        stats = sync_senate_votes(
-            congress=args.congress,
-            session=session,
-            start=args.start,
-            end=args.end,
-            refresh_existing=args.refresh_existing,
-        )
-        logger.info(f"Session {session} results: {stats}")
-        for k in total_stats:
-            total_stats[k] += stats.get(k, 0)
-
-    logger.info("=" * 60)
-    logger.info(f"FINAL SUMMARY: {total_stats}")
-    logger.info("=" * 60)
+        counts: dict[str, Any] = {**totals, "sessions": per_session}
+        status = "success" if totals["failed"] == 0 else "partial"
+        error = None if status == "success" else f"{totals['failed']} Senate votes failed"
+        _finish_pipeline_run(run_id, status=status, counts=counts, error=error)
+        logger.info("FINAL SUMMARY: %s", counts)
+        return 0 if status == "success" else 1
+    except Exception as exc:
+        logger.exception("Senate vote sync failed")
+        _finish_pipeline_run(run_id, status="failed", error=str(exc))
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
