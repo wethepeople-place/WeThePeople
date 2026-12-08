@@ -14,18 +14,20 @@ Usage:
 """
 
 import argparse
+import json
 import os
 import sys
 import time
+import uuid
 import requests
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Dict, Optional, List, Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models.database import SessionLocal, TrackedMember, Vote, MemberVote
+from models.database import SessionLocal, TrackedMember, Vote, MemberVote, PipelineRun
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -34,6 +36,15 @@ logger = get_logger(__name__)
 CONGRESS_API_KEY = os.getenv("API_KEY_CONGRESS") or os.getenv("CONGRESS_API_KEY")
 BASE_URL = "https://api.congress.gov/v3"
 RATE_LIMIT_DELAY = 0.5  # seconds between API calls
+
+
+def current_congress(moment: datetime | None = None) -> int:
+    """Return the Congress in session, including the January 1-2 boundary."""
+    moment = moment or datetime.now(timezone.utc)
+    year = moment.year
+    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
+        year -= 1
+    return ((year - 1789) // 2) + 1
 
 
 def build_bioguide_map() -> Dict[str, str]:
@@ -71,7 +82,7 @@ def fetch_house_votes_list(congress: int, session: int, limit: int = 250) -> Lis
             data = response.json()
         except requests.exceptions.RequestException as e:
             logger.error("Congress.gov API error fetching vote list (offset=%d): %s", offset, e)
-            break
+            raise RuntimeError("House vote list request failed") from e
 
         votes = data.get("houseRollCallVotes", [])
         if not votes:
@@ -287,29 +298,68 @@ def sync_house_votes(congress: int, session: int, limit: int,
     return {"total": len(votes), "ingested": new_count, "existing": existing_count, "skipped": skipped, "failed": failed}
 
 
-def main():
+def _finish_pipeline_run(
+    run_id: str,
+    *,
+    status: str,
+    counts: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> None:
+    with SessionLocal() as db:
+        manifest = db.get(PipelineRun, run_id)
+        manifest.status = status
+        manifest.finished_at = datetime.now(timezone.utc)
+        manifest.counts_json = json.dumps(counts or {}, sort_keys=True)
+        manifest.error = error
+        db.commit()
+
+
+def main() -> int:
     parser = argparse.ArgumentParser(description="Sync House roll call votes from Congress.gov API v3")
-    parser.add_argument("--congress", type=int, default=119)
+    parser.add_argument("--congress", type=int, default=None)
     parser.add_argument("--session", type=int, default=1)
     parser.add_argument("--limit", type=int, default=2000, help="Max votes to sync (default 2000 for full coverage)")
     args = parser.parse_args()
+    congress = args.congress if args.congress is not None else current_congress()
+    run_id = f"house-votes-{uuid.uuid4()}"
+
+    with SessionLocal() as db:
+        db.add(PipelineRun(
+            run_id=run_id,
+            started_at=datetime.now(timezone.utc),
+            args_json=json.dumps({"congress": congress, "session": args.session, "limit": args.limit}),
+            status="running",
+        ))
+        db.commit()
 
     if not CONGRESS_API_KEY:
-        logger.error("Congress.gov API key not set (API_KEY_CONGRESS or CONGRESS_API_KEY)")
-        sys.exit(1)
+        error = "Congress.gov API key not set (API_KEY_CONGRESS or CONGRESS_API_KEY)"
+        logger.error(error)
+        _finish_pipeline_run(run_id, status="failed", error=error)
+        return 1
 
-    bioguide_map = build_bioguide_map()
+    try:
+        bioguide_map = build_bioguide_map()
+        sessions = [args.session, 2] if args.session == 1 else [args.session]
+        totals = {"total": 0, "ingested": 0, "existing": 0, "skipped": 0, "failed": 0}
+        per_session: dict[str, dict[str, int]] = {}
+        for session in sessions:
+            stats = sync_house_votes(congress, session, args.limit, bioguide_map)
+            per_session[str(session)] = stats
+            logger.info("Vote sync session %s complete: %s", session, stats)
+            for key in totals:
+                totals[key] += stats.get(key, 0)
 
-    # Sync session 1
-    stats1 = sync_house_votes(args.congress, args.session, args.limit, bioguide_map)
-    logger.info(f"Vote sync session {args.session} complete: {stats1}")
-
-    # Also sync session 2 if we just did session 1 (Congress may be in session 2)
-    if args.session == 1:
-        logger.info("Also syncing session 2...")
-        stats2 = sync_house_votes(args.congress, 2, args.limit, bioguide_map)
-        logger.info(f"Vote sync session 2 complete: {stats2}")
+        counts: dict[str, Any] = {**totals, "sessions": per_session}
+        status = "success" if totals["failed"] == 0 else "partial"
+        error = None if status == "success" else f"{totals['failed']} House votes failed"
+        _finish_pipeline_run(run_id, status=status, counts=counts, error=error)
+        return 0 if status == "success" else 1
+    except Exception as exc:
+        logger.exception("House vote sync failed")
+        _finish_pipeline_run(run_id, status="failed", error=str(exc))
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
