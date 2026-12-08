@@ -6,7 +6,7 @@ import pytest
 from models.auth_models import User
 from models.forecast_models import ForecastMarket, ForecastPrediction
 from models.social_models import DiscussionPost, DiscussionReport
-from routers.auth import pwd_context
+from routers.auth import limiter as auth_limiter, pwd_context
 from services.jwt_auth import create_access_token, create_password_reset_token, verify_token
 from services.rbac import VALID_ROLES
 
@@ -14,6 +14,12 @@ from services.rbac import VALID_ROLES
 EMAIL = "testuser@example.com"
 ORIGINAL_PASSWORD = "securepassword123"
 RESET_PASSWORD = "new-secure-password-456"
+
+
+@pytest.fixture(autouse=True)
+def reset_auth_rate_limits():
+    """Keep the shared TestClient from leaking login counters between tests."""
+    auth_limiter.reset()
 
 
 @pytest.fixture(scope="module", autouse=True)
