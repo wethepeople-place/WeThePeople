@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { getApiBaseUrl } from '../api/client';
 import { fmtMoney as formatCurrency } from '../utils/format';
+import './ClosedLoopPage.css';
 
 const API_BASE = getApiBaseUrl();
 
@@ -138,6 +139,7 @@ const pageShell: React.CSSProperties = {
   background: 'var(--color-bg, ' + BG + ')',
   color: T1,
   fontFamily: 'var(--font-body)',
+  overflowX: 'clip',
 };
 
 // Page size and diversity defaults. Diverse mode is on by default
@@ -186,6 +188,7 @@ export default function ClosedLoopPage() {
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 30_000);
+    let active = true;
 
     fetch(`${API_BASE}/influence/closed-loops?${params}`, {
       signal: controller.signal,
@@ -195,6 +198,7 @@ export default function ClosedLoopPage() {
         return r.json();
       })
       .then((d: ClosedLoopResponse) => {
+        if (!active) return;
         if (isInitialLoad) {
           setData(d);
         } else {
@@ -209,6 +213,7 @@ export default function ClosedLoopPage() {
         }
       })
       .catch((e) => {
+        if (!active) return;
         if (e.name === 'AbortError') {
           setError(
             'Request timed out. The server is taking longer than expected. Try narrowing filters or refresh.',
@@ -219,11 +224,14 @@ export default function ClosedLoopPage() {
       })
       .finally(() => {
         clearTimeout(timeoutId);
-        setLoading(false);
-        setLoadingMore(false);
+        if (active) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       });
 
     return () => {
+      active = false;
       controller.abort();
       clearTimeout(timeoutId);
     };
@@ -249,8 +257,8 @@ export default function ClosedLoopPage() {
   return (
     <div style={pageShell}>
       <PoliticsSectorHeader />
-      <main id="main-content">
-        <div style={{ maxWidth: 1100, margin: '0 auto', padding: '32px 40px 96px' }}>
+      <main id="main-content" className="closed-loops-page">
+        <div className="closed-loops-main">
         <Link
           to="/influence"
           style={{
@@ -334,6 +342,7 @@ export default function ClosedLoopPage() {
 
         {/* Filters */}
         <div
+          className="closed-loops-filters"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
@@ -347,7 +356,7 @@ export default function ClosedLoopPage() {
           }}
         >
           {/* Sector */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className="closed-loops-sector" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <label
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -360,7 +369,19 @@ export default function ClosedLoopPage() {
             >
               Sector
             </label>
-            <div style={{ display: 'flex', gap: 4 }}>
+            <select
+              className="closed-loops-sector-select"
+              aria-label="Sector"
+              value={sector}
+              onChange={(e) => setSector(e.target.value as SectorFilter)}
+            >
+              {SECTORS.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+            <div className="closed-loops-sector-buttons" style={{ display: 'flex', gap: 4 }}>
               {SECTORS.map((s) => {
                 const active = sector === s;
                 return (
@@ -388,7 +409,7 @@ export default function ClosedLoopPage() {
           </div>
 
           {/* Min donation */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className="closed-loops-donation-filter" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <label
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -408,12 +429,13 @@ export default function ClosedLoopPage() {
               step={5000}
               value={minDonation}
               onChange={(e) => setMinDonation(Number(e.target.value))}
+              className="closed-loops-range"
               style={{ width: 160, accentColor: GOLD }}
             />
           </div>
 
           {/* Year range */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className="closed-loops-years" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <label
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -426,8 +448,9 @@ export default function ClosedLoopPage() {
             >
               Year Range
             </label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <div className="closed-loops-year-row" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <select
+                className="closed-loops-year-select"
                 value={yearStart}
                 onChange={(e) => setYearStart(Number(e.target.value))}
                 style={{
@@ -448,6 +471,7 @@ export default function ClosedLoopPage() {
               </select>
               <span style={{ color: T3, fontSize: 11 }}>to</span>
               <select
+                className="closed-loops-year-select"
                 value={yearEnd}
                 onChange={(e) => setYearEnd(Number(e.target.value))}
                 style={{
@@ -474,6 +498,7 @@ export default function ClosedLoopPage() {
               OFF shows raw "biggest donations" ordering, which can
               cluster around 1-2 companies. */}
           <div
+            className="closed-loops-diversity"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -506,6 +531,7 @@ export default function ClosedLoopPage() {
 
           {loops.length > 0 && (
             <span
+              className="closed-loops-count"
               style={{
                 marginLeft: 'auto',
                 color: T3,
@@ -521,6 +547,7 @@ export default function ClosedLoopPage() {
         {/* Summary stat strip */}
         {headline && !loading && (
           <div
+            className="closed-loops-stats"
             style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(5, 1fr)',
@@ -553,6 +580,7 @@ export default function ClosedLoopPage() {
             ].map((s) => (
               <div
                 key={s.label}
+                className="closed-loops-stat"
                 style={{
                   padding: '14px 16px',
                   background: SURF,
@@ -561,6 +589,7 @@ export default function ClosedLoopPage() {
                 }}
               >
                 <div
+                  className="closed-loops-stat-value"
                   style={{
                     fontFamily: 'var(--font-body)',
                     fontSize: 10,
@@ -697,7 +726,7 @@ export default function ClosedLoopPage() {
 
         {/* Loop cards (one vertical timeline per loop) */}
         {!loading && !error && loops.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div className="closed-loops-results" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             {loops.map((loop, idx) => {
               const refDate =
                 loop.bill.referral_date ||
@@ -846,6 +875,7 @@ export default function ClosedLoopPage() {
               return (
                 <div
                   key={`${loop.company.entity_id}-${loop.bill.bill_id}-${loop.politician.person_id}-${idx}`}
+                  className="closed-loop-card"
                   style={{
                     position: 'relative',
                     padding: '22px 26px',
@@ -856,6 +886,7 @@ export default function ClosedLoopPage() {
                 >
                   {/* Sector chip */}
                   <div
+                    className="closed-loop-card-meta"
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -896,9 +927,10 @@ export default function ClosedLoopPage() {
                   </div>
 
                   {/* Vertical timeline */}
-                  <div style={{ position: 'relative' }}>
+                  <div className="closed-loop-timeline" style={{ position: 'relative' }}>
                     {/* The spine */}
                     <div
+                      className="closed-loop-spine"
                       style={{
                         position: 'absolute',
                         left: 21,
@@ -911,6 +943,7 @@ export default function ClosedLoopPage() {
                     {STEPS.map((s, i) => (
                       <div
                         key={s.n}
+                        className="closed-loop-step"
                         style={{
                           display: 'flex',
                           gap: 18,
@@ -920,6 +953,7 @@ export default function ClosedLoopPage() {
                         }}
                       >
                         <div
+                          className="closed-loop-marker"
                           style={{
                             width: 44,
                             height: 44,
@@ -937,9 +971,10 @@ export default function ClosedLoopPage() {
                             zIndex: 1,
                           }}
                         >
-                          {s.icon}
+                          {s.n}
                         </div>
                         <div
+                          className="closed-loop-step-body"
                           style={{
                             flex: 1,
                             padding: '14px 16px',
@@ -950,6 +985,7 @@ export default function ClosedLoopPage() {
                           }}
                         >
                           <div
+                            className="closed-loop-step-heading"
                             style={{
                               display: 'flex',
                               justifyContent: 'space-between',
@@ -994,6 +1030,7 @@ export default function ClosedLoopPage() {
                             </span>
                           </div>
                           <div
+                            className="closed-loop-step-detail"
                             style={{
                               fontFamily: 'var(--font-body)',
                               fontSize: 13,
@@ -1010,6 +1047,7 @@ export default function ClosedLoopPage() {
 
                   {/* Loop-closed callout */}
                   <div
+                    className="closed-loop-conclusion"
                     style={{
                       marginTop: 16,
                       padding: '14px 18px',
@@ -1031,6 +1069,16 @@ export default function ClosedLoopPage() {
                     >
                       Loop Closed
                     </div>
+                    <div className="closed-loop-conclusion-totals">
+                      <div>
+                        <span>Lobbying spend</span>
+                        <strong>{formatCurrency(loop.lobbying.total_income)}</strong>
+                      </div>
+                      <div>
+                        <span>Donations</span>
+                        <strong>{formatCurrency(loop.donation.total_amount)}</strong>
+                      </div>
+                    </div>
                     <p
                       style={{
                         fontFamily: 'var(--font-body)',
@@ -1040,16 +1088,9 @@ export default function ClosedLoopPage() {
                         margin: 0,
                       }}
                     >
-                      <strong style={{ color: T1 }}>
-                        {formatCurrency(loop.lobbying.total_income)}
-                      </strong>{' '}
-                      in lobbying +{' '}
-                      <strong style={{ color: T1 }}>
-                        {formatCurrency(loop.donation.total_amount)}
-                      </strong>{' '}
-                      in contributions traced through the same bill, committee,
-                      and member. No violation of current law has occurred —
-                      the record is the record.
+                      These public records connect lobbying, a bill referral,
+                      committee membership, and campaign contributions. This is
+                      correlation, not proof of causation or a violation of law.
                     </p>
                   </div>
                 </div>
