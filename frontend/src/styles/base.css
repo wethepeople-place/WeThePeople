@@ -124,6 +124,15 @@ html, body, #root {
   min-width: 0;
 }
 
+.sector-company-mobile-controls,
+.sector-company-mobile-results {
+  display: none;
+}
+
+.sector-company-desktop-results {
+  min-width: 0;
+}
+
 @media (max-width: 840px) {
   .activity-content-wrap {
     padding: 24px 16px 64px;
@@ -136,6 +145,213 @@ html, body, #root {
 
   .activity-pagination {
     flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 640px) {
+  html,
+  body,
+  #root {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+
+  .activity-content-wrap {
+    padding: 16px 12px 72px;
+  }
+
+  .activity-page-hero {
+    margin-bottom: 20px !important;
+  }
+
+  .activity-page-title {
+    margin-top: 14px !important;
+    font-size: clamp(30px, 10vw, 40px) !important;
+    line-height: 1.02 !important;
+  }
+
+  .activity-filter-bar {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    margin-bottom: 12px;
+    padding: 3px;
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    background: var(--color-surface);
+  }
+
+  .activity-filter-button {
+    min-width: 0;
+    min-height: 42px;
+    padding: 7px 4px !important;
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .activity-timeline-rail,
+  .activity-event-marker {
+    display: none !important;
+  }
+
+  .activity-event {
+    display: block !important;
+    width: 100%;
+    min-width: 0;
+    padding: 7px 0 !important;
+  }
+
+  .activity-event-card {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 14px !important;
+    border-radius: 12px !important;
+  }
+
+  .activity-event-heading {
+    display: block !important;
+  }
+
+  .activity-event-date {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    margin-top: 8px;
+    text-align: left !important;
+  }
+
+  .activity-event-footer {
+    align-items: flex-start !important;
+  }
+
+  .activity-event-source {
+    width: 100%;
+    min-height: 40px;
+    margin-left: 0 !important;
+    justify-content: flex-start;
+  }
+
+  .activity-feed-grid {
+    gap: 24px;
+  }
+
+  .activity-votes-sidebar > div {
+    position: static !important;
+  }
+
+  .sector-companies-content {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 16px 12px 76px !important;
+    overflow: hidden;
+  }
+
+  .sector-companies-hero {
+    display: block !important;
+    margin-bottom: 12px !important;
+  }
+
+  .sector-companies-copy,
+  .sector-companies-toolbar,
+  .sector-company-search {
+    width: 100% !important;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .sector-companies-copy h1 {
+    font-size: clamp(25px, 8vw, 32px) !important;
+    overflow-wrap: anywhere;
+  }
+
+  .sector-companies-toolbar {
+    margin-top: 14px;
+  }
+
+  .sector-company-search {
+    min-height: 44px;
+    padding: 8px 12px !important;
+  }
+
+  .sector-company-search input {
+    min-width: 0;
+    font-size: 16px !important;
+  }
+
+  .sector-company-view-toggle,
+  .sector-company-sort-toggle,
+  .sector-company-filter-pills,
+  .sector-company-desktop-results {
+    display: none !important;
+  }
+
+  .sector-company-mobile-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 0 12px;
+  }
+
+  .sector-company-mobile-select-label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    color: var(--color-text-3);
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .sector-company-mobile-select-label select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 30px 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 9px;
+    background: var(--color-surface);
+    color: var(--color-text-1);
+    font-family: var(--font-body);
+    font-size: 13px;
+    text-transform: none;
+  }
+
+  .sector-company-mobile-results {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .sector-company-mobile-result-count {
+    padding: 2px 2px 4px;
+    color: var(--color-text-3);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .sector-company-mobile-card,
+  .sector-company-mobile-card * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .sector-company-mobile-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sector-company-mobile-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
 

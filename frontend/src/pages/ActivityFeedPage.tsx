@@ -10,6 +10,7 @@ import BillSummaryPoints from '../components/BillSummaryPoints';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 const PAGE_SIZE = 20;
+type ActivityFilter = 'all' | 'bill' | 'vote';
 
 const pageShell: React.CSSProperties = {
   minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text-1)',
@@ -94,11 +95,12 @@ function EventCard({ event, index }: { event: LegislativeActivityEvent; index: n
 
   return (
     <motion.article
+      className="activity-event"
       initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25, delay: Math.min(index, 8) * 0.035 }}
       style={{ position: 'relative', display: 'flex', gap: 20, padding: '16px 0' }}
     >
-      <div style={{ position: 'relative', zIndex: 1, flexShrink: 0 }}>
+      <div className="activity-event-marker" style={{ position: 'relative', zIndex: 1, flexShrink: 0 }}>
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'center', height: 48, width: 48,
           borderRadius: '50%', border: '2px solid var(--color-border)',
@@ -108,8 +110,8 @@ function EventCard({ event, index }: { event: LegislativeActivityEvent; index: n
         </div>
       </div>
 
-      <div style={{ flex: 1, minWidth: 0, borderRadius: 14, border: '1px solid var(--color-border)', background: 'var(--color-surface)', padding: 20 }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14 }}>
+      <div className="activity-event-card" style={{ flex: 1, minWidth: 0, borderRadius: 14, border: '1px solid var(--color-border)', background: 'var(--color-surface)', padding: 20 }}>
+        <div className="activity-event-heading" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 14 }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ ...mono, textTransform: 'uppercase', color: isVote ? 'var(--color-accent-text)' : 'var(--color-dem)', marginBottom: 7 }}>
               {isVote ? `Roll call${event.roll_number ? ` #${event.roll_number}` : ''}` : 'Bill action'}
@@ -118,7 +120,7 @@ function EventCard({ event, index }: { event: LegislativeActivityEvent; index: n
               {event.title}
             </h2>
           </div>
-          <div title={date.full} style={{ flexShrink: 0, textAlign: 'right' }}>
+          <div className="activity-event-date" title={date.full} style={{ flexShrink: 0, textAlign: 'right' }}>
             <div style={{ ...mono, fontSize: 20, fontWeight: 700, color: 'var(--color-text-2)', lineHeight: 1 }}>{date.day}</div>
             <div style={{ ...mono, marginTop: 3 }}>{date.month}</div>
           </div>
@@ -130,7 +132,7 @@ function EventCard({ event, index }: { event: LegislativeActivityEvent; index: n
           <BillSummaryPoints summary={event.bill_summary} title={event.bill_title || event.title} label="What this legislation does" maxPoints={4} />
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+        <div className="activity-event-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
           <span style={{ ...mono, textTransform: 'capitalize' }}>{context}</span>
           {hasBill && (
             <Link
@@ -151,7 +153,7 @@ function EventCard({ event, index }: { event: LegislativeActivityEvent; index: n
             </span>
           )}
           {event.source_url && (
-            <a href={event.source_url} target="_blank" rel="noopener noreferrer" style={{ ...mono, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}>
+            <a className="activity-event-source" href={event.source_url} target="_blank" rel="noopener noreferrer" style={{ ...mono, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}>
               Official source <ExternalLink size={10} />
             </a>
           )}
@@ -176,6 +178,7 @@ export default function ActivityFeedPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>('all');
 
   const loadData = useCallback(async (background = false) => {
     background ? setRefreshing(true) : setLoading(true);
@@ -193,20 +196,33 @@ export default function ActivityFeedPage() {
   }, [data?.auto_refresh_seconds, loadData]);
 
   const events = data?.events || [];
-  const totalPages = Math.max(1, Math.ceil(events.length / PAGE_SIZE));
-  const visibleEvents = useMemo(() => events.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE), [events, currentPage]);
+  const filteredEvents = useMemo(() => {
+    if (activityFilter === 'vote') return events.filter((event) => event.event_type === 'vote');
+    if (activityFilter === 'bill') return events.filter((event) => event.event_type !== 'vote');
+    return events;
+  }, [activityFilter, events]);
+  const totalPages = Math.max(1, Math.ceil(filteredEvents.length / PAGE_SIZE));
+  const visibleEvents = useMemo(
+    () => filteredEvents.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredEvents, currentPage],
+  );
+
+  const changeFilter = (filter: ActivityFilter) => {
+    setActivityFilter(filter);
+    setCurrentPage(1);
+  };
 
   if (loading && !data) return <div style={{ ...pageShell, display: 'grid', placeItems: 'center' }}><RefreshCw className="animate-spin" /></div>;
 
   return (
     <div style={pageShell}>
       <div className="activity-content-wrap" style={contentWrap}>
-        <div style={{ marginBottom: 38 }}>
+        <div className="activity-page-hero" style={{ marginBottom: 38 }}>
           <div style={{ marginBottom: 24 }}><PoliticsSectorHeader /></div>
           <div style={{ ...mono, display: 'inline-flex', alignItems: 'center', gap: 7, border: '1px solid var(--color-border)', borderRadius: 999, padding: '6px 12px', color: 'var(--color-accent-text)' }}>
             <Activity size={12} /> CONGRESSIONAL ACTIVITY
           </div>
-          <h1 style={{ margin: '18px 0 10px', fontFamily: "'Playfair Display', Georgia, serif", fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(36px, 5vw, 56px)', lineHeight: 1.05 }}>
+          <h1 className="activity-page-title" style={{ margin: '18px 0 10px', fontFamily: "'Playfair Display', Georgia, serif", fontStyle: 'italic', fontWeight: 900, fontSize: 'clamp(36px, 5vw, 56px)', lineHeight: 1.05 }}>
             What just <span style={{ color: 'var(--color-accent-text)' }}>happened</span>
           </h1>
           <p style={{ margin: 0, maxWidth: 720, fontFamily: "'Inter', sans-serif", fontSize: 15, lineHeight: 1.65, color: 'var(--color-text-2)' }}>
@@ -216,15 +232,48 @@ export default function ActivityFeedPage() {
 
         {error && <div role="alert" style={{ marginBottom: 20, border: '1px solid rgba(230,57,70,.4)', borderRadius: 10, padding: 12, color: 'var(--color-red)' }}>{error} <button type="button" onClick={() => void loadData()}>Retry</button></div>}
 
+        <div className="activity-filter-bar" role="group" aria-label="Filter congressional activity" style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+          {([
+            ['all', 'All activity'],
+            ['bill', 'Bill actions'],
+            ['vote', 'Roll-call votes'],
+          ] as Array<[ActivityFilter, string]>).map(([filter, label]) => {
+            const active = activityFilter === filter;
+            return (
+              <button
+                className="activity-filter-button"
+                key={filter}
+                type="button"
+                aria-pressed={active}
+                onClick={() => changeFilter(filter)}
+                style={{
+                  minHeight: 38,
+                  padding: '8px 12px',
+                  border: `1px solid ${active ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                  borderRadius: 8,
+                  background: active ? 'var(--color-accent-dim)' : 'var(--color-surface)',
+                  color: active ? 'var(--color-accent-text)' : 'var(--color-text-2)',
+                  fontFamily: "'Inter', sans-serif",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="activity-feed-grid" data-testid="activity-feed-grid">
           <main className="activity-timeline" style={{ position: 'relative' }}>
-            {events.length > 0 && <div style={{ position: 'absolute', left: 23, top: 0, bottom: 0, width: 1, background: 'var(--color-border)' }} />}
+            {filteredEvents.length > 0 && <div className="activity-timeline-rail" style={{ position: 'absolute', left: 23, top: 0, bottom: 0, width: 1, background: 'var(--color-border)' }} />}
             {visibleEvents.map((event, index) => <EventCard key={event.id} event={event} index={index} />)}
-            {events.length === 0 && !error && (
+            {filteredEvents.length === 0 && !error && (
               <div style={{ border: '1px solid var(--color-border)', borderRadius: 14, padding: 40, textAlign: 'center', background: 'var(--color-surface)' }}>
                 <Activity size={30} style={{ color: 'var(--color-text-3)' }} />
-                <h2>No congressional events are available yet</h2>
-                <p style={{ color: 'var(--color-text-2)' }}>The feed will populate after the Congress synchronizers complete.</p>
+                <h2>{events.length === 0 ? 'No congressional events are available yet' : 'No events match this filter'}</h2>
+                <p style={{ color: 'var(--color-text-2)' }}>{events.length === 0 ? 'The feed will populate after the Congress synchronizers complete.' : 'Choose another activity type to continue browsing.'}</p>
               </div>
             )}
             {totalPages > 1 && (
