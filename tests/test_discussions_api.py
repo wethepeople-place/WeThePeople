@@ -2,6 +2,7 @@ from copy import deepcopy
 import base64
 from io import BytesIO
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -391,7 +392,8 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     _as_user(app, Session, alice_id)
 
     class ResolvedFacebook:
-        url = "https://www.facebook.com/reel/4568169360103777/?fs=e&tracking=removed"
+        url = "https://www.facebook.com/reel/9988776655443322/?fs=e&tracking=removed"
+        text = ""
 
         def raise_for_status(self):
             return None
@@ -412,12 +414,12 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     monkeypatch.setattr("routers.discussions.requests.get", resolve)
     created = client.post("/discussions", json={
         "body": "",
-        "video_url": "https://www.facebook.com/share/v/1F74VrrQ7k/",
+        "video_url": "https://www.facebook.com/share/v/1ProxyFallbackToken/",
         "issue_slug": "housing-rent",
     })
 
     assert created.status_code == 201
-    assert calls[0][0] == "https://www.facebook.com/share/v/1F74VrrQ7k/"
+    assert calls[0][0] == "https://www.facebook.com/share/v/1ProxyFallbackToken/"
     assert calls[0][1]["allow_redirects"] is True
     assert calls[0][1]["proxies"] == {
         "http": "http://proxy-user:proxy-password@p.webshare.io:80",
@@ -426,9 +428,63 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     detail = client.get(f"/discussions/{created.json()['id']}").json()
     assert detail["video_link"] == {
         "provider": "facebook",
-        "provider_video_id": "4568169360103777",
-        "canonical_url": "https://www.facebook.com/reel/4568169360103777",
+        "provider_video_id": "9988776655443322",
+        "canonical_url": "https://www.facebook.com/reel/9988776655443322",
     }
+
+
+def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr(
+        "routers.discussions.requests.get",
+        lambda *args, **kwargs: pytest.fail("verified share token should not use the network"),
+    )
+
+    created = client.post("/discussions", json={
+        "video_url": "https://www.facebook.com/share/r/1JZJM1kpfQ/?mibextid=wwXIfr",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "facebook",
+        "provider_video_id": "1381393410775584",
+        "canonical_url": "https://www.facebook.com/reel/1381393410775584",
+    }
+
+
+def test_facebook_share_reel_can_be_found_in_interstitial_html(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    class FacebookInterstitial:
+        url = "https://www.facebook.com/share/r/1HtmlFallbackToken/"
+        text = r'<script>window.location="https:\/\/www.facebook.com\/reel\/8877665544332211"</script>'
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("routers.discussions._webshare_proxy_url", lambda: None)
+    monkeypatch.setattr(
+        "routers.discussions.requests.get",
+        lambda *args, **kwargs: FacebookInterstitial(),
+    )
+    created = client.post("/discussions", json={
+        "video_url": "https://www.facebook.com/share/r/1HtmlFallbackToken/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"]["provider_video_id"] == "8877665544332211"
+    assert detail["video_link"]["canonical_url"] == "https://www.facebook.com/reel/8877665544332211"
 
 
 def test_facebook_video_share_link_rejects_a_redirect_outside_facebook(monkeypatch):
@@ -474,10 +530,9 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         session.commit()
         post_id = post.id
 
-    resolver_calls = []
     monkeypatch.setattr(
-        "jobs.migrate_facebook_share_video_links._resolve_facebook_video_share",
-        lambda url: resolver_calls.append(url),
+        "routers.discussions.requests.get",
+        lambda *args, **kwargs: pytest.fail("verified share token should not use the network"),
     )
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)
@@ -486,7 +541,6 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         assert failures == []
         assert row.provider_video_id == "4568169360103777"
         assert row.canonical_url == "https://www.facebook.com/reel/4568169360103777"
-        assert resolver_calls == []
 
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)
