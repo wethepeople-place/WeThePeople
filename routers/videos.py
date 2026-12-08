@@ -43,13 +43,13 @@ TIKTOK_IMAGE_HOST_SUFFIXES = ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokcdn-eu
 TIKTOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 TIKTOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
 TIKTOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
-TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\\s*:\\s*"([^"]+)"')
+TIKTOK_JSON_COVER = re.compile(r'"(?:cover|originCover|dynamicCover)"\s*:\s*"([^"]+)"')
 FACEBOOK_PAGE_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}
 FACEBOOK_IMAGE_HOST_SUFFIXES = ("fbcdn.net", "fbsbx.com")
-FACEBOOK_META_TAG = re.compile(r"<meta\\b[^>]*>", re.IGNORECASE)
-FACEBOOK_META_KIND = re.compile(r"(?:property|name)\\s*=\\s*[\\\"'](?:og:image|twitter:image)[\\\"']", re.IGNORECASE)
-FACEBOOK_META_CONTENT = re.compile(r"content\\s*=\\s*[\\\"']([^\\\"']+)[\\\"']", re.IGNORECASE)
-FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\\s*:\\s*"([^"]+)"')
+FACEBOOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
+FACEBOOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
+FACEBOOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
