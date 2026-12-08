@@ -216,9 +216,10 @@ export default function ActivityFeedPage() {
 
   return (
     <div style={pageShell}>
+      <PoliticsSectorHeader />
+
       <div className="activity-content-wrap" style={contentWrap}>
         <div className="activity-page-hero" style={{ marginBottom: 38 }}>
-          <div style={{ marginBottom: 24 }}><PoliticsSectorHeader /></div>
           <div style={{ ...mono, display: 'inline-flex', alignItems: 'center', gap: 7, border: '1px solid var(--color-border)', borderRadius: 999, padding: '6px 12px', color: 'var(--color-accent-text)' }}>
             <Activity size={12} /> CONGRESSIONAL ACTIVITY
           </div>

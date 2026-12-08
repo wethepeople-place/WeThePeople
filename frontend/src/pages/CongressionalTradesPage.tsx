@@ -226,9 +226,9 @@ export default function CongressionalTradesPage() {
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto max-w-[1400px] px-4 py-6 lg:px-16 lg:py-14">
-        <PoliticsSectorHeader />
+      <PoliticsSectorHeader />
 
+      <div className="mx-auto max-w-[1400px] px-4 py-6 lg:px-16 lg:py-14">
         <div className="mb-8">
           <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
             <div>

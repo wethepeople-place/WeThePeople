@@ -258,17 +258,9 @@ export default function LegislationTrackerPage() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--color-bg)', color: 'var(--color-text-1)', overflowX: 'clip' }}>
-      <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pb-16">
-        {/* Header chrome */}
-        <motion.nav
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6 }}
-          style={{ marginBottom: 40 }}
-        >
-          <PoliticsSectorHeader />
-        </motion.nav>
+      <PoliticsSectorHeader />
 
+      <div className="mx-auto max-w-[1400px] px-4 pb-24 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pb-16">
         {/* Hero */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
