@@ -368,10 +368,20 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
 def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
     """Resolve Facebook's opaque /share/r/ and /share/v/ links before embedding."""
     share_parts = [part for part in urlparse(raw_url.strip()).path.split("/") if part]
+    share_kind = share_parts[1] if len(share_parts) == 3 and share_parts[0] == "share" else ""
     share_token = share_parts[-1] if len(share_parts) == 3 else ""
+
+    def canonical_url(video_id: str) -> str:
+        # Facebook's /share/v/ links are standard videos even when Facebook
+        # redirects them through /reel/. Preserve the original share type so
+        # the frontend can choose the correct responsive aspect ratio.
+        if share_kind == "v":
+            return f"https://www.facebook.com/watch/?v={video_id}"
+        return f"https://www.facebook.com/reel/{video_id}"
+
     known_video_id = KNOWN_FACEBOOK_SHARE_VIDEOS.get(share_token)
     if known_video_id:
-        return "facebook", known_video_id, f"https://www.facebook.com/reel/{known_video_id}"
+        return "facebook", known_video_id, canonical_url(known_video_id)
 
     proxy_url = _webshare_proxy_url()
     request_proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
@@ -402,7 +412,8 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
             received_facebook_page = True
             normalized = _facebook_direct_video(urlparse(response.url))
             if normalized:
-                return normalized
+                provider, video_id, _ = normalized
+                return provider, video_id, canonical_url(video_id)
             # Facebook sometimes returns a login/interstitial page instead of
             # an HTTP redirect. Its canonical reel URL is still embedded in
             # that page, either normally, JSON-escaped, or percent-encoded.
@@ -414,7 +425,7 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
             )
             if match:
                 video_id = match.group(1)
-                return "facebook", video_id, f"https://www.facebook.com/reel/{video_id}"
+                return "facebook", video_id, canonical_url(video_id)
         except requests.RequestException:
             continue
         finally:
