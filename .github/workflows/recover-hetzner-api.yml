@@ -1,0 +1,89 @@
+name: Emergency Hetzner API recovery
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/recover-hetzner-api.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emergency-hetzner-api-recovery
+  cancel-in-progress: false
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Recover the API without touching production data
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+            set -Eeuo pipefail
+            candidate="wtp-api-rollback-30615ddd14bd"
+            api_container="wtp-api"
+
+            if docker ps -a --format '{{.Names}}' | grep -Fxq "$api_container"; then
+              echo "Refusing recovery because $api_container already exists" >&2
+              exit 1
+            fi
+            docker inspect "$candidate" > /dev/null
+            test "$(docker inspect -f '{{.State.Status}}' "$candidate")" = "exited"
+            test "$(docker inspect -f '{{.Config.Image}}' "$candidate")" = "wethepeople-api:7703f85"
+            mounts="$(docker inspect -f '{{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}' "$candidate")"
+            grep -Fq '/opt/wethepeople/data->/app/data' <<< "$mounts"
+            grep -Fq '/opt/wethepeople/secrets/jwt_secret_key->/run/secrets/jwt_secret_key' <<< "$mounts"
+
+            echo "disk_before=$(df -h / | tail -1)"
+            docker image prune --all --force
+            available_kb="$(df -Pk / | awk 'NR==2 {print $4}')"
+            if [ "$available_kb" -lt 2097152 ]; then
+              echo "Recovery requires at least 2 GiB free after pruning unused images" >&2
+              exit 1
+            fi
+
+            docker rename "$candidate" "$api_container"
+            rollback() {
+              code=$?
+              trap - ERR
+              set +e
+              docker stop "$api_container" > /dev/null 2>&1
+              docker rename "$api_container" "$candidate"
+              exit "$code"
+            }
+            trap rollback ERR
+
+            docker start "$api_container" > /dev/null
+            healthy=0
+            for attempt in $(seq 1 24); do
+              if curl --fail --silent --show-error http://127.0.0.1:8006/health > /dev/null; then
+                echo "Local API health check passed on attempt $attempt"
+                healthy=1
+                break
+              fi
+              sleep 5
+            done
+            test "$healthy" = "1"
+            curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors https://api.wethepeople.place/health > /dev/null
+            trap - ERR
+            echo "disk_after=$(df -h / | tail -1)"
+            echo "Restored $api_container from $candidate configuration; production data was not modified."
+          REMOTE
