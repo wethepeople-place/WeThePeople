@@ -14,7 +14,7 @@ import { fmtDollar } from '../../utils/format';
 import type { SectorConfig } from './sectorConfig';
 import { sectorCssVars } from '../../lib/sectorAccents';
 
-// ── Public types ──
+// �� Public types ��
 
 interface ProfileDetail {
   company_id: string;
@@ -48,7 +48,7 @@ interface ProfileTab {
   render: () => React.ReactNode;
 }
 
-// ── Shared styles ──
+// �� Shared styles ��
 
 const pageShell: React.CSSProperties = {
   minHeight: '100vh',
@@ -64,14 +64,14 @@ const decorWrap: React.CSSProperties = {
   zIndex: 0,
 };
 
-// ── Helpers ──
+// �� Helpers ��
 
 function fmtPct(n: number | null | undefined): string {
-  if (n == null) return '—';
+  if (n == null) return '-';
   return `${(n * 100).toFixed(2)}%`;
 }
 
-// ── Reusable building blocks ──
+// �� Reusable building blocks ��
 
 export function ProfileSection({
   title,
@@ -91,6 +91,7 @@ export function ProfileSection({
   return (
     <div style={{ marginBottom: '32px' }}>
       <div
+        className="sector-profile-section-head"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -146,11 +147,13 @@ export function ProfileSummaryGrid({
 }) {
   return (
     <div
+      className="sector-profile-summary-grid"
       style={{
         display: 'grid',
-        gridTemplateColumns: `repeat(auto-fit, minmax(180px, 1fr))`,
+        gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 180px), 1fr))`,
         gap: '12px',
         marginBottom: '24px',
+        minWidth: 0,
       }}
     >
       {items.map((item) => (
@@ -161,6 +164,7 @@ export function ProfileSummaryGrid({
             borderRadius: '12px',
             border: '1px solid rgba(235,229,213,0.08)',
             background: 'var(--color-surface)',
+            minWidth: 0,
           }}
         >
           <p
@@ -184,6 +188,9 @@ export function ProfileSummaryGrid({
               color: item.accent ?? accent,
               margin: 0,
               lineHeight: 1,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
             }}
           >
             {item.value}
@@ -213,6 +220,7 @@ export function ProfileRecordCard({
 }) {
   return (
     <div
+      className="sector-profile-record-card"
       style={{
         padding: '16px 18px',
         borderRadius: '12px',
@@ -228,6 +236,7 @@ export function ProfileRecordCard({
       }}
     >
       <div
+        className="sector-profile-record-head"
         style={{
           display: 'flex',
           alignItems: 'flex-start',
@@ -244,6 +253,8 @@ export function ProfileRecordCard({
             margin: 0,
             flex: 1,
             lineHeight: 1.45,
+            minWidth: 0,
+            overflowWrap: 'anywhere',
           }}
         >
           {title}
@@ -322,7 +333,11 @@ export function ProfileRecordMeta({
       {items.map((m, i) => (
         <span
           key={i}
-          style={{ color: m.accent ?? 'var(--color-text-3)', whiteSpace: 'nowrap' }}
+          style={{
+            color: m.accent ?? 'var(--color-text-3)',
+            whiteSpace: 'normal',
+            overflowWrap: 'anywhere',
+          }}
         >
           {m.label ? `${m.label}: ` : ''}
           {m.value}
@@ -364,13 +379,13 @@ export function ProfileRecordList({
     );
   }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
       {records}
     </div>
   );
 }
 
-// ── Sidebar ──
+// �� Sidebar ��
 
 function Sidebar({
   detail,
@@ -399,6 +414,7 @@ function Sidebar({
 
   return (
     <aside
+      className="sector-profile-sidebar"
       style={{
         borderRight: '1px solid rgba(235,229,213,0.06)',
         padding: '32px 24px',
@@ -410,8 +426,9 @@ function Sidebar({
       }}
     >
       {/* Logo */}
-      <div style={{ display: 'flex', justifyContent: 'center' }}>
+      <div className="sector-profile-logo-wrap" style={{ display: 'flex', justifyContent: 'center' }}>
         <div
+          className="sector-profile-logo-box"
           style={{
             width: '120px',
             height: '120px',
@@ -435,7 +452,7 @@ function Sidebar({
       </div>
 
       {/* Name */}
-      <div style={{ textAlign: 'center' }}>
+      <div className="sector-profile-identity-copy" style={{ textAlign: 'center', minWidth: 0 }}>
         <h1
           style={{
             fontFamily: 'var(--font-display)',
@@ -446,6 +463,7 @@ function Sidebar({
             letterSpacing: '-0.02em',
             color: 'var(--color-text-1)',
             margin: '0 0 8px',
+            overflowWrap: 'anywhere',
           }}
         >
           {detail.display_name}
@@ -467,6 +485,7 @@ function Sidebar({
 
         {/* Badges */}
         <div
+          className="sector-profile-badges"
           style={{
             display: 'flex',
             flexWrap: 'wrap',
@@ -504,6 +523,7 @@ function Sidebar({
       {/* AI summary */}
       {detail.ai_profile_summary && (
         <div
+          className="sector-profile-fullwidth sector-profile-ai-summary"
           style={{
             padding: '12px 14px',
             borderRadius: '10px',
@@ -539,7 +559,10 @@ function Sidebar({
       )}
 
       {/* Meta */}
-      <div style={{ display: 'grid', gap: '10px' }}>
+      <div
+        className="sector-profile-fullwidth sector-profile-meta-grid"
+        style={{ display: 'grid', gap: '10px' }}
+      >
         {meta.map(([label, value]) =>
           value ? (
             <div key={label}>
@@ -564,6 +587,7 @@ function Sidebar({
                   margin: 0,
                   textTransform:
                     label === 'Sector' ? 'uppercase' : 'none',
+                  overflowWrap: 'anywhere',
                 }}
               >
                 {value}
@@ -575,7 +599,7 @@ function Sidebar({
 
       {/* Market data */}
       {stock && (
-        <div>
+        <div className="sector-profile-fullwidth sector-profile-market-card">
           <p
             style={{
               fontFamily: 'var(--font-mono)',
@@ -589,7 +613,7 @@ function Sidebar({
           >
             Market Data
           </p>
-          <div style={{ display: 'grid', gap: '8px' }}>
+          <div className="sector-profile-market-grid" style={{ display: 'grid', gap: '8px' }}>
             {stock.market_cap != null && (
               <StockRow label="Market Cap" value={fmtDollar(stock.market_cap)} />
             )}
@@ -611,6 +635,7 @@ function Sidebar({
 
       {/* Overview stats */}
       <div
+        className="sector-profile-fullwidth sector-profile-overview-card"
         style={{
           padding: '16px',
           borderRadius: '12px',
@@ -631,36 +656,39 @@ function Sidebar({
         >
           Overview
         </p>
-        <div style={{ display: 'grid', gap: '8px' }}>
+        <div className="sector-profile-kpi-grid">
           {detail.total_contract_value != null && (
-            <StockRow label="Contracts" value={fmtDollar(detail.total_contract_value)} />
+            <ProfileMetric label="Contracts" value={fmtDollar(detail.total_contract_value)} accent={accent} />
           )}
           {detail.enforcement_count != null && (
-            <StockRow
+            <ProfileMetric
               label="Enforcement"
               value={detail.enforcement_count.toLocaleString()}
+              accent={accent}
             />
           )}
           {detail.lobbying_count != null && (
-            <StockRow
+            <ProfileMetric
               label="Lobbying"
               value={detail.lobbying_count.toLocaleString()}
+              accent={accent}
             />
           )}
           {detail.filing_count != null && (
-            <StockRow
+            <ProfileMetric
               label="SEC Filings"
               value={detail.filing_count.toLocaleString()}
+              accent={accent}
             />
           )}
         </div>
       </div>
 
-      {extraSidebar}
+      {extraSidebar && <div className="sector-profile-fullwidth">{extraSidebar}</div>}
 
       {/* Trends */}
       {trends && (
-        <div>
+        <div className="sector-profile-fullwidth sector-profile-trend-card">
           <p
             style={{
               fontFamily: 'var(--font-mono)',
@@ -684,6 +712,7 @@ function Sidebar({
 function StockRow({ label, value }: { label: string; value: string }) {
   return (
     <div
+      className="sector-profile-stock-row"
       style={{
         display: 'flex',
         justifyContent: 'space-between',
@@ -714,7 +743,24 @@ function StockRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-// ── Main layout ──
+function ProfileMetric({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: string;
+  accent: string;
+}) {
+  return (
+    <div className="sector-profile-metric-card">
+      <span>{label}</span>
+      <strong style={{ color: accent }}>{value}</strong>
+    </div>
+  );
+}
+
+// �� Main layout ��
 
 interface SectorProfileLayoutProps {
   config: SectorConfig;
@@ -834,7 +880,10 @@ export function SectorProfileLayout({
   const currentTab = tabs.find((t) => t.key === activeTab) || tabs[0];
 
   return (
-    <main id="main-content" style={{ ...pageShell, ...sectorCssVars(config.key) }}>
+    <main
+      id="main-content"
+      style={{ ...pageShell, ...sectorCssVars(config.key), overflowX: 'clip' }}
+    >
       {/* Background */}
       <div style={decorWrap} aria-hidden>
         <div
@@ -849,8 +898,256 @@ export function SectorProfileLayout({
 
       <Header />
 
+      <style>{`
+        #main-content,
+        #main-content * {
+          box-sizing: border-box;
+        }
+
+        .sector-profile-kpi-grid {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 8px;
+          min-width: 0;
+        }
+
+        .sector-profile-metric-card {
+          min-width: 0;
+          padding: 12px;
+          border: 1px solid rgba(235,229,213,0.08);
+          border-radius: 10px;
+          background: rgba(235,229,213,0.025);
+        }
+
+        .sector-profile-metric-card span {
+          display: block;
+          margin-bottom: 6px;
+          color: var(--color-text-3);
+          font-family: var(--font-mono);
+          font-size: 9px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          line-height: 1.25;
+          text-transform: uppercase;
+          overflow-wrap: anywhere;
+        }
+
+        .sector-profile-metric-card strong {
+          display: block;
+          min-width: 0;
+          overflow: hidden;
+          font-family: var(--font-mono);
+          font-size: clamp(15px, 4vw, 20px);
+          line-height: 1.1;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+
+        .sector-profile-market-card,
+        .sector-profile-trend-card {
+          min-width: 0;
+          padding: 14px;
+          border: 1px solid rgba(235,229,213,0.08);
+          border-radius: 12px;
+          background: var(--color-surface);
+          overflow: hidden;
+        }
+
+        .sector-profile-market-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .sector-profile-tabbar {
+          scrollbar-width: none;
+          overscroll-behavior-inline: contain;
+        }
+
+        .sector-profile-tabbar::-webkit-scrollbar {
+          display: none;
+        }
+
+        @media (max-width: 767px) {
+          .sector-profile-topbar {
+            padding: 12px 16px !important;
+            flex-wrap: nowrap !important;
+          }
+
+          .sector-profile-context {
+            gap: 8px !important;
+            overflow: hidden;
+          }
+
+          .sector-profile-breadcrumb {
+            flex-wrap: nowrap !important;
+            overflow: hidden;
+          }
+
+          .sector-profile-breadcrumb > span {
+            flex-shrink: 0;
+          }
+
+          .sector-profile-grid {
+            width: 100%;
+            min-width: 0;
+            min-height: 0 !important;
+            grid-template-columns: minmax(0, 1fr) !important;
+          }
+
+          .sector-profile-sidebar {
+            display: grid !important;
+            grid-template-columns: 72px minmax(0, 1fr);
+            gap: 16px !important;
+            width: 100%;
+            min-width: 0;
+            padding: 18px 16px !important;
+            overflow-y: visible !important;
+            border-right: 0 !important;
+            border-bottom: 1px solid rgba(235,229,213,0.06);
+          }
+
+          .sector-profile-logo-wrap {
+            align-items: flex-start;
+            justify-content: flex-start !important;
+          }
+
+          .sector-profile-logo-box {
+            width: 72px !important;
+            height: 72px !important;
+            padding: 8px !important;
+            border-radius: 14px !important;
+          }
+
+          .sector-profile-logo-box > * {
+            max-width: 100% !important;
+            max-height: 100% !important;
+          }
+
+          .sector-profile-identity-copy {
+            text-align: left !important;
+          }
+
+          .sector-profile-identity-copy h1 {
+            font-size: clamp(23px, 7.2vw, 30px) !important;
+          }
+
+          .sector-profile-badges {
+            justify-content: flex-start !important;
+          }
+
+          .sector-profile-fullwidth {
+            grid-column: 1 / -1;
+            width: 100%;
+            min-width: 0;
+          }
+
+          .sector-profile-meta-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px !important;
+          }
+
+          .sector-profile-market-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px !important;
+          }
+
+          .sector-profile-market-grid .sector-profile-stock-row {
+            min-width: 0;
+            padding: 10px;
+            flex-direction: column;
+            align-items: flex-start !important;
+            gap: 4px !important;
+            border: 1px solid rgba(235,229,213,0.06);
+            border-radius: 8px;
+          }
+
+          .sector-profile-market-grid .sector-profile-stock-row span:last-child {
+            max-width: 100%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+          }
+
+          .sector-profile-panel {
+            width: 100%;
+            min-width: 0;
+          }
+
+          .sector-profile-tabbar {
+            position: sticky;
+            top: 0;
+            z-index: 5;
+            width: 100%;
+            max-width: 100%;
+            padding: 0 12px !important;
+            background: color-mix(in srgb, var(--color-bg) 94%, transparent);
+            backdrop-filter: blur(14px);
+          }
+
+          .sector-profile-sidebar-toggle {
+            display: none !important;
+          }
+
+          .sector-profile-tab-button {
+            min-height: 44px;
+            flex: 0 0 auto;
+            padding: 10px 12px !important;
+            letter-spacing: 0.08em !important;
+          }
+
+          .sector-profile-tab-content {
+            width: 100%;
+            min-width: 0;
+            max-width: 100%;
+            padding: 20px 16px calc(112px + env(safe-area-inset-bottom)) !important;
+            overflow-y: visible !important;
+          }
+
+          .sector-profile-summary-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+          }
+
+          .sector-profile-section-head {
+            align-items: flex-start !important;
+            flex-wrap: wrap;
+            gap: 10px;
+          }
+
+          .sector-profile-record-card {
+            min-width: 0;
+            padding: 14px !important;
+          }
+
+          .sector-profile-record-head {
+            min-width: 0;
+            flex-direction: column;
+            gap: 8px !important;
+          }
+
+          .sector-profile-record-head > span {
+            align-self: flex-end;
+          }
+        }
+
+        @media (max-width: 350px) {
+          .sector-profile-summary-grid,
+          .sector-profile-kpi-grid,
+          .sector-profile-market-grid {
+            gap: 6px !important;
+          }
+
+          .sector-profile-metric-card {
+            padding: 10px;
+          }
+
+          .sector-profile-tab-button {
+            padding-inline: 10px !important;
+          }
+        }
+      `}</style>
+
       {/* Top identity bar */}
       <div
+        className="sector-profile-topbar"
         style={{
           position: 'relative',
           zIndex: 1,
@@ -865,6 +1162,7 @@ export function SectorProfileLayout({
         }}
       >
         <div
+          className="sector-profile-context"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -892,7 +1190,10 @@ export function SectorProfileLayout({
           >
             <ArrowLeft size={14} />
           </Link>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}>
+          <div
+            className="sector-profile-breadcrumb"
+            style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0 }}
+          >
             <span
               style={{
                 fontFamily: 'var(--font-mono)',
@@ -938,11 +1239,12 @@ export function SectorProfileLayout({
         </div>
         <ShareButton
           url={typeof window !== 'undefined' ? window.location.href : ''}
-          title={`${detail.display_name} — WeThePeople`}
+          title={`${detail.display_name} - WeThePeople`}
         />
       </div>
 
       <div
+        className="sector-profile-grid"
         style={{
           position: 'relative',
           zIndex: 1,
@@ -966,6 +1268,7 @@ export function SectorProfileLayout({
 
         {/* Right panel */}
         <section
+          className="sector-profile-panel"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -975,6 +1278,7 @@ export function SectorProfileLayout({
         >
           {/* Tab bar */}
           <div
+            className="sector-profile-tabbar"
             style={{
               display: 'flex',
               gap: '6px',
@@ -984,6 +1288,7 @@ export function SectorProfileLayout({
             }}
           >
             <button
+              className="sector-profile-sidebar-toggle"
               onClick={() => setSidebarOpen(!sidebarOpen)}
               aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
               style={{
@@ -1002,13 +1307,14 @@ export function SectorProfileLayout({
                 marginBottom: '-1px',
               }}
             >
-              {sidebarOpen ? '←' : '→'}
+              {sidebarOpen ? '' : ''}
             </button>
             {tabs.map((tab) => {
               const isActive = tab.key === activeTab;
               const Icon = tab.icon;
               return (
                 <button
+                  className="sector-profile-tab-button"
                   key={tab.key}
                   onClick={() => onChangeTab(tab.key)}
                   style={{
@@ -1074,6 +1380,7 @@ export function SectorProfileLayout({
 
           {/* Tab content */}
           <div
+            className="sector-profile-tab-content"
             style={{
               flex: 1,
               overflowY: 'auto',
@@ -1097,3 +1404,4 @@ export function SectorProfileLayout({
     </main>
   );
 }
+
