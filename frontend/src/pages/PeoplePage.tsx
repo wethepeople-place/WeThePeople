@@ -724,11 +724,11 @@ export default function PeoplePage() {
           transition={{ duration: 0.5, delay: 0.15 }}
           style={{
             display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
             gap: '10px',
-            overflowX: 'auto',
             paddingBottom: '8px',
             marginBottom: '24px',
-            touchAction: 'pan-x',
           }}
         >
           <FilterPill
