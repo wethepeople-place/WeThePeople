@@ -124,9 +124,8 @@ function SectorHeader({
 
   return (
     <nav
-      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-w-0 items-center justify-between overflow-visible px-2 sm:px-8`}
+      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
       style={{
-        height: 52,
         borderBottom: '1px solid var(--color-border)',
         backgroundColor: 'rgba(7, 9, 12, 0.88)',
         backdropFilter: 'blur(12px)',
@@ -138,7 +137,7 @@ function SectorHeader({
           and the menu share the same onMouseEnter/Leave boundary. */}
       <div
         ref={wrapperRef}
-        className="flex items-center shrink-0 relative"
+        className="relative flex min-w-0 flex-1 items-center sm:flex-none"
         style={{ gap: 12 }}
         onMouseEnter={() => {
           cancelClose();
@@ -163,7 +162,7 @@ function SectorHeader({
           }}
           aria-haspopup="menu"
           aria-expanded={open}
-          className="flex items-center no-underline shrink-0 transition-colors"
+          className="flex min-w-0 max-w-[7.25rem] items-center overflow-hidden no-underline transition-colors sm:max-w-none sm:shrink-0"
           style={{
             gap: 6,
             padding: '6px 10px',
@@ -179,7 +178,7 @@ function SectorHeader({
             textTransform: 'uppercase',
           }}
         >
-          {sector}
+          <span className="truncate">{sector}</span>
           <ChevronDown
             size={12}
             style={{

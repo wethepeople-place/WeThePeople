@@ -65,12 +65,25 @@ export default function DataFreshness() {
   ].filter((s) => s.count > 0);
 
   return (
-    <div className="font-mono text-[11px] text-white/30 mt-4">
-      <span>
-        Platform-wide data as of {formatDate(mostRecent)}
-        {segments.map((s, i) => (
-          <span key={s.label}>
-            {' '}&middot; {fmtCount(s.count)} {s.label}
+    <div
+      className="mt-4 flex w-full min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border px-3 py-3 font-mono text-[11px] sm:px-4"
+      style={{
+        background: 'var(--color-surface)',
+        borderColor: 'var(--color-border)',
+        color: 'var(--color-text-3)',
+      }}
+    >
+      <span className="inline-flex min-w-0 items-center gap-2 text-[var(--color-text-2)]">
+        <span
+          aria-hidden="true"
+          className="h-2 w-2 shrink-0 rounded-full bg-[var(--color-accent)]"
+        />
+        <span>Platform-wide data as of {formatDate(mostRecent)}</span>
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        {segments.map((s) => (
+          <span key={s.label} className="whitespace-nowrap">
+            {fmtCount(s.count)} {s.label}
           </span>
         ))}
       </span>

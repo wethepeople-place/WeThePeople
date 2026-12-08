@@ -199,7 +199,7 @@ export default function HealthDashboardPage() {
       <div
         className="grid"
         style={{
-          gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))',
           gap: 20,
         }}
       >
