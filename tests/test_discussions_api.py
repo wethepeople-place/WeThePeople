@@ -12,6 +12,7 @@ from sqlalchemy.pool import StaticPool
 from jobs.load_discuss_fixture import DiscussFixtureValidationError, load_fixture as load_discuss
 from jobs.load_housing_rent_slice import load_fixture as load_housing
 from jobs.load_watch_fixture import load_fixture as load_watch
+from jobs.migrate_facebook_share_video_links import upgrade as migrate_facebook_share_video_links
 from models.auth_models import User
 from models.database import Base, get_db
 from models.social_models import (
@@ -444,6 +445,47 @@ def test_facebook_video_share_link_rejects_a_redirect_outside_facebook(monkeypat
 
     assert created.status_code == 422
     assert created.json()["detail"] == "Facebook video share link did not resolve to a public Facebook video"
+
+
+def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
+    app, _, Session = _environment()
+    alice_id, _ = _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(
+            author_id=alice_id,
+            author_label="Alice",
+            body="Shared a Facebook video.",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="facebook",
+            provider_video_id="1F74VrrQ7k",
+            canonical_url="https://www.facebook.com/share/v/1F74VrrQ7k/",
+        )
+        session.add(post)
+        session.commit()
+        post_id = post.id
+
+    monkeypatch.setattr(
+        "jobs.migrate_facebook_share_video_links._resolve_facebook_video_share",
+        lambda url: (
+            "facebook",
+            "4568169360103777",
+            "https://www.facebook.com/reel/4568169360103777",
+        ),
+    )
+    with Session() as session:
+        updated, failures = migrate_facebook_share_video_links(session)
+        row = session.query(DiscussionVideoLink).filter_by(post_id=post_id).one()
+        assert updated == 1
+        assert failures == []
+        assert row.provider_video_id == "4568169360103777"
+        assert row.canonical_url == "https://www.facebook.com/reel/4568169360103777"
+
+    with Session() as session:
+        updated, failures = migrate_facebook_share_video_links(session)
+        assert updated == 0
+        assert failures == []
 
 
 
