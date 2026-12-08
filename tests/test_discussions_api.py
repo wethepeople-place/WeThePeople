@@ -384,6 +384,68 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
+def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    class ResolvedFacebook:
+        url = "https://www.facebook.com/reel/4568169360103777/?fs=e&tracking=removed"
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            return None
+
+    calls = []
+
+    def resolve(url, **kwargs):
+        calls.append((url, kwargs))
+        return ResolvedFacebook()
+
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    created = client.post("/discussions", json={
+        "body": "",
+        "video_url": "https://www.facebook.com/share/v/1F74VrrQ7k/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    assert calls[0][0] == "https://www.facebook.com/share/v/1F74VrrQ7k/"
+    assert calls[0][1]["allow_redirects"] is True
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "facebook",
+        "provider_video_id": "4568169360103777",
+        "canonical_url": "https://www.facebook.com/reel/4568169360103777",
+    }
+
+
+def test_facebook_video_share_link_rejects_a_redirect_outside_facebook(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    class UnsafeRedirect:
+        url = "https://evil.example/reel/4568169360103777"
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr("routers.discussions.requests.get", lambda *args, **kwargs: UnsafeRedirect())
+    created = client.post("/discussions", json={
+        "video_url": "https://www.facebook.com/share/r/1ALhfU2adW/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 422
+    assert created.json()["detail"] == "Facebook video share link did not resolve to a public Facebook video"
+
+
 
 def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
     app, client, Session = _environment()
@@ -791,6 +853,7 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
+
 
 
 

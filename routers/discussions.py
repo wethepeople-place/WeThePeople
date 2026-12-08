@@ -69,6 +69,7 @@ TIKTOK_ID = re.compile(r"^[0-9]{10,25}$")
 TIKTOK_DIRECT_HOSTS = {"tiktok.com", "www.tiktok.com", "m.tiktok.com"}
 TIKTOK_SHORT_HOSTS = {"vm.tiktok.com", "vt.tiktok.com"}
 FACEBOOK_ID = re.compile(r"^[A-Za-z0-9_-]{5,100}$")
+FACEBOOK_HOSTS = {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
@@ -340,6 +341,54 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
     }
 
 
+def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
+    """Normalize a resolved Facebook video/reel URL for the official embed player."""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in FACEBOOK_HOSTS:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    query_id = parse_qs(parsed.query).get("v", [None])[0] if parsed.path in {"/watch", "/watch/"} else None
+    if query_id and query_id.isdigit():
+        return "facebook", query_id, f"https://www.facebook.com/watch/?v={query_id}"
+    for marker in ("videos", "reel"):
+        if marker not in parts or parts.index(marker) + 1 >= len(parts):
+            continue
+        video_id = parts[parts.index(marker) + 1]
+        if FACEBOOK_ID.fullmatch(video_id):
+            prefix = parts[:parts.index(marker)]
+            return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, marker, video_id])}"
+    return None
+
+
+def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
+    """Resolve Facebook's opaque /share/r/ and /share/v/ links before embedding."""
+    try:
+        response = requests.get(
+            raw_url.strip(),
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) "
+                    "Chrome/131.0.0.0 Safari/537.36"
+                )
+            },
+            timeout=(2, 7),
+            allow_redirects=True,
+            stream=True,
+        )
+        response.raise_for_status()
+        resolved = urlparse(response.url)
+    except requests.RequestException:
+        raise HTTPException(status_code=422, detail="Facebook video share link could not be resolved") from None
+    finally:
+        if "response" in locals():
+            response.close()
+    normalized = _facebook_direct_video(resolved)
+    if normalized is None:
+        raise HTTPException(status_code=422, detail="Facebook video share link did not resolve to a public Facebook video")
+    return normalized
+
+
 def _social_link(raw_url: str) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
@@ -383,22 +432,20 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             video_id = parts[2]
         if video_id and TIKTOK_ID.fullmatch(video_id):
             return "tiktok", video_id, f"https://www.tiktok.com/{parts[0]}/video/{video_id}"
-    elif host in {"facebook.com", "www.facebook.com", "m.facebook.com", "web.facebook.com"}:
-        query_id = parse_qs(parsed.query).get("v", [None])[0] if parsed.path in {"/watch", "/watch/"} else None
-        if query_id and query_id.isdigit():
-            video_id = query_id
-            return "facebook", video_id, f"https://www.facebook.com/watch/?v={video_id}"
-        for marker in ("videos", "reel", "posts"):
-            if marker in parts and parts.index(marker) + 1 < len(parts):
-                video_id = parts[parts.index(marker) + 1]
-                break
-        if video_id and FACEBOOK_ID.fullmatch(video_id):
-            marker = next(marker for marker in ("videos", "reel", "posts") if marker in parts)
-            prefix = parts[:parts.index(marker)]
-            return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, marker, video_id])}"
+    elif host in FACEBOOK_HOSTS:
+        normalized_video = _facebook_direct_video(parsed)
+        if normalized_video:
+            return normalized_video
+        if "posts" in parts and parts.index("posts") + 1 < len(parts):
+            video_id = parts[parts.index("posts") + 1]
+            if FACEBOOK_ID.fullmatch(video_id):
+                prefix = parts[:parts.index("posts")]
+                return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, 'posts', video_id])}"
         if len(parts) >= 2 and parts[0] == "share":
             share_id = parts[-1]
-            if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or parts[1] in {"p", "r", "v"}):
+            if FACEBOOK_ID.fullmatch(share_id) and len(parts) == 3 and parts[1] in {"r", "v"}:
+                return _resolve_facebook_video_share(raw_url)
+            if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or (len(parts) == 3 and parts[1] == "p")):
                 return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
     elif host in {"instagram.com", "www.instagram.com"}:
         if len(parts) == 2 and parts[0] in {"p", "reel", "tv"}:
@@ -1221,6 +1268,7 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+
 
 
 
