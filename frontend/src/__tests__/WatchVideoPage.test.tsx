@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
+import EcosystemNav from '../components/EcosystemNav';
 import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }) }));
@@ -65,12 +66,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     const quickComposer = composer.closest('aside');
     expect(quickComposer?.className).not.toContain('border');
     expect(feed.className).toContain('pt-0');
-    const stickyComposer = composer.closest('.sticky');
-    expect(stickyComposer).toBeTruthy();
-    expect(stickyComposer?.className).toContain('top-[104px]');
-    expect(stickyComposer?.className).toContain('bg-[#0D131F]');
-    expect(stickyComposer?.className).toContain('pt-0');
-    expect(stickyComposer?.className).not.toContain('/95');
+    expect(composer.closest('.sticky')).toBeNull();
+    expect(quickComposer?.parentElement?.className).toContain('pt-0');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
     expect(screen.getAllByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     const agendaLinks = screen.getAllByRole('link', { name: 'View Housing & Rent agenda' });
@@ -101,6 +98,23 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.className).toContain('text-[#86EFAC]');
     }
     expect(screen.queryByText('View Agenda')).toBeNull();
+  });
+
+  it('opens the existing composer from the desktop header without reloading the feed', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<><EcosystemNav /><WatchVideoPage /></>} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('A civic video about housing policy')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Create a civic post' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Create a civic post' })).toBeTruthy();
   });
 
 
@@ -351,6 +365,7 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
 });
+
 
 
 
