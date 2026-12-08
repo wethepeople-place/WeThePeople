@@ -234,11 +234,27 @@ def sync_government_contracts(
         logger.info("Skipping contracts for %s (no recipient name)", company.company_id)
         return 0
 
-    existing_records = db.query(GovernmentContract).filter_by(company_id=company.company_id).all()
-    existing_count = len(existing_records)
+    company_id = company.company_id
+    existing_rows = (
+        db.query(
+            GovernmentContract.id,
+            GovernmentContract.award_id,
+            GovernmentContract.dedupe_hash,
+            GovernmentContract.award_amount,
+        )
+        .filter_by(company_id=company_id)
+        .all()
+    )
+    existing_count = len(existing_rows)
+    # Keep only lightweight identifiers in memory.  Large recipients can have
+    # hundreds of thousands of awards; retaining every ORM object (and every
+    # fetched month) caused the production container to be OOM-killed.
     existing_by_parent = {
-        _contract_parent_key(record.award_id) or record.dedupe_hash: record
-        for record in existing_records
+        _contract_parent_key(row.award_id) or row.dedupe_hash: (
+            row.id,
+            row.award_amount,
+        )
+        for row in existing_rows
     }
     if bool(contract_start_date) != bool(contract_end_date):
         raise ValueError("contract_start_date and contract_end_date must be provided together")
@@ -264,76 +280,119 @@ def sync_government_contracts(
             for period in _fiscal_year_months(fiscal_year)
         ]
 
-    by_parent = {}
+    inserted_keys = set()
+    updated_keys = set()
+    source_parent_keys = set()
+
     for start_date, end_date in query_periods:
         logger.info(
             "Fetching contracts for %s: %s through %s",
-            company.company_id,
+            company_id,
             start_date or "all-time",
             end_date or "all-time",
         )
         fetched = _fetch_contract_period(identity, start_date, end_date)
+
+        # Dedupe only the bounded period, then persist it before fetching the
+        # next one.  This keeps memory proportional to one month instead of a
+        # recipient's full lifetime history.
+        period_by_parent = {}
         for contract in fetched:
             parent_key = _contract_parent_key(contract.get("award_id")) or contract["dedupe_hash"]
-            previous = by_parent.get(parent_key)
-            if previous is None or (contract.get("award_amount") or 0) > (previous.get("award_amount") or 0):
-                by_parent[parent_key] = contract
+            source_parent_keys.add(parent_key)
+            previous = period_by_parent.get(parent_key)
+            if previous is None or (contract.get("award_amount") or 0) > (
+                previous.get("award_amount") or 0
+            ):
+                period_by_parent[parent_key] = contract
 
-    contracts = list(by_parent.values())
-    inserted = 0
-    updated = 0
-    for c in contracts:
-        parent_key = _contract_parent_key(c.get("award_id")) or c["dedupe_hash"]
-        existing_parent = existing_by_parent.get(parent_key)
-        if existing_parent:
-            if dry_run:
-                updated += 1
+        period_changed = False
+        pending_new = []
+        for parent_key, contract in period_by_parent.items():
+            existing_info = existing_by_parent.get(parent_key)
+            if existing_info:
+                if dry_run:
+                    if parent_key not in inserted_keys:
+                        updated_keys.add(parent_key)
+                    continue
+
+                record_id, previous_amount = existing_info
+                if (contract.get("award_amount") or 0) < (previous_amount or 0):
+                    continue
+                existing_parent = db.get(GovernmentContract, record_id)
+                if existing_parent is None:
+                    continue
+                existing_parent.award_id = (
+                    contract.get("award_id") or existing_parent.award_id
+                )
+                existing_parent.award_amount = contract.get("award_amount")
+                existing_parent.awarding_agency = contract.get("awarding_agency")
+                existing_parent.description = contract.get("description")
+                existing_parent.start_date = _parse_date(contract.get("start_date"))
+                existing_parent.end_date = _parse_date(contract.get("end_date"))
+                existing_parent.contract_type = contract.get("contract_type")
+                existing_by_parent[parent_key] = (
+                    record_id,
+                    contract.get("award_amount"),
+                )
+                updated_keys.add(parent_key)
+                period_changed = True
                 continue
-            existing_parent.award_id = c.get("award_id") or existing_parent.award_id
-            existing_parent.award_amount = c.get("award_amount")
-            existing_parent.awarding_agency = c.get("awarding_agency")
-            existing_parent.description = c.get("description")
-            existing_parent.start_date = _parse_date(c.get("start_date"))
-            existing_parent.end_date = _parse_date(c.get("end_date"))
-            existing_parent.contract_type = c.get("contract_type")
-            updated += 1
-            continue
 
-        # Cross-company safety: dedupe_hash is globally unique in this table.
-        exists = db.query(GovernmentContract).filter_by(dedupe_hash=c["dedupe_hash"]).first()
-        if exists:
-            continue
+            if parent_key in inserted_keys:
+                continue
 
-        if dry_run:
-            inserted += 1
-            continue
+            # Cross-company safety: dedupe_hash is globally unique in this table.
+            exists = (
+                db.query(GovernmentContract.id)
+                .filter_by(dedupe_hash=contract["dedupe_hash"])
+                .first()
+            )
+            if exists:
+                continue
 
-        record = GovernmentContract(
-            company_id=company.company_id,
-            award_id=c.get("award_id"),
-            award_amount=c.get("award_amount"),
-            awarding_agency=c.get("awarding_agency"),
-            description=c.get("description"),
-            start_date=_parse_date(c.get("start_date")),
-            end_date=_parse_date(c.get("end_date")),
-            contract_type=c.get("contract_type"),
-            dedupe_hash=c["dedupe_hash"],
-        )
-        db.add(record)
-        existing_by_parent[parent_key] = record
-        inserted += 1
+            inserted_keys.add(parent_key)
+            if dry_run:
+                continue
+
+            record = GovernmentContract(
+                company_id=company_id,
+                award_id=contract.get("award_id"),
+                award_amount=contract.get("award_amount"),
+                awarding_agency=contract.get("awarding_agency"),
+                description=contract.get("description"),
+                start_date=_parse_date(contract.get("start_date")),
+                end_date=_parse_date(contract.get("end_date")),
+                contract_type=contract.get("contract_type"),
+                dedupe_hash=contract["dedupe_hash"],
+            )
+            db.add(record)
+            pending_new.append((parent_key, record))
+            period_changed = True
+
+        if not dry_run and period_changed:
+            db.flush()
+            for parent_key, record in pending_new:
+                existing_by_parent[parent_key] = (
+                    record.id,
+                    record.award_amount,
+                )
+            db.commit()
+            # Release ORM state from the completed window; the lightweight
+            # parent-key map is sufficient for later-window deduplication.
+            db.expire_all()
 
     if dry_run:
         db.rollback()
-    elif inserted or updated:
-        db.commit()
+    inserted = len(inserted_keys)
+    updated = len(updated_keys)
     logger.info(
         "Contracts for %s%s: %d new, %d refreshed of %d source awards",
-        company.company_id,
+        company_id,
         " (dry run)" if dry_run else "",
         inserted,
         updated,
-        len(contracts),
+        len(source_parent_keys),
     )
     return inserted
 
