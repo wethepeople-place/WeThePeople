@@ -77,7 +77,7 @@ def test_canonical_graph_is_single_root_and_isolated_from_legacy():
     legacy_revisions = {item.revision for item in legacy.walk_revisions()}
     legacy_roots = {item.revision for item in legacy.walk_revisions() if item.down_revision is None}
 
-    assert canonical.get_heads() == ["canonical_promise_community_014"]
+    assert canonical.get_heads() == ["canonical_community_forecasts_015"]
     assert canonical.get_bases() == ["canonical_20260731"]
     assert canonical_revisions.isdisjoint(legacy_revisions)
     assert legacy_roots == {"001_initial", "auth001", "ratelimit001"}
@@ -108,5 +108,6 @@ def test_identity_inventory_covers_every_canonical_user_foreign_key():
     assert entries["discussion_posts"]["classification"] == "public_content"
     assert entries["discussion_reports"]["classification"] == "private_moderation"
     assert entries["solution_votes"]["classification"] == "private_ballot"
+
 
 
