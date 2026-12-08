@@ -77,6 +77,10 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.textContent).toContain('Agenda');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('border-white/10');
+      expect(link.className).toContain('bg-white/[0.03]');
+      expect(link.className).toContain('text-slate-200');
+      expect(link.className).not.toContain('bg-[#F5B800]');
       expect(link.parentElement?.className).toContain('grid-cols-3');
     }
     const jobsLinks = screen.getAllByRole('link', { name: 'View Housing & Rent jobs' });
@@ -86,6 +90,10 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.textContent).toContain('Jobs');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('border-white/10');
+      expect(link.className).toContain('bg-white/[0.03]');
+      expect(link.className).toContain('text-slate-200');
+      expect(link.className).not.toContain('border-[#38BDF8]/55');
     }
     const forecastLinks = screen.getAllByRole('link', { name: 'Forecast Housing & Rent' });
     expect(forecastLinks).toHaveLength(2);
@@ -94,8 +102,11 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.textContent).toContain('Forecast');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-[68px]');
-      expect(link.className).toContain('border-[#22C55E]/55');
-      expect(link.className).toContain('text-[#86EFAC]');
+      expect(link.className).toContain('border-white/10');
+      expect(link.className).toContain('bg-white/[0.03]');
+      expect(link.className).toContain('text-slate-200');
+      expect(link.className).not.toContain('border-[#22C55E]/55');
+      expect(link.className).not.toContain('text-[#86EFAC]');
     }
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
@@ -173,8 +184,18 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(agendaLink.textContent).toContain('Agenda');
     expect(agendaLink.textContent).toContain('Housing & Rent');
     expect(agendaLink.className).toContain('min-h-[68px]');
-    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
+    expect(agendaLink.className).toContain('border-white/10');
+    expect(agendaLink.className).toContain('bg-white/[0.03]');
+    expect(agendaLink.className).toContain('text-slate-200');
+    const jobsLink = screen.getByRole('link', { name: 'View Housing & Rent jobs' });
+    expect(jobsLink.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(jobsLink.className).toContain('border-white/10');
+    expect(jobsLink.className).toContain('bg-white/[0.03]');
+    const forecastLink = screen.getByRole('link', { name: 'Forecast Housing & Rent' });
+    expect(forecastLink.getAttribute('href')).toBe('/forecasts?issue=housing-rent');
+    expect(forecastLink.className).toContain('border-white/10');
+    expect(forecastLink.className).toContain('bg-white/[0.03]');
+    expect(forecastLink.className).not.toContain('border-[#22C55E]/55');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Main points' })).toBeTruthy();
     expect(screen.getByText('Federal debt is the total amount the government owes.')).toBeTruthy();
