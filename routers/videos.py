@@ -49,6 +49,8 @@ FACEBOOK_IMAGE_HOST_SUFFIXES = ("fbcdn.net", "fbsbx.com")
 FACEBOOK_META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 FACEBOOK_META_KIND = re.compile(r"(?:property|name)\s*=\s*[\"'](?:og:image|twitter:image)[\"']", re.IGNORECASE)
 FACEBOOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+FACEBOOK_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
+FACEBOOK_IMG_SRC = re.compile(r"src\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
 
 
@@ -551,7 +553,13 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
     proxy_url = _webshare_proxy_url()
     proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
     response = requests.get(
-        canonical_url,
+        "https://www.facebook.com/plugins/video.php",
+        params={
+            "href": canonical_url,
+            "show_text": "false",
+            "autoplay": "0",
+            "muted": "1",
+        },
         headers={
             "User-Agent": (
                 "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
@@ -575,6 +583,21 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
         match = FACEBOOK_META_CONTENT.search(tag)
         if match:
             return _validated_facebook_image_url(match.group(1))
+
+    # Facebook's public video plugin exposes the reel preview as its first
+    # CDN-backed image even when the regular reel URL returns a login page.
+    plugin_images = []
+    for tag in FACEBOOK_IMG_TAG.findall(response.text):
+        match = FACEBOOK_IMG_SRC.search(tag)
+        if not match:
+            continue
+        try:
+            plugin_images.append(_validated_facebook_image_url(match.group(1)))
+        except ValueError:
+            continue
+    if plugin_images:
+        video_preview = next((url for url in plugin_images if "/v/t15." in urlparse(url).path), None)
+        return video_preview or plugin_images[0]
 
     page = unescape(response.text[:2_000_000]).replace("\\/", "/")
     for match in FACEBOOK_JSON_IMAGE.finditer(page):
