@@ -429,7 +429,7 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     assert detail["video_link"] == {
         "provider": "facebook",
         "provider_video_id": "9988776655443322",
-        "canonical_url": "https://www.facebook.com/reel/9988776655443322",
+        "canonical_url": "https://www.facebook.com/watch/?v=9988776655443322",
     }
 
 
@@ -540,7 +540,7 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         assert updated == 1
         assert failures == []
         assert row.provider_video_id == "4568169360103777"
-        assert row.canonical_url == "https://www.facebook.com/reel/4568169360103777"
+        assert row.canonical_url == "https://www.facebook.com/watch/?v=4568169360103777"
 
     with Session() as session:
         updated, failures = migrate_facebook_share_video_links(session)

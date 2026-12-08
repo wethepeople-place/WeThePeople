@@ -25,6 +25,7 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#111827] text-white"><div
     className={isFacebookReel ? 'relative mx-auto aspect-[9/16] w-full max-w-[28rem]' : 'relative aspect-video'}
     data-video-layout={isFacebookReel ? 'portrait' : 'landscape'}
+    style={isFacebookReel ? { maxWidth: 'min(28rem, calc(75vh * 9 / 16))' } : undefined}
   >
     {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
       {posterUrl && !posterFailed && <img src={posterUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
