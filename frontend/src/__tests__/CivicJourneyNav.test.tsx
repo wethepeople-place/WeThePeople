@@ -11,14 +11,14 @@ beforeEach(() => {
   });
 });
 
-it('renames the existing videos destination to Feed without changing its route', () => {
+it('keeps Feed in the mobile navigation and removes the duplicate desktop bottom navigation', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
-  const desktop = screen.getByRole('navigation', { name: 'Civic journey' });
-  expect(desktop.className).toContain('fixed');
-  expect(desktop.className).toContain('bottom-3');
-  expect(desktop.className).not.toContain('sticky');
-  expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/videos');
-  expect(within(desktop).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
+  const mobile = screen.getByRole('navigation', { name: 'Primary' });
+  expect(mobile.className).toContain('lg:hidden');
+  expect(within(mobile).getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/videos');
+  expect(within(mobile).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
+  expect(screen.queryByRole('navigation', { name: 'Civic journey' })).toBeNull();
+  expect(document.body.style.paddingBottom).toBe('');
   expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
 });
 
@@ -65,13 +65,14 @@ it('hides the mobile navigation when content scrolls up and restores it on rever
 
 it('removes the sector header gap only when the feed requests a flush layout', () => {
   const { rerender } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
-  let header = screen.getByRole('button', { name: /politics/i }).closest('nav');
+  let header = screen.getByRole('button', { name: 'politics' }).closest('nav');
   expect(header?.className).toContain('mb-8');
   expect(header?.className).not.toContain('mb-0');
 
   rerender(<MemoryRouter><PoliticsSectorHeader flushBottom /></MemoryRouter>);
-  header = screen.getByRole('button', { name: /politics/i }).closest('nav');
+  header = screen.getByRole('button', { name: 'politics' }).closest('nav');
   expect(header?.className).toContain('mb-0');
   expect(header?.className).not.toContain('mb-8');
 });
+
 
