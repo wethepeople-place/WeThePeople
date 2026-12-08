@@ -16,13 +16,17 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   const postProvider = video.provider === 'facebook' && (linkParts.includes('posts')
     || (linkParts[0] === 'share' && (linkParts.length === 2 || linkParts[1] === 'p'))) ? 'Facebook'
     : video.provider === 'instagram' && linkParts.length === 2 && linkParts[0] === 'p' ? 'Instagram' : '';
+  const isFacebookReel = video.provider === 'facebook' && linkParts.includes('reel');
   if (postProvider) return <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-accent/30 bg-accent/10 p-5 text-left outline-none transition hover:border-accent/60 focus-visible:ring-4 focus-visible:ring-accent/30" href={video.canonical_url} target="_blank" rel="noopener noreferrer">
     <span><span className="block text-xs font-bold uppercase tracking-widest text-accent-text">{postProvider} post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on {postProvider}</span><span className="mt-1 block text-sm text-text-2">{postProvider} may ask you to sign in.</span></span>
     <ExternalLink className="h-6 w-6 shrink-0 text-accent-text" aria-hidden="true" />
   </a>;
   if (!embedUrl) return <a className="mt-4 inline-flex min-h-11 items-center text-accent-text underline" href={video.canonical_url} target="_blank" rel="noopener noreferrer">Open on {providerLabel}</a>;
-  return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#111827] text-white"><div className="relative aspect-video">
-    {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
+  return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#111827] text-white"><div
+    className={isFacebookReel ? 'relative mx-auto aspect-[9/16] w-full max-w-[28rem]' : 'relative aspect-video'}
+    data-video-layout={isFacebookReel ? 'portrait' : 'landscape'}
+  >
+    {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
       {posterUrl && !posterFailed && <img src={posterUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
       <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/55 to-black/85" />
       <div className="relative z-[1]">
@@ -34,4 +38,5 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
     </div>}
   </div></div>;
 }
+
 
