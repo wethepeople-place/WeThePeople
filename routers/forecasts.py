@@ -151,9 +151,10 @@ def _question_similarity(left: str, right: str) -> float:
 
 
 def _similar_forecasts(db: Session, question: str, limit: int = 5) -> list[dict]:
+    """Return only reviewed forecasts that are safe to show publicly."""
     normalized = _normalized_question(question)
     candidates = db.query(ForecastMarket).filter(
-        ForecastMarket.status.in_(("pending", "open", "locked")),
+        ForecastMarket.status.in_(("open", "locked", "resolved")),
     ).order_by(ForecastMarket.created_at.desc()).limit(250).all()
     matches = []
     for market in candidates:
@@ -161,6 +162,24 @@ def _similar_forecasts(db: Session, question: str, limit: int = 5) -> list[dict]
         if score >= 0.42:
             matches.append({"id": market.id, "question": market.question, "status": market.status, "score": round(score, 2)})
     return sorted(matches, key=lambda item: (-item["score"], item["id"]))[:limit]
+
+
+def _has_similar_pending_forecast(db: Session, question: str) -> bool:
+    """Check private submissions without returning content that could leak it."""
+    normalized = _normalized_question(question)
+    candidates = db.query(ForecastMarket.question).filter(
+        ForecastMarket.market_type == "community",
+        ForecastMarket.status == "pending",
+    ).order_by(ForecastMarket.created_at.desc()).limit(250).all()
+    for (candidate_question,) in candidates:
+        score = (
+            1.0
+            if _normalized_question(candidate_question) == normalized
+            else _question_similarity(question, candidate_question)
+        )
+        if score >= 0.72:
+            return True
+    return False
 
 
 def _validate_community_dates(body: CommunityForecastWrite) -> None:
@@ -414,6 +433,8 @@ def submit_community_forecast(body: CommunityForecastWrite, request: Request, re
     similar = _similar_forecasts(db, body.question)
     if similar and similar[0]["score"] >= 0.72:
         raise HTTPException(status_code=409, detail=f"A very similar forecast already exists: {similar[0]['question']}")
+    if _has_similar_pending_forecast(db, body.question):
+        raise HTTPException(status_code=409, detail="A similar forecast submission is already awaiting review")
     market = ForecastMarket(
         market_type="community",
         subject_id=f"community-{uuid.uuid4().hex}",
