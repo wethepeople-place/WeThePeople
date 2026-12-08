@@ -190,6 +190,38 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('img', { name: /sponsor/i })).toBeNull();
   });
 
+  it('renders Facebook reels in a centered portrait frame', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({
+        videos: [makeVideo({
+          caption: 'Facebook reel about Hemp & Cannabis',
+          delivery: {
+            ...makeVideo().delivery,
+            provider: 'facebook',
+            provider_video_id: '1381393410775584',
+            canonical_url: 'https://www.facebook.com/reel/1381393410775584',
+            source_label: 'Facebook',
+            poster_url: null,
+          },
+          source: { url: 'https://www.facebook.com/reel/1381393410775584', publisher: 'Facebook' },
+        })],
+        next_cursor: null,
+        has_more: false,
+      }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Facebook reel about Hemp & Cannabis')).toBeTruthy();
+    const player = container.querySelector('[data-video-autoplay-id="community-42"]');
+    expect(player?.getAttribute('data-video-layout')).toBe('portrait');
+    expect(player?.className).toContain('aspect-[9/16]');
+    expect(player?.className).toContain('max-w-[28rem]');
+  });
+
   it('continues an empty feed with real agenda material as a compact card', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
