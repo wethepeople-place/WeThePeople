@@ -1,6 +1,10 @@
 name: Emergency Hetzner diagnostics
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/diagnose-hetzner.yml"
   workflow_dispatch:
 
 permissions:
