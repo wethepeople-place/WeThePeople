@@ -1,0 +1,63 @@
+name: Emergency Hetzner diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Inspect production state
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+            set -u
+            echo "=== timestamp ==="
+            date -u
+            echo "=== disk ==="
+            df -h /
+            df -ih /
+            echo "=== docker containers ==="
+            docker ps -a --no-trunc --format 'table {{.ID}}	{{.Names}}	{{.Image}}	{{.Status}}'
+            echo "=== docker mounts (no environment values) ==="
+            for id in $(docker ps -aq); do
+              docker inspect --format '{{.Name}} image={{.Config.Image}} autoRemove={{.HostConfig.AutoRemove}} {{range .Mounts}}mount={{.Type}}:{{.Name}}:{{.Source}}->{{.Destination}} {{end}}' "$id"
+            done
+            echo "=== docker volumes ==="
+            docker volume ls
+            echo "=== docker storage ==="
+            docker system df
+            echo "=== release storage ==="
+            du -sh /opt/wethepeople/releases /opt/wethepeople/app 2>/dev/null || true
+            find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -20 || true
+            echo "=== runtime recovery files ==="
+            find /run -maxdepth 1 -type f -name 'wtp-api-*' -printf '%TY-%Tm-%TdT%TH:%TM:%TS %s %p\n' 2>/dev/null || true
+            find /tmp -maxdepth 1 -type f -name 'wtp-*' -printf '%TY-%Tm-%TdT%TH:%TM:%TS %s %p\n' 2>/dev/null || true
+            echo "=== likely database volumes ==="
+            for volume in $(docker volume ls -q); do
+              mountpoint=$(docker volume inspect -f '{{.Mountpoint}}' "$volume")
+              if [ -f "$mountpoint/wethepeople.db" ]; then
+                stat -c '%n size=%s modified=%y' "$mountpoint/wethepeople.db"
+              fi
+            done
+            echo "=== local health ==="
+            curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8006/health || true
+          REMOTE
