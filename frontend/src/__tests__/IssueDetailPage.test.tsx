@@ -128,6 +128,29 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(watch).getByText('Showing 8 recent videos from 39 connected to immigration.')).toBeTruthy();
   });
 
+
+  it('renders Facebook agenda cards with a non-autoplay public player preview', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'community-701', content_origin: 'community', caption: 'Facebook video about Hemp & Cannabis', creator_label: 'Community member',
+      delivery: {
+        mode: 'official_embed', provider: 'facebook', provider_video_id: '1381393410775584',
+        canonical_url: 'https://www.facebook.com/reel/1381393410775584',
+        poster_url: '/videos/community/701/poster', source_label: 'Facebook', development_only: false,
+      },
+      issue: { slug: 'immigration', title: 'Immigration' },
+    }] });
+    renderIssue();
+
+    const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Hemp & Cannabis' });
+    const frame = card.querySelector('iframe');
+    expect(frame).toBeTruthy();
+    expect(frame?.getAttribute('src')).toBe('https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1381393410775584&show_text=false&autoplay=0&muted=1');
+    expect(frame?.getAttribute('loading')).toBe('lazy');
+    expect(frame?.getAttribute('tabindex')).toBe('-1');
+    expect(frame?.className).toContain('pointer-events-none');
+    expect(card.querySelector('img')).toBeNull();
+  });
+
   it('opens related videos and comments without losing the issue page', async () => {
     const relatedVideos = Array.from({ length: 6 }, (_, index) => ({
       video_id: `immigration-related-${index + 1}`, content_origin: 'reviewed', caption: `Immigration related ${index + 1}`, creator_label: 'Public broadcaster',
