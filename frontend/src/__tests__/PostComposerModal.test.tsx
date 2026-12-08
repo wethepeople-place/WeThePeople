@@ -64,10 +64,14 @@ it('keeps the narrow mobile composer contained without opening the keyboard', ()
   const videoInput = screen.getByRole('textbox', { name: /Video link/ });
   expect(dialog.className).toContain('overflow-x-hidden');
   expect(dialog.querySelector('form')?.className).toContain('min-w-0');
+  expect(videoInput.className).toContain('text-base');
+  expect(screen.getByRole('combobox', { name: /Civic issue/ }).className).toContain('text-base');
   expect(document.activeElement).not.toBe(videoInput);
 
   fireEvent.click(screen.getByRole('button', { name: 'Text' }));
-  expect(document.activeElement).not.toBe(screen.getByRole('textbox', { name: /Commentary/ }));
+  const commentary = screen.getByRole('textbox', { name: /Commentary/ });
+  expect(commentary.className).toContain('text-base');
+  expect(document.activeElement).not.toBe(commentary);
 
   fireEvent.click(screen.getByRole('button', { name: 'Image' }));
   expect(document.activeElement).not.toBe(screen.getByLabelText('Attached image'));
