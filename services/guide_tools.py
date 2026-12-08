@@ -999,6 +999,102 @@ def search_federal_jobs(
     }
 
 
+def search_promises(
+    candidate_name: str = "",
+    person_id: str = "",
+    status: str = "",
+    promise_id: int | None = None,
+    limit: int = 6,
+) -> dict[str, Any]:
+    """Read the same candidate records and approved evidence as the public tracker."""
+    from routers.civic import get_candidate_promises, list_promise_candidates
+
+    if not isinstance(limit, int) or not 1 <= limit <= 8:
+        raise ValueError("Promise limit must be between 1 and 8.")
+    if status not in {"", "pending", "in_progress", "partially_fulfilled", "fulfilled", "broken"}:
+        raise ValueError("Unknown promise outcome status.")
+
+    with SessionLocal() as db:
+        if not person_id:
+            name = candidate_name.strip()
+            if not 2 <= len(name) <= 100 or any(char in name for char in "%_"):
+                return {"error": "Provide a candidate name or person ID."}
+            candidates = list_promise_candidates(
+                search=name, state=None, party=None, chamber=None, limit=6, offset=0, db=db,
+            )
+            exact = [
+                row for row in candidates["items"]
+                if row["display_name"].casefold() == name.casefold()
+            ]
+            if len(exact) == 1:
+                person_id = exact[0]["person_id"]
+            elif candidates["total"] == 1:
+                person_id = candidates["items"][0]["person_id"]
+            else:
+                return {
+                    "candidate_matches": [
+                        {key: row[key] for key in ("person_id", "display_name", "state", "chamber")}
+                        for row in candidates["items"]
+                    ],
+                    "match_count": candidates["total"],
+                }
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", person_id):
+            raise ValueError("Invalid candidate person ID.")
+        try:
+            tracker = get_candidate_promises(person_id, db=db)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
+            return {"error": "Candidate not found in the Promises tracker."}
+
+    candidate = tracker["candidate"]
+    path = f"/promises/{person_id}"
+    records = [
+        row for row in tracker["items"]
+        if (row["source_url"] or "").startswith(("https://", "http://"))
+    ]
+    outcome_counts: dict[str, int] = {}
+    for row in records:
+        outcome_counts[row["status"]] = outcome_counts.get(row["status"], 0) + 1
+    matches = [
+        row for row in records
+        if (not status or row["status"] == status)
+        and (promise_id is None or row["id"] == promise_id)
+    ]
+    return {
+        "promise_candidate": {
+            "display_name": candidate["display_name"],
+            "person_id": person_id,
+            "path": path,
+        },
+        "sourced_record_count": len(records),
+        "outcome_counts": outcome_counts,
+        "matching_record_count": len(matches),
+        "promises": [
+            {
+                "title": row["title"][:240],
+                "description": (row["description"] or "")[:600],
+                "category": row["category"],
+                "promise_date": row["promise_date"],
+                "recorded_outcome": row["status"],
+                "path": f"{path}/{row['id']}",
+                "source_url": row["source_url"],
+                "source_name": "Original promise source",
+                "approved_evidence": [
+                    {
+                        "bill_id": evidence["bill_id"],
+                        "vote_id": evidence["vote_id"],
+                        "disposition": evidence["disposition"],
+                        "rationale": (evidence["rationale"] or "")[:280],
+                    }
+                    for evidence in row["evidence_reviews"][:4]
+                ],
+            }
+            for row in matches[:limit]
+        ],
+    }
+
+
 GUIDE_TOOL_SCHEMAS = [
     {
         "type": "function",
@@ -1156,7 +1252,35 @@ GUIDE_TOOL_SCHEMAS.extend([
 GUIDE_TOOL_SCHEMAS.extend(INFLUENCE_TOOL_SCHEMAS)
 
 
+GUIDE_TOOL_SCHEMAS.append({
+    "type": "function",
+    "function": {
+        "name": "search_promises",
+        "description": (
+            "Read public sourced campaign promises or policy commitments, tracker outcome counts, "
+            "and approved evidence. Provide person_id from the current promises page or a "
+            "candidate_name from the question. Use fulfilled for kept promises."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "candidate_name": {"type": "string"},
+                "person_id": {"type": "string"},
+                "status": {
+                    "type": "string",
+                    "enum": ["pending", "in_progress", "partially_fulfilled", "fulfilled", "broken"],
+                },
+                "promise_id": {"type": "integer"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 8},
+            },
+            "additionalProperties": False,
+        },
+    },
+})
+
+
 _TOOL_HANDLERS = {
+    "search_promises": search_promises,
     "find_representatives": find_representatives,
     "search_people": search_people,
     "get_member_voting_record": get_member_voting_record,

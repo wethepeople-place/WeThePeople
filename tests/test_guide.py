@@ -652,3 +652,49 @@ def test_guide_exposes_live_agenda_registry_tools():
     }
     assert {"search_agendas", "get_agenda_context"} <= names
 
+
+
+def test_promise_tool_reads_public_tracker_and_links_to_evidence(monkeypatch):
+    from contextlib import nullcontext
+
+    from routers import civic
+    from services import guide_tools
+
+    monkeypatch.setattr(guide_tools, "SessionLocal", lambda: nullcontext(object()))
+    monkeypatch.setattr(
+        civic, "list_promise_candidates",
+        lambda **kwargs: {"total": 1, "items": [
+            {"person_id": "michael_lawler", "display_name": "Michael Lawler"},
+        ]},
+    )
+
+    def record(id, status, source_url):
+        return {
+            "id": id, "status": status, "source_url": source_url,
+            "title": "Documented commitment", "description": "", "category": None,
+            "promise_date": None, "evidence_reviews": [],
+        }
+
+    def get_candidate(person_id, db):
+        assert person_id == "michael_lawler"
+        return {
+            "candidate": {"display_name": "Michael Lawler"},
+            "items": [
+                record(1, "pending", "https://example.com/pending"),
+                record(2, "fulfilled", "https://example.com/fulfilled"),
+                record(3, "fulfilled", None),
+            ],
+        }
+
+    monkeypatch.setattr(civic, "get_candidate_promises", get_candidate)
+
+    result = guide_tools.execute_guide_tool(
+        "search_promises", {"candidate_name": "Michael Lawler", "status": "fulfilled"},
+    )
+    assert result["outcome_counts"] == {"pending": 1, "fulfilled": 1}
+    assert result["matching_record_count"] == 1
+    assert result["promises"][0]["path"] == "/promises/michael_lawler/2"
+    assert result["promises"][0]["recorded_outcome"] == "fulfilled"
+
+    detail = guide_tools.search_promises(person_id="michael_lawler", promise_id=1)
+    assert detail["promises"][0]["recorded_outcome"] == "pending"
