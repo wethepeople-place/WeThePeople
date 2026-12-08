@@ -28,9 +28,11 @@ def test_normalized_research_batch_is_complete_and_safe():
 def test_only_verified_source_dates_become_promise_dates():
     for row in BATCH["parents"]:
         value = _verified_promise_date(row)
-        if row["date_status"] == "verified":
+        if row["date_status"] == "verified" and row["source_published_at"]:
             assert value is not None
         else:
+            # A verified quote/source does not imply that its publication date
+            # was exposed. Never substitute the archive retrieval date.
             assert value is None
 
 
