@@ -142,7 +142,7 @@ export default function HomePage() {
       publisher: {
         '@type': 'Organization',
         name: 'WeThePeople Research',
-        url: 'https://app.wethepeople.place',
+        url: 'https://wethepeople.place',
       },
     },
   });

@@ -32,9 +32,9 @@ services:
       - key: DISABLE_STARTUP_FETCH
         value: "1"
       - key: CORS_ALLOW_ORIGINS
-        value: https://app.wethepeople.place,https://www.wethepeople.place
+        value: https://wethepeople.place,https://www.wethepeople.place,https://app.wethepeople.place
       - key: WTP_PUBLIC_APP_URL
-        value: https://app.wethepeople.place
+        value: https://wethepeople.place
       - key: WTP_REQUIRE_AUTH
         value: "0"
       - key: WTP_JWT_SECRET

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    runtime: static
+    name: wethepeople-app-redirect
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: echo "Preparing permanent app-domain redirect"
+    staticPublishPath: redirect-app
+    domains:
+      - app.wethepeople.place
+    routes:
+      - type: redirect
+        source: /*
+        destination: https://wethepeople.place/*
+

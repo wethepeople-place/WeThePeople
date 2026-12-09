@@ -96,7 +96,7 @@ export function fetchIssueAgenda() {
 export async function fetchFederalJobsDirectory(topic?: string) {
   const query = topic ? `?topic=${encodeURIComponent(topic)}&limit=100` : '?limit=100';
   const path = `/issues/federal-jobs/directory${query}`;
-  if (typeof window === 'undefined' || window.location.hostname !== 'app.wethepeople.place') {
+  if (typeof window === 'undefined' || window.location.hostname !== 'wethepeople.place') {
     return read<FederalJobsDirectory>(path);
   }
   const response = await fetch(`https://api.wethepeople.place${path}`);

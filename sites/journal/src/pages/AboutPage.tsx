@@ -352,8 +352,8 @@ export default function AboutPage() {
             </Link>
           ))}
           {[
-            { label: 'View Full Methodology', href: 'https://app.wethepeople.place/methodology' },
-            { label: 'Explore WeThePeople', href: 'https://app.wethepeople.place' },
+            { label: 'View Full Methodology', href: 'https://wethepeople.place/methodology' },
+            { label: 'Explore WeThePeople', href: 'https://wethepeople.place' },
           ].map((l) => (
             <a
               key={l.label}

@@ -72,7 +72,7 @@ describe('ErrorBoundary', () => {
 
   it('recognizes stale deploy asset failures', () => {
     expect(isStaleAssetError(new Error(
-      'Failed to fetch dynamically imported module: https://app.wethepeople.place/assets/TrendChart-old.js'
+      'Failed to fetch dynamically imported module: https://wethepeople.place/assets/TrendChart-old.js'
     ))).toBe(true);
     expect(isStaleAssetError(new Error('Loading chunk 42 failed'))).toBe(true);
   });

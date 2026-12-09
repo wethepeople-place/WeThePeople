@@ -24,7 +24,7 @@ describe('bill representative journey context', () => {
 
   it('parses bill context only when the issue, stable bill ID, and bill number are present', () => {
     const path = buildRepresentativeLookupPath(houseBill, '21136');
-    expect(parseBillActionContext(new URL(path, 'https://app.wethepeople.place').searchParams)).toEqual(houseBill);
+    expect(parseBillActionContext(new URL(path, 'https://wethepeople.place').searchParams)).toEqual(houseBill);
     expect(parseBillActionContext(new URLSearchParams('issue=immigration'))).toBeNull();
     expect(parseBillActionContext(new URLSearchParams('issue=immigration&bill_id=%3Cscript%3E&bill_number=H.R.+1'))).toBeNull();
   });

@@ -12,7 +12,7 @@ const actions = {
 
 describe('FeedActionBar', () => {
   it('keeps every labeled post action together on the left', () => {
-    render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://app.wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
+    render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
 
     const bar = screen.getByLabelText('Post actions');
     expect(bar.className).toContain('justify-start');
@@ -25,7 +25,7 @@ describe('FeedActionBar', () => {
   });
 
   it('uses the same left-aligned controls for video cards', () => {
-    render(<FeedActionBar contentType="video" likeCount={8} dislikeCount={1} commentCount={5} liked disliked saved {...actions} shareUrl="https://app.wethepeople.place/videos/community-42" shareTitle="Civic video" shareText="Civic video" />);
+    render(<FeedActionBar contentType="video" likeCount={8} dislikeCount={1} commentCount={5} liked disliked saved {...actions} shareUrl="https://wethepeople.place/videos/community-42" shareTitle="Civic video" shareText="Civic video" />);
 
     const bar = screen.getByLabelText('Video actions');
     expect(bar.className).toContain('justify-start');

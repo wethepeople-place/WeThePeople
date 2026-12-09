@@ -459,7 +459,7 @@ export default function StoryPage() {
             author: {
               '@type': 'Organization',
               name: 'WeThePeople Research',
-              url: 'https://app.wethepeople.place',
+              url: 'https://wethepeople.place',
             },
             publisher: {
               '@type': 'Organization',
@@ -1400,7 +1400,7 @@ export default function StoryPage() {
                         )}
                         {info.wtpPath && (
                           <a
-                            href={`https://app.wethepeople.place${info.wtpPath}`}
+                            href={`https://wethepeople.place${info.wtpPath}`}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{
@@ -1467,8 +1467,8 @@ export default function StoryPage() {
                     };
                     const sectorRoute = sectorRouteMap[story.sector || ''] || 'influence';
                     const href = isPerson
-                      ? `https://app.wethepeople.place/politics/people/${eid}`
-                      : `https://app.wethepeople.place/${sectorRoute}/${eid}`;
+                      ? `https://wethepeople.place/politics/people/${eid}`
+                      : `https://wethepeople.place/${sectorRoute}/${eid}`;
                     const displayName = eid
                       .replace(/-/g, ' ')
                       .replace(/_/g, ' ')
@@ -1598,7 +1598,7 @@ export default function StoryPage() {
         >
           For data sources and verification methodology, see{' '}
           <a
-            href="https://app.wethepeople.place/methodology"
+            href="https://wethepeople.place/methodology"
             style={inlineLinkStyle}
           >
             our methodology page

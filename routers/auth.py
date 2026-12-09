@@ -561,7 +561,7 @@ def request_email_verification(
     sent = False
     try:
         from services.email import send_email
-        app_url = os.getenv("WTP_PUBLIC_APP_URL", "https://app.wethepeople.place").rstrip("/")
+        app_url = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
         verify_url = f"{app_url}/verify-email?token={raw_token}"
         sent = send_email(
             to=[user.email], subject="Verify your WeThePeople email",
@@ -641,7 +641,7 @@ def forgot_password(
         # consumer can look the user up without re-querying by email.
         from services.jwt_auth import create_password_reset_token
         token = create_password_reset_token(user.id, user.email, user.session_version or 1)
-        reset_url = f"https://app.wethepeople.place/reset-password?token={token}"
+        reset_url = f"https://wethepeople.place/reset-password?token={token}"
 
         # Compose the email. Plain HTML, no template engine needed.
         html = f"""
@@ -1455,7 +1455,7 @@ def create_checkout(
         )
 
     stripe.api_key = stripe_key
-    origin = os.getenv("WTP_PUBLIC_ORIGIN", "https://app.wethepeople.place").rstrip("/")
+    origin = os.getenv("WTP_PUBLIC_ORIGIN", "https://wethepeople.place").rstrip("/")
 
     try:
         session = stripe.checkout.Session.create(

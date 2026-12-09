@@ -62,7 +62,7 @@ def current_congress(moment: datetime | None = None) -> int:
     return ((year - 1789) // 2) + 1
 
 HEADERS = {
-    "User-Agent": "WeThePeople/1.0 (civic transparency; https://app.wethepeople.place; wethepeopleforus@gmail.com)",
+    "User-Agent": "WeThePeople/1.0 (civic transparency; https://wethepeople.place; wethepeopleforus@gmail.com)",
     "Accept": "application/json",
 }
 HTML_HEADERS = {

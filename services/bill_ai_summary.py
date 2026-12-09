@@ -143,7 +143,7 @@ def _official_text_urls(bill) -> list[str]:
 
 
 def _fetch_official_text(bill) -> tuple[Optional[str], Optional[str]]:
-    headers = {"User-Agent": "WeThePeople/1.0 (https://app.wethepeople.place)"}
+    headers = {"User-Agent": "WeThePeople/1.0 (https://wethepeople.place)"}
     for url in _official_text_urls(bill):
         try:
             response = requests.get(url, timeout=TEXT_FETCH_TIMEOUT_SECONDS, headers=headers)
@@ -235,7 +235,7 @@ def generate_and_cache_summary(bill, db_session) -> Optional[str]:
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://app.wethepeople.place",
+        "HTTP-Referer": "https://wethepeople.place",
         "X-Title": "WeThePeople bill summaries",
     }
 

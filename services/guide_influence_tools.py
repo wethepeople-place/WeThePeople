@@ -163,7 +163,7 @@ def _profile_path(sector: str, entity_id: str) -> str:
 
 
 def _profile_url(path: str) -> str:
-    return f"https://app.wethepeople.place{path}"
+    return f"https://wethepeople.place{path}"
 
 
 def search_sector_entities(

@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 
 METADATA_TIMEOUT = (2, 5)
 MAX_METADATA_BYTES = 300_000
-USER_AGENT = "WeThePeople-LinkClassifier/1.0 (+https://app.wethepeople.place)"
+USER_AGENT = "WeThePeople-LinkClassifier/1.0 (+https://wethepeople.place)"
 
 
 ISSUE_TERMS: dict[str, tuple[str, ...]] = {

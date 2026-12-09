@@ -145,7 +145,7 @@ async function handleStoryForBot(slug) {
       author: {
         '@type': 'Organization',
         name: 'WeThePeople Research',
-        url: 'https://app.wethepeople.place',
+        url: 'https://wethepeople.place',
       },
       publisher: {
         '@type': 'Organization',

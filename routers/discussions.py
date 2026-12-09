@@ -470,7 +470,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             try:
                 response = requests.get(
                     raw_url.strip(),
-                    headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://app.wethepeople.place)"},
+                    headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://wethepeople.place)"},
                     timeout=(2, 7),
                     allow_redirects=True,
                     stream=True,

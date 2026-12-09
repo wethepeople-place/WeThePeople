@@ -29,7 +29,7 @@ describe('PostOptionsMenu', () => {
     const onChanged = vi.fn();
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => ({ ok: true, json: async () => updatedPost, init }) as unknown as Response);
     vi.stubGlobal('fetch', fetchMock);
-    render(<MemoryRouter><PostOptionsMenu postId={42} body="Original civic take" currentTopic={{ slug: 'housing-rent', title: 'Housing & Rent' }} topics={[{ slug: 'housing-rent', title: 'Housing & Rent' }, { slug: 'immigration', title: 'Immigration' }]} shareUrl="https://app.wethepeople.place/videos/community-42" isOwner hasMedia onChanged={onChanged} onDeleted={vi.fn()} /></MemoryRouter>);
+    render(<MemoryRouter><PostOptionsMenu postId={42} body="Original civic take" currentTopic={{ slug: 'housing-rent', title: 'Housing & Rent' }} topics={[{ slug: 'housing-rent', title: 'Housing & Rent' }, { slug: 'immigration', title: 'Immigration' }]} shareUrl="https://wethepeople.place/videos/community-42" isOwner hasMedia onChanged={onChanged} onDeleted={vi.fn()} /></MemoryRouter>);
 
     fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
     expect(screen.getByRole('button', { name: 'Edit post' })).toBeTruthy();
@@ -50,7 +50,7 @@ describe('PostOptionsMenu', () => {
   it('asks for confirmation before deleting the author post', async () => {
     const onDeleted = vi.fn();
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ status: 'deleted' }) }) as Response));
-    render(<MemoryRouter><PostOptionsMenu postId={42} body="Original civic take" currentTopic={null} topics={[]} shareUrl="https://app.wethepeople.place/videos?post=42" isOwner onChanged={vi.fn()} onDeleted={onDeleted} /></MemoryRouter>);
+    render(<MemoryRouter><PostOptionsMenu postId={42} body="Original civic take" currentTopic={null} topics={[]} shareUrl="https://wethepeople.place/videos?post=42" isOwner onChanged={vi.fn()} onDeleted={onDeleted} /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
     expect(screen.getByRole('dialog', { name: 'Delete post' })).toBeTruthy();

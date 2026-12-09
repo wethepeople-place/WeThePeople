@@ -185,7 +185,7 @@ def _call_openrouter(question: str, context: Optional[dict] = None) -> dict:
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": "https://app.wethepeople.place",
+            "HTTP-Referer": "https://wethepeople.place",
             "X-Title": "WeThePeople Civic Guide",
         },
         json=payload,

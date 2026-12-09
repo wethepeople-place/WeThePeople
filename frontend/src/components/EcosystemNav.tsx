@@ -54,7 +54,7 @@ const SITES: Record<Exclude<EcosystemSite, 'core'>, SiteDef> & { core: SiteDef }
     key: 'core',
     name: 'WeThePeople',
     display: 'WeThePeople',
-    href: 'https://app.wethepeople.place',
+    href: 'https://wethepeople.place',
     accent: '#C5A028',
     dim: 'rgba(197,160,40,0.12)',
     text: '#D8B84A',
@@ -235,7 +235,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <a
-                href="https://app.wethepeople.place/login"
+                href="https://wethepeople.place/login"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',
@@ -252,7 +252,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                 Log in
               </a>
               <a
-                href="https://app.wethepeople.place/signup"
+                href="https://wethepeople.place/signup"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',

@@ -64,13 +64,13 @@ export default function HomeScreen() {
   };
 
   const civicEssentials = [
-    { name: 'Agenda', icon: 'list' as const, url: 'https://app.wethepeople.place/civic/' },
+    { name: 'Agenda', icon: 'list' as const, url: 'https://wethepeople.place/civic/' },
     { name: 'Watch', icon: 'play-circle' as const, tab: 'WatchTab' },
     { name: 'Discuss', icon: 'chatbubbles' as const, tab: 'DiscussTab' },
-    { name: 'ACT', icon: 'megaphone' as const, url: 'https://app.wethepeople.place/act/' },
+    { name: 'ACT', icon: 'megaphone' as const, url: 'https://wethepeople.place/act/' },
     { name: 'Reps', icon: 'people' as const, screen: 'ZipLookup' },
     { name: 'Jobs', icon: 'briefcase' as const, url: 'https://research.wethepeople.place/gov-salaries' },
-    { name: 'Forecasts', icon: 'stats-chart' as const, url: 'https://app.wethepeople.place/forecasts/' },
+    { name: 'Forecasts', icon: 'stats-chart' as const, url: 'https://wethepeople.place/forecasts/' },
   ];
 
   const openCivicEssential = (item: typeof civicEssentials[number]) => {

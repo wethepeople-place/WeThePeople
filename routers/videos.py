@@ -31,7 +31,7 @@ from services.rate_limit_store import check_rate_limit
 from services.video_summaries import _webshare_proxy_url
 
 router = APIRouter(prefix="/videos", tags=["videos"])
-PUBLIC_WEB_ORIGIN = os.getenv("WTP_PUBLIC_WEB_ORIGIN", "https://app.wethepeople.place").rstrip("/")
+PUBLIC_WEB_ORIGIN = os.getenv("WTP_PUBLIC_WEB_ORIGIN", "https://wethepeople.place").rstrip("/")
 CURSOR_SECRET = os.getenv("WTP_VIDEO_CURSOR_SECRET", "development-only-watch-cursor").encode()
 WATCH_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "watch_housing_rent.json"
 COMMUNITY_VIDEO_ID = re.compile(r"^community-([1-9][0-9]*)$")
@@ -423,7 +423,7 @@ def _fetch_youtube_poster(video_id: str) -> tuple[bytes, str]:
         raise ValueError("Invalid YouTube video ID")
     response = requests.get(
         f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
         timeout=(2, 5),
         allow_redirects=False,
     )
@@ -463,7 +463,7 @@ def _validated_tiktok_image_url(raw_url: str) -> str:
 
 def _tiktok_thumbnail_url(raw_url: str) -> str:
     canonical_url = _validated_tiktok_page_url(raw_url)
-    headers = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"}
+    headers = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"}
     try:
         response = requests.get(
             "https://www.tiktok.com/oembed",
@@ -508,7 +508,7 @@ def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
     thumbnail_url = _tiktok_thumbnail_url(raw_url)
     response = requests.get(
         thumbnail_url,
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)"},
+        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
         timeout=(2, 7),
         allow_redirects=True,
     )
@@ -617,7 +617,7 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     response = requests.get(
         thumbnail_url,
         headers={
-            "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://app.wethepeople.place)",
+            "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)",
             "Referer": canonical_url,
         },
         timeout=(2, 8),
