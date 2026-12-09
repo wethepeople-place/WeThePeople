@@ -1,13 +1,13 @@
 """
 Authentication & authorization endpoints.
 
-POST /auth/register  — create account (email + password)
-POST /auth/login     — get JWT access + refresh tokens
-POST /auth/refresh   — exchange refresh token for new access token
-GET  /auth/me        — current user info
-POST /auth/api-keys  — create a scoped API key
-DELETE /auth/api-keys/{key_id} — revoke an API key
-GET  /auth/api-keys  — list user's API keys
+POST /auth/register  - create account (email + password)
+POST /auth/login     - get JWT access + refresh tokens
+POST /auth/refresh   - exchange refresh token for new access token
+GET  /auth/me        - current user info
+POST /auth/api-keys  - create a scoped API key
+DELETE /auth/api-keys/{key_id} - revoke an API key
+GET  /auth/api-keys  - list user's API keys
 """
 
 import hashlib
@@ -17,14 +17,17 @@ import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
+from urllib.parse import urlencode
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field, EmailStr, field_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from models.database import get_db, SessionLocal
-from models.auth_models import User, APIKeyRecord, EmailVerificationToken
+from models.auth_models import User, APIKeyRecord, EmailVerificationToken, OAuthIdentity
 from models.response_schemas import (
     WatchlistAddResponse, WatchlistListResponse, WatchlistCheckResponse,
 )
@@ -44,6 +47,7 @@ from services.jwt_auth import (
 from services.rbac import require_role, VALID_SCOPES
 from services.privacy import anonymize_user, export_user_data
 from services.audit import log_from_request
+from utils.secrets import get_secret
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +57,79 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 limiter = Limiter(key_func=get_remote_address)
+
+PUBLIC_APP_URL = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
+PUBLIC_API_URL = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
+OAUTH_STATE_COOKIE = "wtp_oauth_state"
+OAUTH_EXCHANGE_COOKIE = "wtp_oauth_exchange"
+OAUTH_STATE_TTL_MINUTES = 10
+OAUTH_EXCHANGE_TTL_MINUTES = 5
+
+OAUTH_PROVIDERS = {
+    "google": {
+        "authorize_url": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token_url": "https://oauth2.googleapis.com/token",
+        "userinfo_url": "https://openidconnect.googleapis.com/v1/userinfo",
+        "scope": "openid profile email",
+        "client_id_secret": "GOOGLE_OAUTH_CLIENT_ID",
+        "client_secret_secret": "GOOGLE_OAUTH_CLIENT_SECRET",
+    },
+    "github": {
+        "authorize_url": "https://github.com/login/oauth/authorize",
+        "token_url": "https://github.com/login/oauth/access_token",
+        "userinfo_url": "https://api.github.com/user",
+        "emails_url": "https://api.github.com/user/emails",
+        "scope": "read:user user:email",
+        "client_id_secret": "GITHUB_OAUTH_CLIENT_ID",
+        "client_secret_secret": "GITHUB_OAUTH_CLIENT_SECRET",
+    },
+}
+
+
+def _oauth_config(provider: str) -> tuple[dict, str, str]:
+    config = OAUTH_PROVIDERS.get(provider)
+    if not config:
+        raise HTTPException(status_code=404, detail="OAuth provider not supported")
+    client_id = get_secret(config["client_id_secret"])
+    client_secret = get_secret(config["client_secret_secret"])
+    if not client_id or not client_secret:
+        raise HTTPException(status_code=503, detail="OAuth provider is not configured")
+    return config, client_id, client_secret
+
+
+def _safe_next_path(raw: Optional[str]) -> str:
+    if not raw:
+        return "/account"
+    candidate = raw.strip()
+    if not candidate.startswith("/") or candidate.startswith("//") or "\\" in candidate:
+        return "/account"
+    return candidate[:1000]
+
+
+def _oauth_callback_url(provider: str) -> str:
+    return f"{PUBLIC_API_URL}/auth/oauth/{provider}/callback"
+
+
+def _set_oauth_cookie(response: Response, *, key: str, value: str, max_age: int, path: str, shared: bool = False) -> None:
+    kwargs = {
+        "key": key,
+        "value": value,
+        "httponly": True,
+        "secure": True,
+        "samesite": "lax",
+        "max_age": max_age,
+        "path": path,
+    }
+    if shared and SESSION_COOKIE_DOMAIN:
+        kwargs["domain"] = SESSION_COOKIE_DOMAIN
+    response.set_cookie(**kwargs)
+
+
+def _clear_oauth_cookie(response: Response, *, key: str, path: str, shared: bool = False) -> None:
+    kwargs = {"key": key, "path": path}
+    if shared and SESSION_COOKIE_DOMAIN:
+        kwargs["domain"] = SESSION_COOKIE_DOMAIN
+    response.delete_cookie(**kwargs)
 
 
 def _set_session_cookie(response: Response, access_token: str) -> None:
@@ -138,7 +215,7 @@ class PreferencesResponse(BaseModel):
     alert_opt_in: bool
 
 
-# ── Onboarding (Phase 2 personalization) ─────────────────────────────────
+# �� Onboarding (Phase 2 personalization) ���������������������������������
 # The onboarding form captures the four signals that power the
 # "Why this matters to you" block on every story:
 #   - zip code (resolves to state and rep lookup)
@@ -258,7 +335,6 @@ class UserInfoResponse(BaseModel):
     email: str
     role: str
     display_name: Optional[str] = None
-    zip_code: Optional[str] = None
     is_active: bool
     created_at: str
     last_login: Optional[str] = None
@@ -331,7 +407,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         raise HTTPException(status_code=409, detail="Email already registered")
 
     # Validate ZIP (5 digits only, optional). Reject anything else rather than
-    # silently trimming — the frontend already enforces this shape.
+    # silently trimming - the frontend already enforces this shape.
     zip_clean: Optional[str] = None
     if body.zip_code:
         zip_digits = "".join(ch for ch in body.zip_code if ch.isdigit())
@@ -381,7 +457,7 @@ def login(
     # Always run a bcrypt verify, even on missing-user, so the response time
     # for a non-existent email matches that of a wrong password. Without this
     # the email-not-found path returned ~5 ms while a valid email + wrong
-    # password took ~250 ms — a clear timing oracle for valid emails.
+    # password took ~250 ms - a clear timing oracle for valid emails.
     if user is None:
         # Run bcrypt against a fixed dummy hash to consume the same wall time.
         pwd_context.verify(body.password, _DUMMY_BCRYPT_HASH)
@@ -415,6 +491,267 @@ def login(
     )
 
 
+def _provider_identity(provider: str, code: str, config: dict, client_id: str, client_secret: str) -> dict:
+    token_response = requests.post(
+        config["token_url"],
+        data={
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": _oauth_callback_url(provider),
+            "grant_type": "authorization_code",
+        },
+        headers={"Accept": "application/json"},
+        timeout=12,
+    )
+    token_response.raise_for_status()
+    token_data = token_response.json()
+    access_token = token_data.get("access_token")
+    if not isinstance(access_token, str) or not access_token:
+        raise ValueError("OAuth provider did not return an access token")
+
+    api_headers = {
+        "Accept": "application/json",
+        "Authorization": f"Bearer {access_token}",
+        "User-Agent": "WeThePeople-OAuth",
+    }
+    profile_response = requests.get(config["userinfo_url"], headers=api_headers, timeout=12)
+    profile_response.raise_for_status()
+    profile = profile_response.json()
+
+    if provider == "google":
+        email = str(profile.get("email") or "").strip().lower()
+        subject = str(profile.get("sub") or "").strip()
+        verified = profile.get("email_verified") is True
+        display_name = str(profile.get("name") or "").strip()[:255] or None
+    else:
+        emails_response = requests.get(config["emails_url"], headers=api_headers, timeout=12)
+        emails_response.raise_for_status()
+        emails = emails_response.json()
+        verified_rows = [row for row in emails if row.get("verified") is True and row.get("email")]
+        primary = next((row for row in verified_rows if row.get("primary") is True), None)
+        selected = primary or (verified_rows[0] if verified_rows else None)
+        email = str((selected or {}).get("email") or "").strip().lower()
+        subject = str(profile.get("id") or "").strip()
+        verified = bool(selected)
+        display_name = str(profile.get("name") or profile.get("login") or "").strip()[:255] or None
+
+    if not subject or not email or not verified:
+        raise ValueError("OAuth provider did not return a verified email identity")
+    return {"subject": subject, "email": email, "display_name": display_name}
+
+
+def _oauth_user(db: Session, provider: str, identity_data: dict) -> User:
+    identity = (
+        db.query(OAuthIdentity)
+        .filter(
+            OAuthIdentity.provider == provider,
+            OAuthIdentity.provider_subject == identity_data["subject"],
+        )
+        .first()
+    )
+    now = datetime.now(timezone.utc)
+    if identity:
+        user = db.query(User).filter(User.id == identity.user_id).first()
+        if not user:
+            raise HTTPException(status_code=401, detail="Linked account no longer exists")
+        identity.provider_email = identity_data["email"]
+        identity.last_login_at = now
+    else:
+        user = db.query(User).filter(User.email == identity_data["email"]).first()
+        if not user:
+            user = User(
+                email=identity_data["email"],
+                hashed_password=pwd_context.hash(secrets.token_urlsafe(48)),
+                role="free",
+                display_name=identity_data.get("display_name"),
+                email_verified_at=now,
+            )
+            db.add(user)
+            db.flush()
+        elif user.email_verified_at is None:
+            user.email_verified_at = now
+        if not user.display_name and identity_data.get("display_name"):
+            user.display_name = identity_data["display_name"]
+        identity = OAuthIdentity(
+            user_id=user.id,
+            provider=provider,
+            provider_subject=identity_data["subject"],
+            provider_email=identity_data["email"],
+            last_login_at=now,
+        )
+        db.add(identity)
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account deactivated")
+    user.last_login = now
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = (
+            db.query(OAuthIdentity)
+            .filter(
+                OAuthIdentity.provider == provider,
+                OAuthIdentity.provider_subject == identity_data["subject"],
+            )
+            .first()
+        )
+        if not existing:
+            raise
+        user = db.query(User).filter(User.id == existing.user_id).first()
+        if not user or not user.is_active:
+            raise HTTPException(status_code=403, detail="Account deactivated")
+    db.refresh(user)
+    return user
+
+
+@router.get("/oauth/{provider}/start")
+@limiter.limit("30/minute")
+def oauth_start(provider: str, request: Request, next: Optional[str] = Query(default=None)):
+    """Begin a server-side OAuth/OIDC authorization-code flow."""
+    config, client_id, _ = _oauth_config(provider)
+    safe_next = _safe_next_path(next)
+    state_token = create_access_token(
+        {
+            "sub": f"oauth:{provider}",
+            "purpose": "oauth_state",
+            "provider": provider,
+            "next": safe_next,
+            "nonce": secrets.token_urlsafe(24),
+        },
+        expires_delta=timedelta(minutes=OAUTH_STATE_TTL_MINUTES),
+    )
+    params = {
+        "client_id": client_id,
+        "redirect_uri": _oauth_callback_url(provider),
+        "response_type": "code",
+        "scope": config["scope"],
+        "state": state_token,
+    }
+    if provider == "google":
+        params["include_granted_scopes"] = "true"
+    response = RedirectResponse(f"{config['authorize_url']}?{urlencode(params)}", status_code=302)
+    _set_oauth_cookie(
+        response,
+        key=OAUTH_STATE_COOKIE,
+        value=state_token,
+        max_age=OAUTH_STATE_TTL_MINUTES * 60,
+        path="/auth/oauth/",
+    )
+    return response
+
+
+@router.get("/oauth/{provider}/callback")
+@limiter.limit("30/minute")
+def oauth_callback(
+    provider: str,
+    request: Request,
+    code: Optional[str] = Query(default=None, max_length=2048),
+    state: Optional[str] = Query(default=None, max_length=4096),
+    error: Optional[str] = Query(default=None, max_length=200),
+    db: Session = Depends(get_db),
+):
+    """Validate the provider callback and mint a short-lived exchange cookie."""
+    login_error_url = f"{PUBLIC_APP_URL}/login?oauth_error=provider"
+    if error or not code or not state:
+        return RedirectResponse(login_error_url, status_code=302)
+    cookie_state = request.cookies.get(OAUTH_STATE_COOKIE)
+    if not cookie_state or not secrets.compare_digest(cookie_state, state):
+        raise HTTPException(status_code=400, detail="Invalid OAuth state")
+    payload = verify_token(state)
+    if payload.get("purpose") != "oauth_state" or payload.get("provider") != provider:
+        raise HTTPException(status_code=400, detail="Invalid OAuth state")
+
+    config, client_id, client_secret = _oauth_config(provider)
+    try:
+        identity_data = _provider_identity(provider, code, config, client_id, client_secret)
+        user = _oauth_user(db, provider, identity_data)
+    except HTTPException:
+        raise
+    except (requests.RequestException, ValueError, TypeError, KeyError):
+        logger.exception("OAuth callback failed for provider=%s", provider)
+        response = RedirectResponse(login_error_url, status_code=302)
+        _clear_oauth_cookie(response, key=OAUTH_STATE_COOKIE, path="/auth/oauth/")
+        return response
+
+    exchange_token = create_access_token(
+        {
+            "sub": user.email,
+            "user_id": user.id,
+            "role": user.role,
+            "session_version": user.session_version or 1,
+            "purpose": "oauth_exchange",
+            "provider": provider,
+            "nonce": secrets.token_urlsafe(24),
+        },
+        expires_delta=timedelta(minutes=OAUTH_EXCHANGE_TTL_MINUTES),
+    )
+    callback_query = urlencode({
+        "oauth": "complete",
+        "provider": provider,
+        "next": _safe_next_path(payload.get("next")),
+    })
+    response = RedirectResponse(f"{PUBLIC_APP_URL}/login?{callback_query}", status_code=302)
+    _clear_oauth_cookie(response, key=OAUTH_STATE_COOKIE, path="/auth/oauth/")
+    _set_oauth_cookie(
+        response,
+        key=OAUTH_EXCHANGE_COOKIE,
+        value=exchange_token,
+        max_age=OAUTH_EXCHANGE_TTL_MINUTES * 60,
+        path="/auth/oauth/exchange",
+        shared=True,
+    )
+    log_from_request(
+        db,
+        request,
+        action="oauth_login",
+        user_id=user.id,
+        resource="users",
+        resource_id=str(user.id),
+        details={"provider": provider},
+    )
+    return response
+
+
+@router.post("/oauth/exchange", response_model=TokenResponse)
+@limiter.limit("10/minute")
+def oauth_exchange(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Exchange the HttpOnly callback cookie for the normal WTP session pair."""
+    exchange_token = request.cookies.get(OAUTH_EXCHANGE_COOKIE)
+    if not exchange_token:
+        raise HTTPException(status_code=401, detail="OAuth exchange expired")
+    payload = verify_token(exchange_token)
+    if payload.get("purpose") != "oauth_exchange":
+        raise HTTPException(status_code=401, detail="Invalid OAuth exchange")
+    user_id = payload.get("user_id")
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user or not user.is_active or not token_matches_session(payload, user):
+        raise HTTPException(status_code=401, detail="OAuth exchange expired")
+
+    token_data = {
+        "sub": user.email,
+        "user_id": user.id,
+        "role": user.role,
+        "session_version": user.session_version or 1,
+    }
+    access_token = create_access_token(token_data)
+    refresh_token = create_refresh_token(token_data)
+    _set_session_cookie(response, access_token)
+    _clear_oauth_cookie(
+        response,
+        key=OAUTH_EXCHANGE_COOKIE,
+        path="/auth/oauth/exchange",
+        shared=True,
+    )
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
+        role=user.role,
+    )
+
+
 @router.post("/refresh", response_model=TokenResponse)
 @limiter.limit("10/minute")
 def refresh(
@@ -427,7 +764,7 @@ def refresh(
 
     The presented refresh token's ``jti`` is checked against the revocation
     list (logout, password change, manual revocation). On success the
-    presented token is rotated — the old jti is added to the revocation
+    presented token is rotated - the old jti is added to the revocation
     list so it can't be reused.
     """
     payload = verify_token(body.refresh_token)
@@ -479,9 +816,9 @@ def logout(request: Request, response: Response):
     return None
 
 
-# ─────────────────────────────────────────────────────────────────────
+# ���������������������������������������������������������������������
 # Forgot / reset password
-# ─────────────────────────────────────────────────────────────────────
+# ���������������������������������������������������������������������
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr = Field(..., description="Email associated with the account")
@@ -653,8 +990,8 @@ def forgot_password(
         <p><a href=\"{reset_url}\" style=\"display:inline-block;padding:10px 18px;background:#caa427;color:#000;text-decoration:none;border-radius:6px;font-weight:600;\">Reset password</a></p>
         <p>Or copy this URL into your browser: <br><code>{reset_url}</code></p>
         <p style=\"color:#666;font-size:13px;\">If you didn't ask for this,
-        you can safely ignore this email — your password won't change.</p>
-        <p style=\"color:#666;font-size:12px;\">— WeThePeople</p>
+        you can safely ignore this email - your password won't change.</p>
+        <p style=\"color:#666;font-size:12px;\">- WeThePeople</p>
         """
         try:
             from services.email import send_email
@@ -710,7 +1047,7 @@ def reset_password(
         resource="users", resource_id=str(user.id),
     )
 
-    # Reset clears any session cookie the user might have had —
+    # Reset clears any session cookie the user might have had -
     # they should log in again with the new password.
     _clear_session_cookie(response)
 
@@ -863,20 +1200,20 @@ def get_me(
 ):
     """Return the authenticated user's profile.
 
-    Side effect — refresh the cross-subdomain `wtp_session` cookie on
+    Side effect - refresh the cross-subdomain `wtp_session` cookie on
     the way out. Users who logged in BEFORE the cookie wiring shipped
     only have their JWT in localStorage on the main host; their
     browser has no cookie scoped to .wethepeople.place, so visits
     to verify.wethepeople.place / journal.wethepeople.place
     show the auth wall even though their main-site session is valid.
-    Re-minting the cookie here on every /auth/me call (idempotent —
+    Re-minting the cookie here on every /auth/me call (idempotent -
     same token, same domain, same expiry) heals those pre-existing
     sessions on the next time the user opens the main site, with no
     "log out and back in" prompt.
     """
     # Re-mint the cookie using whatever token authenticated this call.
     # `_resolve_token_from_request` accepts the Authorization header
-    # OR the existing cookie — either way, refreshing back into the
+    # OR the existing cookie - either way, refreshing back into the
     # cookie store is idempotent and extends the cookie's max-age.
     token = _resolve_token_from_request(None, request)
     # `oauth2_scheme` already extracted the header token for the
@@ -902,7 +1239,6 @@ def get_me(
         email=user.email,
         role=user.role,
         display_name=user.display_name,
-        zip_code=user.zip_code,
         is_active=bool(user.is_active),
         created_at=user.created_at.isoformat() if user.created_at else "",
         last_login=user.last_login.isoformat() if user.last_login else None,
@@ -1022,12 +1358,12 @@ def submit_onboarding(
 ):
     """Capture onboarding answers + stamp personalization_completed_at.
 
-    Validates zip → home_state, validates the lifestyle categories
+    Validates zip  home_state, validates the lifestyle categories
     against the allowlist, validates the current concern. Repeat
     submissions overwrite the prior state (users can re-onboard if
     they move or their priorities change).
     """
-    # Zip → state. Reuses the same lookup the rep-finder uses.
+    # Zip  state. Reuses the same lookup the rep-finder uses.
     from routers.politics_people import _zip_to_state
 
     zip_digits = "".join(ch for ch in body.zip_code if ch.isdigit())
@@ -1072,7 +1408,7 @@ def submit_onboarding(
         )
 
     # Persist. We DON'T overwrite existing prefs.zip_code if the user
-    # already had one — onboarding can refine but not unset.
+    # already had one - onboarding can refine but not unset.
     user.zip_code = zip_digits
     user.home_state = home_state
     user.lifestyle_categories = json.dumps(cleaned_categories)
@@ -1163,7 +1499,7 @@ def create_api_key(
 ):
     """Create a new API key for the authenticated user.
 
-    The raw key is returned ONCE in the response — store it securely.
+    The raw key is returned ONCE in the response - store it securely.
     """
     # Validate scopes
     invalid = set(body.scopes) - VALID_SCOPES
@@ -1268,7 +1604,7 @@ def revoke_api_key(
     return None
 
 
-# ── Watchlist ──────────────────────────────────────────────────────────
+# �� Watchlist ����������������������������������������������������������
 
 
 class WatchlistAddRequest(BaseModel):
@@ -1380,7 +1716,7 @@ def check_watchlist(
     return {"watching": exists is not None, "item_id": exists.id if exists else None}
 
 
-# ── Stripe Checkout ────────────────────────────────────────────────────
+# �� Stripe Checkout ����������������������������������������������������
 
 # Maps a (plan, billing) selection to:
 #   1. The env var holding the Stripe price ID
@@ -1401,7 +1737,7 @@ PLAN_PRICES = {
 
 
 def _is_edu_email(email: str) -> bool:
-    """Lightweight .edu check — accepts <user>@<anything>.edu and
+    """Lightweight .edu check - accepts <user>@<anything>.edu and
     common international academic suffixes (.ac.uk, .edu.au, etc.).
     For finer-grained verification (student-ID upload, SheerID), revisit
     once the student tier has actual paying users."""
@@ -1514,7 +1850,7 @@ def create_enterprise_checkout(
     )
 
 
-# ── Quota endpoint ─────────────────────────────────────────────────────
+# �� Quota endpoint �����������������������������������������������������
 
 
 @router.get("/quota")
@@ -1525,7 +1861,7 @@ def get_quota(
     """Return the authenticated user's Veritas verification quota.
 
     Frontend uses this to render the 'X of N today' counter on the
-    Veritas page. Doesn't decrement the quota — that only happens on
+    Veritas page. Doesn't decrement the quota - that only happens on
     actual /claims/verify calls.
     """
     from services.rbac import get_daily_limit, TIER_DISPLAY
@@ -1605,7 +1941,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 
     # Each event branch runs in its own try/except so a downstream failure
     # in (say) downgrade processing can't 500 us *after* the upgrade
-    # commit already happened — that would have caused Stripe to retry
+    # commit already happened - that would have caused Stripe to retry
     # and re-apply the role unnecessarily, plus mask the underlying
     # error. Each commit is a leaf operation; rollback on its branch only.
     try:
@@ -1622,7 +1958,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             user_id = session.get("client_reference_id") or session.get("metadata", {}).get("user_id")
             # Resolve target role from session metadata (set in
             # create_checkout). Fall back to "enterprise" only when no
-            # role was attached — preserves the legacy single-tier path
+            # role was attached - preserves the legacy single-tier path
             # for any in-flight checkouts created before this rollout.
             target_role = (
                 session.get("metadata", {}).get("role")
@@ -1643,7 +1979,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         except Exception as e:
             logger.error("Stripe upgrade handler failed: %s", e)
             db.rollback()
-            # Return 500 so Stripe retries — upgrade is idempotent.
+            # Return 500 so Stripe retries - upgrade is idempotent.
             raise HTTPException(status_code=500, detail="Upgrade processing failed")
 
     elif event_type in ("customer.subscription.deleted", "customer.subscription.updated"):
@@ -1668,7 +2004,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             if customer_email:
                 user = db.query(User).filter(User.email == customer_email).first()
                 if user:
-                    # Surface to operators via WARNING — a real
+                    # Surface to operators via WARNING - a real
                     # payment_failed event suggests dunning is needed.
                     # If we ever wire an alert channel, hook it here.
                     logger.warning(
@@ -1680,3 +2016,4 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             # Don't block the webhook on logging failure.
 
     return {"status": "ok"}
+
