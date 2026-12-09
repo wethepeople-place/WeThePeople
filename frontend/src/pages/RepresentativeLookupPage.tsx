@@ -285,7 +285,9 @@ export default function RepresentativeLookupPage() {
   const [searched, setSearched] = useState(false);
   const [showZipEditor, setShowZipEditor] = useState(!journeyZip);
   const [selectedRecordLoading, setSelectedRecordLoading] = useState(false);
+  const [selectedRepresentativeId, setSelectedRepresentativeId] = useState('');
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const representativeSelectorRef = useRef<HTMLElement | null>(null);
   const promiseCacheRef = useRef(new Map<string, PromiseItem[]>());
 
   useEmbeddedFrameHeight(isEmbedded, 'representatives', pageRef);
@@ -416,6 +418,33 @@ export default function RepresentativeLookupPage() {
     () => orderedReps.map((rep) => rep.person_id).filter(Boolean).join(','),
     [orderedReps],
   );
+  const selectedRepresentativeIndex = Math.max(
+    0,
+    orderedReps.findIndex((representative) => representative.person_id === selectedRepresentativeId),
+  );
+  const selectedRepresentative = orderedReps[selectedRepresentativeIndex];
+
+  useEffect(() => {
+    setSelectedRepresentativeId((current) => (
+      orderedReps.some((representative) => representative.person_id === current)
+        ? current
+        : orderedReps[0]?.person_id || ''
+    ));
+  }, [orderedRepIds, orderedReps]);
+
+  const selectRepresentative = (index: number, returnToSelector = false) => {
+    const representative = orderedReps[index];
+    if (!representative) return;
+    setSelectedRepresentativeId(representative.person_id);
+    if (returnToSelector) {
+      window.requestAnimationFrame(() => {
+        const selector = representativeSelectorRef.current;
+        if (selector && typeof selector.scrollIntoView === 'function') {
+          selector.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
+  };
 
   useEffect(() => {
     if (!orderedRepIds) return;
@@ -903,18 +932,97 @@ export default function RepresentativeLookupPage() {
                   Votes, bills, forecasts, and oversight data are joined to the same verified person record used by ACT.
                 </p>
               </div>
-              <div aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 40 }}>
-                {orderedReps.map((representative, index) => (
+              {orderedReps.length > 0 && <nav
+                ref={representativeSelectorRef}
+                aria-label="Choose a representative"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${Math.min(orderedReps.length, 3)}, minmax(0, 1fr))`,
+                  gap: 6,
+                  marginBottom: 14,
+                  padding: 6,
+                  border: '1px solid #303845',
+                  borderRadius: 14,
+                  background: '#11161e',
+                  scrollMarginTop: 96,
+                }}
+              >
+                {orderedReps.map((representative, index) => {
+                  const isSelected = index === selectedRepresentativeIndex;
+                  return <button
+                    key={`selector-${representative.person_id}`}
+                    type="button"
+                    aria-pressed={isSelected}
+                    aria-controls="selected-representative-record"
+                    onClick={() => selectRepresentative(index)}
+                    style={{
+                      minWidth: 0,
+                      minHeight: 52,
+                      border: isSelected ? '1px solid #facc15' : '1px solid transparent',
+                      borderRadius: 10,
+                      background: isSelected ? '#facc15' : '#1a202a',
+                      color: isSelected ? '#231b00' : '#e1e7ef',
+                      padding: '8px 6px',
+                      fontFamily: "'Inter', sans-serif",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      lineHeight: 1.25,
+                      overflowWrap: 'anywhere',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span style={{ display: 'block', marginBottom: 3, fontFamily: "'JetBrains Mono', monospace", fontSize: 9, letterSpacing: '.09em', textTransform: 'uppercase', opacity: .72 }}>
+                      Rep {index + 1}
+                    </span>
+                    {representative.display_name}
+                  </button>;
+                })}
+              </nav>}
+              <div id="selected-representative-record" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                {selectedRepresentative && (
                   <ConnectedRepresentativeRecord
-                    key={`record-${representative.person_id}`}
-                    rep={representative}
-                    candidateIndex={index + 1}
+                    key={`record-${selectedRepresentative.person_id}`}
+                    rep={selectedRepresentative}
+                    candidateIndex={selectedRepresentativeIndex + 1}
                     candidateTotal={orderedReps.length}
                     issueSlug={issueSlug}
                     billContext={billContext}
                     openLinksInNewTab={isEmbedded}
                   />
-                ))}
+                )}
+                {orderedReps.length > 1 && selectedRepresentative && (() => {
+                  const nextIndex = (selectedRepresentativeIndex + 1) % orderedReps.length;
+                  const nextRepresentative = orderedReps[nextIndex];
+                  const wrapsToFirst = nextIndex === 0;
+                  return <button
+                    type="button"
+                    onClick={() => selectRepresentative(nextIndex, true)}
+                    style={{
+                      display: 'flex',
+                      width: '100%',
+                      minHeight: 56,
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      border: '1px solid #3b4657',
+                      borderRadius: 12,
+                      background: '#1a202a',
+                      color: '#f4f7fb',
+                      padding: '10px 14px',
+                      fontFamily: "'Inter', sans-serif",
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <span>
+                      <span style={{ display: 'block', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, fontWeight: 750, letterSpacing: '.11em', textTransform: 'uppercase', color: '#aebbd1' }}>
+                        {wrapsToFirst ? 'Back to first representative' : 'Next representative'}
+                      </span>
+                      <strong style={{ display: 'block', marginTop: 3, fontSize: 14 }}>{nextRepresentative.display_name}</strong>
+                    </span>
+                    <ArrowRight size={18} aria-hidden="true" style={{ flexShrink: 0, color: '#facc15' }} />
+                  </button>;
+                })()}
                 {selectedRecordLoading && <p role="status" style={{ marginTop: 8, fontSize: 12, color: 'var(--color-text-3)' }}>Refreshing sourced promises for every representative...</p>}
               </div>
               {generatedAt && <p style={{ marginTop: 10, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 9, color: 'var(--color-text-3)' }}>
