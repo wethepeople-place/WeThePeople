@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
 import Breadcrumbs from '../components/Breadcrumbs';
-import { ChevronDown, ExternalLink, Heart, Share2, Target } from 'lucide-react';
+import { ExternalLink, Heart, Share2, Target } from 'lucide-react';
 import CsvExportButton from '../components/CsvExportButton';
 import ReportErrorButton from '../components/ReportErrorButton';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
@@ -93,8 +93,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: 'trades', label: 'Trades' },
 ];
 
-const MOBILE_PRIMARY_TABS = TABS.slice(0, 3);
-const MOBILE_MORE_TABS = TABS.slice(3);
 
 function partyToken(party: string): string {
   return PARTY_TOKEN[party?.charAt(0)] || 'var(--color-text-3)';
@@ -1038,11 +1036,13 @@ export default function PersonProfilePage() {
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           {/* Desktop tab navigation */}
           <div
-            className="scrollbar-hide hidden shrink-0 overflow-x-auto md:flex"
+            className="hidden w-full shrink-0 md:grid"
+            aria-label="Representative profile sections"
             style={{
               borderBottom: '1px solid var(--color-border)',
-              padding: '0 24px',
-              gap: 20,
+              gridTemplateColumns: 'repeat(6, minmax(0, 1fr))',
+              padding: 8,
+              gap: 8,
             }}
           >
             {TABS.map((t) => (
@@ -1051,190 +1051,102 @@ export default function PersonProfilePage() {
                 onClick={() => setTab(t.key)}
                 style={{
                   position: 'relative',
-                  flexShrink: 0,
-                  padding: '12px 0',
-                  border: 'none',
-                  background: 'transparent',
+                  minWidth: 0,
+                  minHeight: 44,
+                  padding: '10px 8px',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 8,
+                  background: tab === t.key ? 'var(--color-accent)' : 'var(--color-surface-2)',
                   cursor: 'pointer',
                   fontFamily: "'Inter', sans-serif",
                   fontSize: 13,
-                  fontWeight: tab === t.key ? 600 : 400,
-                  color: tab === t.key ? 'var(--color-text-1)' : 'var(--color-text-3)',
-                  transition: 'color 0.15s',
+                  fontWeight: 600,
+                  color: tab === t.key ? '#17130A' : 'var(--color-text-2)',
+                  transition: 'background-color 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out',
                 }}
               >
                 {t.label}
-                {tab === t.key && (
-                  <motion.div
-                    layoutId="activeTab"
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      height: 1.5,
-                      background: 'var(--color-accent)',
-                    }}
-                  />
-                )}
               </button>
             ))}
             <Link
               to={`/promises/${encodeURIComponent(person_id || '')}`}
               style={{
                 position: 'relative',
-                flexShrink: 0,
                 display: 'flex',
                 alignItems: 'center',
-                padding: '12px 0',
-                color: 'var(--color-text-3)',
+                justifyContent: 'center',
+                minWidth: 0,
+                minHeight: 44,
+                padding: '10px 8px',
+                border: '1px solid var(--color-border)',
+                borderRadius: 8,
+                background: 'var(--color-surface-2)',
+                color: 'var(--color-text-2)',
                 fontFamily: "'Inter', sans-serif",
                 fontSize: 13,
-                fontWeight: 400,
+                fontWeight: 600,
                 textDecoration: 'none',
-                transition: 'color 0.15s',
+                transition: 'background-color 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out',
               }}
             >
               Promises
             </Link>
           </div>
 
-          {/* Mobile tab navigation: three primary tabs plus a contained menu. */}
+          {/* Mobile navigation: every section remains visible in a symmetric 2x3 grid. */}
           <div
-            className="flex w-full max-w-full shrink-0 md:hidden"
+            className="grid w-full max-w-full shrink-0 grid-cols-2 md:hidden"
+            aria-label="Representative profile sections"
             style={{
               borderBottom: '1px solid var(--color-border)',
-              padding: '0 12px',
-              gap: 6,
+              padding: 8,
+              gap: 8,
             }}
           >
-            {MOBILE_PRIMARY_TABS.map((t) => (
+            {TABS.map((t) => (
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
+                aria-pressed={tab === t.key}
                 style={{
-                  position: 'relative',
-                  flex: '1 1 0',
                   minWidth: 0,
-                  padding: '12px 4px',
-                  border: 'none',
-                  background: 'transparent',
+                  minHeight: 48,
+                  padding: '10px 8px',
+                  border: '1px solid var(--color-border)',
+                  borderRadius: 8,
+                  background: tab === t.key ? 'var(--color-accent)' : 'var(--color-surface-2)',
                   cursor: 'pointer',
                   fontFamily: "'Inter', sans-serif",
-                  fontSize: 12,
-                  fontWeight: tab === t.key ? 600 : 400,
-                  color: tab === t.key ? 'var(--color-text-1)' : 'var(--color-text-3)',
-                  transition: 'color 0.15s',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  color: tab === t.key ? '#17130A' : 'var(--color-text-2)',
+                  transition: 'background-color 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out',
                 }}
               >
                 {t.label}
-                {tab === t.key && (
-                  <motion.div
-                    layoutId="activeMobileTab"
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 4,
-                      right: 4,
-                      height: 1.5,
-                      background: 'var(--color-accent)',
-                    }}
-                  />
-                )}
               </button>
             ))}
-
-            <details className="group relative shrink-0" style={{ minWidth: 58 }}>
-              <summary
-                aria-label="More profile sections"
-                className="[&::-webkit-details-marker]:hidden"
-                style={{
-                  position: 'relative',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 3,
-                  height: '100%',
-                  padding: '12px 4px',
-                  color: MOBILE_MORE_TABS.some((t) => t.key === tab)
-                    ? 'var(--color-text-1)'
-                    : 'var(--color-text-3)',
-                  fontFamily: "'Inter', sans-serif",
-                  fontSize: 12,
-                  fontWeight: MOBILE_MORE_TABS.some((t) => t.key === tab) ? 600 : 400,
-                  cursor: 'pointer',
-                  listStyle: 'none',
-                }}
-              >
-                More <ChevronDown size={13} aria-hidden="true" />
-                {MOBILE_MORE_TABS.some((t) => t.key === tab) && (
-                  <span
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      bottom: 0,
-                      left: 4,
-                      right: 4,
-                      height: 1.5,
-                      background: 'var(--color-accent)',
-                    }}
-                  />
-                )}
-              </summary>
-              <div
-                style={{
-                  position: 'absolute',
-                  zIndex: 40,
-                  top: 'calc(100% + 6px)',
-                  right: 0,
-                  width: 156,
-                  padding: 6,
-                  border: '1px solid var(--color-border)',
-                  borderRadius: 10,
-                  background: 'var(--color-surface)',
-                  boxShadow: '0 12px 32px rgba(0,0,0,0.35)',
-                }}
-              >
-                {MOBILE_MORE_TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    onClick={(event) => {
-                      setTab(t.key);
-                      event.currentTarget.closest('details')?.removeAttribute('open');
-                    }}
-                    style={{
-                      display: 'block',
-                      width: '100%',
-                      padding: '10px 12px',
-                      border: 'none',
-                      borderRadius: 7,
-                      background: tab === t.key ? 'var(--color-surface-2)' : 'transparent',
-                      color: tab === t.key ? 'var(--color-text-1)' : 'var(--color-text-2)',
-                      fontFamily: "'Inter', sans-serif",
-                      fontSize: 13,
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-                <Link
-                  to={`/promises/${encodeURIComponent(person_id || '')}`}
-                  style={{
-                    display: 'block',
-                    padding: '10px 12px',
-                    borderRadius: 7,
-                    color: 'var(--color-text-2)',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 13,
-                    textDecoration: 'none',
-                  }}
-                >
-                  Promises
-                </Link>
-              </div>
-            </details>
+            <Link
+              to={`/promises/${encodeURIComponent(person_id || '')}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                minWidth: 0,
+                minHeight: 48,
+                padding: '10px 8px',
+                border: '1px solid var(--color-border)',
+                borderRadius: 8,
+                background: 'var(--color-surface-2)',
+                color: 'var(--color-text-2)',
+                fontFamily: "'Inter', sans-serif",
+                fontSize: 13,
+                fontWeight: 600,
+                textDecoration: 'none',
+              }}
+            >
+              Promises
+            </Link>
           </div>
 
           {/* Tab Content */}
