@@ -27,7 +27,10 @@ describe('RepresentativeLookupPage coverage state', () => {
     fireEvent.click(screen.getByRole('button', { name: /look up/i }));
 
     await waitFor(() => expect(screen.getByText('Representative data is not yet available here')).toBeTruthy());
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'no-store' });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/lookup/21136'),
+      expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }),
+    );
     expect(screen.getByText(/resolves to MD/)).toBeTruthy();
     expect(screen.queryByText(/Please check the zip code/)).toBeNull();
     expect(screen.getByRole('link', { name: 'Official House lookup' }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21136');
@@ -56,7 +59,10 @@ describe('RepresentativeLookupPage coverage state', () => {
     render(<MemoryRouter initialEntries={['/politics/find-rep?issue=immigration&bill_id=hr1158-119&bill_number=H.R.+1158&bill_title=Unaccompanied+Children+Protection+and+Accountability+Act&zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
 
     expect(await screen.findByRole('heading', { name: 'Contact your representatives about H.R. 1158 - Unaccompanied Children Protection and Accountability Act.' })).toBeTruthy();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/lookup/21136'), { cache: 'no-store' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/lookup/21136'),
+      expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }),
+    ));
     expect(screen.getByText(/Using ZIP/).textContent).toContain('21136');
     expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
     await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('House Representative'));
@@ -120,6 +126,34 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByText(/No sourced forecast is published for Chris Van Hollen/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Enter your street address/ }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21208');
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
+  });
+
+  it('never renders unrelated House members from a state-level fallback', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        zip_code: '33131',
+        state: 'FL',
+        district_resolution_required: true,
+        representatives: [
+          { person_id: 'l000596', name: 'Anna Paulina Luna', party: 'R', chamber: 'house', state: 'FL', district: '13' },
+          { person_id: 'house-two', name: 'Another Florida House Member', party: 'R', chamber: 'house', state: 'FL', district: '1' },
+          { person_id: 's000770', name: 'Rick Scott', party: 'R', chamber: 'senate', state: 'FL', district: null },
+          { person_id: 'm001242', name: 'Ashley Moody', party: 'R', chamber: 'senate', state: 'FL', district: null },
+        ],
+      }),
+    }));
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep?issue=immigration&zip=33131']}><RepresentativeLookupPage /></MemoryRouter>);
+
+    await waitFor(() => expect(screen.getAllByText('Rick Scott').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('Ashley Moody').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Anna Paulina Luna')).toBeNull();
+    expect(screen.queryByText('Another Florida House Member')).toBeNull();
+    expect(screen.getByText('2 representatives for 33131')).toBeTruthy();
+    expect(screen.getByText('House address needed')).toBeTruthy();
+    expect(screen.queryByText('State-level lookup')).toBeNull();
   });
 
   it('uses a private device cache and loads connected promises for every stacked representative', async () => {
