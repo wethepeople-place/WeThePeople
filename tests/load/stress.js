@@ -57,7 +57,7 @@ const ENDPOINTS = [
   },
   {
     name: "politics_dashboard_stats",
-    path: "/politics/dashboard/stats",
+    path: "/dashboard/stats",
     trend: politicsDashLatency,
     weight: 3,
     checks: {
