@@ -1,8 +1,8 @@
-"""Post-publication AI moderation for community posts and comments.
+"""AI moderation for community posts and comments.
 
-Publishing never waits on this module. A background task reviews the saved
-record and hides it only when the model returns an explicit ``hide`` action.
-Provider outages and malformed responses fail open and are logged.
+Newly edited records may be placed in a pending state. They return to the
+public feed only after an explicit allow decision; moderation outages leave
+pending content private and are logged for retry.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def moderate_discussion_record(target_type: Literal["post", "reply"], target_id:
     with SessionLocal() as db:
         model = DiscussionPost if target_type == "post" else DiscussionReply
         record = db.get(model, target_id)
-        if record is None or record.moderation_status != "published":
+        if record is None or record.moderation_status not in {"published", "pending"}:
             return
         image = record.image
         try:
@@ -90,14 +90,16 @@ def moderate_discussion_record(target_type: Literal["post", "reply"], target_id:
         except Exception as exc:  # A moderation outage must not block publishing.
             logger.warning("AI moderation failed for %s %s: %s", target_type, target_id, exc)
             return
+        record.moderation_status = "hidden" if action == "hide" else "published"
+        if target_type == "reply":
+            db.flush()
+            record.post.reply_count = db.query(DiscussionReply).filter_by(
+                post_id=record.post_id,
+                moderation_status="published",
+            ).count()
+        db.commit()
         if action == "hide":
-            record.moderation_status = "hidden"
-            if target_type == "reply":
-                db.flush()
-                record.post.reply_count = db.query(DiscussionReply).filter_by(
-                    post_id=record.post_id,
-                    moderation_status="published",
-                ).count()
-            db.commit()
             logger.warning("AI moderation hid %s %s", target_type, target_id)
+        else:
+            logger.info("AI moderation allowed %s %s", target_type, target_id)
 
