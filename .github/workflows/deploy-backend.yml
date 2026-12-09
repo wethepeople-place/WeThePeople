@@ -69,22 +69,34 @@ jobs:
           set -euo pipefail
           ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
             set -Eeuo pipefail
-            api_container="wtp-api"
+            legacy_api_container="wtp-api"
+            proxy_container="wtp-api-proxy"
+            proxy_target_file="/run/wtp-api-proxy/target"
+            api_container="$legacy_api_container"
 
-            if ! docker inspect "$api_container" > /dev/null 2>&1; then
-              recovery_container="$(
-                docker ps -a --filter 'name=^/wtp-api-rollback-' \
-                  --format '{{.CreatedAt}}\t{{.Names}}' |
-                  sort -r | head -n 1 | cut -f 2-
-              )"
-              if [ -z "$recovery_container" ]; then
-                echo "No API or rollback container is available for recovery" >&2
-                exit 1
+            if docker inspect "$proxy_container" > /dev/null 2>&1; then
+              test -s "$proxy_target_file"
+              api_container="$(tr -d '\r\n' < "$proxy_target_file")"
+              test -n "$api_container"
+              docker inspect "$api_container" > /dev/null
+              docker start "$api_container" > /dev/null 2>&1 || true
+              docker start "$proxy_container" > /dev/null 2>&1 || true
+            else
+              if ! docker inspect "$api_container" > /dev/null 2>&1; then
+                recovery_container="$(
+                  docker ps -a --filter 'name=^/wtp-api-rollback-' \
+                    --format '{{.CreatedAt}}\t{{.Names}}' |
+                    sort -r | head -n 1 | cut -f 2-
+                )"
+                if [ -z "$recovery_container" ]; then
+                  echo "No API or rollback container is available for recovery" >&2
+                  exit 1
+                fi
+                echo "Recovering API from $recovery_container"
+                docker rename "$recovery_container" "$api_container"
               fi
-              echo "Recovering API from $recovery_container"
-              docker rename "$recovery_container" "$api_container"
+              docker start "$api_container" > /dev/null 2>&1 || true
             fi
-            docker start "$api_container" > /dev/null 2>&1 || true
 
             recovered=0
             for attempt in $(seq 1 18); do
@@ -97,8 +109,24 @@ jobs:
             done
             test "$recovered" = "1"
 
+            # If the first proxy bootstrap disconnected after switching, the
+            # former direct-port container may remain stopped under its legacy
+            # name. Preserve it as the rollback and operate on the proxy target.
+            if docker inspect "$proxy_container" > /dev/null 2>&1 \
+              && [ "$api_container" != "$legacy_api_container" ] \
+              && docker inspect "$legacy_api_container" > /dev/null 2>&1; then
+              legacy_id="$(docker inspect -f '{{ .Id }}' "$legacy_api_container" | cut -c1-12)"
+              legacy_rollback="wtp-api-rollback-$legacy_id"
+              docker stop "$legacy_api_container" > /dev/null 2>&1 || true
+              if ! docker inspect "$legacy_rollback" > /dev/null 2>&1; then
+                docker rename "$legacy_api_container" "$legacy_rollback"
+              fi
+            fi
+
             while IFS= read -r stale_container; do
-              [ -z "$stale_container" ] || docker rm "$stale_container" > /dev/null
+              if [ -n "$stale_container" ] && [ "$stale_container" != "$api_container" ]; then
+                docker rm "$stale_container" > /dev/null
+              fi
             done < <(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}')
 
             # Remove only generated backup copies. The live database is never
