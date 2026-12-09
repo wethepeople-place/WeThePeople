@@ -205,4 +205,3 @@ class AuditLog(Base):
     details = Column(Text, nullable=True)
 
     timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
-
