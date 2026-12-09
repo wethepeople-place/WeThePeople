@@ -142,6 +142,28 @@ export function handleSummary(data) {
   for (const [name, result] of Object.entries(thresholdResults)) {
     console.log(`  ${result === "PASS" ? "✓" : "✗"} ${name}: ${result}`);
   }
+  const metricNames = [
+    "http_req_duration",
+    "latency_health",
+    "latency_politics_dashboard",
+    "latency_people_list",
+    "latency_finance_dashboard",
+    "latency_influence_stats",
+    "latency_search",
+  ];
+  console.log("  Exact latency evidence:");
+  for (const name of metricNames) {
+    const values = data.metrics[name] && data.metrics[name].values;
+    if (!values) continue;
+    console.log(
+      "  " + name +
+      ": avg=" + (values.avg || 0).toFixed(1) + "ms" +
+      " p95=" + (values["p(95)"] || 0).toFixed(1) + "ms" +
+      " max=" + (values.max || 0).toFixed(1) + "ms"
+    );
+  }
+  const total = data.metrics.total_requests && data.metrics.total_requests.values;
+  if (total) console.log("  total_requests=" + (total.count || 0));
   console.log("");
 
   return {};
