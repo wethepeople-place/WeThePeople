@@ -362,16 +362,17 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
 
-    class ResolvedTikTok:
-        url = "https://www.tiktok.com/@civic.creator/video/7512345678901234567?lang=en"
+    def resolve(url, *, allow_redirects, **kwargs):
+        assert allow_redirects is False
+        if url.startswith("https://www.tiktok.com/t/"):
+            return _facebook_response(
+                url,
+                status=302,
+                location="https://www.tiktok.com/@civic.creator/video/7512345678901234567?lang=en",
+            )
+        return _facebook_response(url)
 
-        def raise_for_status(self):
-            return None
-
-        def close(self):
-            return None
-
-    monkeypatch.setattr("routers.discussions.requests.get", lambda *args, **kwargs: ResolvedTikTok())
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
     created = client.post("/discussions", json={
         "body": "",
         "video_url": "https://www.tiktok.com/t/ZPNCsyELV/",
@@ -385,6 +386,29 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
         "provider_video_id": "7512345678901234567",
         "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
     }
+
+
+def test_tiktok_short_link_rejects_non_tiktok_redirect_before_following(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    requested = []
+
+    def resolve(url, *, allow_redirects, **kwargs):
+        requested.append(url)
+        assert allow_redirects is False
+        return _facebook_response(url, status=302, location="http://127.0.0.1/admin")
+
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    response = client.post("/discussions", json={
+        "body": "",
+        "video_url": "https://vm.tiktok.com/ZPNCsyELV/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "TikTok share link redirected outside TikTok"
+    assert requested == ["https://vm.tiktok.com/ZPNCsyELV/"]
 
 
 def _facebook_response(url, *, status=200, location=None, text=""):
