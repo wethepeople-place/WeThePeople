@@ -5,7 +5,7 @@ import base64
 import binascii
 from io import BytesIO
 from typing import Literal, Optional
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 import re
 import requests
 import tempfile
@@ -365,6 +365,35 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
     return None
 
 
+def _facebook_share_video_id(url: str, user_agent: str, proxies: dict[str, str] | None) -> str | None:
+    for _ in range(4):
+        with requests.get(
+            url,
+            headers={"User-Agent": user_agent, "Accept-Language": "en-US,en;q=0.9"},
+            timeout=(2, 7),
+            allow_redirects=False,
+            proxies=proxies,
+        ) as response:
+            response.raise_for_status()
+            if response.is_redirect:
+                url = urljoin(response.url, response.headers["Location"])
+                target = urlparse(url)
+                if target.scheme != "https" or target.hostname not in FACEBOOK_HOSTS:
+                    return None
+                # The share redirect can identify the video even when fetching
+                # the destination lands on Facebook's login or consent page.
+                normalized = _facebook_direct_video(target)
+                if normalized:
+                    return normalized[1]
+                continue
+
+            # Facebook sometimes returns an interstitial with an escaped reel URL.
+            page = unquote(response.text[:2_000_000]).replace("\\/", "/")
+            match = re.search(r"https://www\.facebook\.com/reel/([0-9]{5,30})", page, flags=re.IGNORECASE)
+            return match.group(1) if match else None
+    return None
+
+
 def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
     """Resolve Facebook's opaque /share/r/ and /share/v/ links before embedding."""
     share_parts = [part for part in urlparse(raw_url.strip()).path.split("/") if part]
@@ -398,39 +427,16 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
         ),
     )
     received_facebook_page = False
-    for user_agent in user_agents:
-        response = None
-        try:
-            response = requests.get(
-                raw_url.strip(),
-                headers={"User-Agent": user_agent, "Accept-Language": "en-US,en;q=0.9"},
-                timeout=(2, 7),
-                allow_redirects=True,
-                proxies=request_proxies,
-            )
-            response.raise_for_status()
-            received_facebook_page = True
-            normalized = _facebook_direct_video(urlparse(response.url))
-            if normalized:
-                provider, video_id, _ = normalized
-                return provider, video_id, canonical_url(video_id)
-            # Facebook sometimes returns a login/interstitial page instead of
-            # an HTTP redirect. Its canonical reel URL is still embedded in
-            # that page, either normally, JSON-escaped, or percent-encoded.
-            page = unquote(getattr(response, "text", "")[:2_000_000]).replace("\\/", "/")
-            match = re.search(
-                r"https://www\.facebook\.com/reel/([0-9]{5,30})",
-                page,
-                flags=re.IGNORECASE,
-            )
-            if match:
-                video_id = match.group(1)
+    proxy_options = (None, request_proxies) if request_proxies else (None,)
+    for proxies in proxy_options:
+        for user_agent in user_agents:
+            try:
+                video_id = _facebook_share_video_id(raw_url.strip(), user_agent, proxies)
+            except (requests.RequestException, ValueError):
+                continue
+            if video_id:
                 return "facebook", video_id, canonical_url(video_id)
-        except requests.RequestException:
-            continue
-        finally:
-            if response is not None:
-                response.close()
+            received_facebook_page = True
     detail = (
         "Facebook video share link did not resolve to a public Facebook video"
         if received_facebook_page
