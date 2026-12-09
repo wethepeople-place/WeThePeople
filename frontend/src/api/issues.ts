@@ -108,9 +108,12 @@ export function fetchIssueBills(slug: string) {
   return read<IssueBillsResponse>(`/issues/${encodeURIComponent(slug)}/bills`);
 }
 
-export async function fetchIssueDetail(slug: string) {
+export function fetchIssueSummary(slug: string) {
+  return read<IssueSummary>(`/issues/${encodeURIComponent(slug)}`);
+}
+
+export async function fetchIssueSupplemental(slug: string) {
   const safeSlug = encodeURIComponent(slug);
-  const summary = await read<IssueSummary>(`/issues/${safeSlug}`);
   const [evidence, money, bills, feed, federalJobs] = await Promise.all([
     read<{ issue_slug: string; total: number; series: EvidenceSeries[] }>(`/issues/${safeSlug}/evidence`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: [] as EvidenceSeries[] }, available: false })),
     read<{ issue_slug: string; series: EvidenceSeries }>(`/issues/${safeSlug}/money`).then((value) => ({ value, available: true })).catch(() => ({ value: { series: null as EvidenceSeries | null }, available: false })),
@@ -119,7 +122,6 @@ export async function fetchIssueDetail(slug: string) {
     read<{ total: number; jobs: FederalJob[]; source: IssueSource }>(`/issues/${safeSlug}/federal-jobs`).then((value) => ({ value, available: true })).catch(() => ({ value: { total: 0, jobs: [] as FederalJob[], source: null }, available: false })),
   ]);
   return {
-    summary,
     evidence: evidence.value.series,
     moneySeries: money.value.series,
     bills: bills.value.bills,
@@ -131,6 +133,12 @@ export async function fetchIssueDetail(slug: string) {
     federalJobsSource: federalJobs.value.source,
     availability: { evidence: evidence.available, money: money.available, bills: bills.available, videos: feed.available, federalJobs: federalJobs.available },
   };
+}
+
+export async function fetchIssueDetail(slug: string) {
+  const summary = await fetchIssueSummary(slug);
+  const supplemental = await fetchIssueSupplemental(slug);
+  return { summary, ...supplemental };
 }
 
 
