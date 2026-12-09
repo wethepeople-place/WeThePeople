@@ -7,6 +7,7 @@ def test_auth_register_success(client):
         "email": "testuser@example.com",
         "password": "securepassword123",
         "display_name": "Test User",
+        "zip_code": "21136",
     })
     assert r.status_code == 201
     data = r.json()
@@ -90,6 +91,7 @@ def test_auth_me_with_valid_token(client):
     data = r.json()
     assert data["email"] == "testuser@example.com"
     assert data["role"] == "free"
+    assert data["zip_code"] == "21136"
     assert "is_active" in data
     assert data["is_active"] is True
 

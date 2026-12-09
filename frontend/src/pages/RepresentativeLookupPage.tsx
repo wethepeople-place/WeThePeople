@@ -7,6 +7,7 @@ import { fetchPromises, type PromiseItem } from '../api/civic';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 import RepresentativeActPanel from '../components/RepresentativeActPanel';
 import useEmbeddedFrameHeight from '../hooks/useEmbeddedFrameHeight';
+import { useProfileZip } from '../hooks/useProfileZip';
 import {
   billContextLabel,
   normalizeZip,
@@ -273,7 +274,9 @@ export default function RepresentativeLookupPage() {
   const billContext = useMemo(() => parseBillActionContext(searchParams), [searchParams]);
   const issueSlug = billContext?.issueSlug || searchParams.get('issue')?.trim() || '';
   const journeyZip = normalizeZip(searchParams.get('zip'));
-  const [zip, setZip] = useState(journeyZip);
+  const profileZip = useProfileZip();
+  const initialZip = journeyZip || profileZip;
+  const [zip, setZip] = useState(initialZip);
   const [submittedZip, setSubmittedZip] = useState('');
   const [reps, setReps] = useState<Representative[]>([]);
   const [loading, setLoading] = useState(false);
@@ -283,7 +286,7 @@ export default function RepresentativeLookupPage() {
   const [districtResolutionRequired, setDistrictResolutionRequired] = useState(false);
   const [generatedAt, setGeneratedAt] = useState('');
   const [searched, setSearched] = useState(false);
-  const [showZipEditor, setShowZipEditor] = useState(!journeyZip);
+  const [showZipEditor, setShowZipEditor] = useState(!initialZip);
   const [selectedRecordLoading, setSelectedRecordLoading] = useState(false);
   const [selectedRepresentativeId, setSelectedRepresentativeId] = useState('');
   const pageRef = useRef<HTMLDivElement | null>(null);
@@ -384,13 +387,15 @@ export default function RepresentativeLookupPage() {
     }
   };
 
-  // Auto-search if zip is passed in URL (from landing page)
+  // Prefer an explicit journey ZIP, otherwise use the signed-in user's
+  // saved profile ZIP as soon as AuthContext restores it.
   useEffect(() => {
-    if (journeyZip) {
-      void doSearch(journeyZip);
-    }
+    const preferredZip = journeyZip || profileZip;
+    if (!preferredZip || submittedZip) return;
+    setZip(preferredZip);
+    void doSearch(preferredZip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [journeyZip, profileZip]);
 
   // In the embedded ACT flow, reuse the ZIP entered in Step 1 and load
   // representatives immediately so the user never has to enter it twice.

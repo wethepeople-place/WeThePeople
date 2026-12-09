@@ -38,6 +38,24 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.queryByLabelText('Selected bill')).toBeNull();
   });
 
+  it('automatically uses the signed-in user profile ZIP when the URL has none', async () => {
+    window.localStorage.setItem('wtp_profile_zip', '21136');
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ zip_code: '21136', state: 'MD', representatives: [] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep']}><RepresentativeLookupPage /></MemoryRouter>);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/lookup/21136'),
+      { cache: 'no-store' },
+    ));
+    expect(await screen.findByText(/resolves to MD/)).toBeTruthy();
+  });
+
   it('auto-searches a journey ZIP, renders bill context, and prioritizes the bill chamber', async () => {
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       if (String(input).includes('/civic/promises')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, items: [] }) });

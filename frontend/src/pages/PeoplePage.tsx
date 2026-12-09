@@ -6,6 +6,7 @@ import { PoliticsSectorHeader } from '../components/SectorHeader';
 import { motion } from 'framer-motion';
 import { apiClient, getApiBaseUrl } from '../api/client';
 import type { Person } from '../api/types';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 // ── Types ──
 
@@ -479,6 +480,7 @@ function PageButton({
 // ── Page ──
 
 export default function PeoplePage() {
+  const profileZip = useProfileZip();
   // Header search and ChatAgent both navigate to `/politics/people?q=...`,
   // so PeoplePage must read `q` from the URL on mount and seed the filter
   // input. Without this every header search silently dropped the query and
@@ -502,6 +504,10 @@ export default function PeoplePage() {
   const [currentPage, setCurrentPage] = useState(1);
   const [zipCode, setZipCode] = useState('');
   const [zipRepIds, setZipRepIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (profileZip) setZipCode((current) => current || profileZip);
+  }, [profileZip]);
 
   useEffect(() => {
     const controller = new AbortController();

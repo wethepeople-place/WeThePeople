@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Shield, ShieldCheck, MapPin, CheckCircle2 } from 'lucide-react';
 import { fetchVerificationStatus, verifyResidence } from '../api/civic';
 import { useAuth } from '../contexts/AuthContext';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 // ── Level ladder ──
 
@@ -78,6 +79,7 @@ const backLink: React.CSSProperties = {
 
 export default function CivicVerifyPage() {
   const { isAuthenticated } = useAuth();
+  const profileZip = useProfileZip();
   const [level, setLevel] = useState(0);
   const [verifiedState, setVerifiedState] = useState<string | null>(null);
   const [verifiedZip, setVerifiedZip] = useState<string | null>(null);
@@ -85,6 +87,10 @@ export default function CivicVerifyPage() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (profileZip) setZip((current) => current || profileZip);
+  }, [profileZip]);
 
   useEffect(() => {
     let cancelled = false;

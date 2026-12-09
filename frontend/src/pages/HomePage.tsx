@@ -16,6 +16,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import Footer from "../components/Footer";
+import { useProfileZip } from "../hooks/useProfileZip";
 
 // Per-sector background tints shown on hover over a tile (see redesign spec).
 // No icons on tiles — the slug label + name + tagline + accent bar carry meaning.
@@ -760,12 +761,17 @@ function LeaderboardSection({
 
 const HomePage: React.FC = () => {
   const navigate = useNavigate();
+  const profileZip = useProfileZip();
   const [stats, setStats] = useState<InfluenceStats | null>(null);
   const [topLobbying, setTopLobbying] = useState<InfluenceLeader[]>([]);
   const [topContracts, setTopContracts] = useState<InfluenceLeader[]>([]);
   const [zipCode, setZipCode] = useState("");
   const zipInputRef = useRef<HTMLInputElement>(null);
   const zipValid = zipCode.replace(/\D/g, "").length === 5;
+
+  useEffect(() => {
+    if (profileZip) setZipCode((current) => current || profileZip);
+  }, [profileZip]);
 
   useEffect(() => {
     let cancelled = false;

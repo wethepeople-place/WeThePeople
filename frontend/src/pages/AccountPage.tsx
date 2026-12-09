@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getApiBaseUrl } from '../api/client';
 import { PRESS_TIER_PRICE } from '../config';
 import AccountActivity from '../components/AccountActivity';
+import { setStoredProfileZip } from '../hooks/useProfileZip';
 import './AccountPage.css';
 
 const API_BASE = getApiBaseUrl();
@@ -475,6 +476,7 @@ export default function AccountPage() {
       }
       const d = await r.json();
       if (typeof d?.home_state === 'string') setPersState(d.home_state);
+      setStoredProfileZip(persZip.trim());
       setPersSavedAt(Date.now());
     } catch (err) {
       setPersError(err instanceof Error ? err.message : 'Could not save personalization');
@@ -662,6 +664,7 @@ export default function AccountPage() {
           (detail && (detail.detail || detail.message)) || `HTTP ${response.status}`,
         );
       }
+      setStoredProfileZip(trimmed);
       setProfileSavedAt(Date.now());
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not save profile');
@@ -994,6 +997,7 @@ export default function AccountPage() {
                               `HTTP ${r.status}`,
                           );
                         }
+                        setStoredProfileZip(trimmed);
                         setProfileSavedAt(Date.now());
                       } catch (err) {
                         setProfileError(

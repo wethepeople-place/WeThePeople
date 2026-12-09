@@ -6,6 +6,7 @@ import { getApiBaseUrl } from '../api/client';
 import type { IssueVideo } from '../api/issues';
 import { normalizeZip } from '../lib/billActionContext';
 import { useAuth } from '../contexts/AuthContext';
+import { useProfileZip } from '../hooks/useProfileZip';
 import { getOfficialEmbedUrl, getValidatedProvider } from '../features/watch/providers';
 import ShareButton from './ShareButton';
 import VideoCommentsPanel from './VideoCommentsPanel';
@@ -25,6 +26,7 @@ function posterUrl(video: IssueVideo) {
 
 export default function IssueVideoDialog({ video, videos, returnPath, onClose, onChange, onSelect }: Props) {
   const { isAuthenticated, authedFetch } = useAuth();
+  const profileZip = useProfileZip();
   const navigate = useNavigate();
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
@@ -61,6 +63,9 @@ export default function IssueVideoDialog({ video, videos, returnPath, onClose, o
   }, []);
 
   useEffect(() => { setShowAllRelated(false); setCommentsOpen(false); }, [video?.video_id]);
+  useEffect(() => {
+    if (profileZip) setRepresentativeZip((current) => current || profileZip);
+  }, [profileZip]);
 
   if (!video) return null;
 

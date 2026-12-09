@@ -20,6 +20,7 @@ import IssueVideoDialog from '../components/IssueVideoDialog';
 import BillSummaryPoints from '../components/BillSummaryPoints';
 import { ISSUE_TRENDS } from '../data/issueTrends';
 import { buildRepresentativeLookupPath, formatBillNumber, normalizeZip } from '../lib/billActionContext';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 type State = {
   summary: IssueSummary;
@@ -406,9 +407,14 @@ function ActionCard({ icon: Icon, title, text, to, accent = false }: { icon: typ
 
 function BillRepresentativeAction({ bill, issueSlug }: { bill: IssueBill; issueSlug: string }) {
   const navigate = useNavigate();
-  const [zip, setZip] = useState('');
+  const profileZip = useProfileZip();
+  const [zip, setZip] = useState(profileZip);
   const [zipError, setZipError] = useState('');
   const billNumber = formatBillNumber(bill.bill_type, bill.bill_number);
+
+  useEffect(() => {
+    if (profileZip) setZip((current) => current || profileZip);
+  }, [profileZip]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

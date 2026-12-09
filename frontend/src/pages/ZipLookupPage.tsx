@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { getApiBaseUrl } from '../api/client';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 // ── Types ──
 
@@ -164,7 +165,8 @@ function totalRedFlags(flags: RedFlags): number {
 
 export default function ZipLookupPage() {
   const [searchParams] = useSearchParams();
-  const [zip, setZip] = useState('');
+  const profileZip = useProfileZip();
+  const [zip, setZip] = useState(profileZip);
   const [data, setData] = useState<LookupResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -197,15 +199,17 @@ export default function ZipLookupPage() {
     }
   };
 
-  // Auto-search from URL param
+  // Auto-search an explicit URL ZIP first, then the signed-in user's profile ZIP.
   useEffect(() => {
     const urlZip = searchParams.get('zip');
-    if (urlZip && urlZip.replace(/\D/g, '').length === 5) {
-      setZip(urlZip.replace(/\D/g, '').slice(0, 5));
-      doSearch(urlZip);
-    }
+    const preferredZip = urlZip && urlZip.replace(/\D/g, '').length === 5
+      ? urlZip.replace(/\D/g, '').slice(0, 5)
+      : profileZip;
+    if (!preferredZip || searched) return;
+    setZip(preferredZip);
+    void doSearch(preferredZip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [profileZip]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
