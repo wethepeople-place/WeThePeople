@@ -1,13 +1,13 @@
 """
 Authentication & authorization endpoints.
 
-POST /auth/register  - create account (email + password)
-POST /auth/login     - get JWT access + refresh tokens
-POST /auth/refresh   - exchange refresh token for new access token
-GET  /auth/me        - current user info
-POST /auth/api-keys  - create a scoped API key
-DELETE /auth/api-keys/{key_id} - revoke an API key
-GET  /auth/api-keys  - list user's API keys
+POST /auth/register  — create account (email + password)
+POST /auth/login     — get JWT access + refresh tokens
+POST /auth/refresh   — exchange refresh token for new access token
+GET  /auth/me        — current user info
+POST /auth/api-keys  — create a scoped API key
+DELETE /auth/api-keys/{key_id} — revoke an API key
+GET  /auth/api-keys  — list user's API keys
 """
 
 import hashlib
@@ -215,7 +215,7 @@ class PreferencesResponse(BaseModel):
     alert_opt_in: bool
 
 
-# �� Onboarding (Phase 2 personalization) ���������������������������������
+# ── Onboarding (Phase 2 personalization) ─────────────────────────────────
 # The onboarding form captures the four signals that power the
 # "Why this matters to you" block on every story:
 #   - zip code (resolves to state and rep lookup)
@@ -335,6 +335,7 @@ class UserInfoResponse(BaseModel):
     email: str
     role: str
     display_name: Optional[str] = None
+    zip_code: Optional[str] = None
     is_active: bool
     created_at: str
     last_login: Optional[str] = None
@@ -407,7 +408,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         raise HTTPException(status_code=409, detail="Email already registered")
 
     # Validate ZIP (5 digits only, optional). Reject anything else rather than
-    # silently trimming - the frontend already enforces this shape.
+    # silently trimming — the frontend already enforces this shape.
     zip_clean: Optional[str] = None
     if body.zip_code:
         zip_digits = "".join(ch for ch in body.zip_code if ch.isdigit())
@@ -457,7 +458,7 @@ def login(
     # Always run a bcrypt verify, even on missing-user, so the response time
     # for a non-existent email matches that of a wrong password. Without this
     # the email-not-found path returned ~5 ms while a valid email + wrong
-    # password took ~250 ms - a clear timing oracle for valid emails.
+    # password took ~250 ms — a clear timing oracle for valid emails.
     if user is None:
         # Run bcrypt against a fixed dummy hash to consume the same wall time.
         pwd_context.verify(body.password, _DUMMY_BCRYPT_HASH)
@@ -764,7 +765,7 @@ def refresh(
 
     The presented refresh token's ``jti`` is checked against the revocation
     list (logout, password change, manual revocation). On success the
-    presented token is rotated - the old jti is added to the revocation
+    presented token is rotated — the old jti is added to the revocation
     list so it can't be reused.
     """
     payload = verify_token(body.refresh_token)
@@ -816,9 +817,9 @@ def logout(request: Request, response: Response):
     return None
 
 
-# ���������������������������������������������������������������������
+# ─────────────────────────────────────────────────────────────────────
 # Forgot / reset password
-# ���������������������������������������������������������������������
+# ─────────────────────────────────────────────────────────────────────
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr = Field(..., description="Email associated with the account")
@@ -990,8 +991,8 @@ def forgot_password(
         <p><a href=\"{reset_url}\" style=\"display:inline-block;padding:10px 18px;background:#caa427;color:#000;text-decoration:none;border-radius:6px;font-weight:600;\">Reset password</a></p>
         <p>Or copy this URL into your browser: <br><code>{reset_url}</code></p>
         <p style=\"color:#666;font-size:13px;\">If you didn't ask for this,
-        you can safely ignore this email - your password won't change.</p>
-        <p style=\"color:#666;font-size:12px;\">- WeThePeople</p>
+        you can safely ignore this email — your password won't change.</p>
+        <p style=\"color:#666;font-size:12px;\">— WeThePeople</p>
         """
         try:
             from services.email import send_email
@@ -1047,7 +1048,7 @@ def reset_password(
         resource="users", resource_id=str(user.id),
     )
 
-    # Reset clears any session cookie the user might have had -
+    # Reset clears any session cookie the user might have had —
     # they should log in again with the new password.
     _clear_session_cookie(response)
 
@@ -1200,20 +1201,20 @@ def get_me(
 ):
     """Return the authenticated user's profile.
 
-    Side effect - refresh the cross-subdomain `wtp_session` cookie on
+    Side effect — refresh the cross-subdomain `wtp_session` cookie on
     the way out. Users who logged in BEFORE the cookie wiring shipped
     only have their JWT in localStorage on the main host; their
     browser has no cookie scoped to .wethepeople.place, so visits
     to verify.wethepeople.place / journal.wethepeople.place
     show the auth wall even though their main-site session is valid.
-    Re-minting the cookie here on every /auth/me call (idempotent -
+    Re-minting the cookie here on every /auth/me call (idempotent —
     same token, same domain, same expiry) heals those pre-existing
     sessions on the next time the user opens the main site, with no
     "log out and back in" prompt.
     """
     # Re-mint the cookie using whatever token authenticated this call.
     # `_resolve_token_from_request` accepts the Authorization header
-    # OR the existing cookie - either way, refreshing back into the
+    # OR the existing cookie — either way, refreshing back into the
     # cookie store is idempotent and extends the cookie's max-age.
     token = _resolve_token_from_request(None, request)
     # `oauth2_scheme` already extracted the header token for the
@@ -1239,6 +1240,7 @@ def get_me(
         email=user.email,
         role=user.role,
         display_name=user.display_name,
+        zip_code=user.zip_code,
         is_active=bool(user.is_active),
         created_at=user.created_at.isoformat() if user.created_at else "",
         last_login=user.last_login.isoformat() if user.last_login else None,
@@ -1358,12 +1360,12 @@ def submit_onboarding(
 ):
     """Capture onboarding answers + stamp personalization_completed_at.
 
-    Validates zip  home_state, validates the lifestyle categories
+    Validates zip → home_state, validates the lifestyle categories
     against the allowlist, validates the current concern. Repeat
     submissions overwrite the prior state (users can re-onboard if
     they move or their priorities change).
     """
-    # Zip  state. Reuses the same lookup the rep-finder uses.
+    # Zip → state. Reuses the same lookup the rep-finder uses.
     from routers.politics_people import _zip_to_state
 
     zip_digits = "".join(ch for ch in body.zip_code if ch.isdigit())
@@ -1408,7 +1410,7 @@ def submit_onboarding(
         )
 
     # Persist. We DON'T overwrite existing prefs.zip_code if the user
-    # already had one - onboarding can refine but not unset.
+    # already had one — onboarding can refine but not unset.
     user.zip_code = zip_digits
     user.home_state = home_state
     user.lifestyle_categories = json.dumps(cleaned_categories)
@@ -1499,7 +1501,7 @@ def create_api_key(
 ):
     """Create a new API key for the authenticated user.
 
-    The raw key is returned ONCE in the response - store it securely.
+    The raw key is returned ONCE in the response — store it securely.
     """
     # Validate scopes
     invalid = set(body.scopes) - VALID_SCOPES
@@ -1604,7 +1606,7 @@ def revoke_api_key(
     return None
 
 
-# �� Watchlist ����������������������������������������������������������
+# ── Watchlist ──────────────────────────────────────────────────────────
 
 
 class WatchlistAddRequest(BaseModel):
@@ -1716,7 +1718,7 @@ def check_watchlist(
     return {"watching": exists is not None, "item_id": exists.id if exists else None}
 
 
-# �� Stripe Checkout ����������������������������������������������������
+# ── Stripe Checkout ────────────────────────────────────────────────────
 
 # Maps a (plan, billing) selection to:
 #   1. The env var holding the Stripe price ID
@@ -1737,7 +1739,7 @@ PLAN_PRICES = {
 
 
 def _is_edu_email(email: str) -> bool:
-    """Lightweight .edu check - accepts <user>@<anything>.edu and
+    """Lightweight .edu check — accepts <user>@<anything>.edu and
     common international academic suffixes (.ac.uk, .edu.au, etc.).
     For finer-grained verification (student-ID upload, SheerID), revisit
     once the student tier has actual paying users."""
@@ -1850,7 +1852,7 @@ def create_enterprise_checkout(
     )
 
 
-# �� Quota endpoint �����������������������������������������������������
+# ── Quota endpoint ─────────────────────────────────────────────────────
 
 
 @router.get("/quota")
@@ -1861,7 +1863,7 @@ def get_quota(
     """Return the authenticated user's Veritas verification quota.
 
     Frontend uses this to render the 'X of N today' counter on the
-    Veritas page. Doesn't decrement the quota - that only happens on
+    Veritas page. Doesn't decrement the quota — that only happens on
     actual /claims/verify calls.
     """
     from services.rbac import get_daily_limit, TIER_DISPLAY
@@ -1941,7 +1943,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 
     # Each event branch runs in its own try/except so a downstream failure
     # in (say) downgrade processing can't 500 us *after* the upgrade
-    # commit already happened - that would have caused Stripe to retry
+    # commit already happened — that would have caused Stripe to retry
     # and re-apply the role unnecessarily, plus mask the underlying
     # error. Each commit is a leaf operation; rollback on its branch only.
     try:
@@ -1958,7 +1960,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             user_id = session.get("client_reference_id") or session.get("metadata", {}).get("user_id")
             # Resolve target role from session metadata (set in
             # create_checkout). Fall back to "enterprise" only when no
-            # role was attached - preserves the legacy single-tier path
+            # role was attached — preserves the legacy single-tier path
             # for any in-flight checkouts created before this rollout.
             target_role = (
                 session.get("metadata", {}).get("role")
@@ -1979,7 +1981,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
         except Exception as e:
             logger.error("Stripe upgrade handler failed: %s", e)
             db.rollback()
-            # Return 500 so Stripe retries - upgrade is idempotent.
+            # Return 500 so Stripe retries — upgrade is idempotent.
             raise HTTPException(status_code=500, detail="Upgrade processing failed")
 
     elif event_type in ("customer.subscription.deleted", "customer.subscription.updated"):
@@ -2004,7 +2006,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             if customer_email:
                 user = db.query(User).filter(User.email == customer_email).first()
                 if user:
-                    # Surface to operators via WARNING - a real
+                    # Surface to operators via WARNING — a real
                     # payment_failed event suggests dunning is needed.
                     # If we ever wire an alert channel, hook it here.
                     logger.warning(
@@ -2016,4 +2018,3 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
             # Don't block the webhook on logging failure.
 
     return {"status": "ok"}
-
