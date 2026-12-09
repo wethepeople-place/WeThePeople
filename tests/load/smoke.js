@@ -51,7 +51,7 @@ export default function () {
   sleep(1);
 
   // 2. Politics dashboard stats
-  const dashRes = http.get(`${BASE_URL}/politics/dashboard/stats`);
+  const dashRes = http.get(`${BASE_URL}/dashboard/stats`);
   dashboardDuration.add(dashRes.timings.duration);
   const dashOk = check(dashRes, {
     "dashboard: status 200": (r) => r.status === 200,
