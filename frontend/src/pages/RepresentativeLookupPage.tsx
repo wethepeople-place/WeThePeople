@@ -76,7 +76,42 @@ interface RepLookupResponse {
 type LookupPayload = Record<string, any> & { representatives?: any[] };
 
 const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v2:';
+const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v3:';
+const LOOKUP_TIMEOUT_MS = 20_000;
+
+function isHouseRepresentative(rep: any): boolean {
+  const chamber = String(rep?.chamber || '').toLowerCase();
+  return chamber.includes('house') || chamber === 'lower';
+}
+
+function isSenator(rep: any): boolean {
+  const chamber = String(rep?.chamber || '').toLowerCase();
+  return chamber.includes('senate') || chamber === 'upper';
+}
+
+/**
+ * A ZIP can cross House districts, but its two senators are unambiguous.
+ * Never present a broad or ambiguous House delegation as though every member
+ * represents the visitor. Older API responses did exactly that, so this also
+ * protects the UI if one is returned by a stale backend process.
+ */
+function keepOnlyZipSpecificRepresentatives(data: LookupPayload): LookupPayload {
+  const representatives = Array.isArray(data?.representatives) ? data.representatives : [];
+  const houseCount = representatives.filter(isHouseRepresentative).length;
+  const districtResolutionRequired =
+    data?.district_resolution_required === true
+    || data?.district_ambiguous === true
+    || houseCount !== 1
+    || representatives.length > 3;
+
+  if (!districtResolutionRequired) return data;
+
+  return {
+    ...data,
+    district_resolution_required: true,
+    representatives: representatives.filter(isSenator),
+  };
+}
 
 function privateLookupCacheStores(): Storage[] {
   const stores: Storage[] = [];
@@ -245,19 +280,28 @@ export default function RepresentativeLookupPage() {
       // district-aware endpoint and adapt the shape.
       let data = readCachedLookup(cleaned);
       if (!data) {
-        const res = await fetch(
-          `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
-          { cache: 'no-store' },
-        );
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
+        let res: Response;
+        try {
+          res = await fetch(
+            `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
+            { cache: 'no-store', signal: controller.signal },
+          );
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
         if (res.status === 404) {
           setDataUnavailable(true);
           setReps([]);
           return;
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const freshData = await res.json() as LookupPayload;
+        const freshData = keepOnlyZipSpecificRepresentatives(await res.json() as LookupPayload);
         data = freshData;
         writeCachedLookup(cleaned, freshData);
+      } else {
+        data = keepOnlyZipSpecificRepresentatives(data);
       }
       const rawReps: any[] = Array.isArray(data?.representatives) ? data.representatives : [];
       setResolvedState(String(data?.state || ''));
@@ -290,7 +334,10 @@ export default function RepresentativeLookupPage() {
       setDataUnavailable(adapted.length === 0);
     } catch (err) {
       console.warn('[RepresentativeLookupPage] zip lookup failed:', err);
-      const detail = err instanceof Error ? err.message : '';
+      const timedOut = err instanceof DOMException && err.name === 'AbortError';
+      const detail = timedOut
+        ? 'The representative service took longer than 20 seconds'
+        : err instanceof Error ? err.message : '';
       setError(
         detail
           ? `Unable to load data (${detail}). Please try again.`
@@ -725,33 +772,6 @@ export default function RepresentativeLookupPage() {
                     Enter your street address in the official House lookup
                   </a>{' '}
                   to identify your House representative.
-                </p>
-              </div>
-            )}
-
-            {reps.length > 3 && (
-              <div
-                style={{
-                  marginBottom: 16,
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                  borderRadius: 10,
-                  border: '1px solid var(--color-border)',
-                  background: 'var(--color-accent-dim)',
-                  padding: '12px 16px',
-                }}
-              >
-                <AlertCircle size={15} style={{ marginTop: 2, color: 'var(--color-accent-text)', flexShrink: 0 }} />
-                <p
-                  style={{
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 12,
-                    color: 'var(--color-text-2)',
-                    lineHeight: 1.55,
-                  }}
-                >
-                  <span style={{ fontWeight: 600, color: 'var(--color-text-1)' }}>State-level lookup</span> - We couldn't resolve this ZIP to a single House district, so we're showing every member of the state delegation. Your specific House rep may not be in this list.
                 </p>
               </div>
             )}

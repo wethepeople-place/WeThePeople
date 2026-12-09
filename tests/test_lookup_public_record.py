@@ -74,3 +74,85 @@ def test_connected_record_reuses_contact_office_panel():
     source = (Path(__file__).resolve().parents[1] / "frontend" / "src" / "pages" / "RepresentativeLookupPage.tsx").read_text(encoding="utf-8")
     assert 'buttonVariant="compact"' in source
     assert "issueSlug={issueSlug}" in source
+
+
+def test_authoritative_district_rejects_stale_state_house_members(monkeypatch):
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+
+    with Session() as session:
+        session.add_all([
+            TrackedMember(
+                person_id="maria_elvira_salazar",
+                bioguide_id="S000168",
+                display_name="Maria Elvira Salazar",
+                chamber="house",
+                state="FL",
+                party="R",
+                is_active=1,
+            ),
+            TrackedMember(
+                person_id="anna_paulina_luna",
+                bioguide_id="L000596",
+                display_name="Anna Paulina Luna",
+                chamber="house",
+                state="FL",
+                party="R",
+                is_active=1,
+            ),
+            TrackedMember(
+                person_id="rick_scott",
+                bioguide_id="S001217",
+                display_name="Rick Scott",
+                chamber="senate",
+                state="FL",
+                party="R",
+                is_active=1,
+            ),
+            TrackedMember(
+                person_id="ashley_moody",
+                bioguide_id="M001242",
+                display_name="Ashley Moody",
+                chamber="senate",
+                state="FL",
+                party="R",
+                is_active=1,
+            ),
+        ])
+        session.commit()
+
+        lookup._lookup_response_cache.clear()
+        monkeypatch.setattr(lookup, "_zip_overrides", {})
+        monkeypatch.setattr(lookup, "_zip_to_state", lambda zip_code: "FL")
+        monkeypatch.setattr(
+            lookup,
+            "_cached_district_lookup",
+            lambda zip_code: (_ for _ in ()).throw(AssertionError("legacy ZIP provider must not be used")),
+        )
+        monkeypatch.setattr(
+            lookup,
+            "_resolve_house_districts",
+            lambda zip_code, state: ([('FL', 27)], {"publisher": "U.S. House", "url": "https://house.gov"}),
+        )
+        monkeypatch.setattr(
+            lookup,
+            "_live_congress_members",
+            lambda state, districts: [{"bioguide_id": "S000168", "chamber": "house"}],
+        )
+
+        response = lookup.zip_lookup("33131", session)
+        lookup._lookup_response_cache.clear()
+
+    assert response["districts"] == [27]
+    assert response["district_resolution_required"] is False
+    assert {member["person_id"] for member in response["representatives"]} == {
+        "maria_elvira_salazar",
+        "rick_scott",
+        "ashley_moody",
+    }
+    assert all(member["person_id"] != "anna_paulina_luna" for member in response["representatives"])
