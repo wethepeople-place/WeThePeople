@@ -289,6 +289,7 @@ const initialState: ProfileState = {
 };
 
 type ProfileAction =
+  | { type: 'LOAD_PERSON'; person: Person }
   | { type: 'LOAD_FULL'; data: Record<string, unknown> }
   | { type: 'LOAD_FULL_ERROR' }
   | { type: 'SET_OVERVIEW_LOADING'; value: boolean }
@@ -305,6 +306,8 @@ type ProfileAction =
 
 function profileReducer(state: ProfileState, action: ProfileAction): ProfileState {
   switch (action.type) {
+    case 'LOAD_PERSON':
+      return { ...state, person: action.person };
     case 'LOAD_FULL': {
       const d = action.data;
       const loadedTabs = new Set(state.loadedTabs);
@@ -419,6 +422,21 @@ export default function PersonProfilePage() {
     const controller = new AbortController();
     activeAbortRef.current = controller;
     dispatch({ type: 'SET_OVERVIEW_LOADING', value: true });
+
+    // Paint the identity header from the lightweight directory endpoint while
+    // the much larger public-record aggregate continues loading.
+    fetch(`${getApiBaseUrl()}/people/${encodeURIComponent(person_id)}`, {
+      signal: controller.signal,
+    })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((person) => {
+        if (!controller.signal.aborted) dispatch({ type: 'LOAD_PERSON', person });
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          console.warn('[PersonProfilePage] lightweight person lookup failed:', err);
+        }
+      });
 
     fetch(`${getApiBaseUrl()}/people/${encodeURIComponent(person_id)}/full`, {
       signal: controller.signal,
