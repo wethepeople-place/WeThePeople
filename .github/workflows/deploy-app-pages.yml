@@ -35,8 +35,8 @@ jobs:
         env:
           VITE_API_BASE_URL: https://api.wethepeople.place
         run: npm run build
-      - name: Add GitHub Pages SPA fallback
-        run: cp dist/index.html dist/404.html
+      - name: Verify generated GitHub Pages SPA fallback
+        run: test -f dist/404.html && ! grep -q 'rel="canonical"' dist/404.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
@@ -52,3 +52,4 @@ jobs:
       - name: Deploy app
         id: deployment
         uses: actions/deploy-pages@v4
+
