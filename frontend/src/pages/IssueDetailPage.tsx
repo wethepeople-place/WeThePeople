@@ -6,7 +6,8 @@ import {
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   fetchIssueBills,
-  fetchIssueDetail,
+  fetchIssueSummary,
+  fetchIssueSupplemental,
   type EvidenceSeries,
   type FederalJob,
   type IssueBill,
@@ -449,6 +450,7 @@ export default function IssueDetailPage() {
   const [visibleJobCount, setVisibleJobCount] = useState(3);
   const [openJobKey, setOpenJobKey] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [supplementalLoading, setSupplementalLoading] = useState(false);
   const videoTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVideoFocusRef = useRef(false);
   const selectedVideoId = new URLSearchParams(location.search).get('video');
@@ -462,7 +464,39 @@ export default function IssueDetailPage() {
     setShowAllBills(false);
     setVisibleJobCount(3);
     setOpenJobKey(null);
-    fetchIssueDetail(slug).then((result) => active && setData(result)).catch((reason) => active && setError(reason.message));
+    setSupplementalLoading(true);
+
+    fetchIssueSummary(slug)
+      .then((summary) => {
+        if (!active) return;
+        setData({
+          summary,
+          evidence: [],
+          moneySeries: null,
+          bills: [],
+          billTotal: 0,
+          videos: [],
+          videoTotal: 0,
+          federalJobs: [],
+          federalJobTotal: 0,
+          federalJobsSource: null,
+          availability: { evidence: true, money: true, bills: true, videos: true, federalJobs: true },
+        });
+
+        return fetchIssueSupplemental(slug)
+          .then((supplemental) => {
+            if (active) setData((current) => current ? { ...current, ...supplemental } : current);
+          })
+          .finally(() => {
+            if (active) setSupplementalLoading(false);
+          });
+      })
+      .catch((reason) => {
+        if (active) {
+          setSupplementalLoading(false);
+          setError(reason instanceof Error ? reason.message : 'Issue data is unavailable');
+        }
+      });
     return () => { active = false; };
   }, [slug]);
 
@@ -548,8 +582,9 @@ export default function IssueDetailPage() {
     <div className="mx-auto max-w-4xl space-y-14 px-4 py-7 sm:px-6 md:py-11">
       <section id="evidence" aria-labelledby="facts-heading" className="scroll-mt-24 rounded-[1.75rem] border border-white/90 bg-white/80 p-5 shadow-[0_20px_65px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-2xl sm:p-7">
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
-        {!data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
-        {data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
+        {supplementalLoading && <p className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading sourced trends, videos, legislation, and jobs…</p>}
+        {!supplementalLoading && !data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
+        {!supplementalLoading && data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
         {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p>{!data.availability.money && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Federal-dollar context is temporarily unavailable.</p>}<div className="mt-4"><EvidenceVisual series={leadSeries} moneySeries={moneySeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{moneySeries && <SourceLink source={moneySeries.source} />}</div></article>}
       </section>
 
@@ -561,7 +596,8 @@ export default function IssueDetailPage() {
           <GuidanceStep number={3} icon={MessageCircle} label="Comment" text="Ask questions and respond on the video page." />
           <GuidanceStep number={4} icon={Users} label="Act" text="Contact officials or follow a bill." />
         </div>
-        {!data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
+        {supplementalLoading ? <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading reviewed videos…</p>
+          : !data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
           : data.videos.length === 0 ? <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No reviewed videos are connected to {issueLower} yet. Continue below for official bills and actions.</p>
             : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 6).map((video) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
               <span className="block p-4 pb-3 md:h-[12rem] md:overflow-hidden"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[#0071e3]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 line-clamp-3 text-base font-black leading-6 text-slate-950 group-hover:text-[#006edc]">{video.caption}</span><span className="mt-2 line-clamp-1 text-sm text-slate-600">{video.creator_label}</span><span className="mt-1 block text-xs text-slate-500">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span></span>
@@ -574,9 +610,10 @@ export default function IssueDetailPage() {
 
       <section id="federal-jobs" className="scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div><Link className="font-bold text-[#164d78] underline underline-offset-4" to={slug === 'jobs-unemployment' ? '/jobs' : `/jobs?topic=${encodeURIComponent(slug)}`}>Browse and sort all jobs</Link></div>
-        {!data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
-        {data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
-        {data.availability.federalJobs && data.federalJobs.length > 0 && <>
+        {supplementalLoading && <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading current federal jobs…</p>}
+        {!supplementalLoading && !data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
+        {!supplementalLoading && data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
+        {!supplementalLoading && data.availability.federalJobs && data.federalJobs.length > 0 && <>
           <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment'
             ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} of ${data.federalJobs.length} loaded official listings.`
             : `${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} at a time.`}</p>
@@ -611,8 +648,9 @@ export default function IssueDetailPage() {
 
       <section id="legislation" aria-labelledby="legislation-heading" className="scroll-mt-24">
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Landmark className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 3 · Follow the decisions</p><h2 id="legislation-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} legislation</h2><p className="mt-2 text-sm leading-6 text-slate-600">See what each bill addresses, where it stands, and its latest official action before deciding what you think.</p></div></div>
-        {!data.availability.bills && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Legislation is temporarily unavailable. You can still contact representatives or prepare to vote below.</p>}
-        {data.availability.bills && data.bills.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No official bills are connected yet. You can still contact representatives or prepare to vote below.</p>}
+        {supplementalLoading && <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading current legislation…</p>}
+        {!supplementalLoading && !data.availability.bills && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Legislation is temporarily unavailable. You can still contact representatives or prepare to vote below.</p>}
+        {!supplementalLoading && data.availability.bills && data.bills.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No official bills are connected yet. You can still contact representatives or prepare to vote below.</p>}
         <div className="mt-5 space-y-4">{data.bills.slice(0, showAllBills ? data.bills.length : 3).map((bill) => <article key={bill.bill_id} className="rounded-[1.4rem] border border-white/90 bg-white/82 p-5 shadow-[0_16px_45px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-xl sm:p-6">
           <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} · {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
           <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4">
