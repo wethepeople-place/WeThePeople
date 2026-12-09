@@ -5,6 +5,20 @@ import { describe, expect, it } from 'vitest';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
 describe('SectorHeader mobile containment', () => {
+  it('marks Feed active on the root feed route', () => {
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Open politics navigation' }).textContent).toContain('Feed');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open politics navigation' }));
+    expect(screen.getByRole('menuitem', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('menuitem', { name: 'Sectors' }).getAttribute('aria-current')).toBeNull();
+  });
+
   it('uses a compact dropdown instead of a horizontal scroller on mobile', () => {
     render(
       <MemoryRouter initialEntries={['/politics/legislation']}>
