@@ -21,6 +21,6 @@
     "48062": { "state": "MI", "house_person_id": "lisa_c_mcclain" },
     "48063": { "state": "MI", "house_person_id": "lisa_c_mcclain" },
     "48064": { "state": "MI", "house_person_id": "lisa_c_mcclain" },
-    "33131": { "state": "FL", "house_person_id": "maria_elvira_salazar" }
+    "33131": { "state": "FL", "district": 27, "house_person_id": "maria_elvira_salazar", "lightweight": true }
   }
 }

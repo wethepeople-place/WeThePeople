@@ -116,7 +116,19 @@ _STATE_FIPS = {
 # stale whoismyrepresentative.com lookup for ZIPs we know it gets
 # wrong. See data/zip_district_overrides.json.
 _OVERRIDE_PATH = Path(__file__).resolve().parent.parent / "data" / "zip_district_overrides.json"
-_zip_overrides: Dict[str, Dict[str, str]] = {}
+_BUILTIN_ZIP_OVERRIDES: Dict[str, Dict[str, Any]] = {
+    # Downtown Miami. Keep this code-level entry because production mounts the
+    # data directory as a persistent volume, so a newly deployed JSON file can
+    # lag the application image. The lightweight flag avoids the expensive
+    # public-record joins on the initial contact-your-representative screen.
+    "33131": {
+        "state": "FL",
+        "district": 27,
+        "house_person_id": "maria_elvira_salazar",
+        "lightweight": True,
+    },
+}
+_zip_overrides: Dict[str, Dict[str, Any]] = {}
 _overrides_log = logging.getLogger("lookup.overrides")
 try:
     with open(_OVERRIDE_PATH, "r", encoding="utf-8") as _f:
@@ -129,6 +141,9 @@ except FileNotFoundError:
     _overrides_log.info("No zip_district_overrides.json present; relying on upstream lookup")
 except Exception as _e:
     _overrides_log.warning("Failed to load zip_district_overrides.json: %s", _e)
+
+# Code-level verified entries must win over a stale persistent data volume.
+_zip_overrides.update(_BUILTIN_ZIP_OVERRIDES)
 
 
 def _cached_district_lookup(zip_code: str) -> Optional[list]:
@@ -446,6 +461,39 @@ def _state_senators(members: list) -> list:
     ]
 
 
+def _basic_representative(member: Any, *, district: int | None = None) -> Dict[str, Any]:
+    """Serialize the contact essentials without expensive public-record joins."""
+    bioguide_id = getattr(member, "bioguide_id", None)
+    return {
+        "person_id": member.person_id,
+        "name": member.display_name,
+        "party": member.party,
+        "chamber": member.chamber,
+        "state": member.state,
+        "district": district if str(member.chamber or "").lower() == "house" else None,
+        "photo_url": getattr(member, "photo_url", None),
+        "bioguide_id": bioguide_id,
+        "profile_available": True,
+        "official_url": f"https://www.congress.gov/member/{bioguide_id}" if bioguide_id else None,
+        "red_flags": {
+            "anomaly_count": 0,
+            "late_disclosures": 0,
+            "committee_stock_overlaps": 0,
+            "top_anomaly": None,
+        },
+        "trades": [],
+        "donors": [],
+        "committees": [],
+        "anomalies": [],
+        "votes": [],
+        "bills": [],
+        "election_forecasts": [],
+        "sources": [
+            {"name": "Congress.gov", "url": f"https://www.congress.gov/member/{bioguide_id}"}
+        ] if bioguide_id else [],
+    }
+
+
 def _merge_official_house_member(
     all_state_members: list,
     members: list,
@@ -594,6 +642,37 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 live_members,
             )
             district_resolution_required = not _has_house_member(members)
+
+    # A verified contact lookup should not wait on trades, donors, committees,
+    # votes, bills, and forecast joins. Those records remain available through
+    # each person's full profile; this response supplies the correct offices
+    # immediately and is cached for subsequent visits.
+    if override and override.get("lightweight") and not district_resolution_required:
+        district = int(override["district"])
+        representatives = [
+            _basic_representative(member, district=district)
+            for member in members
+        ]
+        return _cache_lookup_response(cleaned, {
+            "zip_code": cleaned,
+            "state": state,
+            "districts": [district],
+            "district_ambiguous": False,
+            "district_resolution_required": False,
+            "representative_count": len(representatives),
+            "representatives": representatives,
+            "source": {
+                "districts": {
+                    "publisher": "U.S. House of Representatives",
+                    "url": _HOUSE_ZIP_URL,
+                },
+                "members": {
+                    "publisher": "Congress.gov",
+                    "url": f"{_CONGRESS_API_URL}/member/congress/{_current_congress_number()}/{state}",
+                },
+            },
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        })
 
     if not members:
         if not live_members:
