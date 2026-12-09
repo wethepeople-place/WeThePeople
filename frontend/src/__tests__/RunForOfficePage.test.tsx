@@ -1,10 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import RunForOfficePage from '../pages/RunForOfficePage'
 
 describe('RunForOfficePage', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('prefills a saved Maryland profile ZIP', () => {
+    localStorage.setItem('wtp_profile_zip', '21136')
+    render(<MemoryRouter><RunForOfficePage /></MemoryRouter>)
+
+    expect((screen.getByLabelText('Maryland ZIP code') as HTMLInputElement).value).toBe('21136')
+  })
+
   it('requires a Maryland ZIP and county before showing recommendations', () => {
     render(<MemoryRouter><RunForOfficePage /></MemoryRouter>)
 

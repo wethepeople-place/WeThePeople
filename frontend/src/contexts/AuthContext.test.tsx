@@ -42,6 +42,7 @@ describe('AuthProvider session restoration', () => {
         email: 'member@example.com',
         role: 'free',
         display_name: 'Member',
+        zip_code: '21136',
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -49,6 +50,7 @@ describe('AuthProvider session restoration', () => {
     render(<AuthProvider><AuthProbe /></AuthProvider>);
 
     await waitFor(() => expect(screen.getByText('signed-in')).toBeTruthy());
+    expect(localStorage.getItem('wtp_profile_zip')).toBe('21136');
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringMatching(/\/auth\/me$/),
       expect.objectContaining({ credentials: 'include', headers: {} }),

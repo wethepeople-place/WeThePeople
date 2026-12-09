@@ -258,6 +258,7 @@ class UserInfoResponse(BaseModel):
     email: str
     role: str
     display_name: Optional[str] = None
+    zip_code: Optional[str] = None
     is_active: bool
     created_at: str
     last_login: Optional[str] = None
@@ -901,6 +902,7 @@ def get_me(
         email=user.email,
         role=user.role,
         display_name=user.display_name,
+        zip_code=user.zip_code,
         is_active=bool(user.is_active),
         created_at=user.created_at.isoformat() if user.created_at else "",
         last_login=user.last_login.isoformat() if user.last_login else None,

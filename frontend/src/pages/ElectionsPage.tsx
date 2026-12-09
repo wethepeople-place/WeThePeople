@@ -7,6 +7,7 @@ import ForecastCard from '../components/ForecastCard';
 import { getOfficialStateCalendar } from '../data/stateElectionCalendars';
 import { US_STATE_NAMES } from '../data/usStateNames';
 import useEmbeddedFrameHeight from '../hooks/useEmbeddedFrameHeight';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 const Taxi = CarTaxiFront;
 
@@ -92,6 +93,7 @@ function OfficialFallbackLinks({ stateCode, compact = false, dark = false }: { s
 }
 
 export default function ElectionsPage() {
+  const profileZip = useProfileZip();
   const [searchParams] = useSearchParams();
   const isEmbedded = searchParams.get('embed') === '1';
   const [elections, setElections] = useState<ElectionItem[]>([]);
@@ -109,6 +111,10 @@ export default function ElectionsPage() {
   const pageRef = useRef<HTMLElement | null>(null);
 
   useEmbeddedFrameHeight(isEmbedded, 'elections', pageRef);
+
+  useEffect(() => {
+    if (profileZip) setZipCode((current) => current || profileZip);
+  }, [profileZip]);
 
   useEffect(() => {
     if (!selectedState) {

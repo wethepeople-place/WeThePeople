@@ -1,11 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getApiBaseUrl } from '../api/client';
+import { setStoredProfileZip } from '../hooks/useProfileZip';
 
 interface AuthUser {
   id: number;
   email: string;
   role: string;
   display_name?: string;
+  zip_code?: string;
   created_at?: string;
   email_verified?: boolean;
 }
@@ -83,6 +85,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
     setUser(null);
+    setStoredProfileZip('');
   }, []);
 
   // Coalesce concurrent refreshes into a single network call.
@@ -149,9 +152,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: data.email,
           role: data.role,
           display_name: data.display_name,
+          zip_code: data.zip_code,
           created_at: data.created_at,
           email_verified: data.email_verified,
         });
+        setStoredProfileZip(data.zip_code);
       } else if (r.status === 401) {
         // Refresh succeeded yet still 401 — token is genuinely revoked.
         clearTokens();

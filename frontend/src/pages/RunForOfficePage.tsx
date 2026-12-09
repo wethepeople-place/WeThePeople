@@ -13,8 +13,9 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
-import { FormEvent, useMemo, useRef, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useProfileZip } from '../hooks/useProfileZip';
 
 type OfficeLevel = 'all' | 'local' | 'state' | 'federal';
 type Commitment = 'community' | 'full' | 'either';
@@ -176,6 +177,7 @@ function isMarylandZip(zip: string) {
 }
 
 export default function RunForOfficePage() {
+  const profileZip = useProfileZip();
   const [zip, setZip] = useState('');
   const [county, setCounty] = useState('');
   const [level, setLevel] = useState<OfficeLevel>('all');
@@ -184,6 +186,10 @@ export default function RunForOfficePage() {
   const [error, setError] = useState('');
   const [selectedOffice, setSelectedOffice] = useState<Office | null>(null);
   const planRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (isMarylandZip(profileZip)) setZip((current) => current || profileZip);
+  }, [profileZip]);
 
   const matches = useMemo(() => OFFICES.filter((office) => {
     const levelMatch = level === 'all' || office.level === level;
