@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import AuthShell, { AuthField } from '../components/AuthShell';
@@ -6,24 +6,45 @@ import AuthShell, { AuthField } from '../components/AuthShell';
 /**
  * Login page redesign. Uses the shared <AuthShell> + <AuthField> layout with
  * the new "Welcome back" copy, Remember-me checkbox, Forgot-password link,
- * and OR-divider + OAuth provider buttons (visual only — email/password is
- * the only auth path the backend currently exposes).
+ * and OR-divider + server-side OAuth provider buttons.
  */
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, isAuthenticated, loading: authLoading } = useAuth();
+  const { login, beginOAuth, completeOAuth, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const oauthHandled = useRef(false);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('oauth_error')) {
+      setError('Social sign-in could not be completed. Please try again.');
+      return;
+    }
+    if (params.get('oauth') !== 'complete' || oauthHandled.current) return;
+    oauthHandled.current = true;
+    setLoading(true);
+    completeOAuth()
+      .then(() => {
+        const next = params.get('next');
+        navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : '/account', { replace: true });
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Social sign-in could not be completed');
+        navigate('/login', { replace: true });
+      })
+      .finally(() => setLoading(false));
+  }, [completeOAuth, navigate]);
 
   // Already-authenticated users have no business on /login. Honor an
   // explicit `?next=...` redirect so sibling sites (verify, journal,
   // research) that deep-link a logged-in user back through /login can
   // bounce them to the requested destination. Falls back to /account
   // when no next is supplied. Reject absolute URLs that aren't on the
-  // wethepeople.place domain — preventing open-redirect abuse where
-  // a phishing link sends users through /login → attacker.example.
+  // wethepeople.place domain - preventing open-redirect abuse where
+  // a phishing link sends users through /login  attacker.example.
   if (!authLoading && isAuthenticated) {
     const params = new URLSearchParams(window.location.search);
     const next = params.get('next');
@@ -33,7 +54,7 @@ export default function LoginPage() {
         const sameOrigin = target.origin === window.location.origin;
         const trustedSubdomain = /(^|\.)wethepeopleforus\.com$/i.test(target.hostname);
         if (sameOrigin) {
-          // Internal route — use SPA navigation so we don't reload.
+          // Internal route - use SPA navigation so we don't reload.
           return <Navigate to={target.pathname + target.search + target.hash} replace />;
         }
         if (trustedSubdomain) {
@@ -41,7 +62,7 @@ export default function LoginPage() {
           return null;
         }
       } catch {
-        // Malformed `next` — fall through to /account.
+        // Malformed `next` - fall through to /account.
       }
     }
     return <Navigate to="/account" replace />;
@@ -72,7 +93,7 @@ export default function LoginPage() {
             return;
           }
         } catch {
-          // Malformed `next` — fall through to default.
+          // Malformed `next` - fall through to default.
         }
       }
       navigate('/');
@@ -81,14 +102,6 @@ export default function LoginPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const notifyOAuth = (provider: string) => {
-    // OAuth flows aren't wired up yet on the backend — surface a transparent
-    // message rather than silently failing.
-    alert(
-      `${provider} sign-in is coming soon. For now, please create a free account with your email.`,
-    );
   };
 
   return (
@@ -184,12 +197,12 @@ export default function LoginPage() {
           type="password"
           value={password}
           onChange={setPassword}
-          placeholder="••••••••"
+          placeholder=""
           autoComplete="current-password"
           required
         />
 
-        {/* Forgot password — the "Remember me" checkbox was removed
+        {/* Forgot password - the "Remember me" checkbox was removed
             because tokens already persist across sessions via
             localStorage. The checkbox didn't change behavior, so it
             was a UX promise we couldn't keep. */}
@@ -260,15 +273,19 @@ export default function LoginPage() {
           <div style={{ flex: 1, height: 1, background: 'var(--color-border)' }} />
         </div>
 
-        {/* OAuth provider buttons — visual only until backend support lands */}
+        {/* OAuth provider buttons */}
         {[
-          { name: 'Google', glyph: 'G' },
-          { name: 'GitHub', glyph: '⌥' },
+          { name: 'Google', provider: 'google' as const, glyph: 'G' },
+          { name: 'GitHub', provider: 'github' as const, glyph: 'GH' },
         ].map((p) => (
           <button
             key={p.name}
             type="button"
-            onClick={() => notifyOAuth(p.name)}
+            disabled={loading}
+            onClick={() => {
+              const next = new URLSearchParams(window.location.search).get('next') || undefined;
+              beginOAuth(p.provider, next);
+            }}
             style={{
               width: '100%',
               padding: '10px',
@@ -311,3 +328,4 @@ export default function LoginPage() {
     </AuthShell>
   );
 }
+
