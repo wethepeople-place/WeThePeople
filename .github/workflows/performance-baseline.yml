@@ -29,10 +29,25 @@ jobs:
       - name: Pull pinned k6 test image
         run: docker pull grafana/k6:1.0.0
 
+      - name: Probe smoke endpoints individually
+        run: |
+          set -euo pipefail
+          for path in "/health" "/politics/dashboard/stats" "/search?q=test"; do
+            body_file="$(mktemp)"
+            result="$(curl --silent --show-error --location \
+              --output "$body_file" \
+              --write-out 'status=%{http_code} total=%{time_total}s size=%{size_download}' \
+              "https://api.wethepeople.place${path}")"
+            echo "${path} ${result}"
+            head -c 500 "$body_file" || true
+            echo
+            rm -f "$body_file"
+          done
       - name: Run 30-second production smoke test
         run: |
           set -o pipefail
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
             -v "$PWD:/workspace" \
             -w /workspace \
             -e BASE_URL=https://api.wethepeople.place \
@@ -44,6 +59,7 @@ jobs:
         run: |
           set -o pipefail
           docker run --rm \
+            --user "$(id -u):$(id -g)" \
             -v "$PWD:/workspace" \
             -w /workspace \
             -e BASE_URL=https://api.wethepeople.place \
