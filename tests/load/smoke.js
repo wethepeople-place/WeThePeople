@@ -47,6 +47,7 @@ export default function () {
     },
   });
   errorRate.add(!healthOk);
+  if (!healthOk) console.warn("health failed: status=" + healthRes.status + " body=" + healthRes.body.slice(0, 300));
   sleep(1);
 
   // 2. Politics dashboard stats
@@ -64,6 +65,7 @@ export default function () {
     },
   });
   errorRate.add(!dashOk);
+  if (!dashOk) console.warn("dashboard failed: status=" + dashRes.status + " body=" + dashRes.body.slice(0, 300));
   sleep(1);
 
   // 3. Search
@@ -81,6 +83,7 @@ export default function () {
     },
   });
   errorRate.add(!searchOk);
+  if (!searchOk) console.warn("search failed: status=" + searchRes.status + " body=" + searchRes.body.slice(0, 300));
   sleep(1);
 }
 
