@@ -20,6 +20,13 @@
       "classification": "private_identity",
       "erasure": "anonymize"
     },
+    "oauth_identities": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "secret_credential",
+      "erasure": "delete"
+    },
     "api_key_records": {
       "identity_columns": [
         "user_id"
@@ -303,4 +310,5 @@
     }
   }
 }
+
 
