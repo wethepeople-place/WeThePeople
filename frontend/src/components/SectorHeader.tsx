@@ -114,6 +114,7 @@ function SectorHeader({
 
   const isLinkActive = (link: NavLink) =>
     (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
+    (link.to === '/videos' && pathname === '/') ||
     (link.to === '/'
       ? pathname === '/'
       : pathname === link.to || pathname.startsWith(link.to + '/'));
