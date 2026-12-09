@@ -308,6 +308,39 @@ def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
     }
 
 
+def test_facebook_reel_poster_retries_directly_when_proxy_has_no_preview(monkeypatch):
+    class PageResponse:
+        url = "https://www.facebook.com/reel/1381393410775584"
+
+        def __init__(self, text):
+            self.text = text
+            self.content = text.encode()
+
+        def raise_for_status(self):
+            return None
+
+    calls = []
+
+    def fake_get(url, *args, **kwargs):
+        calls.append(kwargs.get("proxies"))
+        if kwargs.get("proxies"):
+            return PageResponse("<html><body>Facebook login</body></html>")
+        return PageResponse(
+            '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">'
+        )
+
+    monkeypatch.setattr("routers.videos._webshare_proxy_url", lambda: "http://proxy.example:9000")
+    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+
+    poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
+
+    assert poster == "https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&y=2"
+    assert calls == [
+        {"http": "http://proxy.example:9000", "https": "http://proxy.example:9000"},
+        None,
+    ]
+
+
 def test_plain_youtube_links_get_proxied_posters(tmp_path, monkeypatch):
     client, _ = _client(tmp_path)
     requested_urls = []
