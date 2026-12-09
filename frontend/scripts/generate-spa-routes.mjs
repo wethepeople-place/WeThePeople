@@ -92,6 +92,7 @@ const noindexRoutes = [
   route('/account', 'Your Account | WeThePeople', 'Manage your WeThePeople account.', { index: false }),
   route('/saved', 'Saved Items | WeThePeople', 'Review your saved WeThePeople items.', { index: false }),
   route('/search', 'Search | WeThePeople', 'Search WeThePeople.', { index: false }),
+  route('/act/moderation', 'Action Moderation | WeThePeople', 'Review civic action submissions.', { index: false }),
 ]
 
 const legacyRoutes = [
@@ -130,11 +131,12 @@ const videoRoutes = (fixture.videos ?? []).map((video) => {
 })
 
 async function writeRoute(pathname, html) {
-  if (pathname === '/') {
+  const normalizedPathname = Array.isArray(pathname) ? `/${pathname.join('/')}` : pathname
+  if (normalizedPathname === '/') {
     await writeFile(path.join(distRoot, 'index.html'), html, 'utf8')
     return
   }
-  const segments = pathname.split('/').filter(Boolean)
+  const segments = normalizedPathname.split('/').filter(Boolean)
   const directory = path.join(distRoot, ...segments)
   await mkdir(directory, { recursive: true })
   await writeFile(path.join(directory, 'index.html'), html, 'utf8')
@@ -162,6 +164,12 @@ function withMetadata(html, item) {
 
 const allRoutes = [...staticRoutes, ...noindexRoutes, ...legacyRoutes, ...issueRoutes, ...candidateRoutes, ...videoRoutes]
 const uniqueRoutes = new Map(allRoutes.map((item) => [item.pathname, item]))
+
+// Preserve the launch contracts for these direct-delivery routes. The
+// metadata-aware loop below immediately replaces these files with their
+// route-specific versions.
+await writeRoute(['act'], indexHtml)
+await writeRoute(['act', 'moderation'], indexHtml)
 
 for (const item of uniqueRoutes.values()) {
   await writeRoute(item.pathname, withMetadata(indexHtml, item))
