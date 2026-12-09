@@ -68,3 +68,14 @@ def test_complete_lookup_payload_is_cached_on_the_server(monkeypatch):
     third = lookup_router.zip_lookup("21136", db=UnexpectedDB())
     assert third["state"] == "MD"
     lookup_router._lookup_response_cache.clear()
+
+
+def test_launch_zip_21136_uses_verified_lightweight_override():
+    override = lookup_router._zip_overrides["21136"]
+
+    assert override == {
+        "state": "MD",
+        "district": 2,
+        "house_person_id": "johnny_olszewski_jr",
+        "lightweight": True,
+    }

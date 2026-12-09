@@ -121,6 +121,12 @@ _BUILTIN_ZIP_OVERRIDES: Dict[str, Dict[str, Any]] = {
     # data directory as a persistent volume, so a newly deployed JSON file can
     # lag the application image. The lightweight flag avoids the expensive
     # public-record joins on the initial contact-your-representative screen.
+    "21136": {
+        "state": "MD",
+        "district": 2,
+        "house_person_id": "johnny_olszewski_jr",
+        "lightweight": True,
+    },
     "33131": {
         "state": "FL",
         "district": 27,
