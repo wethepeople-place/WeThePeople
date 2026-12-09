@@ -58,14 +58,14 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     render(<MemoryRouter initialEntries={['/politics/find-rep?issue=immigration&bill_id=hr1158-119&bill_number=H.R.+1158&bill_title=Unaccompanied+Children+Protection+and+Accountability+Act&zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
 
-    expect(await screen.findByRole('heading', { name: 'Contact your representatives about H.R. 1158 - Unaccompanied Children Protection and Accountability Act.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: /Contact your representatives about H\.R\. 1158 .* Unaccompanied Children Protection and Accountability Act\./ })).toBeTruthy();
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/lookup/21136'),
       expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }),
     ));
     expect(screen.getByText(/Using ZIP/).textContent).toContain('21136');
     expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
-    await waitFor(() => expect(screen.getAllByRole('heading', { level: 3 })[0].textContent).toBe('House Representative'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Rep 1 House Representative/ }).getAttribute('aria-pressed')).toBe('true'));
     expect(screen.getAllByText('Angela D. Alsobrooks').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
   });
@@ -103,16 +103,17 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByText('Contact the office')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'What do you think happens next?' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeTruthy();
-    expect(screen.getAllByRole('article', { name: /Candidate \d of 2:/ })).toHaveLength(2);
+    expect(screen.queryByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Choose a representative' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /Rep \d/ })).toHaveLength(2);
+    expect(screen.getAllByRole('article', { name: /Candidate \d of 2:/ })).toHaveLength(1);
     expect(screen.getByText('Candidate 01 of 02')).toBeTruthy();
-    expect(screen.getByText('Candidate 02 of 02')).toBeTruthy();
-    expect(screen.getAllByText('U.S. Senate · MD')).toHaveLength(2);
-    expect(screen.getAllByText('Active member')).toHaveLength(2);
+    expect(screen.queryByText('Candidate 02 of 02')).toBeNull();
+    expect(screen.getAllByText('U.S. Senate · MD')).toHaveLength(1);
+    expect(screen.getAllByText('Active member')).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Full public record' })[0].getAttribute('target')).toBe('_blank');
     expect(screen.getAllByRole('link', { name: /What happens next/ })[0].getAttribute('target')).toBe('_blank');
-    expect(screen.getByRole('link', { name: 'Open Bets' }).getAttribute('target')).toBe('_blank');
-    expect(screen.getAllByLabelText('No sourced promises available')).toHaveLength(2);
+    expect(screen.getAllByLabelText('No sourced promises available')).toHaveLength(1);
     expect(screen.queryByRole('link', { name: /View .*promise/ })).toBeNull();
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
     expect(screen.getByText('House address needed')).toBeTruthy();
@@ -120,10 +121,15 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByText('This passage vote decided whether the chamber would approve the measure.')).toBeTruthy();
     expect(screen.getByText(/Angela D\. Alsobrooks voted Yea, supporting/)).toBeTruthy();
     expect(screen.getByText('Congress.gov source')).toBeTruthy();
-    expect(screen.getAllByText('Connected records')).toHaveLength(2);
+    expect(screen.getAllByText('Connected records')).toHaveLength(1);
     await waitFor(() => expect(screen.getByText('A sourced test bill')).toBeTruthy());
     expect(screen.getByText('Who will win?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Next representative Chris Van Hollen/ }));
+    expect(screen.getByRole('heading', { name: 'What do you think happens next for Chris Van Hollen?' })).toBeTruthy();
+    expect(screen.getByText('Candidate 02 of 02')).toBeTruthy();
     expect(screen.getByText(/No sourced forecast is published for Chris Van Hollen/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Browse all forecasts' }).getAttribute('target')).toBe('_blank');
+    expect(screen.getByRole('button', { name: /Back to first representative Angela D\. Alsobrooks/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Enter your street address/ }).getAttribute('href')).toBe('https://ziplook.house.gov/htbin/findrep_house?ZIP=21208');
     expect(screen.queryByText('Representative data is not yet available here')).toBeNull();
   });
@@ -156,7 +162,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.queryByText('State-level lookup')).toBeNull();
   });
 
-  it('uses a private device cache and loads connected promises for every stacked representative', async () => {
+  it('uses a private device cache and loads connected promises for every representative tab', async () => {
     const lookupPayload = {
       zip_code: '21136',
       state: 'MD',
@@ -178,7 +184,7 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     const first = render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
     await screen.findByRole('heading', { name: 'What do you think happens next for House Representative?' });
-    expect(screen.getByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'What do you think happens next for Angela D. Alsobrooks?' })).toBeNull();
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(2));
     expect(screen.getByRole('link', { name: 'View 1 sourced promise' }).getAttribute('href')).toBe('/promises?search=House%20Representative');
     expect(screen.getByRole('link', { name: 'Protect the Chesapeake Bay' }).getAttribute('href')).toBe('/promises/h001052/321');
