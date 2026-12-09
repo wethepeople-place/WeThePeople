@@ -78,6 +78,39 @@ type LookupPayload = Record<string, any> & { representatives?: any[] };
 const LOOKUP_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const LOOKUP_CACHE_PREFIX = 'wtp:representative-lookup:v3:';
 const LOOKUP_TIMEOUT_MS = 20_000;
+const LOOKUP_RETRY_DELAYS_MS = [0, 350, 900];
+
+function waitForLookupRetry(delayMs: number, signal: AbortSignal) {
+  if (!delayMs) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    const onAbort = () => {
+      window.clearTimeout(timeoutId);
+      reject(new DOMException('Lookup aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export async function fetchLookupWithRetry(url: string, signal: AbortSignal) {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < LOOKUP_RETRY_DELAYS_MS.length; attempt += 1) {
+    await waitForLookupRetry(LOOKUP_RETRY_DELAYS_MS[attempt], signal);
+    try {
+      const response = await fetch(url, { cache: 'no-store', signal });
+      const retryableStatus = response.status === 502 || response.status === 503 || response.status === 504;
+      if (!retryableStatus || attempt === LOOKUP_RETRY_DELAYS_MS.length - 1) return response;
+      lastError = new Error(`HTTP ${response.status}`);
+    } catch (error) {
+      if (signal.aborted || attempt === LOOKUP_RETRY_DELAYS_MS.length - 1) throw error;
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Representative lookup failed');
+}
 
 function isHouseRepresentative(rep: any): boolean {
   const chamber = String(rep?.chamber || '').toLowerCase();
@@ -284,9 +317,9 @@ export default function RepresentativeLookupPage() {
         const timeoutId = window.setTimeout(() => controller.abort(), LOOKUP_TIMEOUT_MS);
         let res: Response;
         try {
-          res = await fetch(
+          res = await fetchLookupWithRetry(
             `${getApiBaseUrl()}/lookup/${encodeURIComponent(cleaned)}`,
-            { cache: 'no-store', signal: controller.signal },
+            controller.signal,
           );
         } finally {
           window.clearTimeout(timeoutId);
