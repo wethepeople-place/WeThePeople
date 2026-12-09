@@ -57,7 +57,7 @@ const ENDPOINTS = [
   },
   {
     name: "politics_dashboard_stats",
-    path: "/politics/dashboard/stats",
+    path: "/dashboard/stats",
     trend: politicsDashLatency,
     weight: 3,
     checks: {
@@ -172,6 +172,20 @@ export function handleSummary(data) {
     console.log(`    p90:    ${httpDuration.values["p(90)"]?.toFixed(0) || "N/A"}ms`);
     console.log(`    p95:    ${httpDuration.values["p(95)"]?.toFixed(0) || "N/A"}ms`);
     console.log(`    max:    ${httpDuration.values.max?.toFixed(0) || "N/A"}ms`);
+  }
+
+  const metricNames = [
+    "latency_health",
+    "latency_politics_dashboard",
+    "latency_people_list",
+    "latency_finance_dashboard",
+    "latency_influence_stats",
+    "latency_search",
+  ];
+  console.log("  Per-endpoint p95:");
+  for (const name of metricNames) {
+    const values = data.metrics[name] && data.metrics[name].values;
+    if (values) console.log("    " + name + ": " + (values["p(95)"] || 0).toFixed(1) + "ms");
   }
 
   const totalReqs = data.metrics.total_requests;

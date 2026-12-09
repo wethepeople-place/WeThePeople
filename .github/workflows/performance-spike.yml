@@ -1,0 +1,50 @@
+name: Production 100-user spike
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/performance-spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-performance-spike
+  cancel-in-progress: true
+
+jobs:
+  read-only-spike:
+    name: 100-user read spike
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare result directory
+        run: mkdir -p perf-results
+
+      - name: Pull pinned k6 test image
+        run: docker pull grafana/k6:1.0.0
+
+      - name: Run short 100-user production spike
+        run: |
+          set -o pipefail
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e BASE_URL=https://api.wethepeople.place \
+            grafana/k6:1.0.0 run \
+            --summary-export=/workspace/perf-results/spike-summary.json \
+            tests/load/spike.js 2>&1 | tee perf-results/spike.log
+
+      - name: Preserve spike evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-performance-spike
+          path: perf-results/
+          if-no-files-found: warn
+          retention-days: 14
