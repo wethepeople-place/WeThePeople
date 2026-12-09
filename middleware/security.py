@@ -149,7 +149,12 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         has_credentials = bool(
             request.headers.get("authorization") or request.headers.get("cookie")
         )
-        if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES) or has_credentials:
+        if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES):
+            # Preserve the established no-store contract for always-sensitive paths.
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            _append_vary(response, "Authorization", "Cookie", "Accept-Encoding")
+        elif has_credentials:
             response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
             _append_vary(response, "Authorization", "Cookie", "Accept-Encoding")
