@@ -49,7 +49,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          changed="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          changed="$(ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
           set -euo pipefail
           cd /opt/wethepeople/app
           git fetch --quiet origin main
@@ -67,7 +67,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
             set -Eeuo pipefail
             api_container="wtp-api"
 
@@ -183,19 +183,19 @@ jobs:
           printf '%s' "$USAJOBS_EMAIL" > "$usajobs_email_file"
           printf '%s' "$WEBSHARE_PROXY_USERNAME" > "$webshare_username_file"
           printf '%s' "$WEBSHARE_PROXY_PASSWORD" > "$webshare_password_file"
-          scp -q "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
-          scp -q "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
-          scp -q "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
-          scp -q "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
-          scp -q "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
-          scp -q "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
-          scp -q "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
 
       - name: Fast-forward production and restart services
         shell: bash
         run: |
           set -euo pipefail
-          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
             set -Eeuo pipefail
 
             legacy_api_container="wtp-api"
@@ -260,6 +260,22 @@ jobs:
               sleep 5
             done
             test "$recovered" = "1"
+
+            # A disconnect during the one-time proxy bootstrap can leave the
+            # former direct-port container running without traffic. Once the
+            # proxy is healthy, retain that orphan as the rollback instead of
+            # letting it consume production resources indefinitely.
+            if docker inspect "$proxy_container" > /dev/null 2>&1 \
+              && [ "$api_container" != "$legacy_api_container" ] \
+              && docker inspect "$legacy_api_container" > /dev/null 2>&1; then
+              legacy_id="$(docker inspect -f '{{ .Id }}' "$legacy_api_container" | cut -c1-12)"
+              legacy_rollback="wtp-api-rollback-$legacy_id"
+              docker stop "$legacy_api_container" > /dev/null 2>&1 || true
+              if [ "$legacy_api_container" != "$legacy_rollback" ] \
+                && ! docker inspect "$legacy_rollback" > /dev/null 2>&1; then
+                docker rename "$legacy_api_container" "$legacy_rollback"
+              fi
+            fi
 
             # Retain only the live container before building. Older rollback
             # images and build cache are reproducible from Git and otherwise
