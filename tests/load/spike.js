@@ -49,7 +49,7 @@ export const options = {
 
 const ENDPOINTS = [
   { name: "health", path: "/health", trend: healthLatency, weight: 1 },
-  { name: "politics_dashboard_stats", path: "/politics/dashboard/stats", trend: politicsDashLatency, weight: 3 },
+  { name: "politics_dashboard_stats", path: "/dashboard/stats", trend: politicsDashLatency, weight: 3 },
   { name: "people_list", path: "/people?limit=20", trend: peopleLatency, weight: 3 },
   { name: "finance_dashboard_stats", path: "/finance/dashboard/stats", trend: financeDashLatency, weight: 2 },
   { name: "influence_stats", path: "/influence/stats", trend: influenceStatsLatency, weight: 2 },
