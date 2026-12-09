@@ -75,6 +75,32 @@ class User(Base):
 
     # Relationships
     api_keys = relationship("APIKeyRecord", back_populates="user", cascade="all, delete-orphan")
+    oauth_identities = relationship("OAuthIdentity", back_populates="user", cascade="all, delete-orphan")
+
+
+class OAuthIdentity(Base):
+    """Verified external identity linked to one local account.
+
+    Provider access tokens are deliberately never persisted. The stable
+    provider subject is the login key; the email is retained only for audit
+    and account-recovery context.
+    """
+
+    __tablename__ = "oauth_identities"
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_subject", name="uq_oauth_provider_subject"),
+        UniqueConstraint("user_id", "provider", name="uq_oauth_user_provider"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    provider = Column(String(32), nullable=False, index=True)
+    provider_subject = Column(String(255), nullable=False)
+    provider_email = Column(String(255), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_login_at = Column(DateTime(timezone=True), nullable=True)
+
+    user = relationship("User", back_populates="oauth_identities")
 
 
 class EmailVerificationToken(Base):
@@ -179,3 +205,4 @@ class AuditLog(Base):
     details = Column(Text, nullable=True)
 
     timestamp = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
