@@ -16,6 +16,8 @@ depends_on = None
 
 
 def upgrade() -> None:
+    if "oauth_identities" in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.create_table(
         "oauth_identities",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -34,6 +36,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    if "oauth_identities" not in sa.inspect(op.get_bind()).get_table_names():
+        return
     op.drop_index("ix_oauth_identities_provider", table_name="oauth_identities")
     op.drop_index("ix_oauth_identities_user_id", table_name="oauth_identities")
     op.drop_index("ix_oauth_identities_id", table_name="oauth_identities")
