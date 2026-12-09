@@ -1,5 +1,6 @@
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -156,3 +157,69 @@ def test_authoritative_district_rejects_stale_state_house_members(monkeypatch):
         "ashley_moody",
     }
     assert all(member["person_id"] != "anna_paulina_luna" for member in response["representatives"])
+
+
+def test_verified_fast_path_skips_slow_public_record_joins(monkeypatch):
+    members = [
+        SimpleNamespace(
+            person_id="maria_elvira_salazar", bioguide_id="S000168",
+            display_name="Maria Elvira Salazar", chamber="house",
+            state="FL", party="R", photo_url=None,
+        ),
+        SimpleNamespace(
+            person_id="anna_paulina_luna", bioguide_id="L000596",
+            display_name="Anna Paulina Luna", chamber="house",
+            state="FL", party="R", photo_url=None,
+        ),
+        SimpleNamespace(
+            person_id="rick_scott", bioguide_id="S001217",
+            display_name="Rick Scott", chamber="senate",
+            state="FL", party="R", photo_url=None,
+        ),
+        SimpleNamespace(
+            person_id="ashley_moody", bioguide_id="M001244",
+            display_name="Ashley Moody", chamber="senate",
+            state="FL", party="R", photo_url=None,
+        ),
+    ]
+
+    class MemberQuery:
+        def filter(self, *args):
+            return self
+
+        def order_by(self, *args):
+            return self
+
+        def all(self):
+            return members
+
+    class OneQueryDB:
+        query_count = 0
+
+        def query(self, *args):
+            self.query_count += 1
+            if self.query_count > 1:
+                raise AssertionError("lightweight lookup must skip public-record enrichment queries")
+            return MemberQuery()
+
+    lookup._lookup_response_cache.clear()
+    monkeypatch.setattr(lookup, "_zip_overrides", {
+        "33131": {
+            "state": "FL",
+            "district": 27,
+            "house_person_id": "maria_elvira_salazar",
+            "lightweight": True,
+        },
+    })
+
+    response = lookup.zip_lookup("33131", OneQueryDB())
+    lookup._lookup_response_cache.clear()
+
+    assert response["districts"] == [27]
+    assert response["district_resolution_required"] is False
+    assert {member["person_id"] for member in response["representatives"]} == {
+        "maria_elvira_salazar",
+        "rick_scott",
+        "ashley_moody",
+    }
+    assert all(member["votes"] == [] for member in response["representatives"])
