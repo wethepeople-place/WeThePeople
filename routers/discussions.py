@@ -59,7 +59,7 @@ IMAGE_MAX_INPUT_BYTES = 8 * 1024 * 1024
 IMAGE_MAX_STORED_BYTES = 5 * 1024 * 1024
 IMAGE_MAX_PIXELS = 25_000_000
 IMAGE_MAX_EDGE = 4096
-VIDEO_FALLBACK_MAX_BYTES = 250 * 1024 * 1024
+VIDEO_FALLBACK_MAX_BYTES = 100 * 1024 * 1024
 VIDEO_FALLBACK_CONTENT_TYPES = {
     "video/mp4", "video/webm", "video/quicktime",
     "audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav",
@@ -445,6 +445,40 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
     raise HTTPException(status_code=422, detail=detail)
 
 
+def _resolve_tiktok_short_url(raw_url: str) -> str:
+    """Follow only HTTPS TikTok redirects, validating every hop before request."""
+    url = raw_url.strip()
+    allowed_hosts = TIKTOK_DIRECT_HOSTS | TIKTOK_SHORT_HOSTS
+    for _ in range(4):
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in allowed_hosts:
+            raise HTTPException(status_code=422, detail="TikTok share link redirected outside TikTok")
+        response = None
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://wethepeople.place)"},
+                timeout=(2, 7),
+                allow_redirects=False,
+                stream=True,
+            )
+            response.raise_for_status()
+            if not response.is_redirect:
+                return response.url
+            location = response.headers.get("Location")
+            if not location:
+                raise HTTPException(status_code=422, detail="TikTok share link returned an invalid redirect")
+            url = urljoin(response.url, location)
+        except HTTPException:
+            raise
+        except requests.RequestException:
+            raise HTTPException(status_code=422, detail="TikTok share link could not be resolved") from None
+        finally:
+            if response is not None:
+                response.close()
+    raise HTTPException(status_code=422, detail="TikTok share link redirected too many times")
+
+
 def _social_link(raw_url: str) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
@@ -467,22 +501,9 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
     elif host in TIKTOK_DIRECT_HOSTS | TIKTOK_SHORT_HOSTS:
         is_short_link = host in TIKTOK_SHORT_HOSTS or (len(parts) == 2 and parts[0] == "t")
         if is_short_link:
-            try:
-                response = requests.get(
-                    raw_url.strip(),
-                    headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://wethepeople.place)"},
-                    timeout=(2, 7),
-                    allow_redirects=True,
-                    stream=True,
-                )
-                response.raise_for_status()
-                resolved_url = response.url
-                response.close()
-                resolved = urlparse(resolved_url)
-            except requests.RequestException:
-                raise HTTPException(status_code=422, detail="TikTok share link could not be resolved") from None
+            resolved = urlparse(_resolve_tiktok_short_url(raw_url))
             if resolved.scheme != "https" or (resolved.hostname or "").lower() not in TIKTOK_DIRECT_HOSTS:
-                raise HTTPException(status_code=422, detail="TikTok share link redirected outside TikTok")
+                raise HTTPException(status_code=422, detail="TikTok share link did not resolve to a direct TikTok video")
             parts = [part for part in resolved.path.split("/") if part]
         if len(parts) == 3 and parts[0].startswith("@") and parts[1] == "video":
             video_id = parts[2]
@@ -1067,7 +1088,7 @@ async def upload_video_summary_fallback(
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > VIDEO_FALLBACK_MAX_BYTES:
-                    raise HTTPException(status_code=413, detail="Video exceeds the 250 MB transcription limit")
+                    raise HTTPException(status_code=413, detail="Video exceeds the 100 MB transcription limit")
                 output.write(chunk)
         if size == 0:
             raise HTTPException(status_code=422, detail="The uploaded video is empty")
