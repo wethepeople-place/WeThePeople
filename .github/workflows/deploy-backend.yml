@@ -441,6 +441,8 @@ jobs:
                   # Congress is derived from the date. Drop any inherited
                   # fixed value so production rolls over automatically.
                   "WTP_CURRENT_CONGRESS=",
+                  # Share authenticated sessions across the canonical root,
+                  # the legacy app host, and sibling civic tools.
                   "WTP_COOKIE_DOMAIN=",
                   # Domain cutover values must not be inherited from the
                   # previous app.wethepeople.place container.
