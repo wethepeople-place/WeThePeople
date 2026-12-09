@@ -32,7 +32,7 @@ jobs:
       - name: Probe smoke endpoints individually
         run: |
           set -euo pipefail
-          for path in "/health" "/politics/dashboard/stats" "/search?q=test"; do
+          for path in "/health" "/dashboard/stats" "/search?q=test"; do
             body_file="$(mktemp)"
             result="$(curl --silent --show-error --location \
               --output "$body_file" \
