@@ -15,9 +15,10 @@ import json
 import logging
 from datetime import datetime, timezone
 from typing import Optional, List
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy.orm import Session
@@ -30,12 +31,25 @@ from models.civic_models import (
     Badge, UserBadge, wilson_score, hot_score,
 )
 from services.jwt_auth import get_current_user, get_optional_user
+from services.rbac import require_role
+from services.audit import log_from_request
 from services.promise_verdict import assess_promise_actions, summarize_promise_action_verdicts
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/civic", tags=["civic"])
 limiter = Limiter(key_func=get_remote_address)
+
+
+def _validated_https_url(value: str) -> str:
+    """Accept only absolute HTTPS evidence links; empty optional values stay empty."""
+    value = value.strip()
+    if not value:
+        return value
+    parsed = urlparse(value)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Evidence links must be absolute HTTPS URLs without embedded credentials")
+    return value
 
 
 # ── Schemas ───────────────────────────────────────────────────────────
@@ -46,17 +60,21 @@ class PromiseCreate(BaseModel):
     person_name: str = ""
     title: str = Field(..., max_length=500)
     description: str = ""
-    source_url: str = ""
+    source_url: str = Field(..., min_length=1, max_length=2000)
     promise_date: Optional[str] = None
     category: str = ""
     linked_bill_ids: List[str] = []
     linked_action_ids: List[int] = []
 
+    _source_url_must_be_https = field_validator("source_url")(_validated_https_url)
+
 
 class MilestoneCreate(BaseModel):
     title: str = Field(..., max_length=500)
     description: str = ""
-    evidence_url: str = ""
+    evidence_url: str = Field(default="", max_length=2000)
+
+    _evidence_url_must_be_https = field_validator("evidence_url")(_validated_https_url)
 
 
 class ProposalCreate(BaseModel):
@@ -675,8 +693,8 @@ def get_promise(promise_id: int, db: Session = Depends(get_db)):
 
 @router.post("/promises", status_code=201)
 @limiter.limit("10/minute")
-def create_promise(body: PromiseCreate, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    person = db.query(Person.person_id, Person.display_name).filter(Person.person_id == body.person_id).first()
+def create_promise(body: PromiseCreate, request: Request, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+    person = db.query(Person.id, Person.name).filter(Person.id == body.person_id).first()
     if not person:
         raise HTTPException(status_code=404, detail="person_id not found")
     for bid in body.linked_bill_ids:
@@ -684,7 +702,7 @@ def create_promise(body: PromiseCreate, request: Request, user: User = Depends(g
             raise HTTPException(status_code=404, detail=f"linked bill_id not found: {bid}")
     p = Promise(
         person_id=body.person_id,
-        person_name=body.person_name or person.display_name,
+        person_name=body.person_name or person.name,
         title=body.title,
         description=body.description,
         source_url=body.source_url,
@@ -698,22 +716,30 @@ def create_promise(body: PromiseCreate, request: Request, user: User = Depends(g
     db.commit()
     db.refresh(p)
     _check_badge_progress(db, user.id, "promise")
+    log_from_request(
+        db,
+        request,
+        action="promise_create",
+        user_id=user.id,
+        resource="promise",
+        resource_id=str(p.id),
+        details={"person_id": p.person_id},
+    )
     return _serialize_promise(p)
 
 
 @router.patch("/promises/{promise_id}")
 def update_promise_status(
     promise_id: int,
+    request: Request,
     new_status: str = Query(..., description="pending, in_progress, partially_fulfilled, fulfilled, broken, retired"),
     retire_reason: Optional[str] = Query(None),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
     p = db.query(Promise).filter(Promise.id == promise_id).first()
     if not p:
         raise HTTPException(status_code=404, detail="Promise not found")
-    if p.created_by != user.id and user.role != "admin":
-        raise HTTPException(status_code=403, detail="Only the creator or an admin can update this promise")
     valid = {"pending", "in_progress", "partially_fulfilled", "fulfilled", "broken", "retired"}
     if new_status not in valid:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid}")
@@ -721,6 +747,15 @@ def update_promise_status(
     if new_status == "retired" and retire_reason:
         p.retire_reason = retire_reason
     db.commit()
+    log_from_request(
+        db,
+        request,
+        action="promise_status_update",
+        user_id=user.id,
+        resource="promise",
+        resource_id=str(p.id),
+        details={"new_status": new_status},
+    )
     return _serialize_promise(p)
 
 
@@ -730,7 +765,7 @@ def add_milestone(
     promise_id: int,
     body: MilestoneCreate,
     request: Request,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
     p = db.query(Promise).filter(Promise.id == promise_id).first()
@@ -751,16 +786,29 @@ def add_milestone(
         p.progress = int(achieved / len(milestones) * 100)
         db.commit()
     db.refresh(m)
+    log_from_request(
+        db,
+        request,
+        action="promise_milestone_create",
+        user_id=user.id,
+        resource="milestone",
+        resource_id=str(m.id),
+        details={"promise_id": promise_id},
+    )
     return {"id": m.id, "title": m.title, "status": m.status}
 
 
 @router.patch("/milestones/{milestone_id}")
 def update_milestone(
     milestone_id: int,
+    request: Request,
     new_status: str = Query(..., description="pending, achieved, missed"),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
+    valid = {"pending", "achieved", "missed"}
+    if new_status not in valid:
+        raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid}")
     m = db.query(Milestone).filter(Milestone.id == milestone_id).first()
     if not m:
         raise HTTPException(status_code=404, detail="Milestone not found")
@@ -776,6 +824,15 @@ def update_milestone(
         if p:
             p.progress = int(achieved / len(milestones) * 100)
             db.commit()
+    log_from_request(
+        db,
+        request,
+        action="promise_milestone_status_update",
+        user_id=user.id,
+        resource="milestone",
+        resource_id=str(m.id),
+        details={"new_status": new_status, "promise_id": m.promise_id},
+    )
     return {"id": m.id, "status": m.status, "achieved_date": m.achieved_date.isoformat() if m.achieved_date else None}
 
 
