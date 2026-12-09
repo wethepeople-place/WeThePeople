@@ -197,19 +197,37 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
     setLoading(true);
     setRecordLoading(true);
     setError('');
-    Promise.allSettled([fetchCandidatePromises(personId), fetchPromisePublicRecord(personId)]).then(([promisesResult, recordResult]) => {
-      if (cancelled) return;
-      if (promisesResult.status === 'fulfilled') {
-        setCandidate(promisesResult.value.candidate);
-        setPromises(promisesResult.value.items);
-        setSelectedId(promisesResult.value.items[0]?.id || null);
-      } else {
-        setError(promisesResult.reason instanceof Error ? promisesResult.reason.message : 'Candidate promises could not be loaded.');
-      }
-      if (recordResult.status === 'fulfilled') setPublicRecord(recordResult.value);
-      setLoading(false);
-      setRecordLoading(false);
-    });
+    setCandidate(null);
+    setPromises([]);
+    setPublicRecord(null);
+
+    fetchCandidatePromises(personId)
+      .then((result) => {
+        if (cancelled) return;
+        setCandidate(result.candidate);
+        setPromises(result.items);
+        setSelectedId(result.items[0]?.id || null);
+      })
+      .catch((reason) => {
+        if (!cancelled) {
+          setError(reason instanceof Error ? reason.message : 'Candidate promises could not be loaded.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    fetchPromisePublicRecord(personId)
+      .then((record) => {
+        if (!cancelled) setPublicRecord(record);
+      })
+      .catch(() => {
+        // Promise cards remain usable while the slower public-record
+        // assessment is unavailable.
+      })
+      .finally(() => {
+        if (!cancelled) setRecordLoading(false);
+      });
     return () => { cancelled = true; };
   }, [personId]);
 
