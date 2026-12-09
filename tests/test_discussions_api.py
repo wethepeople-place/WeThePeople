@@ -3,6 +3,7 @@ import base64
 from io import BytesIO
 
 import pytest
+import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -386,26 +387,57 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
+def _facebook_response(url, *, status=200, location=None, text=""):
+    response = requests.Response()
+    response.url = url
+    response.status_code = status
+    response.encoding = "utf-8"
+    response._content = text.encode("utf-8")
+    response._content_consumed = True
+    if location:
+        response.headers["Location"] = location
+    return response
+
+
+def test_copied_facebook_reel_link_is_published_from_its_redirect(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    share_url = "https://www.facebook.com/share/r/18efU5j88S/?mibextid=wwXIfr"
+
+    def resolve(url, *, allow_redirects, proxies, **kwargs):
+        assert url == share_url
+        assert allow_redirects is False
+        assert proxies is None
+        return _facebook_response(
+            url, status=302, location="/reel/1046758867679303/?fs=e&mibextid=wwXIfr",
+        )
+
+    monkeypatch.setattr("routers.discussions._webshare_proxy_url", lambda: "http://proxy.example")
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    created = client.post("/discussions", json={"video_url": share_url, "issue_slug": "housing-rent"})
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "facebook",
+        "provider_video_id": "1046758867679303",
+        "canonical_url": "https://www.facebook.com/reel/1046758867679303",
+    }
+
+
 def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
 
-    class ResolvedFacebook:
-        url = "https://www.facebook.com/reel/9988776655443322/?fs=e&tracking=removed"
-        text = ""
-
-        def raise_for_status(self):
-            return None
-
-        def close(self):
-            return None
-
     calls = []
 
     def resolve(url, **kwargs):
         calls.append((url, kwargs))
-        return ResolvedFacebook()
+        if kwargs["proxies"] is None:
+            return _facebook_response(url, status=403)
+        return _facebook_response(url, status=302, location="/reel/9988776655443322/?fs=e")
 
     monkeypatch.setattr(
         "routers.discussions._webshare_proxy_url",
@@ -420,8 +452,8 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
 
     assert created.status_code == 201
     assert calls[0][0] == "https://www.facebook.com/share/v/1ProxyFallbackToken/"
-    assert calls[0][1]["allow_redirects"] is True
-    assert calls[0][1]["proxies"] == {
+    assert calls[-1][1]["allow_redirects"] is False
+    assert calls[-1][1]["proxies"] == {
         "http": "http://proxy-user:proxy-password@p.webshare.io:80",
         "https": "http://proxy-user:proxy-password@p.webshare.io:80",
     }
@@ -461,20 +493,12 @@ def test_facebook_share_reel_can_be_found_in_interstitial_html(monkeypatch):
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
 
-    class FacebookInterstitial:
-        url = "https://www.facebook.com/share/r/1HtmlFallbackToken/"
-        text = r'<script>window.location="https:\/\/www.facebook.com\/reel\/8877665544332211"</script>'
-
-        def raise_for_status(self):
-            return None
-
-        def close(self):
-            return None
-
     monkeypatch.setattr("routers.discussions._webshare_proxy_url", lambda: None)
     monkeypatch.setattr(
         "routers.discussions.requests.get",
-        lambda *args, **kwargs: FacebookInterstitial(),
+        lambda url, **kwargs: _facebook_response(
+            url, text=r'<script>window.location="https:\/\/www.facebook.com\/reel\/8877665544332211"</script>',
+        ),
     )
     created = client.post("/discussions", json={
         "video_url": "https://www.facebook.com/share/r/1HtmlFallbackToken/",
@@ -492,18 +516,15 @@ def test_facebook_video_share_link_rejects_a_redirect_outside_facebook(monkeypat
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
 
-    class UnsafeRedirect:
-        url = "https://evil.example/reel/4568169360103777"
+    share_url = "https://www.facebook.com/share/r/1UnsafeRedirectToken/"
 
-        def raise_for_status(self):
-            return None
+    def resolve(url, **kwargs):
+        assert url == share_url
+        return _facebook_response(url, status=302, location="https://evil.example/reel/4568169360103777")
 
-        def close(self):
-            return None
-
-    monkeypatch.setattr("routers.discussions.requests.get", lambda *args, **kwargs: UnsafeRedirect())
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
     created = client.post("/discussions", json={
-        "video_url": "https://www.facebook.com/share/r/1UnsafeRedirectToken/",
+        "video_url": share_url,
         "issue_slug": "housing-rent",
     })
 
