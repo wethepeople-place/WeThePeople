@@ -67,6 +67,17 @@ jobs:
             --summary-export=/workspace/perf-results/baseline-summary.json \
             tests/load/baseline.js 2>&1 | tee perf-results/baseline.log
 
+      - name: Run sustained 50-user production stress test
+        run: |
+          set -o pipefail
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e BASE_URL=https://api.wethepeople.place \
+            grafana/k6:1.0.0 run \
+            --summary-export=/workspace/perf-results/stress-summary.json \
+            tests/load/stress.js 2>&1 | tee perf-results/stress.log
       - name: Preserve performance evidence
         if: always()
         uses: actions/upload-artifact@v4
