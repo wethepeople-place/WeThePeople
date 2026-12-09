@@ -205,7 +205,7 @@ class DiscussionPostItem(BaseModel):
     id: int
     author: DiscussionAuthor
     body: str
-    moderation_status: Literal["published"]
+    moderation_status: Literal["pending", "published"]
     reply_count: int
     created_at: str
     updated_at: str
@@ -1021,7 +1021,10 @@ def get_discussion(
 
 
 def _owned_post(post_id: int, user: User, db: Session) -> DiscussionPost:
-    post = db.query(DiscussionPost).filter_by(id=post_id, moderation_status="published").first()
+    post = db.query(DiscussionPost).filter(
+        DiscussionPost.id == post_id,
+        DiscussionPost.moderation_status.in_(("published", "pending")),
+    ).first()
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     if post.author_id != user.id:
@@ -1092,12 +1095,16 @@ def update_discussion(
     post_id: int,
     body: DiscussionUpdate,
     request: Request,
+    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "discussions:update", POST_LIMIT, db)
     post = _owned_post(post_id, user, db)
     post.body = body.body
+    # Edited content must not remain public on the strength of an earlier review.
+    # Keep it pending until the moderation task explicitly allows the new text.
+    post.moderation_status = "pending"
     if body.issue_slug:
         issue = db.get(Issue, body.issue_slug)
         if issue is None:
@@ -1115,6 +1122,7 @@ def update_discussion(
             issue_attachment.label = issue.title
     db.commit()
     db.refresh(post)
+    background_tasks.add_task(moderate_discussion_record, "post", post.id)
     reply_count = db.query(DiscussionReply).filter_by(
         post_id=post.id, moderation_status="published"
     ).count()

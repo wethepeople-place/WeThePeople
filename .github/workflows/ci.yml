@@ -57,6 +57,7 @@ jobs:
           tests/test_email_verification.py
           tests/test_admin_suspension.py
           tests/test_civic_slice_contract.py
+          tests/test_launch_security_hardening.py
           tests/test_lookup_cache_policy.py
           tests/test_committee_initialization.py
           tests/test_congress_legislators_import.py

@@ -108,6 +108,18 @@ _CACHE_TIERS = (
 )
 
 
+def _append_vary(response: Response, *names: str) -> None:
+    """Merge Vary values without replacing headers set by other middleware."""
+    existing = [item.strip() for item in response.headers.get("Vary", "").split(",") if item.strip()]
+    lower = {item.lower() for item in existing}
+    for name in names:
+        if name.lower() not in lower:
+            existing.append(name)
+            lower.add(name.lower())
+    if existing:
+        response.headers["Vary"] = ", ".join(existing)
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Injects security headers into every HTTP response."""
 
@@ -134,9 +146,18 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Cache-Control — no-store for sensitive endpoints to prevent
         # browser/proxy caching of auth tokens, user data, etc.
         # Skip on non-GET so POST/PATCH responses don't get cached.
+        has_credentials = bool(
+            request.headers.get("authorization") or request.headers.get("cookie")
+        )
         if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES):
+            # Preserve the established no-store contract for always-sensitive paths.
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"
+            _append_vary(response, "Authorization", "Cookie", "Accept-Encoding")
+        elif has_credentials:
+            response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            _append_vary(response, "Authorization", "Cookie", "Accept-Encoding")
         elif request.method != "GET":
             # Mutations don't get cached.
             if "Cache-Control" not in response.headers:
@@ -157,13 +178,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                     cache_value = value
                     break
             response.headers["Cache-Control"] = cache_value
-            # `Vary: Accept-Encoding` so caches don't serve a brotli'd
-            # body to a client that only accepts gzip (or vice versa).
-            # The GZipMiddleware doesn't add this on its own.
-            existing_vary = response.headers.get("Vary", "")
-            if "Accept-Encoding" not in existing_vary:
-                response.headers["Vary"] = (
-                    f"{existing_vary}, Accept-Encoding".lstrip(", ")
-                )
+            # Keep content-encoding variants separate in shared caches.
+            _append_vary(response, "Accept-Encoding")
 
         return response
