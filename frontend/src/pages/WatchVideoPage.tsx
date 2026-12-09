@@ -161,10 +161,13 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const embedAllowed = Boolean(embedUrl && (!delivery?.development_only || DEVELOPMENT_EMBED_AUTHORIZED));
   const posterUrl = delivery?.poster_url?.startsWith('/') ? `${getApiBaseUrl()}${delivery.poster_url}` : delivery?.poster_url;
   const native = !delivery || delivery.mode === 'hosted_video';
-  const isFacebookReel = delivery?.provider?.toLowerCase() === 'facebook' && (() => {
+  const isFacebook = delivery?.provider?.toLowerCase() === 'facebook';
+  const isFacebookReel = isFacebook && (() => {
     try { return new URL(delivery.canonical_url).pathname.split('/').filter(Boolean).includes('reel'); }
     catch { return false; }
   })();
+  const facebookPreviewUrl = isFacebook && embedUrl ? embedUrl.replace('autoplay=1', 'autoplay=0') : null;
+  const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && (posterFailed || !posterUrl) && !playRequested);
 
   useEffect(() => {
     if (active && !reducedMotion) setPlayRequested(true);
@@ -215,7 +218,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black'
           : 'relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black'}
       >
-        {embedAllowed && playRequested && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
+        {showFacebookPreview ? <iframe data-facebook-preview className="absolute inset-0 h-full w-full" src={facebookPreviewUrl || undefined} title={`${item.caption} - Facebook preview`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen /> : embedAllowed && playRequested && active && !mediaFailed ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
           {posterUrl && !posterFailed && <img src={posterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
           <span className="absolute inset-0 bg-black/35" />
           <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl"><Play className="h-6 w-6 fill-current" /></span>

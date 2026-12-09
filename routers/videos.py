@@ -548,88 +548,109 @@ def _validated_facebook_image_url(raw_url: str) -> str:
     return candidate
 
 
+def _facebook_request_proxies():
+    proxy_url = _webshare_proxy_url()
+    if not proxy_url:
+        return [None]
+    configured = {"http": proxy_url, "https": proxy_url}
+    # The residential proxy helps Facebook previews in regions where its
+    # public plugin is restricted. It can also occasionally return a login
+    # shell with no preview, so retry directly before declaring the poster
+    # unavailable.
+    return [configured, None]
+
+
 def _facebook_thumbnail_url(raw_url: str) -> str:
     canonical_url = _validated_facebook_page_url(raw_url)
-    proxy_url = _webshare_proxy_url()
-    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
-    response = requests.get(
-        "https://www.facebook.com/plugins/video.php",
-        params={
-            "href": canonical_url,
-            "show_text": "false",
-            "autoplay": "0",
-            "muted": "1",
-        },
-        headers={
-            "User-Agent": (
-                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
-                "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
-                "Mobile/15E148 Safari/604.1"
-            ),
-            "Accept-Language": "en-US,en;q=0.9",
-        },
-        timeout=(2, 8),
-        allow_redirects=True,
-        proxies=proxies,
-    )
-    response.raise_for_status()
-    _validated_facebook_page_url(response.url)
-    if len(response.content) > 2_000_000:
-        raise ValueError("Facebook page is too large")
-
-    for tag in FACEBOOK_META_TAG.findall(response.text):
-        if not FACEBOOK_META_KIND.search(tag):
-            continue
-        match = FACEBOOK_META_CONTENT.search(tag)
-        if match:
-            return _validated_facebook_image_url(match.group(1))
-
-    # Facebook's public video plugin exposes the reel preview as its first
-    # CDN-backed image even when the regular reel URL returns a login page.
-    plugin_images = []
-    for tag in FACEBOOK_IMG_TAG.findall(response.text):
-        match = FACEBOOK_IMG_SRC.search(tag)
-        if not match:
-            continue
+    last_error: Exception | None = None
+    for proxies in _facebook_request_proxies():
         try:
-            plugin_images.append(_validated_facebook_image_url(match.group(1)))
-        except ValueError:
-            continue
-    if plugin_images:
-        video_preview = next((url for url in plugin_images if "/v/t15." in urlparse(url).path), None)
-        return video_preview or plugin_images[0]
+            response = requests.get(
+                "https://www.facebook.com/plugins/video.php",
+                params={
+                    "href": canonical_url,
+                    "show_text": "false",
+                    "autoplay": "0",
+                    "muted": "1",
+                },
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) "
+                        "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 "
+                        "Mobile/15E148 Safari/604.1"
+                    ),
+                    "Accept-Language": "en-US,en;q=0.9",
+                },
+                timeout=(2, 8),
+                allow_redirects=True,
+                proxies=proxies,
+            )
+            response.raise_for_status()
+            _validated_facebook_page_url(response.url)
+            if len(response.content) > 2_000_000:
+                raise ValueError("Facebook page is too large")
 
-    page = unescape(response.text[:2_000_000]).replace("\\/", "/")
-    for match in FACEBOOK_JSON_IMAGE.finditer(page):
-        try:
-            candidate = json.loads(f'"{match.group(1)}"')
-            return _validated_facebook_image_url(candidate)
-        except (json.JSONDecodeError, ValueError):
-            continue
-    raise ValueError("Facebook thumbnail unavailable")
+            for tag in FACEBOOK_META_TAG.findall(response.text):
+                if not FACEBOOK_META_KIND.search(tag):
+                    continue
+                match = FACEBOOK_META_CONTENT.search(tag)
+                if match:
+                    return _validated_facebook_image_url(match.group(1))
+
+            # Facebook's public video plugin exposes the reel preview as its
+            # first CDN-backed image even when the regular reel URL is a login
+            # page. Prefer the video-preview image over the profile avatar.
+            plugin_images = []
+            for tag in FACEBOOK_IMG_TAG.findall(response.text):
+                match = FACEBOOK_IMG_SRC.search(tag)
+                if not match:
+                    continue
+                try:
+                    plugin_images.append(_validated_facebook_image_url(match.group(1)))
+                except ValueError:
+                    continue
+            if plugin_images:
+                video_preview = next((url for url in plugin_images if "/v/t15." in urlparse(url).path), None)
+                return video_preview or plugin_images[0]
+
+            page = unescape(response.text[:2_000_000]).replace("\\/", "/")
+            for match in FACEBOOK_JSON_IMAGE.finditer(page):
+                try:
+                    candidate = json.loads(f'"{match.group(1)}"')
+                    return _validated_facebook_image_url(candidate)
+                except (json.JSONDecodeError, ValueError):
+                    continue
+            raise ValueError("Facebook preview was missing from the plugin response")
+        except (requests.RequestException, ValueError) as exc:
+            last_error = exc
+    raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
 def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     canonical_url = _validated_facebook_page_url(raw_url)
     thumbnail_url = _facebook_thumbnail_url(canonical_url)
-    proxy_url = _webshare_proxy_url()
-    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
-    response = requests.get(
-        thumbnail_url,
-        headers={
-            "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)",
-            "Referer": canonical_url,
-        },
-        timeout=(2, 8),
-        allow_redirects=True,
-        proxies=proxies,
-    )
-    response.raise_for_status()
-    _validated_facebook_image_url(response.url)
-    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-    if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
-        raise ValueError("Invalid Facebook thumbnail")
-    return response.content, media_type
+    last_error: Exception | None = None
+    for proxies in _facebook_request_proxies():
+        try:
+            response = requests.get(
+                thumbnail_url,
+                headers={
+                    "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)",
+                    "Referer": canonical_url,
+                },
+                timeout=(2, 8),
+                allow_redirects=True,
+                proxies=proxies,
+            )
+            response.raise_for_status()
+            _validated_facebook_image_url(response.url)
+            media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
+            if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
+                raise ValueError("Invalid Facebook thumbnail")
+            return response.content, media_type
+        except (requests.RequestException, ValueError) as exc:
+            last_error = exc
+    raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
 @router.get("/youtube/poster", include_in_schema=False)
