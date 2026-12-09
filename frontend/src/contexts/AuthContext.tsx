@@ -1,13 +1,11 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getApiBaseUrl } from '../api/client';
-import { setStoredProfileZip } from '../hooks/useProfileZip';
 
 interface AuthUser {
   id: number;
   email: string;
   role: string;
   display_name?: string;
-  zip_code?: string;
   created_at?: string;
   email_verified?: boolean;
 }
@@ -24,6 +22,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  beginOAuth: (provider: 'google' | 'github', next?: string) => void;
+  completeOAuth: () => Promise<void>;
   register: (email: string, password: string, options?: RegisterOptions) => Promise<void>;
   logout: () => Promise<void>;
   /**
@@ -85,7 +85,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(ACCESS_KEY);
     localStorage.removeItem(REFRESH_KEY);
     setUser(null);
-    setStoredProfileZip('');
   }, []);
 
   // Coalesce concurrent refreshes into a single network call.
@@ -107,12 +106,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     // credentials: 'include' is required so the Set-Cookie response
-    // from /auth/me is honored — the API mints the cross-subdomain
+    // from /auth/me is honored - the API mints the cross-subdomain
     // wtp_session cookie on every /me hit so journal / verify /
     // research subdomains inherit auth state without needing a
     // separate login. Without `include`, the browser silently drops
     // the cookie on this cross-origin call (api.wethepeople.place
-    // ≠ wethepeople.place) and verify keeps showing the auth wall
+    // ? wethepeople.place) and verify keeps showing the auth wall
     // until the user logs out and back in.
     // Do not require a localStorage token before checking /auth/me. The API
     // also accepts the secure `wtp_session` cookie, and mobile browsers can
@@ -132,7 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       let r = await callMe(token);
 
       // Only attempt refresh on a confirmed 401. Network errors and 5xx
-      // responses are transient and should NOT clear tokens — that was
+      // responses are transient and should NOT clear tokens - that was
       // the bug behind silent logouts after a single hiccup.
       if (r.status === 401) {
         const fresh = await refreshOnce();
@@ -152,25 +151,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: data.email,
           role: data.role,
           display_name: data.display_name,
-          zip_code: data.zip_code,
           created_at: data.created_at,
           email_verified: data.email_verified,
         });
-        setStoredProfileZip(data.zip_code);
       } else if (r.status === 401) {
-        // Refresh succeeded yet still 401 — token is genuinely revoked.
+        // Refresh succeeded yet still 401 - token is genuinely revoked.
         clearTokens();
       } else if (r.status === 403) {
         // Authenticated but forbidden (banned account, role demoted,
-        // etc.). Don't clear tokens — but make the state distinguishable
+        // etc.). Don't clear tokens - but make the state distinguishable
         // from "logged out" so the UI can surface a banner instead of
         // showing the public Sign-up button.
-        console.warn('[AuthContext] /auth/me 403 — account is forbidden, not unauthenticated');
+        console.warn('[AuthContext] /auth/me 403 - account is forbidden, not unauthenticated');
         // Leave tokens; leave user null. The next call gets the same
         // 403 and the auth-required pages will redirect to /login,
         // which is the right experience for a denied account.
       } else {
-        // 5xx or unexpected — keep tokens, surface to console.
+        // 5xx or unexpected - keep tokens, surface to console.
         console.warn('[AuthContext] /auth/me unexpected status:', r.status);
       }
     } catch (err) {
@@ -187,7 +184,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // *except* the one that triggered the change, so this handler only
   // runs in inactive tabs after another tab signs out (clears the token)
   // or signs in (sets a fresh one). Re-running fetchMe rebuilds the
-  // local user object — clearing it on logout, refreshing it on login.
+  // local user object - clearing it on logout, refreshing it on login.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== ACCESS_KEY && e.key !== REFRESH_KEY) return;
@@ -224,7 +221,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [clearTokens, refreshOnce]);
 
   // FastAPI's pydantic validation errors come back as
-  // `{detail: [{loc, msg, type}, ...]}` — using `d.detail` directly
+  // `{detail: [{loc, msg, type}, ...]}` - using `d.detail` directly
   // rendered as `[object Object]` in the login form. Render the first
   // message string when present; otherwise fall back to JSON.
   const formatDetail = (raw: unknown, fallback: string): string => {
@@ -257,6 +254,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(formatDetail(d?.detail, 'Login failed'));
     }
     const data = await r.json();
+    localStorage.removeItem(SIGNED_OUT_KEY);
+    localStorage.setItem(ACCESS_KEY, data.access_token);
+    localStorage.setItem(REFRESH_KEY, data.refresh_token);
+    await fetchMe();
+  };
+
+  const beginOAuth = (provider: 'google' | 'github', next?: string) => {
+    const params = new URLSearchParams();
+    if (next) params.set('next', next);
+    const query = params.toString();
+    window.location.assign(`${API}/auth/oauth/${provider}/start${query ? `?${query}` : ''}`);
+  };
+
+  const completeOAuth = async () => {
+    const r = await fetch(`${API}/auth/oauth/exchange`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({ detail: 'Social sign-in could not be completed' }));
+      throw new Error(formatDetail(d?.detail, 'Social sign-in could not be completed'));
+    }
+    const data = await r.json();
+    if (!data.access_token || !data.refresh_token) {
+      throw new Error('Social sign-in returned an invalid session');
+    }
     localStorage.removeItem(SIGNED_OUT_KEY);
     localStorage.setItem(ACCESS_KEY, data.access_token);
     localStorage.setItem(REFRESH_KEY, data.refresh_token);
@@ -313,6 +336,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         loading,
         login,
+        beginOAuth,
+        completeOAuth,
         register,
         logout,
         authedFetch,
@@ -322,3 +347,4 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     </AuthContext.Provider>
   );
 }
+
