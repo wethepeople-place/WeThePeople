@@ -21,6 +21,7 @@ const EXACT_METADATA: Record<string, Metadata> = {
   '/politics/activity': { title: 'Government Activity | WeThePeople', description: 'Follow recent legislative activity, votes, public records, and official actions.' },
   '/politics/trades': { title: 'Congressional Trades | WeThePeople', description: 'Review congressional financial disclosures and trace reported stock trades to public officials.' },
   '/politics/find-rep': { title: 'Find Your Representatives | WeThePeople', description: 'Use your ZIP code to find your House representative and U.S. senators.' },
+  '/politics/states': { title: 'Politics by State | WeThePeople', description: 'Explore state-level representatives, legislation, elections, and public records.' },
   '/jobs': { title: 'Federal Jobs | WeThePeople', description: 'Search current federal jobs and connect public-service opportunities to the issues you care about.' },
   '/act': { title: 'Take Civic Action | WeThePeople', description: 'Contact representatives, follow legislation, prepare to vote, and choose a specific civic action.' },
   '/run-for-office': { title: 'How to Run for Office | WeThePeople', description: 'Choose an office and follow a practical, state-aware path to becoming a candidate.' },
@@ -29,6 +30,10 @@ const EXACT_METADATA: Record<string, Metadata> = {
   '/sectors': { title: 'Public Data by Sector | WeThePeople', description: 'Explore public records across finance, health, technology, energy, defense, transportation, agriculture, and more.' },
   '/influence': { title: 'Follow the Money in Politics | WeThePeople', description: 'Trace lobbying, donations, contracts, enforcement, trades, and political influence.' },
   '/influence/closed-loops': { title: 'Influence Loops | WeThePeople', description: 'Review evidence-linked relationships among lobbying, donations, committees, legislation, and contracts.' },
+  '/influence/network': { title: 'Political Influence Network | WeThePeople', description: 'Explore relationships among public officials, companies, donations, lobbying, contracts, and legislation.' },
+  '/influence/money-flow': { title: 'Political Money Flow | WeThePeople', description: 'Trace money flows among companies, lobbying, campaign donations, and public officials.' },
+  '/influence/timeline': { title: 'Influence Timeline | WeThePeople', description: 'Review lobbying, donations, contracts, enforcement, and political activity over time.' },
+  '/influence/anomalies': { title: 'Public-Record Anomalies | WeThePeople', description: 'Review unusual patterns detected across public lobbying, trade, contract, donation, and enforcement records.' },
   '/finance': { title: 'Finance & Political Influence | WeThePeople', description: 'Explore finance-sector lobbying, contracts, enforcement, institutions, and political influence.' },
   '/health': { title: 'Health Industry & Government | WeThePeople', description: 'Explore health-sector companies, lobbying, contracts, enforcement, policy, and public data.' },
   '/technology': { title: 'Technology Industry & Government | WeThePeople', description: 'Explore technology companies, lobbying, contracts, enforcement, patents, and political influence.' },
@@ -46,6 +51,17 @@ const EXACT_METADATA: Record<string, Metadata> = {
   '/privacy': { title: 'Privacy Policy | WeThePeople', description: 'Read the WeThePeople privacy policy.' },
   '/terms': { title: 'Terms of Use | WeThePeople', description: 'Read the WeThePeople terms of use.' },
   '/disclaimer': { title: 'Data Disclaimer | WeThePeople', description: 'Review important limitations and disclaimers for public data displayed by WeThePeople.' },
+  '/api': { title: 'Public Data API | WeThePeople', description: 'Review access options for WeThePeople public-data APIs.' },
+  '/api/docs': { title: 'API Documentation | WeThePeople', description: 'Browse WeThePeople public-data API documentation.' },
+  '/pricing': { title: 'Plans & Access | WeThePeople', description: 'Review WeThePeople plans and data-access options.' },
+  '/login': { title: 'Log In | WeThePeople', description: 'Log in to your WeThePeople account.' },
+  '/signup': { title: 'Create an Account | WeThePeople', description: 'Create a WeThePeople account.' },
+  '/forgot-password': { title: 'Reset Your Password | WeThePeople', description: 'Request a WeThePeople password reset.' },
+  '/reset-password': { title: 'Choose a New Password | WeThePeople', description: 'Complete a WeThePeople password reset.' },
+  '/account': { title: 'Your Account | WeThePeople', description: 'Manage your WeThePeople account.' },
+  '/saved': { title: 'Saved Items | WeThePeople', description: 'Review your saved WeThePeople items.' },
+  '/search': { title: 'Search | WeThePeople', description: 'Search WeThePeople.' },
+  '/act/moderation': { title: 'Action Moderation | WeThePeople', description: 'Review civic action submissions.' },
 };
 
 const NOINDEX_PATHS = new Set([
@@ -157,9 +173,10 @@ export default function SeoRouteMetadata() {
 
   useEffect(() => {
     const path = normalizePath(location.pathname);
-    const canonical = `${ORIGIN}${canonicalPath(path) === '/' ? '/' : canonicalPath(path)}`;
-    const metadata = metadataFor(path);
-    const noindex = NOINDEX_PATHS.has(path) || path.endsWith('/moderation');
+    const canonicalRoute = canonicalPath(path);
+    const canonical = `${ORIGIN}${canonicalRoute === '/' ? '/' : canonicalRoute}`;
+    const metadata = metadataFor(canonicalRoute);
+    const noindex = NOINDEX_PATHS.has(path) || path.endsWith('/moderation') || canonicalRoute !== path;
 
     document.title = metadata.title;
     setMeta('meta[name="description"]', { name: 'description', content: metadata.description });

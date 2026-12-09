@@ -36,8 +36,9 @@ describe('SeoRouteMetadata', () => {
   });
 
   it('keeps private account and authentication pages out of search results', () => {
-    renderAt('/login');
+    renderAt('/login/');
 
+    expect(document.title).toBe('Log In | WeThePeople');
     expect(document.head.querySelector<HTMLMetaElement>('meta[name="robots"]')?.content)
       .toBe('noindex,nofollow');
     expect(document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href)
