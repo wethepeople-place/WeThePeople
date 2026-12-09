@@ -243,6 +243,45 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
+  it('shows the Facebook player preview when its proxied poster fails', async () => {
+    const facebook = makeVideo({
+      video_id: 'community-99',
+      caption: 'Facebook reel with a resilient preview',
+      media_url: 'https://www.facebook.com/reel/1381393410775584',
+      discussion_post_id: 99,
+      delivery: {
+        ...makeVideo().delivery,
+        provider: 'facebook',
+        provider_video_id: '1381393410775584',
+        canonical_url: 'https://www.facebook.com/reel/1381393410775584',
+        source_label: 'Facebook',
+        poster_url: '/videos/community/99/poster',
+      },
+      source: { url: 'https://www.facebook.com/reel/1381393410775584', publisher: 'Facebook' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo(), facebook], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Facebook reel with a resilient preview')).toBeTruthy();
+    const card = container.querySelector('[data-video-id="community-99"]');
+    const poster = card?.querySelector('img');
+    expect(poster).toBeTruthy();
+
+    fireEvent.error(poster as HTMLImageElement);
+
+    await waitFor(() => expect(card?.querySelector('[data-facebook-preview]')).toBeTruthy());
+    const previewSrc = card?.querySelector('[data-facebook-preview]')?.getAttribute('src') || '';
+    expect(previewSrc).toContain('autoplay=0');
+    expect(previewSrc).not.toContain('autoplay=1');
+  });
+
+
   it('continues an empty feed with real agenda material as a compact card', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
