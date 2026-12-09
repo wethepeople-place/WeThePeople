@@ -205,7 +205,7 @@ class DiscussionPostItem(BaseModel):
     id: int
     author: DiscussionAuthor
     body: str
-    moderation_status: Literal["published"]
+    moderation_status: Literal["pending", "published"]
     reply_count: int
     created_at: str
     updated_at: str
@@ -1021,7 +1021,10 @@ def get_discussion(
 
 
 def _owned_post(post_id: int, user: User, db: Session) -> DiscussionPost:
-    post = db.query(DiscussionPost).filter_by(id=post_id, moderation_status="published").first()
+    post = db.query(DiscussionPost).filter(
+        DiscussionPost.id == post_id,
+        DiscussionPost.moderation_status.in_(("published", "pending")),
+    ).first()
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found")
     if post.author_id != user.id:
