@@ -62,7 +62,7 @@ async function fetchFeedContinuation<T>(request: (signal: AbortSignal) => Promis
 }
 
 export function publishedFeedPath(postId: number, kind: PublishedPostKind) {
-  return kind === 'video' ? `/videos/community-${postId}` : `/videos?post=${postId}`;
+  return kind === 'video' ? `/watch/community-${postId}` : `/?post=${postId}`;
 }
 
 function postedDate(value: string) {
@@ -110,7 +110,7 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
   const { isAuthenticated, authedFetch } = useAuth();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<'like' | 'dislike' | 'save' | ''>('');
-  const signIn = () => navigate(`/login?next=${encodeURIComponent(`/videos/${item.video_id}`)}`);
+  const signIn = () => navigate(`/login?next=${encodeURIComponent(`/watch/${item.video_id}`)}`);
   const toggle = async (kind: 'like' | 'dislike' | 'save') => {
     if (!isAuthenticated) { signIn(); return; }
     setBusy(kind);
@@ -123,7 +123,7 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
   };
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
     <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${item.issue.slug}`} aria-label={`View ${item.issue.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link><Link to={`/forecasts?issue=${encodeURIComponent(item.issue.slug)}`} aria-label={`Forecast ${item.issue.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link></div>
-    <FeedActionBar contentType="video" likeCount={item.like_count} dislikeCount={item.dislike_count} commentCount={item.discussion_count} liked={item.liked} disliked={item.disliked} saved={item.saved} likeBusy={busy === 'like'} dislikeBusy={busy === 'dislike'} saveBusy={busy === 'save'} onLike={() => void toggle('like')} onDislike={() => void toggle('dislike')} onComments={onComments} onSave={() => void toggle('save')} shareUrl={`${window.location.origin}/videos/${item.video_id}`} shareTitle={item.caption} shareText={item.caption} />
+    <FeedActionBar contentType="video" likeCount={item.like_count} dislikeCount={item.dislike_count} commentCount={item.discussion_count} liked={item.liked} disliked={item.disliked} saved={item.saved} likeBusy={busy === 'like'} dislikeBusy={busy === 'dislike'} saveBusy={busy === 'save'} onLike={() => void toggle('like')} onDislike={() => void toggle('dislike')} onComments={onComments} onSave={() => void toggle('save')} shareUrl={`${window.location.origin}/watch/${item.video_id}`} shareTitle={item.caption} shareText={item.caption} />
   </div>;
 }
 
@@ -186,7 +186,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           body={item.caption}
           currentTopic={item.issue}
           topics={topics}
-          shareUrl={`${window.location.origin}/videos/${item.video_id}`}
+          shareUrl={`${window.location.origin}/watch/${item.video_id}`}
           isOwner={Boolean(item.viewer_is_author)}
           hasMedia
           onChanged={(updated) => {
@@ -297,7 +297,7 @@ export default function WatchVideoPage() {
   const removeVideo = (removedId: string) => setVideos((current) => current.filter((item) => item.video_id !== removedId));
   const removePost = (removedId: number) => setPosts((current) => current.filter((item) => item.id !== removedId));
   const openComposer = (action: ComposerAction = '') => { setComposerAction(action); setComposerOpen(true); };
-  const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/videos', { replace: true }); };
+  const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/', { replace: true }); };
   const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
   const closeComments = () => { setCommentsVideoId(''); window.setTimeout(() => commentsTrigger.current?.focus(), 0); };
   const insertPublishedItem = async (postId: number, kind: PublishedPostKind, proposalSlug?: string) => {

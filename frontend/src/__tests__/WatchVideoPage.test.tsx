@@ -34,8 +34,8 @@ function RouteProbe() {
 
 describe('WatchVideoPage civic feed redesign', () => {
   it('uses the canonical video route after a video-link post is published', () => {
-    expect(publishedFeedPath(687, 'video')).toBe('/videos/community-687');
-    expect(publishedFeedPath(683, 'post')).toBe('/videos?post=683');
+    expect(publishedFeedPath(687, 'video')).toBe('/watch/community-687');
+    expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
   });
 
   beforeEach(() => {

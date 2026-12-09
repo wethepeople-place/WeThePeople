@@ -191,6 +191,17 @@ function SectorRedirect({ to }: { to: string }) {
   return <Navigate to={`${to}/${id}`} replace />;
 }
 
+function LegacyFeedRedirect() {
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: '/', search, hash }} replace />;
+}
+
+function LegacyVideoRedirect() {
+  const { videoId } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: videoId ? `/watch/${videoId}` : '/', search, hash }} replace />;
+}
+
 // The friendly help assistant stays available on every full page. Embedded
 // pages omit app chrome so the parent page provides a single assistant.
 //
@@ -235,9 +246,8 @@ const App: React.FC = () => (
         </div>
       }>
         <Routes>
-          {/* The video feed is the primary public entry point. Keep /videos
-              canonical so video scroll/navigation always produces one URL. */}
-          <Route path="/" element={<Navigate to="/videos" replace />} />
+          {/* The live civic feed is the canonical public homepage. */}
+          <Route path="/" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
           <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/issues/:slug" element={<><PoliticsSectorHeader /><IssueDetailPage /></>} />
@@ -248,10 +258,10 @@ const App: React.FC = () => (
           <Route path="/proposals" element={<DiscussionsPage />} />
           <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
           <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
-          <Route path="/watch" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/watch" element={<LegacyFeedRedirect />} />
           <Route path="/watch/:videoId" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
-          <Route path="/videos" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
-          <Route path="/videos/:videoId" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/videos" element={<LegacyFeedRedirect />} />
+          <Route path="/videos/:videoId" element={<LegacyVideoRedirect />} />
           <Route path="/government" element={<GovernmentPage />} />
           <Route path="/courts" element={<CourtsPage />} />
           <Route path="/courts/:caseId" element={<CourtCasePage />} />

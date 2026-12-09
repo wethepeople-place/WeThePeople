@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://app.wethepeople.place/favicon.svg" alt="WeThePeople" width="80" />
+  <img src="https://wethepeople.place/favicon.svg" alt="WeThePeople" width="80" />
 </p>
 
 <h1 align="center">WeThePeople</h1>
@@ -36,7 +36,7 @@ WeThePeople is an open-source civic social video network where people share pers
 
 | Platform | Status | Description |
 |----------|--------|-------------|
-| **[WeThePeople](https://app.wethepeople.place)** | Deployment in progress | The full civic application, hosted separately from the public landing page. |
+| **[WeThePeople](https://wethepeople.place)** | Deployment in progress | The full civic application, hosted separately from the public landing page. |
 | **WTP Research** | Planned | Deep-dive civic research tools; its production subdomain is not configured yet. |
 | **The Influence Journal** | Planned | Data investigations remain in editorial and infrastructure review. |
 | **Veritas Verify** | Planned | Claim-verification interface; automatic legacy deployment is disabled pending infrastructure review. |
@@ -393,7 +393,7 @@ Press inquiries: **press@wethepeople.place**.
 
 ## Citing the platform
 
-Journalists and researchers should cite the underlying primary source first (Senate LDA, FEC, USASpending.gov, Congress.gov, etc.). When attribution to the platform is appropriate, see the [Citation Guide](https://app.wethepeople.place/cite) for recommended formats and per-dataset attribution lines.
+Journalists and researchers should cite the underlying primary source first (Senate LDA, FEC, USASpending.gov, Congress.gov, etc.). When attribution to the platform is appropriate, see the [Citation Guide](https://wethepeople.place/cite) for recommended formats and per-dataset attribution lines.
 
 ## Editorial standards
 
@@ -404,7 +404,7 @@ Veritas, our verification engine, is a deterministic source-matching layer (not 
 ---
 
 <p align="center">
-  <strong><a href="https://app.wethepeople.place">wethepeople.place</a></strong>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://twitter.com/WTPForUs">Twitter</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/sponsors/Obelus-Labs-LLC">GitHub Sponsors</a>
+  <strong><a href="https://wethepeople.place">wethepeople.place</a></strong>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://twitter.com/WTPForUs">Twitter</a>&nbsp;&nbsp;|&nbsp;&nbsp;<a href="https://github.com/sponsors/Obelus-Labs-LLC">GitHub Sponsors</a>
 </p>
 
 <p align="center">

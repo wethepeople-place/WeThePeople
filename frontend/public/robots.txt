@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://app.wethepeople.place/sitemap.xml
+Sitemap: https://wethepeople.place/sitemap.xml

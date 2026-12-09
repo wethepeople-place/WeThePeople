@@ -31,7 +31,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - name: Build app for app.wethepeople.place
+      - name: Build app for wethepeople.place
         env:
           VITE_API_BASE_URL: https://api.wethepeople.place
         run: npm run build
