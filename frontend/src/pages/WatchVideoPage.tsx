@@ -167,7 +167,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     catch { return false; }
   })();
   const facebookPreviewUrl = isFacebook && embedUrl ? embedUrl.replace('autoplay=1', 'autoplay=0') : null;
-  const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && (posterFailed || !posterUrl) && !playRequested);
+  const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
 
   useEffect(() => {
     if (active && !reducedMotion) setPlayRequested(true);
