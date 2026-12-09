@@ -243,7 +243,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
-  it('shows the Facebook player preview when its proxied poster fails', async () => {
+  it('shows the Facebook player preview immediately without waiting for a poster request', async () => {
     const facebook = makeVideo({
       video_id: 'community-99',
       caption: 'Facebook reel with a resilient preview',
@@ -270,17 +270,13 @@ describe('WatchVideoPage civic feed redesign', () => {
     const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     expect(await screen.findByText('Facebook reel with a resilient preview')).toBeTruthy();
     const card = container.querySelector('[data-video-id="community-99"]');
-    const poster = card?.querySelector('img');
-    expect(poster).toBeTruthy();
-
-    fireEvent.error(poster as HTMLImageElement);
-
-    await waitFor(() => expect(card?.querySelector('[data-facebook-preview]')).toBeTruthy());
-    const previewSrc = card?.querySelector('[data-facebook-preview]')?.getAttribute('src') || '';
+    const preview = card?.querySelector('[data-facebook-preview]');
+    expect(preview).toBeTruthy();
+    expect(card?.querySelector('img')).toBeNull();
+    const previewSrc = preview?.getAttribute('src') || '';
     expect(previewSrc).toContain('autoplay=0');
     expect(previewSrc).not.toContain('autoplay=1');
   });
-
 
   it('continues an empty feed with real agenda material as a compact card', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
