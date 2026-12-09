@@ -325,8 +325,23 @@ jobs:
                   # Congress is derived from the date. Drop any inherited
                   # fixed value so production rolls over automatically.
                   "WTP_CURRENT_CONGRESS=",
+                  # Domain cutover values must not be inherited from the
+                  # previous app.wethepeople.place container.
+                  "CORS_ALLOW_ORIGINS=",
+                  "WTP_PUBLIC_APP_URL=",
+                  "WTP_PUBLIC_ORIGIN=",
+                  "WTP_PUBLIC_WEB_ORIGIN=",
               ))
           ]
+          values.append(
+              "CORS_ALLOW_ORIGINS="
+              "https://wethepeople.place,"
+              "https://www.wethepeople.place,"
+              "https://app.wethepeople.place"
+          )
+          values.append("WTP_PUBLIC_APP_URL=https://wethepeople.place")
+          values.append("WTP_PUBLIC_ORIGIN=https://wethepeople.place")
+          values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
           values.append(f"LDA_API_KEY={lda_key}")
           values.append(f"FEC_API_KEY={fec_key}")
           values.append(f"OPENROUTER_API_KEY={openrouter_key}")
