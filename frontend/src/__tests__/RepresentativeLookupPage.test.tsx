@@ -239,5 +239,35 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByRole('link', { name: 'View all votes for Test Representative' }).getAttribute('href')).toBe('/politics/people/t000001?tab=votes');
   });
 
+
+  it('recovers from a transient deployment network failure', async () => {
+    let lookupCalls = 0;
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      if (String(input).includes('/civic/promises')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ total: 0, items: [] }) });
+      }
+      lookupCalls += 1;
+      if (lookupCalls === 1) return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          zip_code: '21136',
+          state: 'MD',
+          representatives: [
+            { person_id: 'johnny_olszewski_jr', name: 'Johnny Olszewski, Jr.', party: 'D', chamber: 'house', state: 'MD', district: 2 },
+          ],
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
+
+    expect(await screen.findByText('Johnny Olszewski, Jr.')).toBeTruthy();
+    expect(lookupCalls).toBe(2);
+    expect(screen.queryByText(/Unable to load data/)).toBeNull();
+  });
+
 });
 
