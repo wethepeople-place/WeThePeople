@@ -1,0 +1,61 @@
+name: Production performance baseline
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/performance-baseline.yml"
+      - "tests/load/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-performance-baseline
+  cancel-in-progress: true
+
+jobs:
+  read-only-baseline:
+    name: Smoke then baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Prepare result directory
+        run: mkdir -p perf-results
+
+      - name: Pull pinned k6 test image
+        run: docker pull grafana/k6:1.0.0
+
+      - name: Run 30-second production smoke test
+        run: |
+          set -o pipefail
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e BASE_URL=https://api.wethepeople.place \
+            grafana/k6:1.0.0 run \
+            --summary-export=/workspace/perf-results/smoke-summary.json \
+            tests/load/smoke.js 2>&1 | tee perf-results/smoke.log
+
+      - name: Run controlled 10-user production baseline
+        run: |
+          set -o pipefail
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e BASE_URL=https://api.wethepeople.place \
+            grafana/k6:1.0.0 run \
+            --summary-export=/workspace/perf-results/baseline-summary.json \
+            tests/load/baseline.js 2>&1 | tee perf-results/baseline.log
+
+      - name: Preserve performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-performance-baseline
+          path: perf-results/
+          if-no-files-found: warn
+          retention-days: 14
