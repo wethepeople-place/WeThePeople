@@ -1,13 +1,13 @@
 """
-Privacy Service — GDPR-style data subject rights.
+Privacy Service - GDPR-style data subject rights.
 
 Provides:
-  - anonymize_user(db, user_id): Right to erasure — anonymize PII, keep aggregated data
-  - export_user_data(db, user_id): Right to data portability — JSON export of all user records
-  - get_data_inventory(): Data mapping — all tables containing PII with column names
+  - anonymize_user(db, user_id): Right to erasure - anonymize PII, keep aggregated data
+  - export_user_data(db, user_id): Right to data portability - JSON export of all user records
+  - get_data_inventory(): Data mapping - all tables containing PII with column names
 
 This module handles User, APIKeyRecord, AuditLog, DigestSubscriber, and
-RateLimitRecord — the tables that store personal or IP-based data.
+RateLimitRecord - the tables that store personal or IP-based data.
 
 Usage:
     from services.privacy import anonymize_user, export_user_data, get_data_inventory
@@ -58,7 +58,7 @@ def _portable_value(value: Any) -> Any:
 
 
 # ---------------------------------------------------------------------------
-# Data Inventory — documents all PII-containing tables
+# Data Inventory - documents all PII-containing tables
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -85,7 +85,7 @@ class PIITable:
 def get_data_inventory() -> List[PIITable]:
     """Return a complete inventory of all tables containing PII.
 
-    This is the canonical data map for GDPR Article 30 compliance —
+    This is the canonical data map for GDPR Article 30 compliance -
     documents what personal data we hold, where it lives, and how
     long we keep it.
 
@@ -104,6 +104,16 @@ def get_data_inventory() -> List[PIITable]:
             ],
             user_id_column="id",
             retention_days=None,  # Retained until account deletion
+        ),
+        PIITable(
+            table_name="oauth_identities",
+            description="Verified Google or GitHub identity links; provider tokens are never stored",
+            pii_columns=[
+                PIIColumn("provider_subject", "credential", "Stable provider account identifier", is_direct_identifier=False),
+                PIIColumn("provider_email", "email", "Verified provider email address", is_direct_identifier=True),
+            ],
+            user_id_column="user_id",
+            retention_days=None,
         ),
         PIITable(
             table_name="api_key_records",
@@ -136,7 +146,7 @@ def get_data_inventory() -> List[PIITable]:
                 PIIColumn("verification_token", "token", "Email verification token", is_direct_identifier=False),
                 PIIColumn("unsubscribe_token", "token", "One-click unsubscribe token", is_direct_identifier=False),
             ],
-            user_id_column=None,  # Not linked to users table — standalone subscribers
+            user_id_column=None,  # Not linked to users table - standalone subscribers
             retention_days=None,  # Retained until unsubscribe
         ),
         PIITable(
@@ -152,7 +162,7 @@ def get_data_inventory() -> List[PIITable]:
 
 
 # ---------------------------------------------------------------------------
-# Data Export (GDPR Article 20 — Right to Data Portability)
+# Data Export (GDPR Article 20 - Right to Data Portability)
 # ---------------------------------------------------------------------------
 
 def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
@@ -210,7 +220,7 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
         export["user"] = None
     export["metadata"]["tables_searched"].append("users")
 
-    # 2. API keys (exclude actual key hashes — they're credentials, not user data)
+    # 2. API keys (exclude actual key hashes - they're credentials, not user data)
     api_keys = db.query(APIKeyRecord).filter(APIKeyRecord.user_id == user_id).all()
     export["api_keys"] = [
         {
@@ -246,7 +256,7 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
     ]
     export["metadata"]["tables_searched"].append("audit_logs")
 
-    # 4. Digest subscriptions — match by email if user has one
+    # 4. Digest subscriptions - match by email if user has one
     if user and user.email:
         from models.digest_models import DigestSubscriber
         subs = (
@@ -272,7 +282,7 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
         export["digest_subscriptions"] = []
     export["metadata"]["tables_searched"].append("digest_subscribers")
 
-    # 5. Rate limit records — match by known IP addresses from audit logs
+    # 5. Rate limit records - match by known IP addresses from audit logs
     known_ips = {log.ip_address for log in audit_logs if log.ip_address}
     if known_ips:
         from services.rate_limit_store import RateLimitRecord
@@ -334,7 +344,7 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Anonymization (GDPR Article 17 — Right to Erasure)
+# Anonymization (GDPR Article 17 - Right to Erasure)
 # ---------------------------------------------------------------------------
 
 @dataclass
@@ -428,7 +438,7 @@ def anonymize_user(db: Session, user_id: int) -> AnonymizationResult:
             key.is_active = 0
         result.tables_affected["api_key_records"] = len(api_keys)
 
-        # 3. Anonymize audit logs — keep action/resource for security analytics,
+        # 3. Anonymize audit logs - keep action/resource for security analytics,
         #    but strip IP, user-agent, and details that may contain PII
         audit_count = (
             db.query(AuditLog)
@@ -465,7 +475,7 @@ def anonymize_user(db: Session, user_id: int) -> AnonymizationResult:
             result.tables_affected["digest_subscribers"] = digest_count
 
         # 5. Delete rate limit records for IPs found in this user's audit logs
-        #    (best-effort — IPs are shared so we only delete if audit trail links them)
+        #    (best-effort - IPs are shared so we only delete if audit trail links them)
         from models.database import Base
         for table_name, contract in _classified_inventory().items():
             if not contract["erasure"].startswith("delete") or table_name in {"users", "api_key_records"}:
@@ -539,3 +549,4 @@ def _safe_json_parse(raw: Optional[str]) -> Any:
         return json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return raw
+
