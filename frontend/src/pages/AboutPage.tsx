@@ -3,14 +3,14 @@ import { Link } from 'react-router-dom';
 import './AboutPage.css';
 
 const features = [
-  { icon: '?', title: 'See the receipts', body: 'Live dashboards from HUD, BLS, CMS, Congress.gov, FEC, and other public sources. Every chart keeps its source attached.' },
-  { icon: '?', title: 'Propose solutions', body: 'Structured civic proposals connect the problem, evidence, cost, precedent, and public response.' },
-  { icon: '?', title: 'Make it travel', body: 'Video, images, and text stay connected to the issue, proposal, bill, or public official they discuss.' },
-  { icon: '?', title: 'Deliver it', body: 'Turn attention into action by finding and contacting the representatives who can actually respond.' },
-  { icon: '�', title: 'Keep score', body: 'Follow sourced promises, commitments, votes, and outcomes instead of relying on campaign-season memory.' },
-  { icon: '?', title: 'Ask the data', body: 'A grounded civic guide answers from the platform\'s evidence and links people back to the underlying record.' },
-  { icon: '?', title: 'Forecast together', body: 'Make non-monetary civic forecasts and compare expectations with what eventually happens.' },
-  { icon: '?', title: 'Run for office', body: 'Practical guidance for filing deadlines, eligibility, ballot access, and the administrative path to becoming a candidate.' },
+  { icon: 'D', title: 'See the receipts', body: 'Live dashboards from HUD, BLS, CMS, Congress.gov, FEC, and other public sources. Every chart keeps its source attached.' },
+  { icon: 'S', title: 'Propose solutions', body: 'Structured civic proposals connect the problem, evidence, cost, precedent, and public response.' },
+  { icon: 'M', title: 'Make it travel', body: 'Video, images, and text stay connected to the issue, proposal, bill, or public official they discuss.' },
+  { icon: 'A', title: 'Deliver it', body: 'Turn attention into action by finding and contacting the representatives who can actually respond.' },
+  { icon: 'K', title: 'Keep score', body: 'Follow sourced promises, commitments, votes, and outcomes instead of relying on campaign-season memory.' },
+  { icon: 'Q', title: 'Ask the data', body: 'A grounded civic guide answers from the platform\'s evidence and links people back to the underlying record.' },
+  { icon: 'F', title: 'Forecast together', body: 'Make non-monetary civic forecasts and compare expectations with what eventually happens.' },
+  { icon: 'R', title: 'Run for office', body: 'Practical guidance for filing deadlines, eligibility, ballot access, and the administrative path to becoming a candidate.' },
 ];
 
 const tour = [
@@ -29,7 +29,7 @@ export default function AboutPage() {
     <main className="about-landing">
       <section className="about-hero">
         <div className="about-wrap about-hero__inner">
-          <div className="about-kicker"><span />Open source � Nonpartisan � Built in public</div>
+          <div className="about-kicker"><span />Open source &middot; Nonpartisan &middot; Built in public</div>
           <h1>Let&apos;s Fix <em>America</em></h1>
           <p className="about-hero__tag">Harnessing the power of AI - for the People.</p>
           <p className="about-hero__sub">See the data. Share your voice. Propose the fix. Hold them to it.</p>
@@ -43,7 +43,7 @@ export default function AboutPage() {
       <section className="about-intro">
         <div className="about-wrap">
           <div className="about-video-placeholder" aria-label="WeThePeople introduction video coming soon">
-            <span className="about-video-placeholder__play">?</span>
+            <span className="about-video-placeholder__play" aria-hidden="true">Play</span>
             <strong>Watch the introduction</strong>
             <small>A short look at what we are building and why - coming soon</small>
           </div>
@@ -53,18 +53,18 @@ export default function AboutPage() {
 
       <section className="about-section about-section--border">
         <div className="about-wrap about-centered">
-          <p className="about-eyebrow">The problem  the loop</p>
+          <p className="about-eyebrow">The problem to the loop</p>
           <h2>We have data with no discourse, and discourse with no data.</h2>
           <p className="about-lede">Public information is scattered across agencies, filings, votes, contracts, and datasets. WeThePeople connects those records to the people, conversations, and actions they affect.</p>
           <div className="about-loop" aria-label="Data to accountability loop">
             {['Data', 'Solutions', 'Pressure', 'Accountability'].map((step, index) => (
               <React.Fragment key={step}>
-                {index > 0 && <span className="about-loop__arrow"></span>}
+                {index > 0 && <span className="about-loop__arrow" aria-hidden="true">&rarr;</span>}
                 <span className="about-loop__step">{step}</span>
               </React.Fragment>
             ))}
           </div>
-          <p className="about-ai-note">? AI assists with sorting, explaining, drafting, and tracking - citizens remain responsible for the judgment.</p>
+          <p className="about-ai-note"><strong>AI assists</strong> with sorting, explaining, drafting, and tracking - citizens remain responsible for the judgment.</p>
         </div>
       </section>
 
@@ -124,7 +124,7 @@ export default function AboutPage() {
           <p className="about-lede">The Constitution begins by naming its author. We take those words literally: citizens bring the questions and judgment; transparent tools help uncover the record.</p>
           <div className="about-actions">
             <Link className="about-button about-button--navy" to="/">Open WeThePeople</Link>
-            <a className="about-button about-button--plain" href="https://github.com/wethepeople-place/WeThePeople" target="_blank" rel="noreferrer">Contribute on GitHub </a>
+            <a className="about-button about-button--plain" href="https://github.com/wethepeople-place/WeThePeople" target="_blank" rel="noreferrer">Contribute on GitHub &rarr;</a>
           </div>
         </div>
       </section>
