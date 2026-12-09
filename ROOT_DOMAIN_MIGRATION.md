@@ -39,10 +39,11 @@ Legacy origin: `https://app.wethepeople.place`
 2. Move the current landing site's GitHub Pages custom domain away from `wethepeople.place`.
 3. Set the application Pages custom domain to `wethepeople.place` and require HTTPS.
 4. Confirm the root feed and `/about` work over HTTPS.
-5. Replace the `app` CNAME with a permanent 301 redirect to `https://wethepeople.place/`. The trailing slash is required so Namecheap preserves the path and query string.
-6. Verify representative deep links, login, signup, password reset, posts, saved items, images, and social previews.
-7. Submit `https://wethepeople.place/sitemap.xml` to the Search Console domain property.
-8. Activate GA4 only on the canonical root origin.
+5. Deploy the dedicated Render static redirect service from `render-app-redirect.yaml`. Render manages TLS for `app.wethepeople.place` and returns a permanent 301 from `/*` to `https://wethepeople.place/*`.
+6. Replace the `app` CNAME with the redirect service's `onrender.com` hostname, verify the custom domain, and wait for its TLS certificate before removing the old Pages assignment.
+7. Verify that the redirect preserves deep-link paths and query strings, then test representative links, login, signup, password reset, posts, saved items, images, and social previews.
+8. Submit `https://wethepeople.place/sitemap.xml` to the Search Console domain property.
+9. Activate GA4 only on the canonical root origin.
 
 ## Rollback
 
@@ -52,4 +53,7 @@ Legacy origin: `https://app.wethepeople.place`
 4. Restore the encrypted database artifact only if a separate data incident occurred; the domain migration itself does not modify production data.
 
 Do not delete the backup branch or encrypted artifact during the migration validation window.
+
+Do not replace the legacy CNAME with a basic DNS forwarding record unless
+`https://app.wethepeople.place` has a separately verified TLS certificate.
 
