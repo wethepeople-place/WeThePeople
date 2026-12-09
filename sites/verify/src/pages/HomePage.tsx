@@ -288,7 +288,7 @@ export default function HomePage() {
                     Sign in
                   </a>
                   <a
-                    href="https://app.wethepeople.place/signup?next=https://verify.wethepeople.place"
+                    href="https://wethepeople.place/signup?next=https://verify.wethepeople.place"
                     style={{
                       fontFamily: FONT_MONO, fontSize: 11, fontWeight: 700,
                       letterSpacing: '0.18em', textTransform: 'uppercase',
@@ -303,7 +303,7 @@ export default function HomePage() {
               ) : (
                 <>
                   <a
-                    href="https://app.wethepeople.place/pricing"
+                    href="https://wethepeople.place/pricing"
                     style={{
                       fontFamily: FONT_MONO, fontSize: 11, fontWeight: 700,
                       letterSpacing: '0.18em', textTransform: 'uppercase',

@@ -85,7 +85,7 @@ export default function EditorialReviewPage() {
           rest of the platform is unaffected: the politician, company, and
           sector pages on{' '}
           <a
-            href="https://app.wethepeople.place"
+            href="https://wethepeople.place"
             style={{ color: 'var(--color-accent-text)', textDecoration: 'underline' }}
           >
             wethepeople.place
@@ -118,7 +118,7 @@ export default function EditorialReviewPage() {
 
         <div className="flex items-center gap-5 flex-wrap">
           <a
-            href="https://app.wethepeople.place"
+            href="https://wethepeople.place"
             className="inline-flex items-center gap-2 no-underline"
             style={{
               fontFamily: 'var(--font-mono)',

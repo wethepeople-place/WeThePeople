@@ -351,7 +351,7 @@ def generate_preview(zip_code: str) -> Dict[str, Any]:
 
 RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 FROM_EMAIL = os.getenv("WTP_DIGEST_FROM", "wethepeopleforus@gmail.com")
-SITE_URL = "https://app.wethepeople.place"
+SITE_URL = "https://wethepeople.place"
 
 
 def _html_escape(s: str) -> str:

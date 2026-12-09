@@ -97,7 +97,7 @@ def test_entity_influence_is_bounded_sourced_and_returns_dated_market_data(monke
     assert result["market_data"] == {
         "available": True, "market_cap": 123, "ticker": "EXDF",
         "snapshot_date": "2026-11-30", "pe_ratio": None, "profit_margin": None, "eps": None,
-        "source_url": "https://app.wethepeople.place/defense/example-defense",
+        "source_url": "https://wethepeople.place/defense/example-defense",
     }
     assert result["lobbying"]["filings"][0]["source_url"].endswith("/lda-123/")
     assert result["enforcement"]["actions"][0]["source_url"].startswith("https://")

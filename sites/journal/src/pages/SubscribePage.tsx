@@ -203,7 +203,7 @@ export default function SubscribePage() {
               preview tailored to your representatives.
             </p>
             <a
-              href="https://app.wethepeople.place/digest"
+              href="https://wethepeople.place/digest"
               className="inline-flex items-center gap-2 no-underline transition-all"
               style={{
                 fontFamily: 'var(--font-mono)',

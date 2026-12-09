@@ -56,7 +56,7 @@ def archive_url(target_url: str, timeout_s: int = DEFAULT_TIMEOUT_S) -> Optional
             SAVE_API + target_url,
             timeout=timeout_s,
             allow_redirects=True,
-            headers={"User-Agent": "WeThePeople-Journal/1.0 (+https://app.wethepeople.place)"},
+            headers={"User-Agent": "WeThePeople-Journal/1.0 (+https://wethepeople.place)"},
         )
     except Exception as e:
         logger.warning("wayback_archive: request failed for %s: %s", target_url, e)

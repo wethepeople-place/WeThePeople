@@ -49,7 +49,7 @@ def _decision(text: str, image_data: bytes | None, content_type: str | None) -> 
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": os.getenv("WTP_PUBLIC_APP_URL", "https://app.wethepeople.place"),
+            "HTTP-Referer": os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place"),
             "X-Title": "WeThePeople Community Moderation",
         },
         json={

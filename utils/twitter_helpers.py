@@ -36,7 +36,7 @@ DAILY_POST_TARGET = 12  # Conservative target (well under 100/day max)
 MAX_POSTS_PER_DAY = 15  # Hard cap per day across all systems
 
 # Sites — always with protocol
-SITE = "https://app.wethepeople.place"
+SITE = "https://wethepeople.place"
 JOURNAL_SITE = "https://journal.wethepeople.place"
 RESEARCH_SITE = "https://research.wethepeople.place"
 VERIFY_SITE = "https://verify.wethepeople.place"

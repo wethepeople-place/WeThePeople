@@ -120,7 +120,7 @@ export async function apiFetch<T>(path: string, opts?: FetchOptions): Promise<T>
  * Build a link to the main WTP site for a given path.
  */
 export function mainSiteUrl(path: string): string {
-  return `https://app.wethepeople.place${path}`;
+  return `https://wethepeople.place${path}`;
 }
 
 /**

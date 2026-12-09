@@ -110,9 +110,9 @@ export async function probeSession(signal?: AbortSignal): Promise<{ id: number; 
  * on the verify HomePage.
  */
 export function loginRedirectUrl(): string {
-  if (typeof window === 'undefined') return 'https://app.wethepeople.place/login';
+  if (typeof window === 'undefined') return 'https://wethepeople.place/login';
   const next = encodeURIComponent(window.location.href);
-  return `https://app.wethepeople.place/login?next=${next}`;
+  return `https://wethepeople.place/login?next=${next}`;
 }
 
 function _quotaFromHeaders(res: Response): ApiError['quota'] | undefined {
@@ -250,7 +250,7 @@ export async function apiPost<T>(path: string, body: unknown, opts?: FetchOption
  * Build a link to the main WTP site for a given path.
  */
 export function mainSiteUrl(path: string): string {
-  return `https://app.wethepeople.place${path}`;
+  return `https://wethepeople.place${path}`;
 }
 
 // ---------------------------------------------------------------------------

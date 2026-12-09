@@ -333,7 +333,7 @@ def _summary_points(transcript: str) -> list[str]:
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
-            "HTTP-Referer": os.getenv("WTP_PUBLIC_APP_URL", "https://app.wethepeople.place"),
+            "HTTP-Referer": os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place"),
             "X-Title": "WeThePeople Video Main Points",
         },
         json={

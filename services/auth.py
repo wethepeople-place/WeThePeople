@@ -413,8 +413,8 @@ def require_enterprise_or_rate_limit(
         detail={
             "error": "auth_required",
             "message": "Verification requires a free account. Sign up to get 5 verifications per day.",
-            "signup_url": "https://app.wethepeople.place/signup",
-            "login_url": "https://app.wethepeople.place/login",
-            "pricing_url": "https://app.wethepeople.place/pricing",
+            "signup_url": "https://wethepeople.place/signup",
+            "login_url": "https://wethepeople.place/login",
+            "pricing_url": "https://wethepeople.place/pricing",
         },
     )

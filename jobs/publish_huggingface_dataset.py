@@ -90,7 +90,7 @@ pretty_name: WeThePeople — US Civic Influence Dataset
 
 # WeThePeople — US Civic Influence Dataset
 
-Nightly mirror of the [WeThePeople](https://app.wethepeople.place) civic-transparency
+Nightly mirror of the [WeThePeople](https://wethepeople.place) civic-transparency
 platform. Tracks how corporate money moves through US federal politics:
 lobbying disclosures, congressional stock trades, government contracts,
 enforcement actions, PAC donations, and the 537 sitting members of

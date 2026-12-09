@@ -13,7 +13,7 @@ backup, import, reconciliation, and rollback gates below pass.
 - PostgreSQL is intentionally deferred. The current application still contains
   SQLite-specific queries and does not install a PostgreSQL driver; creating a
   managed PostgreSQL stack before that work is complete would be unsafe.
-- `app.wethepeople.place`: remains on GitHub Pages.
+- `wethepeople.place`: remains on GitHub Pages.
 - `api.wethepeople.place`: remains pointed at Hetzner until cutover approval.
 
 The Blueprint intentionally disables startup fetches. External API keys and
