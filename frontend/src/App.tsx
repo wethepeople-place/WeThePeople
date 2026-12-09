@@ -28,6 +28,7 @@ const GlobalSearch = React.lazy(() => import("./components/GlobalSearch"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
+import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
 
 // �� Lazy-loaded pages ��
@@ -239,6 +240,7 @@ const App: React.FC = () => (
           top:0 with z-[60]; the per-page SiteHeader / SectorHeader stick
           right below it (top-[52px], z-50). */}
       <AppChrome />
+      <SeoRouteMetadata />
       <RouteScrollManager />
       <Suspense fallback={
         <div className="flex h-screen items-center justify-center bg-slate-950">
