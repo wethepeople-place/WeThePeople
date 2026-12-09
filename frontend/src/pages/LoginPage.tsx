@@ -43,8 +43,8 @@ export default function LoginPage() {
   // research) that deep-link a logged-in user back through /login can
   // bounce them to the requested destination. Falls back to /account
   // when no next is supplied. Reject absolute URLs that aren't on the
-  // wethepeople.place domain - preventing open-redirect abuse where
-  // a phishing link sends users through /login  attacker.example.
+  // wethepeople.place domain — preventing open-redirect abuse where
+  // a phishing link sends users through /login → attacker.example.
   if (!authLoading && isAuthenticated) {
     const params = new URLSearchParams(window.location.search);
     const next = params.get('next');
@@ -54,7 +54,7 @@ export default function LoginPage() {
         const sameOrigin = target.origin === window.location.origin;
         const trustedSubdomain = /(^|\.)wethepeopleforus\.com$/i.test(target.hostname);
         if (sameOrigin) {
-          // Internal route - use SPA navigation so we don't reload.
+          // Internal route — use SPA navigation so we don't reload.
           return <Navigate to={target.pathname + target.search + target.hash} replace />;
         }
         if (trustedSubdomain) {
@@ -62,7 +62,7 @@ export default function LoginPage() {
           return null;
         }
       } catch {
-        // Malformed `next` - fall through to /account.
+        // Malformed `next` — fall through to /account.
       }
     }
     return <Navigate to="/account" replace />;
@@ -93,7 +93,7 @@ export default function LoginPage() {
             return;
           }
         } catch {
-          // Malformed `next` - fall through to default.
+          // Malformed `next` — fall through to default.
         }
       }
       navigate('/');
@@ -197,12 +197,12 @@ export default function LoginPage() {
           type="password"
           value={password}
           onChange={setPassword}
-          placeholder=""
+          placeholder="••••••••"
           autoComplete="current-password"
           required
         />
 
-        {/* Forgot password - the "Remember me" checkbox was removed
+        {/* Forgot password — the "Remember me" checkbox was removed
             because tokens already persist across sessions via
             localStorage. The checkbox didn't change behavior, so it
             was a UX promise we couldn't keep. */}
@@ -328,4 +328,3 @@ export default function LoginPage() {
     </AuthShell>
   );
 }
-
