@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
+from typing import Iterable
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Query, Session
@@ -44,7 +45,18 @@ BILL_RULES: dict[str, BillRule] = {
     ),
     "ai-safety": BillRule(
         ("Science, Technology, Communications", "Computers and Information Technology"),
-        ("artificial intelligence", "algorithm", "deepfake", "foundation model", "machine learning"),
+        (
+            "artificial intelligence",
+            "algorithm",
+            "automated system",
+            "autonomous",
+            "connected vehicle",
+            "cybersecurity",
+            "cyber security",
+            "deepfake",
+            "foundation model",
+            "machine learning",
+        ),
     ),
     "wars": BillRule(
         ("International Affairs", "Armed Forces and National Security"),
@@ -127,6 +139,46 @@ def _dynamic_title_terms(issue: Issue) -> tuple[str, ...]:
         if word not in terms:
             terms.append(word)
     return tuple(terms[:6])
+
+
+def bill_agenda_score(bill: Bill, issue: Issue) -> int:
+    """Return a deterministic relevance score for a real Agenda topic.
+
+    A topic-specific text match is strongest. Broad Congress.gov policy-area
+    matches are accepted only for Agenda topics that do not need narrowing.
+    This intentionally returns zero instead of inventing a generic
+    ``Legislation`` topic when the classifier has no relevant answer.
+    """
+    slug = str(issue.slug or "").strip()
+    if not slug or slug in {"legislation", "uncategorized"}:
+        return 0
+
+    title = str(bill.title or "").casefold()
+    summary = str(bill.summary_text or "").casefold()
+    policy_area = str(bill.policy_area or "").strip()
+    rule = BILL_RULES.get(slug)
+    terms = rule.title_terms if rule is not None else _dynamic_title_terms(issue)
+    policy_match = bool(rule and policy_area in rule.policy_areas)
+    title_matches = sum(1 for term in terms if term.casefold() in title)
+    summary_matches = sum(1 for term in terms if term.casefold() in summary)
+
+    if title_matches or summary_matches:
+        return 100 + (40 if policy_match else 0) + title_matches * 12 + summary_matches * 4
+    if rule is not None and not rule.title_terms and policy_match:
+        return 60
+    return 0
+
+
+def classify_bill_agenda(bill: Bill, issues: Iterable[Issue]) -> Issue | None:
+    """Choose the single most relevant approved Agenda topic for a bill."""
+    ranked = [
+        (bill_agenda_score(bill, issue), str(issue.slug), issue)
+        for issue in issues
+    ]
+    ranked = [candidate for candidate in ranked if candidate[0] > 0]
+    if not ranked:
+        return None
+    return max(ranked, key=lambda candidate: (candidate[0], candidate[1]))[2]
 
 
 def matched_bills_query(db: Session, slug: str) -> Query:

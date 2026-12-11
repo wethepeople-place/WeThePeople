@@ -16,7 +16,6 @@ type Props = {
   onComments?: () => void;
 };
 
-const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
 
 const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 
@@ -70,8 +69,8 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
     </figure>;
   }
 
-  const topic = item.issue?.title || legislationTopic.title;
-  const visualKey = item.issue?.slug || item.event_type;
+  const topic = item.issue.title;
+  const visualKey = item.issue.slug;
   return <figure
     role="img"
     aria-label={`Related visual for ${topic}`}
@@ -110,7 +109,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const personMeta = item.person
     ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
-  const currentTopic = item.issue || legislationTopic;
+  const currentTopic = item.issue;
   const feedType = item.event_type === 'member_vote' ? 'votes' : 'legislation';
   const run = async (key: string, task?: () => Promise<void> | void) => {
     if (!task) return;

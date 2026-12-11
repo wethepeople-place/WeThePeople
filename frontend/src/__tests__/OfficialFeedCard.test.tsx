@@ -12,6 +12,7 @@ const event: GovernmentFeedEvent = {
   headline: 'H.R. 2041: Housing Supply Act',
   summary: 'Passed House by recorded vote.',
   occurred_at: '2026-12-10T00:00:00Z',
+  published_at: '2026-12-10T01:30:00Z',
   importance: 82,
   bill_id: 'hr2041-119',
   bill_display: 'H.R. 2041',
@@ -88,13 +89,14 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
   });
 
-  it('always shows a working topic dropdown for unclassified official records', () => {
-    render(<MemoryRouter><OfficialFeedCard item={{ ...event, issue: null }} topics={[event.issue!]} /></MemoryRouter>);
-    const picker = screen.getByRole('button', { name: 'Choose feed topic from Legislation' });
+  it('shows the required specific Agenda instead of a generic legislation topic', () => {
+    render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue]} /></MemoryRouter>);
+    const picker = screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' });
     expect(picker).toBeTruthy();
     fireEvent.click(picker);
-    expect(screen.getByRole('option', { name: 'Watch only Legislation' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Watch only Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Watch only Legislation' })).toBeNull();
   });
 
   it('keeps legislation and votes in a separate feed-type dropdown', () => {

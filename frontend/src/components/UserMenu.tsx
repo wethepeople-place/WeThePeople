@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark } from 'lucide-react';
+import { User, ChevronDown, FileText, LogOut, Star, Settings, ShieldCheck, Bookmark } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 const ROLE_COLORS: Record<string, string> = {
@@ -68,6 +68,10 @@ export default function UserMenu() {
           {user?.role === 'admin' && <Link to="/forecasts/moderation" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
             <ShieldCheck size={14} />
             Forecast review
+          </Link>}
+          {user?.role === 'admin' && <Link to="/admin/system-posts" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
+            <FileText size={14} />
+            System posts
           </Link>}
           <Link to="/saved" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Bookmark size={14} />

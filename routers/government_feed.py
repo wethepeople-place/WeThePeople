@@ -20,8 +20,9 @@ from models.auth_models import User, UserWatchlistItem
 from models.database import Action, Bill, BillAction, MemberVote, TrackedMember, Vote, get_db
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction
-from services.issue_connections import BILL_RULES
+from services.issue_connections import classify_bill_agenda
 from services.jwt_auth import get_current_user, get_optional_user
+from services.rbac import require_role
 from utils.congress_urls import congress_bill_url
 from utils.normalization import normalize_bill_id
 
@@ -33,8 +34,6 @@ class FeedIssue(BaseModel):
     slug: str
     title: str
 
-
-LEGISLATION_ISSUE = FeedIssue(slug="legislation", title="Legislation")
 
 
 class FeedPerson(BaseModel):
@@ -64,13 +63,14 @@ class GovernmentFeedEvent(BaseModel):
     headline: str
     summary: str
     occurred_at: str
+    published_at: str
     importance: int
     bill_id: str | None = None
     bill_display: str | None = None
     bill_title: str | None = None
     bill_summary: str | None = None
     person: FeedPerson | None = None
-    issue: FeedIssue | None = None
+    issue: FeedIssue
     source_label: str = "Congress.gov"
     source_url: str
     like_count: int = 0
@@ -85,6 +85,10 @@ class GovernmentFeedResponse(BaseModel):
     items: list[GovernmentFeedEvent]
     next_offset: int | None
     has_more: bool
+
+
+class AdminGovernmentFeedResponse(GovernmentFeedResponse):
+    total: int
 
 
 class EngagementRequest(BaseModel):
@@ -188,37 +192,31 @@ def _issue_map(db: Session, bills: dict[str, Bill]) -> dict[str, FeedIssue]:
     if not bill_ids:
         return {}
     rows = (
-        db.query(IssueBill.bill_id, Issue.slug, Issue.title)
+        db.query(IssueBill.bill_id, Issue)
         .join(Issue, Issue.slug == IssueBill.issue_slug)
         .filter(IssueBill.bill_id.in_(bill_ids))
         .order_by(IssueBill.bill_id.asc(), Issue.title.asc())
         .all()
     )
+    linked: dict[str, list[Issue]] = {}
+    for bill_id, issue in rows:
+        if issue.slug not in {"legislation", "uncategorized"}:
+            linked.setdefault(bill_id, []).append(issue)
+
+    available = db.query(Issue).filter(Issue.slug.notin_(("legislation", "uncategorized"))).all()
     result: dict[str, FeedIssue] = {}
-    for bill_id, slug, title in rows:
-        result.setdefault(bill_id, FeedIssue(slug=slug, title=title))
-
-    available = {
-        issue.slug: FeedIssue(slug=issue.slug, title=issue.title)
-        for issue in db.query(Issue).filter(Issue.slug.in_(tuple(BILL_RULES))).all()
-    }
     for bill_id, bill in bills.items():
-        if bill_id in result:
-            continue
-        policy_area = (bill.policy_area or "").strip()
-        searchable = f"{bill.title or ''} {bill.summary_text or ''}".lower()
-        candidates: list[tuple[int, str]] = []
-        for slug, rule in BILL_RULES.items():
-            if slug not in available or policy_area not in rule.policy_areas:
-                continue
-            term_match = any(term.lower() in searchable for term in rule.title_terms)
-            score = 3 if rule.title_terms and term_match else 2 if not rule.title_terms else 1
-            candidates.append((score, slug))
-        if candidates:
-            _, slug = max(candidates, key=lambda item: (item[0], item[1]))
-            result[bill_id] = available[slug]
+        linked_issues = linked.get(bill_id, [])
+        chosen = classify_bill_agenda(bill, linked_issues)
+        if chosen is None and linked_issues:
+            # An explicit IssueBill review is authoritative even when a legacy
+            # bill lacks the text needed to reproduce that review.
+            chosen = sorted(linked_issues, key=lambda issue: (issue.title, issue.slug))[0]
+        if chosen is None:
+            chosen = classify_bill_agenda(bill, available)
+        if chosen is not None:
+            result[bill_id] = FeedIssue(slug=chosen.slug, title=chosen.title)
     return result
-
 
 def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]:
     counts = {"like": 0, "disagree": 0}
@@ -307,6 +305,7 @@ def _bill_events(db: Session, candidate_limit: int, issue_slug: str | None) -> l
             "headline": f"{_bill_display(bill.bill_type, bill.bill_number)}: {bill.title or 'Untitled bill'}",
             "summary": action.action_text,
             "occurred_at": _iso(action.action_date),
+            "published_at": _iso(action.created_at or action.action_date),
             "importance": importance,
             "bill_id": bill.bill_id,
             "bill_display": _bill_display(bill.bill_type, bill.bill_number),
@@ -349,6 +348,7 @@ def _sponsorship_events(db: Session, candidate_limit: int, issue_slug: str | Non
             "headline": f"{member.display_name} sponsored {display}",
             "summary": action.title or f"Federal legislation sponsored by {member.display_name}.",
             "occurred_at": _iso(action.date),
+            "published_at": _iso(action.created_at or action.date),
             "importance": 45,
             "bill_id": bill_id,
             "bill_display": display,
@@ -395,6 +395,7 @@ def _vote_events(db: Session, candidate_limit: int, preferred_ids: set[str], iss
             "headline": f"{member.display_name} voted {member_vote.position} on {subject}",
             "summary": f"{vote.question or 'Recorded vote.'}{result}",
             "occurred_at": _iso(vote.vote_date),
+            "published_at": _iso(member_vote.created_at or vote.vote_date),
             "importance": 52,
             "bill_id": bill_id,
             "bill_display": display,
@@ -406,6 +407,106 @@ def _vote_events(db: Session, candidate_limit: int, preferred_ids: set[str], iss
     return events
 
 
+def _ordered_government_events(
+    db: Session,
+    user: User | None,
+    *,
+    candidate_limit: int,
+    issue_slug: str | None,
+    feed_type: Literal["all", "legislation", "votes"],
+    search: str = "",
+) -> list[dict[str, Any]]:
+    """Build published system posts and require a specific Agenda topic."""
+    preferred_ids = _preferred_person_ids(db, user)
+    raw = [
+        *_bill_events(db, candidate_limit, None),
+        *_sponsorship_events(db, candidate_limit, None),
+        *_vote_events(db, candidate_limit, preferred_ids, None),
+    ]
+    if feed_type == "votes":
+        raw = [item for item in raw if item["event_type"] == "member_vote"]
+    elif feed_type == "legislation":
+        raw = [item for item in raw if item["event_type"] != "member_vote"]
+
+    bill_ids = {item["bill_id"] for item in raw if item.get("bill_id")}
+    bills = {
+        bill.bill_id: bill
+        for bill in db.query(Bill).filter(Bill.bill_id.in_(bill_ids)).all()
+    } if bill_ids else {}
+    issues = _issue_map(db, bills)
+    bill_summaries = {
+        bill_id: summary
+        for bill_id, summary in db.query(Bill.bill_id, Bill.summary_text).filter(Bill.bill_id.in_(bill_ids)).all()
+        if summary and summary.strip()
+    } if bill_ids else {}
+
+    categorized: list[dict[str, Any]] = []
+    for item in raw:
+        issue = issues.get(item.get("bill_id"))
+        # System posts are public only after a real Agenda has been selected.
+        # Never expose the former generic "Legislation" fallback as a topic.
+        if issue is None:
+            continue
+        item["issue"] = issue
+        item["bill_summary"] = bill_summaries.get(item.get("bill_id"))
+        if issue_slug and issue.slug != issue_slug:
+            continue
+        categorized.append(item)
+
+    normalized_search = search.strip().casefold()
+    if normalized_search:
+        categorized = [
+            item for item in categorized
+            if normalized_search in " ".join((
+                str(item.get("headline") or ""),
+                str(item.get("summary") or ""),
+                str(item.get("bill_title") or ""),
+                str(item["issue"].title),
+                str(item["person"].display_name if item.get("person") else ""),
+            )).casefold()
+        ]
+
+    unique: dict[str, dict[str, Any]] = {}
+    for item in categorized:
+        unique.setdefault(item["id"], item)
+    return sorted(
+        unique.values(),
+        key=lambda item: (_timestamp(item["occurred_at"]), item["importance"], item["id"]),
+        reverse=True,
+    )
+
+
+@router.get("/admin/posts", response_model=AdminGovernmentFeedResponse)
+def list_admin_government_posts(
+    limit: int = Query(24, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    issue_slug: str | None = Query(None, min_length=1, max_length=100),
+    feed_type: Literal["all", "legislation", "votes"] = Query("all"),
+    q: str = Query("", max_length=200),
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Admin-only view of the system posts currently eligible for publication."""
+    ordered = _ordered_government_events(
+        db,
+        admin,
+        candidate_limit=5000,
+        issue_slug=issue_slug,
+        feed_type=feed_type,
+        search=q,
+    )
+    page = ordered[offset:offset + limit]
+    for item in page:
+        item.update(_engagement(db, item["id"], admin))
+    has_more = offset + len(page) < len(ordered)
+    return {
+        "items": page,
+        "total": len(ordered),
+        "next_offset": offset + len(page) if has_more else None,
+        "has_more": has_more,
+    }
+
+
 @router.get("", response_model=GovernmentFeedResponse)
 def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
@@ -415,48 +516,15 @@ def list_government_feed(
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Return meaningful official milestones, newest first.
-
-    Routine clerical bill actions are intentionally excluded. Individual vote
-    cards are limited to a signed-in reader's watched or home-state members so
-    one roll call cannot flood the public Feed with hundreds of near-identical
-    entries.
-    """
+    """Return meaningful official milestones, newest first."""
     target = offset + limit + 1
     candidate_limit = min(500, max(80, target * 10))
-    preferred_ids = _preferred_person_ids(db, user)
-    linked_issue_slug = None if issue_slug == LEGISLATION_ISSUE.slug else issue_slug
-    raw = [
-        *_bill_events(db, candidate_limit, linked_issue_slug),
-        *_sponsorship_events(db, candidate_limit, linked_issue_slug),
-        *_vote_events(db, candidate_limit, preferred_ids, linked_issue_slug),
-    ]
-    if feed_type == "votes":
-        raw = [item for item in raw if item["event_type"] == "member_vote"]
-    elif feed_type == "legislation":
-        raw = [item for item in raw if item["event_type"] != "member_vote"]
-
-    bill_ids = {item["bill_id"] for item in raw if item.get("bill_id")}
-    bills = {bill.bill_id: bill for bill in db.query(Bill).filter(Bill.bill_id.in_(bill_ids)).all()} if bill_ids else {}
-    issues = _issue_map(db, bills)
-    bill_summaries = {
-        bill_id: summary
-        for bill_id, summary in db.query(Bill.bill_id, Bill.summary_text).filter(Bill.bill_id.in_(bill_ids)).all()
-        if summary and summary.strip()
-    } if bill_ids else {}
-    for item in raw:
-        item["issue"] = issues.get(item.get("bill_id"), LEGISLATION_ISSUE)
-        item["bill_summary"] = bill_summaries.get(item.get("bill_id"))
-
-    # Stable event IDs are the final safety net against any legacy duplicate
-    # rows. Time remains the primary ordering signal; importance breaks ties.
-    unique: dict[str, dict[str, Any]] = {}
-    for item in raw:
-        unique.setdefault(item["id"], item)
-    ordered = sorted(
-        unique.values(),
-        key=lambda item: (_timestamp(item["occurred_at"]), item["importance"], item["id"]),
-        reverse=True,
+    ordered = _ordered_government_events(
+        db,
+        user,
+        candidate_limit=candidate_limit,
+        issue_slug=issue_slug,
+        feed_type=feed_type,
     )
     page = ordered[offset:offset + limit]
     for item in page:
@@ -467,7 +535,6 @@ def list_government_feed(
         "next_offset": offset + len(page) if has_more else None,
         "has_more": has_more,
     }
-
 
 @router.put("/{event_id}/reaction/{reaction}", response_model=EngagementResponse)
 def set_government_feed_reaction(
