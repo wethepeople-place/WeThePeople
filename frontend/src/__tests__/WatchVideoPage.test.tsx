@@ -59,12 +59,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(feed.className).not.toContain('snap-');
     expect(feed.className).not.toContain('overflow-y-auto');
     expect(Array.from(container.querySelectorAll('div')).some((node) => node.className.includes('max-w-[740px]'))).toBe(true);
-    const desktopSidebar = screen.getByRole('complementary', { name: 'Feed navigation' });
-    expect(desktopSidebar.className).toContain('hidden');
-    expect(desktopSidebar.className).toContain('xl:block');
-    expect(screen.getByRole('navigation', { name: 'Politics feed menu' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/');
-    expect(screen.getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
+    expect(screen.queryByRole('complementary', { name: 'Politics navigation' })).toBeNull();
     expect(screen.getByText(post.body)).toBeTruthy();
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();

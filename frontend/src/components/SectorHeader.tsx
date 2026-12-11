@@ -459,7 +459,7 @@ const TECH_LINKS: NavLink[] = [
   { label: 'Compare', to: '/technology/compare' },
 ];
 
-export function PoliticsSectorHeader({ flushBottom = false, feedSidebarMode = false }: { flushBottom?: boolean; feedSidebarMode?: boolean }) {
+export function PoliticsSectorHeader({ flushBottom = false, feedSidebarMode = true }: { flushBottom?: boolean; feedSidebarMode?: boolean }) {
   return <SectorHeader sector="politics" links={POLITICS_LINKS} flushBottom={flushBottom} feedSidebarMode={feedSidebarMode} />;
 }
 

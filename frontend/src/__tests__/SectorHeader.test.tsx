@@ -54,20 +54,13 @@ describe('SectorHeader mobile containment', () => {
 
     expect(getByRole('link', { name: 'Promises' }).getAttribute('href')).toBe('/promises');
   });
-  it('only hides the horizontal politics header at wide widths when the Feed owns the sidebar', () => {
-    const { container, rerender } = render(
-      <MemoryRouter initialEntries={['/']}>
-        <PoliticsSectorHeader flushBottom feedSidebarMode />
-      </MemoryRouter>,
-    );
-
-    expect(container.querySelector('.wtp-sector-header')?.className).toContain('xl:hidden');
-
-    rerender(
+  it('hides the horizontal politics header when the shared desktop sidebar is available', () => {
+    const { container } = render(
       <MemoryRouter initialEntries={['/politics']}>
         <PoliticsSectorHeader />
       </MemoryRouter>,
     );
-    expect(container.querySelector('.wtp-sector-header')?.className).not.toContain('xl:hidden');
+
+    expect(container.querySelector('.wtp-sector-header')?.className).toContain('xl:hidden');
   });
 });
