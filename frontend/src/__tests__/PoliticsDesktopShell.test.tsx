@@ -72,6 +72,18 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByRole('link', { name: 'Institutions' }).getAttribute('aria-current')).toBe('page');
   });
 
+
+  it('highlights a named Finance section instead of treating it as an institution profile', () => {
+    render(
+      <MemoryRouter initialEntries={['/finance/contracts']}>
+        <PoliticsDesktopShell><main>Contracts</main></PoliticsDesktopShell>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Contracts' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: 'Institutions' }).getAttribute('aria-current')).toBeNull();
+  });
+
   it('leaves pages outside the desktop sector routes untouched', () => {
     render(
       <MemoryRouter initialEntries={['/search']}>

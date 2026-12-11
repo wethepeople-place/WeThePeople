@@ -62,9 +62,14 @@ export default function FeedDesktopSidebar({
   const { pathname } = useLocation();
   const dashboardPath = links.find((item) => item.label === 'Dashboard')?.to;
   const entityLink = links.find((item) => item.label === 'Institutions' || item.label === 'Companies');
+  const matchesNamedSection = links.some((item) =>
+    item.label !== 'Dashboard' &&
+    (pathname === item.to || pathname === `${item.to}/` || pathname.startsWith(`${item.to}/`)),
+  );
   const entityDetailActive = Boolean(
     dashboardPath &&
     entityLink &&
+    !matchesNamedSection &&
     new RegExp(`^${dashboardPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/[^/]+/?$`).test(pathname),
   );
 
