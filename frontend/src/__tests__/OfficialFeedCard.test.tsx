@@ -1,9 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { interleaveOfficialUpdates, type GovernmentFeedEvent } from '../api/governmentFeed';
 import OfficialFeedCard from '../components/OfficialFeedCard';
+
+vi.mock('../contexts/AuthContext', () => ({
+  useAuth: () => ({ isAuthenticated: false }),
+}));
 
 const event: GovernmentFeedEvent = {
   id: 'bill-action:44',
@@ -123,10 +127,33 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={voteEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByText('Voted Yea').className).toContain('bg-emerald-400/15');
+    expect(screen.getByRole('button', { name: 'Contact office' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByText('Bill voted on')).toBeTruthy();
     expect(screen.getByText('H.R. 2041: Housing Supply Act')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByText('Creates grants for cities that approve more affordable housing.')).toBeTruthy();
+  });
+
+  it('shows a Nay vote in red', () => {
+    const voteEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'member-vote:78',
+      event_type: 'member_vote',
+      label: 'Voted Nay',
+      person: {
+        person_id: 'test-representative',
+        display_name: 'Test Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={voteEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByText('Voted Nay').className).toContain('bg-rose-400/15');
   });
 
   it('limits official cards to one after each three organic cards', () => {

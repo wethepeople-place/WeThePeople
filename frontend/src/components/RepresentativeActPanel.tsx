@@ -13,13 +13,14 @@ type Props = {
   billContext?: BillActionContext | null;
   openLinksInNewTab?: boolean;
   buttonVariant?: 'card' | 'compact';
+  buttonLabel?: string;
 };
 
 function receiptKey(personId: string, kind: 'call' | 'message', billId = '') {
   return `rep-${personId}-${kind}${billId ? `-${billId}` : ''}`;
 }
 
-export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', billContext = null, openLinksInNewTab = false, buttonVariant = 'card' }: Props) {
+export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', billContext = null, openLinksInNewTab = false, buttonVariant = 'card', buttonLabel = 'ACT: contact office' }: Props) {
   const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<RepresentativeActOptions | null>(null);
@@ -83,7 +84,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
         ? 'inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-4 py-2 text-sm font-semibold text-slate-200 outline-none transition hover:bg-white/[.075] focus-visible:ring-4 focus-visible:ring-slate-400/20'
         : 'mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.045] px-4 py-2 text-sm font-semibold text-slate-200 outline-none transition hover:bg-white/[.075] focus-visible:ring-4 focus-visible:ring-slate-400/20'}
     >
-      <Megaphone className="h-4 w-4" /> ACT: contact office
+      <Megaphone className="h-4 w-4" /> {buttonLabel}
     </button>
     {open && <div className="fixed inset-0 z-[10000] grid place-items-stretch bg-black/70 md:place-items-center md:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}>
       <section role="dialog" aria-modal="true" aria-label={`Contact ${displayName}`} className="flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden bg-[#111318] text-white shadow-2xl md:h-auto md:max-h-[90vh] md:max-w-2xl md:rounded-3xl md:border md:border-white/10">
