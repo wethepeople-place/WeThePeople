@@ -8,11 +8,30 @@ describe('Watch provider adapters', () => {
     ['tiktok', '6718335390845095173', 'https://www.tiktok.com/@scout2015/video/6718335390845095173', 'tiktok.com/player/v1/6718335390845095173'],
     ['facebook', '1160066519498071', 'https://www.facebook.com/uscensusbureau/videos/1160066519498071/', 'facebook.com/plugins/video.php'],
     ['facebook', '1ALhfU2adW', 'https://www.facebook.com/share/r/1ALhfU2adW/', 'facebook.com/plugins/video.php'],
-  ])('builds a supported %s embed from validated record fields', (provider, provider_video_id, canonical_url, expected) => {
+  ])('builds a supported %s autoplay embed from validated record fields', (provider, provider_video_id, canonical_url, expected) => {
     const delivery = { provider, provider_video_id, canonical_url }
     expect(getValidatedProvider(delivery)).toBe(provider)
     expect(getOfficialEmbedUrl(delivery)).toContain(expected)
-    expect(getOfficialEmbedUrl(delivery)).toContain('autoplay=1')
+    expect(getOfficialEmbedUrl(delivery)).toContain(provider === 'facebook' ? 'autoplay=true' : 'autoplay=1')
+  })
+
+  it.each([
+    ['youtube', 'M7lc1UVf-VE', 'https://www.youtube.com/watch?v=M7lc1UVf-VE'],
+    ['tiktok', '6718335390845095173', 'https://www.tiktok.com/@scout2015/video/6718335390845095173'],
+    ['facebook', '1160066519498071', 'https://www.facebook.com/uscensusbureau/videos/1160066519498071/'],
+  ])('can build a paused %s preview with the same provider adapter', (provider, provider_video_id, canonical_url) => {
+    const url = getOfficialEmbedUrl({ provider, provider_video_id, canonical_url }, false)
+    expect(url).toContain(provider === 'facebook' ? 'autoplay=false' : 'autoplay=0')
+  })
+
+  it('starts TikTok muted so browsers permit autoplay', () => {
+    const url = getOfficialEmbedUrl({
+      provider: 'tiktok',
+      provider_video_id: '6718335390845095173',
+      canonical_url: 'https://www.tiktok.com/@scout2015/video/6718335390845095173',
+    })
+    expect(url).toContain('muted=1')
+    expect(url).not.toContain('mute=1')
   })
 
   it.each([
