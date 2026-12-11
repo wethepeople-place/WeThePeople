@@ -10,7 +10,7 @@ export interface NavLink {
   to: string;
 }
 
-// �� Sector switcher data ����������������������������������������������
+// ── Sector switcher data ──────────────────────────────────────────────
 // One row per sector that appears in the switcher dropdown. Route is the
 // sector dashboard; accent is pulled from the canonical SECTOR_ACCENTS
 // palette so the color dot matches each sector's header/tint everywhere
@@ -51,12 +51,12 @@ interface SectorHeaderProps {
 }
 
 /**
- * Sticky sector navigation bar - redesign (Apr 2026).
+ * Sticky sector navigation bar — redesign (Apr 2026).
  *
  * 52px bar with backdrop-blur, pinned at `top-[52px]` so it sits directly
  * under the global <EcosystemNav /> (which owns `top-0`). Left cluster is
- * the Logo + a *sector switcher button* - hover/click opens a dropdown
- * listing all 11 sectors so the user can jump from e.g. Finance  Defense
+ * the Logo + a *sector switcher button* — hover/click opens a dropdown
+ * listing all 11 sectors so the user can jump from e.g. Finance → Defense
  * without a trip back to the landing grid. Right cluster is the familiar
  * underline-style nav tabs.
  *
@@ -74,7 +74,7 @@ function SectorHeader({
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
 
-  // �� Sector switcher dropdown state ��������������������������������
+  // ── Sector switcher dropdown state ────────────────────────────────
   // Open on hover (desktop) OR click (touch). A 120ms close delay on
   // mouseleave prevents the menu from snapping shut when the cursor
   // traverses the 2px gap between button and menu.
@@ -120,6 +120,7 @@ function SectorHeader({
 
   const isLinkActive = (link: NavLink) =>
     (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
+    (link.to === '/videos' && pathname === '/') ||
     (link.to === '/'
       ? pathname === '/'
       : pathname === link.to || pathname.startsWith(link.to + '/'));
@@ -138,7 +139,7 @@ function SectorHeader({
         WebkitBackdropFilter: 'blur(12px)',
       }}
     >
-      {/* Left cluster - Logo + sector-switcher dropdown.
+      {/* Left cluster — Logo + sector-switcher dropdown.
           The dropdown wrapper owns the hover intent so both the button
           and the menu share the same onMouseEnter/Leave boundary. */}
       <div
@@ -195,7 +196,7 @@ function SectorHeader({
           />
         </button>
 
-        {/* Dropdown menu - shows all 11 sectors with their accent dot */}
+        {/* Dropdown menu — shows all 11 sectors with their accent dot */}
         {open && (
           <div
             role="menu"
@@ -407,7 +408,7 @@ function SectorHeader({
   );
 }
 
-// �� Pre-configured sector headers (NavLink arrays preserved verbatim) ��
+// ── Pre-configured sector headers (NavLink arrays preserved verbatim) ──
 
 export const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
@@ -587,4 +588,3 @@ const CIVIC_LINKS: NavLink[] = [
 export function CivicSectorHeader() {
   return <SectorHeader sector="civic" links={CIVIC_LINKS} />;
 }
-
