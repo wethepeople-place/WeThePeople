@@ -79,6 +79,15 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
   });
 
+  it('always shows a working topic dropdown for unclassified official records', () => {
+    render(<MemoryRouter><OfficialFeedCard item={{ ...event, issue: null }} topics={[event.issue!]} /></MemoryRouter>);
+    const picker = screen.getByRole('button', { name: 'Choose feed topic from Legislation' });
+    expect(picker).toBeTruthy();
+    fireEvent.click(picker);
+    expect(screen.getByRole('option', { name: 'Watch only Legislation' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
+  });
+
   it('limits official cards to one after each three organic cards', () => {
     expect(interleaveOfficialUpdates(['a', 'b', 'c', 'd', 'e', 'f'], ['g1', 'g2'])).toEqual([
       'a', 'b', 'c', 'g1', 'd', 'e', 'f', 'g2',
