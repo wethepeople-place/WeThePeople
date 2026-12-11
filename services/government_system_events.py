@@ -1,0 +1,373 @@
+"""Congress adapters that publish durable system events for the civic feed."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timezone
+from typing import Any
+
+from sqlalchemy.orm import Session, joinedload
+
+from models.database import Action, Bill, BillAction, MemberVote, TrackedMember, Vote
+from models.issue_models import Issue, IssueBill
+from models.social_models import SystemEvent
+from services.issue_connections import BILL_RULES
+from services.system_events import SystemEventDraft, publish_system_events
+from utils.congress_urls import congress_bill_url
+from utils.normalization import normalize_bill_id
+from utils.vote_legislation import vote_bill_reference
+
+
+LEGISLATION_ISSUE = {"slug": "legislation", "title": "Legislation"}
+_BILL_TYPE_LABELS = {
+    "hr": "H.R.",
+    "s": "S.",
+    "hjres": "H.J.Res.",
+    "sjres": "S.J.Res.",
+    "hconres": "H.Con.Res.",
+    "sconres": "S.Con.Res.",
+    "hres": "H.Res.",
+    "sres": "S.Res.",
+}
+
+
+@dataclass(frozen=True)
+class GovernmentBackfillResult:
+    scanned: int
+    published: int
+    suppressed: int
+
+
+def _bill_display(bill_type: str, bill_number: int) -> str:
+    normalized = (bill_type or "").lower().replace(".", "").replace(" ", "")
+    return f"{_BILL_TYPE_LABELS.get(normalized, normalized.upper())} {bill_number}"
+
+
+def _datetime(value: datetime | date) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    return datetime.combine(value, time.min, tzinfo=timezone.utc)
+
+
+def _iso(value: datetime | date) -> str:
+    return _datetime(value).isoformat()
+
+
+def _person(member: TrackedMember) -> dict[str, Any]:
+    return {
+        "person_id": member.person_id,
+        "display_name": member.display_name,
+        "party": member.party,
+        "state": member.state,
+        "chamber": member.chamber,
+        "photo_url": member.photo_url,
+    }
+
+
+def _https_source(candidate: str | None, fallback: str) -> str:
+    value = (candidate or "").strip()
+    return value if value.startswith("https://") else fallback
+
+
+def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int] | None:
+    """Return a meaningful public milestone, excluding clerical actions."""
+    text = (action.action_text or "").lower()
+    code = (action.action_code or "").lower()
+
+    if "became public law" in text or "became law" in text:
+        return "bill_enacted", "Signed into law", 100
+    if "vetoed by the president" in text or text.startswith("vetoed"):
+        return "bill_vetoed", "Vetoed", 95
+    if "presented to president" in text or "presented to the president" in text:
+        return "bill_sent_to_president", "Sent to the President", 90
+    passed_house = "passed house" in text or "agreed to in house" in text
+    passed_senate = "passed senate" in text or "agreed to in senate" in text
+    if passed_house or passed_senate:
+        if bill.status_bucket == "passed_both":
+            return "bill_passed_congress", "Passed Congress", 88
+        if passed_house:
+            return "bill_passed_house", "Passed the House", 82
+        return "bill_passed_senate", "Passed the Senate", 82
+    committee_patterns = (
+        "referred to the committee",
+        "referred to committee",
+        "ordered to be reported",
+        "reported by the committee",
+        "reported to senate",
+        "reported to house",
+    )
+    if any(pattern in text for pattern in committee_patterns):
+        return "bill_committee", "Committee action", 62
+    if code.startswith("intro-") or "introduced in house" in text or "introduced in senate" in text:
+        return "bill_introduced", "Bill introduced", 55
+    return None
+
+
+def _issue_map(db: Session, bills: dict[str, Bill]) -> dict[str, dict[str, str]]:
+    if not bills:
+        return {}
+    rows = (
+        db.query(IssueBill.bill_id, Issue.slug, Issue.title)
+        .join(Issue, Issue.slug == IssueBill.issue_slug)
+        .filter(IssueBill.bill_id.in_(tuple(bills)))
+        .order_by(IssueBill.bill_id.asc(), Issue.title.asc())
+        .all()
+    )
+    result: dict[str, dict[str, str]] = {}
+    for bill_id, slug, title in rows:
+        result.setdefault(bill_id, {"slug": slug, "title": title})
+
+    available = {
+        issue.slug: {"slug": issue.slug, "title": issue.title}
+        for issue in db.query(Issue).filter(Issue.slug.in_(tuple(BILL_RULES))).all()
+    }
+    for bill_id, bill in bills.items():
+        if bill_id in result:
+            continue
+        policy_area = (bill.policy_area or "").strip()
+        searchable = f"{bill.title or ''} {bill.summary_text or ''}".lower()
+        candidates: list[tuple[int, str]] = []
+        for slug, rule in BILL_RULES.items():
+            if slug not in available or policy_area not in rule.policy_areas:
+                continue
+            term_match = any(term.lower() in searchable for term in rule.title_terms)
+            score = 3 if rule.title_terms and term_match else 2 if not rule.title_terms else 1
+            candidates.append((score, slug))
+        if candidates:
+            _, slug = max(candidates, key=lambda item: (item[0], item[1]))
+            result[bill_id] = available[slug]
+    return result
+
+
+def build_government_event_drafts(
+    db: Session,
+    *,
+    candidate_limit: int = 2500,
+    backfill_status: str = "backfilled",
+) -> list[SystemEventDraft]:
+    """Project canonical bill, sponsorship, and vote rows into event drafts."""
+
+    bill_rows = (
+        db.query(BillAction, Bill)
+        .join(Bill, Bill.bill_id == BillAction.bill_id)
+        .order_by(BillAction.action_date.desc(), BillAction.id.desc())
+        .limit(candidate_limit)
+        .all()
+    )
+    sponsorship_rows = (
+        db.query(Action, TrackedMember)
+        .join(TrackedMember, TrackedMember.person_id == Action.person_id)
+        .options(joinedload(Action.source))
+        .filter(Action.action_type == "Sponsored", Action.date.isnot(None), TrackedMember.is_active == 1)
+        .order_by(Action.date.desc(), Action.id.desc())
+        .limit(candidate_limit)
+        .all()
+    )
+    vote_rows = (
+        db.query(MemberVote, Vote, TrackedMember)
+        .join(Vote, Vote.id == MemberVote.vote_id)
+        .join(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
+        .filter(Vote.vote_date.isnot(None), TrackedMember.is_active == 1)
+        .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
+        .limit(candidate_limit)
+        .all()
+    )
+
+    bill_ids = {bill.bill_id for _, bill in bill_rows}
+    sponsorship_bill_ids: dict[int, str] = {}
+    for action, _ in sponsorship_rows:
+        if action.bill_congress is not None and action.bill_type and action.bill_number is not None:
+            bill_id = normalize_bill_id(action.bill_congress, action.bill_type, action.bill_number)
+            sponsorship_bill_ids[action.id] = bill_id
+            bill_ids.add(bill_id)
+    vote_bill_ids: dict[int, str] = {}
+    vote_displays: dict[int, str] = {}
+    for member_vote, vote, _ in vote_rows:
+        reference = vote_bill_reference(vote)
+        if reference:
+            congress, bill_type, number = reference
+            bill_id = normalize_bill_id(congress, bill_type, number)
+            vote_bill_ids[member_vote.id] = bill_id
+            vote_displays[member_vote.id] = _bill_display(bill_type, number)
+            bill_ids.add(bill_id)
+
+    known_bills = {
+        bill.bill_id: bill
+        for bill in db.query(Bill).filter(Bill.bill_id.in_(tuple(bill_ids))).all()
+    } if bill_ids else {}
+    issues = _issue_map(db, known_bills)
+    drafts: list[SystemEventDraft] = []
+
+    for action, bill in bill_rows:
+        classified = classify_bill_action(action, bill)
+        publish_state = "published" if classified else "suppressed"
+        event_type, label, importance = classified or ("bill_action", "Suppressed bill action", 0)
+        display = _bill_display(bill.bill_type, bill.bill_number)
+        issue = issues.get(bill.bill_id, LEGISLATION_ISSUE)
+        source_url = _https_source(
+            congress_bill_url(bill.congress, bill.bill_type, bill.bill_number),
+            "https://www.congress.gov/",
+        )
+        payload = {
+            "id": f"bill-action:{action.id}",
+            "event_type": event_type,
+            "label": label,
+            "headline": f"{display}: {bill.title or 'Untitled bill'}",
+            "summary": action.action_text,
+            "occurred_at": _iso(action.action_date),
+            "importance": importance,
+            "bill_id": bill.bill_id,
+            "bill_display": display,
+            "bill_title": bill.title,
+            "person": None,
+            "issue": issue,
+            "source_label": "Congress.gov",
+            "source_url": source_url,
+        }
+        drafts.append(SystemEventDraft(
+            event_key=payload["id"], event_type=event_type,
+            source_type="bill_action", source_record_id=str(action.id),
+            source_label="Congress.gov", source_url=source_url,
+            occurred_at=_datetime(action.action_date), payload=payload,
+            publish_state=publish_state,
+            suppression_reason=None if classified else "clerical_bill_action",
+            backfill_status=backfill_status, importance=importance,
+            issue_slug=issue["slug"], bill_id=bill.bill_id,
+        ))
+
+    for action, member in sponsorship_rows:
+        bill_id = sponsorship_bill_ids.get(action.id)
+        valid_reference = bill_id is not None
+        display = _bill_display(action.bill_type, action.bill_number) if valid_reference else "unknown legislation"
+        bill = known_bills.get(bill_id) if bill_id else None
+        issue = issues.get(bill_id, LEGISLATION_ISSUE)
+        candidate_source_url = action.source.url if action.source and action.source.url else (
+            congress_bill_url(action.bill_congress, action.bill_type, action.bill_number)
+            if valid_reference else "https://www.congress.gov/"
+        )
+        source_url = _https_source(candidate_source_url, "https://www.congress.gov/")
+        source_label = action.source.publisher if action.source and action.source.publisher else "Congress.gov"
+        payload = {
+            "id": f"member-action:{action.id}",
+            "event_type": "member_sponsored",
+            "label": "Member sponsored a bill",
+            "headline": f"{member.display_name} sponsored {display}",
+            "summary": action.title or f"Federal legislation sponsored by {member.display_name}.",
+            "occurred_at": _iso(action.date),
+            "importance": 45,
+            "bill_id": bill_id,
+            "bill_display": display if valid_reference else None,
+            "bill_title": bill.title if bill else action.title,
+            "person": _person(member),
+            "issue": issue,
+            "source_label": source_label,
+            "source_url": source_url,
+        }
+        drafts.append(SystemEventDraft(
+            event_key=payload["id"], event_type="member_sponsored",
+            source_type="sponsorship_action", source_record_id=str(action.id),
+            source_label=source_label, source_url=source_url,
+            occurred_at=_datetime(action.date), payload=payload,
+            publish_state="published" if valid_reference else "suppressed",
+            suppression_reason=None if valid_reference else "missing_bill_reference",
+            backfill_status=backfill_status, importance=45,
+            issue_slug=issue["slug"], bill_id=bill_id, person_id=member.person_id,
+        ))
+
+    for member_vote, vote, member in vote_rows:
+        legislative = any(
+            term in (vote.question or "").lower()
+            for term in ("passage", "agreeing", "concurrence", "override")
+        )
+        bill_id = vote_bill_ids.get(member_vote.id)
+        display = vote_displays.get(member_vote.id)
+        bill = known_bills.get(bill_id) if bill_id else None
+        issue = issues.get(bill_id, LEGISLATION_ISSUE)
+        subject = display or "a congressional vote"
+        result = f" Result: {vote.result}." if vote.result else ""
+        source_url = _https_source(vote.source_url, "https://www.congress.gov/roll-call-votes")
+        payload = {
+            "id": f"member-vote:{member_vote.id}",
+            "event_type": "member_vote",
+            "label": f"Voted {member_vote.position}",
+            "headline": f"{member.display_name} voted {member_vote.position} on {subject}",
+            "summary": f"{vote.question or 'Recorded vote.'}{result}",
+            "occurred_at": _iso(vote.vote_date),
+            "importance": 52,
+            "bill_id": bill_id,
+            "bill_display": display,
+            "bill_title": bill.title if bill else None,
+            "person": _person(member),
+            "issue": issue,
+            "source_label": "Official roll call",
+            "source_url": source_url,
+        }
+        drafts.append(SystemEventDraft(
+            event_key=payload["id"], event_type="member_vote",
+            source_type="member_vote", source_record_id=str(member_vote.id),
+            source_label="Official roll call", source_url=source_url,
+            occurred_at=_datetime(vote.vote_date), payload=payload,
+            publish_state="published" if legislative else "suppressed",
+            suppression_reason=None if legislative else "non_legislative_roll_call",
+            backfill_status=backfill_status, importance=52,
+            issue_slug=issue["slug"], bill_id=bill_id, person_id=member.person_id,
+        ))
+
+    return drafts
+
+
+def backfill_government_events(
+    db: Session,
+    *,
+    candidate_limit: int = 2500,
+    backfill_status: str = "backfilled",
+    commit: bool = True,
+) -> GovernmentBackfillResult:
+    drafts = build_government_event_drafts(
+        db,
+        candidate_limit=candidate_limit,
+        backfill_status=backfill_status,
+    )
+    publish_system_events(db, drafts)
+    if commit:
+        db.commit()
+    return GovernmentBackfillResult(
+        scanned=len(drafts),
+        published=sum(draft.publish_state == "published" for draft in drafts),
+        suppressed=sum(draft.publish_state == "suppressed" for draft in drafts),
+    )
+
+
+def ensure_recent_government_events(db: Session, *, candidate_limit: int = 600) -> None:
+    """Refresh only when a newest canonical source row has no ledger entry."""
+
+    latest_keys: list[str] = []
+    latest_bill_action = db.query(BillAction.id).order_by(BillAction.action_date.desc(), BillAction.id.desc()).first()
+    if latest_bill_action:
+        latest_keys.append(f"bill-action:{latest_bill_action[0]}")
+    latest_sponsorship = (
+        db.query(Action.id)
+        .join(TrackedMember, TrackedMember.person_id == Action.person_id)
+        .filter(Action.action_type == "Sponsored", Action.date.isnot(None), TrackedMember.is_active == 1)
+        .order_by(Action.date.desc(), Action.id.desc())
+        .first()
+    )
+    if latest_sponsorship:
+        latest_keys.append(f"member-action:{latest_sponsorship[0]}")
+    latest_member_vote = (
+        db.query(MemberVote.id)
+        .join(Vote, Vote.id == MemberVote.vote_id)
+        .join(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
+        .filter(Vote.vote_date.isnot(None), TrackedMember.is_active == 1)
+        .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
+        .first()
+    )
+    if latest_member_vote:
+        latest_keys.append(f"member-vote:{latest_member_vote[0]}")
+    if not latest_keys:
+        return
+    present = {
+        key for key, in db.query(SystemEvent.event_key).filter(SystemEvent.event_key.in_(tuple(latest_keys))).all()
+    }
+    if len(present) != len(latest_keys):
+        backfill_government_events(db, candidate_limit=candidate_limit, backfill_status="backfilled")
