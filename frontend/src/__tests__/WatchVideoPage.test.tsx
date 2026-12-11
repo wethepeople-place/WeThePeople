@@ -274,8 +274,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(preview).toBeTruthy();
     expect(card?.querySelector('img')).toBeNull();
     const previewSrc = preview?.getAttribute('src') || '';
-    expect(previewSrc).toContain('autoplay=0');
-    expect(previewSrc).not.toContain('autoplay=1');
+    expect(previewSrc).toContain('autoplay=false');
+    expect(previewSrc).not.toContain('autoplay=true');
   });
 
   it('continues an empty feed with real agenda material as a compact card', async () => {
