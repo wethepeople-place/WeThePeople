@@ -1,8 +1,13 @@
 from datetime import datetime, timezone
 
+from models.auth_models import User
 from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
+from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from routers.government_feed import _feed_bill_summary, classify_bill_action
+from services.government_system_events import backfill_government_events
+from services.jwt_auth import create_access_token
+from services.system_events import SystemEventDraft, publish_system_event
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.vote_legislation import vote_bill_reference
 
@@ -90,7 +95,7 @@ def test_vote_bill_reference_recovers_congress_page_url():
     assert vote_bill_reference(vote) == (119, "HRES", 939)
 
 
-def test_official_feed_projects_bill_and_member_records_once(client, db_session):
+def test_official_feed_publishes_durable_bill_and_member_records_once(client, db_session):
     source = SourceDocument(
         url="https://www.congress.gov/bill/999th-congress/house-bill/9001",
         publisher="Congress.gov",
@@ -120,7 +125,13 @@ def test_official_feed_projects_bill_and_member_records_once(client, db_session)
         party="I",
         is_active=1,
     )
-    db_session.add_all([source, issue, bill, member])
+    user = User(
+        email="system-event-reader@example.test",
+        password_hash="not-used",
+        display_name="System Event Reader",
+        role="free",
+    )
+    db_session.add_all([source, issue, bill, member, user])
     db_session.flush()
     link = IssueBill(issue_slug=issue.slug, bill_id=bill.bill_id, phase="current", source_id=source.id)
     milestone = BillAction(
@@ -154,22 +165,97 @@ def test_official_feed_projects_bill_and_member_records_once(client, db_session)
         assert all(item["issue"] == {"slug": issue.slug, "title": issue.title} for item in payload["items"])
         assert all(item["bill_summary"] == bill.summary_text for item in payload["items"])
         assert all(item["source_url"].startswith("https://") for item in payload["items"])
+        event_id = f"bill-action:{milestone.id}"
+        assert db_session.query(SystemEvent).filter_by(event_key=event_id).count() == 1
+
+        db_session.add_all([
+            GovernmentFeedReaction(user_id=user.id, event_id=event_id, reaction="like"),
+            GovernmentFeedBookmark(user_id=user.id, event_id=event_id),
+            GovernmentFeedComment(event_id=event_id, author_id=user.id, body="Keep this engagement."),
+        ])
+        db_session.commit()
 
         db_session.delete(link)
         db_session.commit()
+        backfill_government_events(db_session, candidate_limit=100)
         response = client.get("/feed/government", params={"issue_slug": "legislation", "limit": 24})
         assert response.status_code == 200
         related = [item for item in response.json()["items"] if item["bill_id"] == bill.bill_id]
         assert related
         assert all(item["issue"] == {"slug": "legislation", "title": "Legislation"} for item in related)
+        durable = next(item for item in related if item["id"] == event_id)
+        assert durable["like_count"] == 1
+        assert durable["comment_count"] == 1
     finally:
+        db_session.query(GovernmentFeedComment).filter(GovernmentFeedComment.event_id.like("%-action:%")).filter(GovernmentFeedComment.author_id == user.id).delete(synchronize_session=False)
+        db_session.query(GovernmentFeedBookmark).filter_by(user_id=user.id).delete(synchronize_session=False)
+        db_session.query(GovernmentFeedReaction).filter_by(user_id=user.id).delete(synchronize_session=False)
+        db_session.query(SystemEvent).filter(SystemEvent.bill_id == bill.bill_id).delete(synchronize_session=False)
         db_session.query(Action).filter(Action.person_id == member.person_id).delete(synchronize_session=False)
         db_session.query(BillAction).filter(BillAction.bill_id == bill.bill_id).delete(synchronize_session=False)
         db_session.query(IssueBill).filter(IssueBill.bill_id == bill.bill_id).delete(synchronize_session=False)
         db_session.delete(member)
+        db_session.delete(user)
         db_session.delete(bill)
         db_session.delete(issue)
         db_session.delete(source)
+        db_session.commit()
+
+
+def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, db_session):
+    admin = User(
+        email="system-event-admin@example.test",
+        password_hash="not-used",
+        display_name="System Event Admin",
+        role="admin",
+    )
+    db_session.add(admin)
+    db_session.flush()
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key="bill-action:8888",
+        event_type="bill_action",
+        source_type="bill_action",
+        source_record_id="8888",
+        source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/999th-congress/house-bill/8888",
+        occurred_at=datetime(2026, 12, 11, tzinfo=timezone.utc),
+        payload={
+            "label": "Suppressed bill action",
+            "headline": "H.R. 8888: Audit Test",
+            "summary": "Text of measure as introduced.",
+            "issue": {"slug": "legislation", "title": "Legislation"},
+            "person": None,
+        },
+        publish_state="suppressed",
+        suppression_reason="clerical_bill_action",
+        backfill_status="backfilled",
+    ))
+    db_session.commit()
+    token = create_access_token({"sub": admin.email, "role": admin.role, "user_id": admin.id})
+
+    try:
+        unauthorized = client.get("/feed/government/admin/posts")
+        assert unauthorized.status_code == 401
+        response = client.get(
+            "/feed/government/admin/posts",
+            params={"publish_state": "suppressed", "q": "bill-action:8888"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["total"] == 1
+        item = payload["items"][0]
+        assert item["id"] == "bill-action:8888"
+        assert item["event_type"] == "bill_action"
+        assert item["source_type"] == "bill_action"
+        assert item["source_record_id"] == "8888"
+        assert item["publish_state"] == "suppressed"
+        assert item["suppression_reason"] == "clerical_bill_action"
+        assert item["backfill_status"] == "backfilled"
+        assert payload["backfill"]["total"] >= 1
+    finally:
+        db_session.delete(row)
+        db_session.delete(admin)
         db_session.commit()
 
 
