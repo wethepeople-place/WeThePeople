@@ -94,6 +94,14 @@ def test_official_feed_projects_bill_and_member_records_once(client, db_session)
         assert all(item["issue"] == {"slug": issue.slug, "title": issue.title} for item in payload["items"])
         assert all(item["bill_summary"] == bill.summary_text for item in payload["items"])
         assert all(item["source_url"].startswith("https://") for item in payload["items"])
+
+        db_session.delete(link)
+        db_session.commit()
+        response = client.get("/feed/government", params={"issue_slug": "legislation", "limit": 24})
+        assert response.status_code == 200
+        related = [item for item in response.json()["items"] if item["bill_id"] == bill.bill_id]
+        assert related
+        assert all(item["issue"] == {"slug": "legislation", "title": "Legislation"} for item in related)
     finally:
         db_session.query(Action).filter(Action.person_id == member.person_id).delete(synchronize_session=False)
         db_session.query(BillAction).filter(BillAction.bill_id == bill.bill_id).delete(synchronize_session=False)
