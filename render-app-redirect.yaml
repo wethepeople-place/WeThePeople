@@ -9,80 +9,268 @@ services:
     domains:
       - app.wethepeople.place
     routes:
-      # Keep already-canonical root and trailing-slash URLs to one redirect.
+      # Canonical root.
       - type: redirect
         source: /
         destination: https://wethepeople.place/
+
+      # Preserve exact SEO, manifest, and icon filenames.
+      - type: redirect
+        source: /robots.txt
+        destination: https://wethepeople.place/robots.txt
+      - type: redirect
+        source: /sitemap.xml
+        destination: https://wethepeople.place/sitemap.xml
+      - type: redirect
+        source: /favicon.ico
+        destination: https://wethepeople.place/favicon.ico
+      - type: redirect
+        source: /manifest.webmanifest
+        destination: https://wethepeople.place/manifest.webmanifest
+      - type: redirect
+        source: /site.webmanifest
+        destination: https://wethepeople.place/site.webmanifest
+      - type: redirect
+        source: /manifest.json
+        destination: https://wethepeople.place/manifest.json
+      - type: redirect
+        source: /apple-touch-icon.png
+        destination: https://wethepeople.place/apple-touch-icon.png
+      - type: redirect
+        source: /browserconfig.xml
+        destination: https://wethepeople.place/browserconfig.xml
+
+      # Preserve static asset paths exactly.
+      - type: redirect
+        source: /assets/*
+        destination: https://wethepeople.place/assets/*
+      - type: redirect
+        source: /static/*
+        destination: https://wethepeople.place/static/*
+      - type: redirect
+        source: /images/*
+        destination: https://wethepeople.place/images/*
+      - type: redirect
+        source: /icons/*
+        destination: https://wethepeople.place/icons/*
+      - type: redirect
+        source: /fonts/*
+        destination: https://wethepeople.place/fonts/*
+      - type: redirect
+        source: /media/*
+        destination: https://wethepeople.place/media/*
+      - type: redirect
+        source: /uploads/*
+        destination: https://wethepeople.place/uploads/*
+      - type: redirect
+        source: /_next/*
+        destination: https://wethepeople.place/_next/*
+      - type: redirect
+        source: /.well-known/*
+        destination: https://wethepeople.place/.well-known/*
+
+      # Preserve page URLs that already have the canonical trailing slash.
       - type: redirect
         source: /*/
         destination: https://wethepeople.place/*/
 
-      # File-like URLs must not gain a trailing slash.
+      # Canonical sitemap page families: add the trailing slash in the first hop.
       - type: redirect
-        source: /*.xml
-        destination: https://wethepeople.place/*.xml
+        source: /about/*
+        destination: https://wethepeople.place/about/*
       - type: redirect
-        source: /*.txt
-        destination: https://wethepeople.place/*.txt
+        source: /act/*
+        destination: https://wethepeople.place/act/*
       - type: redirect
-        source: /*.ico
-        destination: https://wethepeople.place/*.ico
+        source: /agenda/*
+        destination: https://wethepeople.place/agenda/*
       - type: redirect
-        source: /*.json
-        destination: https://wethepeople.place/*.json
+        source: /agriculture/*
+        destination: https://wethepeople.place/agriculture/*
       - type: redirect
-        source: /*.webmanifest
-        destination: https://wethepeople.place/*.webmanifest
+        source: /api/*
+        destination: https://wethepeople.place/api/*
       - type: redirect
-        source: /*.js
-        destination: https://wethepeople.place/*.js
+        source: /chemicals/*
+        destination: https://wethepeople.place/chemicals/*
       - type: redirect
-        source: /*.css
-        destination: https://wethepeople.place/*.css
+        source: /cite/*
+        destination: https://wethepeople.place/cite/*
       - type: redirect
-        source: /*.map
-        destination: https://wethepeople.place/*.map
+        source: /courts/*
+        destination: https://wethepeople.place/courts/*
       - type: redirect
-        source: /*.png
-        destination: https://wethepeople.place/*.png
+        source: /defense/*
+        destination: https://wethepeople.place/defense/*
       - type: redirect
-        source: /*.jpg
-        destination: https://wethepeople.place/*.jpg
+        source: /disclaimer/*
+        destination: https://wethepeople.place/disclaimer/*
       - type: redirect
-        source: /*.jpeg
-        destination: https://wethepeople.place/*.jpeg
+        source: /discuss/*
+        destination: https://wethepeople.place/discuss/*
       - type: redirect
-        source: /*.gif
-        destination: https://wethepeople.place/*.gif
+        source: /education/*
+        destination: https://wethepeople.place/education/*
       - type: redirect
-        source: /*.webp
-        destination: https://wethepeople.place/*.webp
+        source: /energy/*
+        destination: https://wethepeople.place/energy/*
       - type: redirect
-        source: /*.svg
-        destination: https://wethepeople.place/*.svg
+        source: /finance/*
+        destination: https://wethepeople.place/finance/*
       - type: redirect
-        source: /*.woff
-        destination: https://wethepeople.place/*.woff
+        source: /forecasts/*
+        destination: https://wethepeople.place/forecasts/*
       - type: redirect
-        source: /*.woff2
-        destination: https://wethepeople.place/*.woff2
+        source: /government/*
+        destination: https://wethepeople.place/government/*
       - type: redirect
-        source: /*.ttf
-        destination: https://wethepeople.place/*.ttf
+        source: /health/*
+        destination: https://wethepeople.place/health/*
       - type: redirect
-        source: /*.otf
-        destination: https://wethepeople.place/*.otf
+        source: /influence/*
+        destination: https://wethepeople.place/influence/*
       - type: redirect
-        source: /*.mp4
-        destination: https://wethepeople.place/*.mp4
+        source: /issues/*
+        destination: https://wethepeople.place/issues/*
       - type: redirect
-        source: /*.webm
-        destination: https://wethepeople.place/*.webm
+        source: /jobs/*
+        destination: https://wethepeople.place/jobs/*
       - type: redirect
-        source: /*.pdf
-        destination: https://wethepeople.place/*.pdf
+        source: /methodology/*
+        destination: https://wethepeople.place/methodology/*
+      - type: redirect
+        source: /politics/*
+        destination: https://wethepeople.place/politics/*
+      - type: redirect
+        source: /pricing/*
+        destination: https://wethepeople.place/pricing/*
+      - type: redirect
+        source: /privacy/*
+        destination: https://wethepeople.place/privacy/*
+      - type: redirect
+        source: /promises/*
+        destination: https://wethepeople.place/promises/*
+      - type: redirect
+        source: /run-for-office/*
+        destination: https://wethepeople.place/run-for-office/*
+      - type: redirect
+        source: /sectors/*
+        destination: https://wethepeople.place/sectors/*
+      - type: redirect
+        source: /technology/*
+        destination: https://wethepeople.place/technology/*
+      - type: redirect
+        source: /telecom/*
+        destination: https://wethepeople.place/telecom/*
+      - type: redirect
+        source: /terms/*
+        destination: https://wethepeople.place/terms/*
+      - type: redirect
+        source: /transportation/*
+        destination: https://wethepeople.place/transportation/*
+      - type: redirect
+        source: /watch/*
+        destination: https://wethepeople.place/watch/*
 
-      # GitHub Pages serves exported page routes with a canonical trailing slash.
+      # Canonical top-level pages.
+      - type: redirect
+        source: /about
+        destination: https://wethepeople.place/about/
+      - type: redirect
+        source: /act
+        destination: https://wethepeople.place/act/
+      - type: redirect
+        source: /agenda
+        destination: https://wethepeople.place/agenda/
+      - type: redirect
+        source: /agriculture
+        destination: https://wethepeople.place/agriculture/
+      - type: redirect
+        source: /api
+        destination: https://wethepeople.place/api/
+      - type: redirect
+        source: /chemicals
+        destination: https://wethepeople.place/chemicals/
+      - type: redirect
+        source: /cite
+        destination: https://wethepeople.place/cite/
+      - type: redirect
+        source: /courts
+        destination: https://wethepeople.place/courts/
+      - type: redirect
+        source: /defense
+        destination: https://wethepeople.place/defense/
+      - type: redirect
+        source: /disclaimer
+        destination: https://wethepeople.place/disclaimer/
+      - type: redirect
+        source: /discuss
+        destination: https://wethepeople.place/discuss/
+      - type: redirect
+        source: /education
+        destination: https://wethepeople.place/education/
+      - type: redirect
+        source: /energy
+        destination: https://wethepeople.place/energy/
+      - type: redirect
+        source: /finance
+        destination: https://wethepeople.place/finance/
+      - type: redirect
+        source: /forecasts
+        destination: https://wethepeople.place/forecasts/
+      - type: redirect
+        source: /government
+        destination: https://wethepeople.place/government/
+      - type: redirect
+        source: /health
+        destination: https://wethepeople.place/health/
+      - type: redirect
+        source: /influence
+        destination: https://wethepeople.place/influence/
+      - type: redirect
+        source: /issues
+        destination: https://wethepeople.place/issues/
+      - type: redirect
+        source: /jobs
+        destination: https://wethepeople.place/jobs/
+      - type: redirect
+        source: /methodology
+        destination: https://wethepeople.place/methodology/
+      - type: redirect
+        source: /politics
+        destination: https://wethepeople.place/politics/
+      - type: redirect
+        source: /pricing
+        destination: https://wethepeople.place/pricing/
+      - type: redirect
+        source: /privacy
+        destination: https://wethepeople.place/privacy/
+      - type: redirect
+        source: /promises
+        destination: https://wethepeople.place/promises/
+      - type: redirect
+        source: /run-for-office
+        destination: https://wethepeople.place/run-for-office/
+      - type: redirect
+        source: /sectors
+        destination: https://wethepeople.place/sectors/
+      - type: redirect
+        source: /technology
+        destination: https://wethepeople.place/technology/
+      - type: redirect
+        source: /telecom
+        destination: https://wethepeople.place/telecom/
+      - type: redirect
+        source: /terms
+        destination: https://wethepeople.place/terms/
+      - type: redirect
+        source: /transportation
+        destination: https://wethepeople.place/transportation/
+      - type: redirect
+        source: /watch
+        destination: https://wethepeople.place/watch/
+
+      # Safe fallback: preserve unknown paths exactly.
       - type: redirect
         source: /*
-        destination: https://wethepeople.place/*/
+        destination: https://wethepeople.place/*
