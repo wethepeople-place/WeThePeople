@@ -40,8 +40,11 @@ jobs:
           set -euo pipefail
           ready=false
           for attempt in {1..60}; do
-            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from jobs.publish_research_batches_01_02 import BATCH, validate_batch; validate_batch(); assert len(BATCH[\"parents\"]) == 171; assert len(BATCH[\"milestones\"]) == 30'"; then
+            api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+            if [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)?$ ]] \
+              && ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec '$api_container' python -c 'from jobs.publish_research_batches_01_02 import BATCH, validate_batch; validate_batch(); assert len(BATCH[\"parents\"]) == 171; assert len(BATCH[\"milestones\"]) == 30'"; then
               ready=true
               break
             fi
@@ -57,15 +60,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+          [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)?$ ]]
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker exec wtp-api python jobs/publish_research_batches_01_02.py"
+            "docker exec '$api_container' python jobs/publish_research_batches_01_02.py"
 
       - name: Verify database rows
         shell: bash
         run: |
           set -euo pipefail
+          api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+          [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)?$ ]]
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker exec wtp-api python -c 'from jobs.publish_research_batches_01_02 import verify_published; from models.database import SessionLocal; db=SessionLocal(); print(verify_published(db)); db.close()'"
+            "docker exec '$api_container' python -c 'from jobs.publish_research_batches_01_02 import verify_published; from models.database import SessionLocal; db=SessionLocal(); print(verify_published(db)); db.close()'"
 
       - name: Verify public API
         shell: bash
