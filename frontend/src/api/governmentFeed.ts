@@ -54,7 +54,7 @@ export function interleaveOfficialUpdates<T, G>(organic: T[], official: G[], spa
   return result;
 }
 
-type FeedFetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+type FeedFetcher = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
 
 export async function fetchGovernmentFeed(
   fetcher: FeedFetcher,

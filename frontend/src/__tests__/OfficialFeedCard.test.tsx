@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
 
 import { interleaveOfficialUpdates, type GovernmentFeedEvent } from '../api/governmentFeed';
 import OfficialFeedCard from '../components/OfficialFeedCard';
