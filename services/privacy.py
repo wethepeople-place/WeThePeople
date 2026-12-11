@@ -106,6 +106,16 @@ def get_data_inventory() -> List[PIITable]:
             retention_days=None,  # Retained until account deletion
         ),
         PIITable(
+            table_name="oauth_identities",
+            description="Verified Google or GitHub identity links; provider tokens are never stored",
+            pii_columns=[
+                PIIColumn("provider_subject", "credential", "Stable provider account identifier", is_direct_identifier=False),
+                PIIColumn("provider_email", "email", "Verified provider email address", is_direct_identifier=True),
+            ],
+            user_id_column="user_id",
+            retention_days=None,
+        ),
+        PIITable(
             table_name="api_key_records",
             description="Per-user API keys with scopes and expiry",
             pii_columns=[

@@ -184,6 +184,10 @@ jobs:
           USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
           WEBSHARE_PROXY_USERNAME: ${{ secrets.WEBSHARE_PROXY_USERNAME }}
           WEBSHARE_PROXY_PASSWORD: ${{ secrets.WEBSHARE_PROXY_PASSWORD }}
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          GITHUB_OAUTH_CLIENT_ID: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_ID }}
+          GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_SECRET }}
         run: |
           set -euo pipefail
           test -n "$LDA_API_KEY"
@@ -191,6 +195,10 @@ jobs:
           test -n "$OPENROUTER_API_KEY"
           test -n "$USAJOBS_API_KEY"
           test -n "$USAJOBS_EMAIL"
+          test -n "$GOOGLE_OAUTH_CLIENT_ID"
+          test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
+          test -n "$GITHUB_OAUTH_CLIENT_ID"
+          test -n "$GITHUB_OAUTH_CLIENT_SECRET"
           if { [ -n "$WEBSHARE_PROXY_USERNAME" ] && [ -z "$WEBSHARE_PROXY_PASSWORD" ]; } || { [ -z "$WEBSHARE_PROXY_USERNAME" ] && [ -n "$WEBSHARE_PROXY_PASSWORD" ]; }; then
             echo "Both Webshare proxy credentials must be configured together" >&2
             exit 1
@@ -202,8 +210,12 @@ jobs:
           usajobs_email_file="$(mktemp)"
           webshare_username_file="$(mktemp)"
           webshare_password_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"
+          google_oauth_id_file="$(mktemp)"
+          google_oauth_secret_file="$(mktemp)"
+          github_oauth_id_file="$(mktemp)"
+          github_oauth_secret_file="$(mktemp)"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
           printf '%s' "$OPENROUTER_API_KEY" > "$openrouter_key_file"
@@ -211,6 +223,10 @@ jobs:
           printf '%s' "$USAJOBS_EMAIL" > "$usajobs_email_file"
           printf '%s' "$WEBSHARE_PROXY_USERNAME" > "$webshare_username_file"
           printf '%s' "$WEBSHARE_PROXY_PASSWORD" > "$webshare_password_file"
+          printf '%s' "$GOOGLE_OAUTH_CLIENT_ID" > "$google_oauth_id_file"
+          printf '%s' "$GOOGLE_OAUTH_CLIENT_SECRET" > "$google_oauth_secret_file"
+          printf '%s' "$GITHUB_OAUTH_CLIENT_ID" > "$github_oauth_id_file"
+          printf '%s' "$GITHUB_OAUTH_CLIENT_SECRET" > "$github_oauth_secret_file"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
@@ -218,6 +234,10 @@ jobs:
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-secret"
 
       - name: Fast-forward production and restart services
         shell: bash
@@ -240,6 +260,10 @@ jobs:
             usajobs_email_file="/tmp/wtp-usajobs-email"
             webshare_username_file="/tmp/wtp-webshare-username"
             webshare_password_file="/tmp/wtp-webshare-password"
+            google_oauth_id_file="/tmp/wtp-google-oauth-client-id"
+            google_oauth_secret_file="/tmp/wtp-google-oauth-client-secret"
+            github_oauth_id_file="/tmp/wtp-github-oauth-client-id"
+            github_oauth_secret_file="/tmp/wtp-github-oauth-client-secret"
             test -s "$lda_key_file"
             test -s "$fec_key_file"
             test -s "$openrouter_key_file"
@@ -247,8 +271,12 @@ jobs:
             test -s "$usajobs_email_file"
             test -e "$webshare_username_file"
             test -e "$webshare_password_file"
-            chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"
-            trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file"' EXIT
+            test -s "$google_oauth_id_file"
+            test -s "$google_oauth_secret_file"
+            test -s "$github_oauth_id_file"
+            test -s "$github_oauth_secret_file"
+            chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+            trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
 
             # Recover either the blue/green proxy deployment or the legacy
             # direct-port container. The proxy target file is the source of
@@ -362,7 +390,7 @@ jobs:
           PY
               rm -f "$proxy_inspect_file"
             fi
-            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" <<'PY'
+            port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" <<'PY'
           import json
           import pathlib
           import sys
@@ -376,6 +404,10 @@ jobs:
           usajobs_email = pathlib.Path(sys.argv[7]).read_text()
           webshare_username = pathlib.Path(sys.argv[8]).read_text()
           webshare_password = pathlib.Path(sys.argv[9]).read_text()
+          google_oauth_id = pathlib.Path(sys.argv[10]).read_text()
+          google_oauth_secret = pathlib.Path(sys.argv[11]).read_text()
+          github_oauth_id = pathlib.Path(sys.argv[12]).read_text()
+          github_oauth_secret = pathlib.Path(sys.argv[13]).read_text()
           if not lda_key or any(char in lda_key for char in "\r\n"):
               raise SystemExit("LDA API key is empty or contains unsupported newlines")
           if not fec_key or any(char in fec_key for char in "\r\n"):
@@ -390,6 +422,14 @@ jobs:
               raise SystemExit("Both Webshare proxy credentials must be configured together")
           if any(char in webshare_username or char in webshare_password for char in "\r\n"):
               raise SystemExit("Webshare proxy credentials contain unsupported newlines")
+          for name, value in (
+              ("Google OAuth client ID", google_oauth_id),
+              ("Google OAuth client secret", google_oauth_secret),
+              ("GitHub OAuth client ID", github_oauth_id),
+              ("GitHub OAuth client secret", github_oauth_secret),
+          ):
+              if not value or any(char in value for char in "\r\n"):
+                  raise SystemExit(f"{name} is empty or contains unsupported newlines")
           values = [
               value for value in values
               if not value.startswith((
@@ -408,8 +448,13 @@ jobs:
                   # previous app.wethepeople.place container.
                   "CORS_ALLOW_ORIGINS=",
                   "WTP_PUBLIC_APP_URL=",
+                  "WTP_PUBLIC_API_URL=",
                   "WTP_PUBLIC_ORIGIN=",
                   "WTP_PUBLIC_WEB_ORIGIN=",
+                  "GOOGLE_OAUTH_CLIENT_ID=",
+                  "GOOGLE_OAUTH_CLIENT_SECRET=",
+                  "GITHUB_OAUTH_CLIENT_ID=",
+                  "GITHUB_OAUTH_CLIENT_SECRET=",
               ))
           ]
           values.append(
@@ -420,6 +465,7 @@ jobs:
           )
           values.append("WTP_COOKIE_DOMAIN=.wethepeople.place")
           values.append("WTP_PUBLIC_APP_URL=https://wethepeople.place")
+          values.append("WTP_PUBLIC_API_URL=https://api.wethepeople.place")
           values.append("WTP_PUBLIC_ORIGIN=https://wethepeople.place")
           values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
           values.append(f"LDA_API_KEY={lda_key}")
@@ -427,6 +473,10 @@ jobs:
           values.append(f"OPENROUTER_API_KEY={openrouter_key}")
           values.append(f"USAJOBS_API_KEY={usajobs_key}")
           values.append(f"USAJOBS_EMAIL={usajobs_email}")
+          values.append(f"GOOGLE_OAUTH_CLIENT_ID={google_oauth_id}")
+          values.append(f"GOOGLE_OAUTH_CLIENT_SECRET={google_oauth_secret}")
+          values.append(f"GITHUB_OAUTH_CLIENT_ID={github_oauth_id}")
+          values.append(f"GITHUB_OAUTH_CLIENT_SECRET={github_oauth_secret}")
           if webshare_username:
               values = [
                   value for value in values
@@ -463,6 +513,7 @@ jobs:
             # Migrations and data preparation run while the current API keeps
             # serving. These jobs are additive/idempotent and share the live
             # SQLite volume. The old application is not stopped first.
+            docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_oauth_identities
             docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_discussion_comment_images
             docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_facebook_share_video_links
             docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
@@ -714,4 +765,5 @@ jobs:
     if: needs.deploy.outputs.market_job_changed == 'true'
     uses: ./.github/workflows/sync-stock-fundamentals.yml
     secrets: inherit
+
 

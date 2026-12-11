@@ -24,6 +24,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
+  beginOAuth: (provider: 'google' | 'github', next?: string) => void;
+  completeOAuth: () => Promise<void>;
   register: (email: string, password: string, options?: RegisterOptions) => Promise<void>;
   logout: () => Promise<void>;
   /**
@@ -263,6 +265,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await fetchMe();
   };
 
+  const beginOAuth = (provider: 'google' | 'github', next?: string) => {
+    const params = new URLSearchParams();
+    if (next) params.set('next', next);
+    const query = params.toString();
+    window.location.assign(`${API}/auth/oauth/${provider}/start${query ? `?${query}` : ''}`);
+  };
+
+  const completeOAuth = async () => {
+    const r = await fetch(`${API}/auth/oauth/exchange`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({ detail: 'Social sign-in could not be completed' }));
+      throw new Error(formatDetail(d?.detail, 'Social sign-in could not be completed'));
+    }
+    const data = await r.json();
+    if (!data.access_token || !data.refresh_token) {
+      throw new Error('Social sign-in returned an invalid session');
+    }
+    localStorage.removeItem(SIGNED_OUT_KEY);
+    localStorage.setItem(ACCESS_KEY, data.access_token);
+    localStorage.setItem(REFRESH_KEY, data.refresh_token);
+    await fetchMe();
+  };
+
   const register = async (email: string, password: string, options: RegisterOptions = {}) => {
     const cleanEmail = email.trim().toLowerCase();
     const body: Record<string, unknown> = {
@@ -313,6 +341,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAuthenticated: !!user,
         loading,
         login,
+        beginOAuth,
+        completeOAuth,
         register,
         logout,
         authedFetch,
