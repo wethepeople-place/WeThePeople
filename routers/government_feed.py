@@ -31,6 +31,9 @@ class FeedIssue(BaseModel):
     title: str
 
 
+LEGISLATION_ISSUE = FeedIssue(slug="legislation", title="Legislation")
+
+
 class FeedPerson(BaseModel):
     person_id: str
     display_name: str
@@ -328,10 +331,11 @@ def list_government_feed(
     target = offset + limit + 1
     candidate_limit = min(500, max(80, target * 10))
     preferred_ids = _preferred_person_ids(db, user)
+    linked_issue_slug = None if issue_slug == LEGISLATION_ISSUE.slug else issue_slug
     raw = [
-        *_bill_events(db, candidate_limit, issue_slug),
-        *_sponsorship_events(db, candidate_limit, issue_slug),
-        *_vote_events(db, candidate_limit, preferred_ids, issue_slug),
+        *_bill_events(db, candidate_limit, linked_issue_slug),
+        *_sponsorship_events(db, candidate_limit, linked_issue_slug),
+        *_vote_events(db, candidate_limit, preferred_ids, linked_issue_slug),
     ]
     bill_ids = {item["bill_id"] for item in raw if item.get("bill_id")}
     issues = _issue_map(db, bill_ids)
@@ -341,8 +345,7 @@ def list_government_feed(
         if summary and summary.strip()
     } if bill_ids else {}
     for item in raw:
-        if item.get("bill_id") in issues:
-            item["issue"] = issues[item["bill_id"]]
+        item["issue"] = issues.get(item.get("bill_id"), LEGISLATION_ISSUE)
         item["bill_summary"] = bill_summaries.get(item.get("bill_id"))
 
     # Stable event IDs are the final safety net against any legacy duplicate
