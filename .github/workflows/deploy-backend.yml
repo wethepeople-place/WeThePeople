@@ -66,6 +66,9 @@ jobs:
 
       - name: Recover API and reclaim deployment storage
         shell: bash
+        env:
+          HETZNER_USER: ${{ vars.HETZNER_USER }}
+          HETZNER_HOST: ${{ vars.HETZNER_HOST }}
         run: |
           set -euo pipefail
           ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_HOST" 'bash -s' <<'REMOTE'
