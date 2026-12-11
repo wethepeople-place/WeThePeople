@@ -249,7 +249,7 @@ const App: React.FC = () => (
       }>
         <Routes>
           {/* The live civic feed is the canonical public homepage. */}
-          <Route path="/" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/" element={<><PoliticsSectorHeader flushBottom feedSidebarMode /><WatchVideoPage /></>} />
           <Route path="/sectors" element={<SectorsPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/issues/:slug" element={<><PoliticsSectorHeader /><IssueDetailPage /></>} />
@@ -261,7 +261,7 @@ const App: React.FC = () => (
           <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
           <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
           <Route path="/watch" element={<LegacyFeedRedirect />} />
-          <Route path="/watch/:videoId" element={<><PoliticsSectorHeader flushBottom /><WatchVideoPage /></>} />
+          <Route path="/watch/:videoId" element={<><PoliticsSectorHeader flushBottom feedSidebarMode /><WatchVideoPage /></>} />
           <Route path="/videos" element={<LegacyFeedRedirect />} />
           <Route path="/videos/:videoId" element={<LegacyVideoRedirect />} />
           <Route path="/government" element={<GovernmentPage />} />
