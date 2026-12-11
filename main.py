@@ -49,13 +49,22 @@ async def lifespan(app: FastAPI):
     # Alembic. The canonical migration remains the source of truth for managed
     # environments; checkfirst makes this a no-op once it has run.
     from models.database import engine
-    from models.social_models import DiscussionImage, DiscussionVideoSummary
+    from models.social_models import (
+        DiscussionImage,
+        DiscussionVideoSummary,
+        GovernmentFeedBookmark,
+        GovernmentFeedComment,
+        GovernmentFeedReaction,
+    )
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
     DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
     ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
     PromiseEvidenceCommunityVote.__table__.create(bind=engine, checkfirst=True)
+    GovernmentFeedReaction.__table__.create(bind=engine, checkfirst=True)
+    GovernmentFeedBookmark.__table__.create(bind=engine, checkfirst=True)
+    GovernmentFeedComment.__table__.create(bind=engine, checkfirst=True)
 
     def _bg_video_summaries():
         try:
@@ -314,4 +323,5 @@ v1.include_router(bulk_export_router)
 v1.include_router(bulk_router)
 
 app.include_router(v1)
+
 

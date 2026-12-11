@@ -11,14 +11,17 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User, UserWatchlistItem
 from models.database import Action, Bill, BillAction, MemberVote, TrackedMember, Vote, get_db
 from models.issue_models import Issue, IssueBill
-from services.jwt_auth import get_optional_user
+from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction
+from services.issue_connections import BILL_RULES
+from services.jwt_auth import get_current_user, get_optional_user
 from utils.congress_urls import congress_bill_url
 from utils.normalization import normalize_bill_id
 
@@ -70,12 +73,46 @@ class GovernmentFeedEvent(BaseModel):
     issue: FeedIssue | None = None
     source_label: str = "Congress.gov"
     source_url: str
+    like_count: int = 0
+    dislike_count: int = 0
+    comment_count: int = 0
+    liked: bool = False
+    disliked: bool = False
+    saved: bool = False
 
 
 class GovernmentFeedResponse(BaseModel):
     items: list[GovernmentFeedEvent]
     next_offset: int | None
     has_more: bool
+
+
+class EngagementRequest(BaseModel):
+    active: bool
+
+
+class EngagementResponse(BaseModel):
+    like_count: int
+    dislike_count: int
+    comment_count: int
+    liked: bool
+    disliked: bool
+    saved: bool
+
+
+class GovernmentFeedCommentCreate(BaseModel):
+    body: str
+
+
+class GovernmentFeedCommentAuthor(BaseModel):
+    display_name: str
+
+
+class GovernmentFeedCommentItem(BaseModel):
+    id: int
+    body: str
+    created_at: datetime
+    author: GovernmentFeedCommentAuthor
 
 
 _BILL_TYPE_LABELS = {
@@ -146,7 +183,8 @@ def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int]
     return None
 
 
-def _issue_map(db: Session, bill_ids: set[str]) -> dict[str, FeedIssue]:
+def _issue_map(db: Session, bills: dict[str, Bill]) -> dict[str, FeedIssue]:
+    bill_ids = set(bills)
     if not bill_ids:
         return {}
     rows = (
@@ -159,7 +197,62 @@ def _issue_map(db: Session, bill_ids: set[str]) -> dict[str, FeedIssue]:
     result: dict[str, FeedIssue] = {}
     for bill_id, slug, title in rows:
         result.setdefault(bill_id, FeedIssue(slug=slug, title=title))
+
+    available = {
+        issue.slug: FeedIssue(slug=issue.slug, title=issue.title)
+        for issue in db.query(Issue).filter(Issue.slug.in_(tuple(BILL_RULES))).all()
+    }
+    for bill_id, bill in bills.items():
+        if bill_id in result:
+            continue
+        policy_area = (bill.policy_area or "").strip()
+        searchable = f"{bill.title or ''} {bill.summary_text or ''}".lower()
+        candidates: list[tuple[int, str]] = []
+        for slug, rule in BILL_RULES.items():
+            if slug not in available or policy_area not in rule.policy_areas:
+                continue
+            term_match = any(term.lower() in searchable for term in rule.title_terms)
+            score = 3 if rule.title_terms and term_match else 2 if not rule.title_terms else 1
+            candidates.append((score, slug))
+        if candidates:
+            _, slug = max(candidates, key=lambda item: (item[0], item[1]))
+            result[bill_id] = available[slug]
     return result
+
+
+def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]:
+    counts = {"like": 0, "disagree": 0}
+    for reaction, count in (
+        db.query(GovernmentFeedReaction.reaction, func.count(GovernmentFeedReaction.id))
+        .filter(GovernmentFeedReaction.event_id == event_id)
+        .group_by(GovernmentFeedReaction.reaction)
+        .all()
+    ):
+        counts[reaction] = count
+    viewer = set()
+    saved = False
+    if user is not None:
+        viewer = {
+            value for value, in db.query(GovernmentFeedReaction.reaction).filter_by(
+                user_id=user.id, event_id=event_id
+            ).all()
+        }
+        saved = db.query(GovernmentFeedBookmark.id).filter_by(user_id=user.id, event_id=event_id).first() is not None
+    comment_count = db.query(func.count(GovernmentFeedComment.id)).filter_by(event_id=event_id).scalar() or 0
+    return {
+        "like_count": counts["like"],
+        "dislike_count": counts["disagree"],
+        "comment_count": comment_count,
+        "liked": "like" in viewer,
+        "disliked": "disagree" in viewer,
+        "saved": saved,
+    }
+
+
+def _validate_event_id(event_id: str) -> None:
+    prefix, separator, value = event_id.partition(":")
+    if separator != ":" or prefix not in {"bill-action", "member-action", "member-vote"} or not value.isdigit():
+        raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
 def _person(member: TrackedMember) -> FeedPerson:
@@ -318,6 +411,7 @@ def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
+    feed_type: Literal["all", "legislation", "votes"] = Query("all"),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -337,8 +431,14 @@ def list_government_feed(
         *_sponsorship_events(db, candidate_limit, linked_issue_slug),
         *_vote_events(db, candidate_limit, preferred_ids, linked_issue_slug),
     ]
+    if feed_type == "votes":
+        raw = [item for item in raw if item["event_type"] == "member_vote"]
+    elif feed_type == "legislation":
+        raw = [item for item in raw if item["event_type"] != "member_vote"]
+
     bill_ids = {item["bill_id"] for item in raw if item.get("bill_id")}
-    issues = _issue_map(db, bill_ids)
+    bills = {bill.bill_id: bill for bill in db.query(Bill).filter(Bill.bill_id.in_(bill_ids)).all()} if bill_ids else {}
+    issues = _issue_map(db, bills)
     bill_summaries = {
         bill_id: summary
         for bill_id, summary in db.query(Bill.bill_id, Bill.summary_text).filter(Bill.bill_id.in_(bill_ids)).all()
@@ -359,11 +459,95 @@ def list_government_feed(
         reverse=True,
     )
     page = ordered[offset:offset + limit]
+    for item in page:
+        item.update(_engagement(db, item["id"], user))
     has_more = offset + len(page) < len(ordered)
     return {
         "items": page,
         "next_offset": offset + len(page) if has_more else None,
         "has_more": has_more,
     }
+
+
+@router.put("/{event_id}/reaction/{reaction}", response_model=EngagementResponse)
+def set_government_feed_reaction(
+    event_id: str,
+    reaction: Literal["like", "disagree"],
+    request: EngagementRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _validate_event_id(event_id)
+    row = db.query(GovernmentFeedReaction).filter_by(user_id=user.id, event_id=event_id, reaction=reaction).first()
+    if request.active and row is None:
+        db.add(GovernmentFeedReaction(user_id=user.id, event_id=event_id, reaction=reaction))
+        opposite = "disagree" if reaction == "like" else "like"
+        db.query(GovernmentFeedReaction).filter_by(user_id=user.id, event_id=event_id, reaction=opposite).delete()
+    elif not request.active and row is not None:
+        db.delete(row)
+    db.commit()
+    return _engagement(db, event_id, user)
+
+
+@router.put("/{event_id}/bookmark", response_model=EngagementResponse)
+def set_government_feed_bookmark(
+    event_id: str,
+    request: EngagementRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _validate_event_id(event_id)
+    row = db.query(GovernmentFeedBookmark).filter_by(user_id=user.id, event_id=event_id).first()
+    if request.active and row is None:
+        db.add(GovernmentFeedBookmark(user_id=user.id, event_id=event_id))
+    elif not request.active and row is not None:
+        db.delete(row)
+    db.commit()
+    return _engagement(db, event_id, user)
+
+
+@router.get("/{event_id}/comments", response_model=list[GovernmentFeedCommentItem])
+def list_government_feed_comments(event_id: str, db: Session = Depends(get_db)):
+    _validate_event_id(event_id)
+    rows = (
+        db.query(GovernmentFeedComment)
+        .options(joinedload(GovernmentFeedComment.author))
+        .filter_by(event_id=event_id)
+        .order_by(GovernmentFeedComment.created_at.asc(), GovernmentFeedComment.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": row.id,
+            "body": row.body,
+            "created_at": row.created_at,
+            "author": {"display_name": row.author.display_name or row.author.email.split("@", 1)[0]},
+        }
+        for row in rows
+    ]
+
+
+@router.post("/{event_id}/comments", response_model=GovernmentFeedCommentItem, status_code=201)
+def create_government_feed_comment(
+    event_id: str,
+    request: GovernmentFeedCommentCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _validate_event_id(event_id)
+    body = request.body.strip()
+    if not body or len(body) > 10000:
+        raise HTTPException(status_code=422, detail="Comment must contain 1 to 10,000 characters")
+    row = GovernmentFeedComment(event_id=event_id, author_id=user.id, body=body)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "body": row.body,
+        "created_at": row.created_at,
+        "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
+    }
+
 
 

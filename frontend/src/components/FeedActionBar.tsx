@@ -3,7 +3,7 @@ import { Bookmark, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react';
 import ShareButton from './ShareButton';
 
 type Props = {
-  contentType: 'video' | 'post';
+  contentType: 'video' | 'post' | 'official update';
   likeCount: number;
   dislikeCount: number;
   commentCount: number;
@@ -43,7 +43,7 @@ export default function FeedActionBar({
   shareTitle,
   shareText,
 }: Props) {
-  const actionLabel = contentType === 'video' ? 'Video actions' : 'Post actions';
+  const actionLabel = contentType === 'video' ? 'Video actions' : contentType === 'post' ? 'Post actions' : 'Official update actions';
 
   return <div className="flex w-full flex-wrap items-center justify-start gap-2" aria-label={actionLabel}>
     <button type="button" disabled={likeBusy} onClick={onLike} aria-label={`${liked ? 'Unlike' : 'Like'} ${contentType}, ${likeCount} likes`} className={`${actionClass} ${liked ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F8C21A]' : ''}`}><ThumbsUp className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} /><span>Like</span><span>{likeCount}</span></button>
@@ -53,3 +53,4 @@ export default function FeedActionBar({
     <ShareButton feedAction ariaLabel={`Share this ${contentType}`} url={shareUrl} title={shareTitle} text={shareText} />
   </div>;
 }
+

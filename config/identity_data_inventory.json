@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-08",
+  "version": "2026-12-11",
   "canonical_identity": {
     "table": "users",
     "primary_key": "id"
@@ -307,8 +307,27 @@
       ],
       "classification": "private_ballot",
       "erasure": "delete"
+    },
+    "government_feed_reactions": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_bookmarks": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_comments": {
+      "identity_columns": [
+        "author_id"
+      ],
+      "classification": "public_content",
+      "erasure": "retain_with_anonymous_author"
     }
   }
 }
-
-

@@ -33,6 +33,21 @@ export type GovernmentFeedEvent = {
   issue: { slug: string; title: string } | null;
   source_label: string;
   source_url: string;
+  like_count?: number;
+  dislike_count?: number;
+  comment_count?: number;
+  liked?: boolean;
+  disliked?: boolean;
+  saved?: boolean;
+};
+
+export type GovernmentFeedType = 'all' | 'legislation' | 'votes';
+
+export type GovernmentFeedComment = {
+  id: number;
+  body: string;
+  created_at: string;
+  author: { display_name: string };
 };
 
 export type GovernmentFeedPage = {
@@ -59,13 +74,14 @@ type FeedFetcher = (input: RequestInfo, init?: RequestInit) => Promise<Response>
 
 export async function fetchGovernmentFeed(
   fetcher: FeedFetcher,
-  options: { limit: number; offset?: number; issueSlug?: string; signal?: AbortSignal },
+  options: { limit: number; offset?: number; issueSlug?: string; feedType?: GovernmentFeedType; signal?: AbortSignal },
 ): Promise<GovernmentFeedPage> {
   const params = new URLSearchParams({
     limit: String(options.limit),
     offset: String(options.offset || 0),
   });
   if (options.issueSlug) params.set('issue_slug', options.issueSlug);
+  if (options.feedType && options.feedType !== 'all') params.set('feed_type', options.feedType);
   const response = await fetcher(`${getApiBaseUrl()}/feed/government?${params.toString()}`, { signal: options.signal });
   if (!response.ok) throw new Error('Official congressional updates are temporarily unavailable.');
   const payload = await response.json() as Partial<GovernmentFeedPage>;
@@ -75,5 +91,48 @@ export async function fetchGovernmentFeed(
     has_more: payload.has_more === true,
   };
 }
+
+export async function setGovernmentFeedReaction(
+  fetcher: FeedFetcher,
+  eventId: string,
+  reaction: 'like' | 'disagree',
+  active: boolean,
+): Promise<Pick<GovernmentFeedEvent, 'like_count' | 'dislike_count' | 'comment_count' | 'liked' | 'disliked' | 'saved'>> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/reaction/${reaction}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active }),
+  });
+  if (!response.ok) throw new Error('Your reaction could not be saved.');
+  return response.json();
+}
+
+export async function setGovernmentFeedBookmark(fetcher: FeedFetcher, eventId: string, active: boolean) {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/bookmark`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active }),
+  });
+  if (!response.ok) throw new Error('This official update could not be saved.');
+  return response.json() as Promise<Pick<GovernmentFeedEvent, 'like_count' | 'dislike_count' | 'comment_count' | 'liked' | 'disliked' | 'saved'>>;
+}
+
+export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal): Promise<GovernmentFeedComment[]> {
+  const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments`, { signal });
+  if (!response.ok) throw new Error('Comments could not load.');
+  const payload = await response.json();
+  return Array.isArray(payload) ? payload : [];
+}
+
+export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId: string, body: string): Promise<GovernmentFeedComment> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ body }),
+  });
+  if (!response.ok) throw new Error('Comment could not be posted.');
+  return response.json();
+}
+
 
 
