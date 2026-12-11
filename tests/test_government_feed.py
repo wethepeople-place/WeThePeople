@@ -259,3 +259,36 @@ def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, 
         db_session.commit()
 
 
+def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(client, db_session, monkeypatch):
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key="bill-action:8899",
+        event_type="bill_introduced",
+        source_type="bill_action",
+        source_record_id="8899",
+        source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/999th-congress/house-bill/8899",
+        occurred_at=datetime(2026, 12, 11, tzinfo=timezone.utc),
+        payload={
+            "label": "Bill introduced",
+            "headline": "H.R. 8899: Durable Read Test",
+            "summary": "Introduced in House.",
+            "issue": {"slug": "legislation", "title": "Legislation"},
+            "person": None,
+        },
+        backfill_status="backfilled",
+    ))
+    db_session.commit()
+
+    def locked(_db):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr("routers.government_feed.ensure_recent_government_events", locked)
+    try:
+        response = client.get("/feed/government", params={"limit": 24})
+        assert response.status_code == 200
+        assert any(item["id"] == row.event_key for item in response.json()["items"])
+    finally:
+        db_session.delete(row)
+        db_session.commit()
+
+
