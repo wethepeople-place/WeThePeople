@@ -5,8 +5,7 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/flock -w 7200 /opt/wethepeople/data/.legislative-activity-sync.lock /usr/bin/docker exec wtp-api python -m jobs.sync_senate_votes
+ExecStart=/usr/bin/flock -w 7200 /opt/wethepeople/data/.legislative-activity-sync.lock /bin/bash /opt/wethepeople/app/deploy/run-in-active-api-container.sh python -m jobs.sync_senate_votes
 TimeoutStartSec=7500
 NoNewPrivileges=true
-
 
