@@ -34,7 +34,9 @@ describe('PoliticsDesktopShell', () => {
     );
 
     expect(screen.getByTestId('politics-desktop-shell').className).toContain('xl:grid-cols-[220px_minmax(0,1fr)]');
-    expect(screen.getByRole('complementary', { name: 'Politics navigation' })).toBeTruthy();
+    const sidebar = screen.getByRole('complementary', { name: 'Politics navigation' });
+    expect(sidebar.className).toContain('z-20');
+    expect(sidebar.className).toContain('bg-[#0D131F]');
     expect(screen.getByRole('navigation', { name: 'Politics menu' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/');
     expect(screen.getByRole('link', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');

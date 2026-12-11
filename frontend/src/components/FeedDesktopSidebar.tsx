@@ -42,7 +42,7 @@ const ICONS = {
 export default function FeedDesktopSidebar() {
   return (
     <aside
-      className="hidden border-r border-white/[.06] py-4 pr-4 xl:block"
+      className="relative z-20 hidden border-r border-white/[.06] bg-[#0D131F] py-4 pr-4 xl:block"
       aria-label="Politics navigation"
       data-testid="politics-desktop-sidebar"
     >
