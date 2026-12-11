@@ -96,6 +96,16 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
   </figure>;
 }
 
+function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type !== 'member_vote' || (!item.bill_current_status && !item.bill_next_step)) return null;
+  return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
+    <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
+    {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
+    {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+  </section>;
+}
+
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   const usesBillSummary = Boolean(item.bill_summary?.trim());
   const label = usesBillSummary ? 'What this bill does' : 'Official update';
@@ -179,6 +189,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
       <VoteBillDetails item={item} billPath={billPath} />
       <OfficialSummaryPoints item={item} />
+      <BillNextStep item={item} />
 
       <OfficialPostVisual item={item} />
 

@@ -22,6 +22,7 @@ from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction
 from services.issue_connections import BILL_RULES
 from services.jwt_auth import get_current_user, get_optional_user
+from utils.bill_lifecycle import bill_lifecycle_context
 from utils.congress_urls import congress_bill_url
 from utils.normalization import normalize_bill_id
 from utils.vote_legislation import vote_bill_reference
@@ -70,6 +71,10 @@ class GovernmentFeedEvent(BaseModel):
     bill_display: str | None = None
     bill_title: str | None = None
     bill_summary: str | None = None
+    bill_current_status: str | None = None
+    bill_next_step: str | None = None
+    bill_latest_action: str | None = None
+    bill_latest_action_date: str | None = None
     person: FeedPerson | None = None
     issue: FeedIssue | None = None
     source_label: str = "Congress.gov"
@@ -450,6 +455,13 @@ def list_government_feed(
     for item in raw:
         item["issue"] = issues.get(item.get("bill_id"), LEGISLATION_ISSUE)
         item["bill_summary"] = bill_summaries.get(item.get("bill_id"))
+        bill = bills.get(item.get("bill_id"))
+        if bill is not None:
+            current_status, next_step = bill_lifecycle_context(bill.status_bucket, bill.bill_type)
+            item["bill_current_status"] = current_status
+            item["bill_next_step"] = next_step
+            item["bill_latest_action"] = bill.latest_action_text
+            item["bill_latest_action_date"] = _iso(bill.latest_action_date) if bill.latest_action_date else None
 
     # Stable event IDs are the final safety net against any legacy duplicate
     # rows. Time remains the primary ordering signal; importance breaks ties.
