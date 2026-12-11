@@ -75,7 +75,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
       <figcaption className="flex min-w-0 flex-col justify-end p-4 sm:p-5">
         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F8C21A]">Related member</span>
         <strong className="mt-2 text-lg leading-6 text-white sm:text-xl">{item.person.display_name}</strong>
-        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} · {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
+        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} � {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
       </figcaption>
     </figure>;
   }
@@ -103,7 +103,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -150,7 +150,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const sharePath = billPath || personPath || '/videos';
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person
-    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
+    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' � ')
     : '';
   const currentTopic = item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
@@ -173,14 +173,17 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
           <FeedTypePicker currentType={feedType} />
           <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
         </div>
-        <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
+        <div data-official-card-top-actions className="flex shrink-0 flex-col items-end gap-2">
+          <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
+          {item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
+        </div>
       </div>
 
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.person?.display_name || 'United States Congress'}</p>
-          <p className="text-[11px] text-[#94A3B8]">Official congressional update · {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">Official congressional update � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
         {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
@@ -210,7 +213,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#263042] pt-3">
         {billPath && <Link to={billPath} className={`${actionClass} border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4" />View bill</Link>}
-        {item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         {personPath && <Link to={personPath} className={actionClass}><UserRound className="h-4 w-4" />View member</Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" className={actionClass}><ExternalLink className="h-4 w-4" />{item.source_label}</a>
       </div>
@@ -220,6 +222,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
+
 
 
 

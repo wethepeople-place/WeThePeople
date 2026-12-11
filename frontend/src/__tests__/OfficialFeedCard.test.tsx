@@ -37,7 +37,7 @@ describe('OfficialFeedCard', () => {
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
     expect(card?.className).toContain('bg-[#161C28]');
-    expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
+    expect(screen.getByText('Official congressional update � Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
@@ -56,7 +56,9 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What is next for this bill?' })).toBeTruthy();
     expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Sign in to follow' }).getAttribute('href')).toContain('/login?next=');
+    const followLink = screen.getByRole('link', { name: 'Sign in to follow' });
+    expect(followLink.getAttribute('href')).toContain('/login?next=');
+    expect(followLink.closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('list', { name: 'What this bill does' }).querySelectorAll('li')).toHaveLength(3);
     expect(screen.getByText('Prioritizes projects near public transportation and employment centers.')).toBeTruthy();
   });
@@ -174,6 +176,8 @@ describe('OfficialFeedCard', () => {
     ]);
   });
 });
+
+
 
 
 
