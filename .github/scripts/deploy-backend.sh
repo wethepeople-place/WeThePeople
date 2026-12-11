@@ -1,0 +1,511 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+  set -Eeuo pipefail
+
+  legacy_api_container="wtp-api"
+  proxy_container="wtp-api-proxy"
+  api_network="wtp-api-internal"
+  proxy_state_dir="/run/wtp-api-proxy"
+  proxy_target_file="$proxy_state_dir/target"
+  api_container="$legacy_api_container"
+  checkout="/opt/wethepeople/app"
+  lda_key_file="/tmp/wtp-lda-api-key"
+  fec_key_file="/tmp/wtp-fec-api-key"
+  openrouter_key_file="/tmp/wtp-openrouter-api-key"
+  usajobs_key_file="/tmp/wtp-usajobs-api-key"
+  usajobs_email_file="/tmp/wtp-usajobs-email"
+  webshare_username_file="/tmp/wtp-webshare-username"
+  webshare_password_file="/tmp/wtp-webshare-password"
+  google_oauth_id_file="/tmp/wtp-google-oauth-client-id"
+  google_oauth_secret_file="/tmp/wtp-google-oauth-client-secret"
+  github_oauth_id_file="/tmp/wtp-github-oauth-client-id"
+  github_oauth_secret_file="/tmp/wtp-github-oauth-client-secret"
+  test -s "$lda_key_file"
+  test -s "$fec_key_file"
+  test -s "$openrouter_key_file"
+  test -s "$usajobs_key_file"
+  test -s "$usajobs_email_file"
+  test -e "$webshare_username_file"
+  test -e "$webshare_password_file"
+  test -s "$google_oauth_id_file"
+  test -s "$google_oauth_secret_file"
+  test -s "$github_oauth_id_file"
+  test -s "$github_oauth_secret_file"
+  chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+  trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+
+  # Recover either the blue/green proxy deployment or the legacy
+  # direct-port container. The proxy target file is the source of
+  # truth for the active release after the first blue/green cutover.
+  if docker inspect "$proxy_container" > /dev/null 2>&1; then
+    test -s "$proxy_target_file"
+    api_container="$(tr -d '\r\n' < "$proxy_target_file")"
+    test -n "$api_container"
+    docker inspect "$api_container" > /dev/null
+    docker start "$api_container" > /dev/null 2>&1 || true
+    docker start "$proxy_container" > /dev/null 2>&1 || true
+  else
+    api_container="$legacy_api_container"
+    if ! docker inspect "$api_container" > /dev/null 2>&1; then
+      recovery_container="$(
+        docker ps -a --filter 'name=^/wtp-api-rollback-' \
+          --format '{{.CreatedAt}}\t{{.Names}}' |
+          sort -r | head -n 1 | cut -f 2-
+      )"
+      if [ -z "$recovery_container" ]; then
+        echo "No API or rollback container is available for recovery" >&2
+        exit 1
+      fi
+      echo "Recovering API from $recovery_container"
+      docker rename "$recovery_container" "$api_container"
+    fi
+    docker start "$api_container" > /dev/null 2>&1 || true
+  fi
+
+  recovered=0
+  for attempt in $(seq 1 18); do
+    if curl --fail --silent --show-error http://127.0.0.1:8006/health > /dev/null; then
+      echo "API health check passed on attempt $attempt"
+      recovered=1
+      break
+    fi
+    sleep 5
+  done
+  test "$recovered" = "1"
+
+  # A disconnect during the one-time proxy bootstrap can leave the
+  # former direct-port container running without traffic. Once the
+  # proxy is healthy, retain that orphan as the rollback instead of
+  # letting it consume production resources indefinitely.
+  if docker inspect "$proxy_container" > /dev/null 2>&1 \
+    && [ "$api_container" != "$legacy_api_container" ] \
+    && docker inspect "$legacy_api_container" > /dev/null 2>&1; then
+    legacy_id="$(docker inspect -f '{{ .Id }}' "$legacy_api_container" | cut -c1-12)"
+    legacy_rollback="wtp-api-rollback-$legacy_id"
+    docker stop "$legacy_api_container" > /dev/null 2>&1 || true
+    if [ "$legacy_api_container" != "$legacy_rollback" ] \
+      && ! docker inspect "$legacy_rollback" > /dev/null 2>&1; then
+      docker rename "$legacy_api_container" "$legacy_rollback"
+    fi
+  fi
+
+  # Retain only the live container before building. Older rollback
+  # images and build cache are reproducible from Git and otherwise
+  # accumulate until SQLite backups run out of disk.
+  while IFS= read -r stale_container; do
+    [ -z "$stale_container" ] || docker rm "$stale_container" > /dev/null
+  done < <(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}')
+  if ! docker image prune --all --force > /dev/null; then
+    echo "::warning::Docker image prune is already running or unavailable; continuing"
+  fi
+  if ! docker builder prune --all --force > /dev/null; then
+    echo "::warning::Docker builder prune is already running or unavailable; continuing"
+  fi
+
+  docker inspect "$api_container" > /dev/null
+  git -C "$checkout" rev-parse --is-inside-work-tree > /dev/null
+  if [ -n "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]; then
+    echo "Refusing to deploy over tracked production changes" >&2
+    git -C "$checkout" status --short --untracked-files=no >&2
+    exit 1
+  fi
+
+  previous_checkout="$(git -C "$checkout" rev-parse HEAD)"
+  git -C "$checkout" fetch --prune origin main
+  target="$(git -C "$checkout" rev-parse origin/main)"
+  if ! git -C "$checkout" merge-base --is-ancestor "$previous_checkout" "$target"; then
+    echo "::warning::Production checkout history diverged; deploying the clean commit fetched from origin/main"
+  fi
+  short_target="$(printf '%s' "$target" | cut -c1-7)"
+  # Release directories are immutable. Use the full SHA so an old
+  # seven-character directory can never collide with a new release.
+  release="/opt/wethepeople/releases/$target"
+  image_tag="wethepeople-api:$short_target"
+  test ! -e "$release"
+  mkdir "$release"
+  git -C "$checkout" archive "$target" | tar -x -C "$release"
+
+  docker build               --label "org.opencontainers.image.revision=$target"               --tag "$image_tag"               "$release"
+
+  inspect_file="/run/wtp-api-inspect-$short_target.json"
+  env_file="/run/wtp-api-env-$short_target"
+  docker inspect "$api_container" > "$inspect_file"
+  if docker inspect "$proxy_container" > /dev/null 2>&1; then
+    proxy_inspect_file="/run/wtp-api-proxy-inspect-$short_target.json"
+    docker inspect "$proxy_container" > "$proxy_inspect_file"
+    python3 - "$inspect_file" "$proxy_inspect_file" <<'PY'
+import json
+import pathlib
+import sys
+
+active_path = pathlib.Path(sys.argv[1])
+active = json.loads(active_path.read_text())
+proxy = json.loads(pathlib.Path(sys.argv[2]).read_text())
+active[0]["HostConfig"]["PortBindings"] = proxy[0]["HostConfig"]["PortBindings"]
+active_path.write_text(json.dumps(active))
+PY
+    rm -f "$proxy_inspect_file"
+  fi
+  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" <<'PY'
+import json
+import pathlib
+import sys
+
+config = json.loads(pathlib.Path(sys.argv[1]).read_text())[0]
+values = config["Config"].get("Env") or []
+lda_key = pathlib.Path(sys.argv[3]).read_text()
+fec_key = pathlib.Path(sys.argv[4]).read_text()
+openrouter_key = pathlib.Path(sys.argv[5]).read_text()
+usajobs_key = pathlib.Path(sys.argv[6]).read_text()
+usajobs_email = pathlib.Path(sys.argv[7]).read_text()
+webshare_username = pathlib.Path(sys.argv[8]).read_text()
+webshare_password = pathlib.Path(sys.argv[9]).read_text()
+google_oauth_id = pathlib.Path(sys.argv[10]).read_text()
+google_oauth_secret = pathlib.Path(sys.argv[11]).read_text()
+github_oauth_id = pathlib.Path(sys.argv[12]).read_text()
+github_oauth_secret = pathlib.Path(sys.argv[13]).read_text()
+if not lda_key or any(char in lda_key for char in "\r\n"):
+    raise SystemExit("LDA API key is empty or contains unsupported newlines")
+if not fec_key or any(char in fec_key for char in "\r\n"):
+    raise SystemExit("FEC API key is empty or contains unsupported newlines")
+if not openrouter_key or any(char in openrouter_key for char in "\r\n"):
+    raise SystemExit("OpenRouter API key is empty or contains unsupported newlines")
+if not usajobs_key or any(char in usajobs_key for char in "\r\n"):
+    raise SystemExit("USAJOBS API key is empty or contains unsupported newlines")
+if not usajobs_email or any(char in usajobs_email for char in "\r\n"):
+    raise SystemExit("USAJOBS email is empty or contains unsupported newlines")
+if bool(webshare_username) != bool(webshare_password):
+    raise SystemExit("Both Webshare proxy credentials must be configured together")
+if any(char in webshare_username or char in webshare_password for char in "\r\n"):
+    raise SystemExit("Webshare proxy credentials contain unsupported newlines")
+for name, value in (
+    ("Google OAuth client ID", google_oauth_id),
+    ("Google OAuth client secret", google_oauth_secret),
+    ("GitHub OAuth client ID", github_oauth_id),
+    ("GitHub OAuth client secret", github_oauth_secret),
+):
+    if not value or any(char in value for char in "\r\n"):
+        raise SystemExit(f"{name} is empty or contains unsupported newlines")
+values = [
+    value for value in values
+    if not value.startswith((
+        "LDA_API_KEY=",
+        "FEC_API_KEY=",
+        "OPENROUTER_API_KEY=",
+        "USAJOBS_API_KEY=",
+        "USAJOBS_EMAIL=",
+        # Congress is derived from the date. Drop any inherited
+        # fixed value so production rolls over automatically.
+        "WTP_CURRENT_CONGRESS=",
+        # Share authenticated sessions across the canonical root,
+        # the legacy app host, and sibling civic tools.
+        "WTP_COOKIE_DOMAIN=",
+        # Domain cutover values must not be inherited from the
+        # previous app.wethepeople.place container.
+        "CORS_ALLOW_ORIGINS=",
+        "WTP_PUBLIC_APP_URL=",
+        "WTP_PUBLIC_API_URL=",
+        "WTP_PUBLIC_ORIGIN=",
+        "WTP_PUBLIC_WEB_ORIGIN=",
+        "GOOGLE_OAUTH_CLIENT_ID=",
+        "GOOGLE_OAUTH_CLIENT_SECRET=",
+        "GITHUB_OAUTH_CLIENT_ID=",
+        "GITHUB_OAUTH_CLIENT_SECRET=",
+    ))
+]
+values.append(
+    "CORS_ALLOW_ORIGINS="
+    "https://wethepeople.place,"
+    "https://www.wethepeople.place,"
+    "https://app.wethepeople.place"
+)
+values.append("WTP_COOKIE_DOMAIN=.wethepeople.place")
+values.append("WTP_PUBLIC_APP_URL=https://wethepeople.place")
+values.append("WTP_PUBLIC_API_URL=https://api.wethepeople.place")
+values.append("WTP_PUBLIC_ORIGIN=https://wethepeople.place")
+values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
+values.append(f"LDA_API_KEY={lda_key}")
+values.append(f"FEC_API_KEY={fec_key}")
+values.append(f"OPENROUTER_API_KEY={openrouter_key}")
+values.append(f"USAJOBS_API_KEY={usajobs_key}")
+values.append(f"USAJOBS_EMAIL={usajobs_email}")
+values.append(f"GOOGLE_OAUTH_CLIENT_ID={google_oauth_id}")
+values.append(f"GOOGLE_OAUTH_CLIENT_SECRET={google_oauth_secret}")
+values.append(f"GITHUB_OAUTH_CLIENT_ID={github_oauth_id}")
+values.append(f"GITHUB_OAUTH_CLIENT_SECRET={github_oauth_secret}")
+if webshare_username:
+    values = [
+        value for value in values
+        if not value.startswith((
+            "WEBSHARE_PROXY_USERNAME=",
+            "WEBSHARE_PROXY_PASSWORD=",
+        ))
+    ]
+    values.append(f"WEBSHARE_PROXY_USERNAME={webshare_username}")
+    values.append(f"WEBSHARE_PROXY_PASSWORD={webshare_password}")
+if any("\n" in value or "\r" in value for value in values):
+    raise SystemExit("container environment contains unsupported newlines")
+pathlib.Path(sys.argv[2]).write_text("\n".join(values) + "\n")
+binding = (config["HostConfig"].get("PortBindings") or {}).get("8006/tcp") or []
+if len(binding) != 1 or not binding[0].get("HostPort"):
+    raise SystemExit("expected one 8006/tcp host binding")
+host = binding[0].get("HostIp") or ""
+port = binding[0]["HostPort"]
+print(f"{host + ':' if host else ''}{port}:8006")
+PY
+  )"
+  chmod 600 "$inspect_file" "$env_file"
+  restart_policy="$(docker inspect -f '{{ .HostConfig.RestartPolicy.Name }}' "$api_container")"
+  migration_network="$(docker inspect -f '{{ .HostConfig.NetworkMode }}' "$api_container")"
+  previous_api_container="$api_container"
+  test "$restart_policy" = "unless-stopped"
+
+  processes="$(docker top "$previous_api_container" -eo pid,args)"
+  if grep -Eq '[j]obs[./]sync_donations' <<< "$processes"; then
+    echo "Deploy deferred while the FEC importer is active."
+    exit 1
+  fi
+
+  # Migrations and data preparation run while the current API keeps
+  # serving. These jobs are additive/idempotent and share the live
+  # SQLite volume. The old application is not stopped first.
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_oauth_identities
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_discussion_comment_images
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_facebook_share_video_links
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_proposals
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_forecasts
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python jobs/seed_promises.py
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python jobs/rebuild_search_index.py
+
+  docker network inspect "$api_network" > /dev/null 2>&1 || docker network create "$api_network" > /dev/null
+  if ! docker inspect -f '{{json .NetworkSettings.Networks}}' "$previous_api_container" | grep -Fq "\"$api_network\""; then
+    docker network connect "$api_network" "$previous_api_container"
+  fi
+
+  candidate_container="wtp-api-release-$short_target"
+  if docker inspect "$candidate_container" > /dev/null 2>&1; then
+    if [ "$candidate_container" = "$previous_api_container" ]; then
+      echo "Candidate is already the active API container" >&2
+      exit 1
+    fi
+    docker rm -f "$candidate_container" > /dev/null
+  fi
+  docker run --detach \
+    --name "$candidate_container" \
+    --restart "$restart_policy" \
+    --network "$api_network" \
+    --volumes-from "$previous_api_container" \
+    --env-file "$env_file" \
+    --env DISABLE_STARTUP_FETCH=1 \
+    "$image_tag" > /dev/null
+
+  candidate_healthy=0
+  for attempt in $(seq 1 18); do
+    if docker exec "$candidate_container" python -c \
+      "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8006/health', timeout=4).read()" > /dev/null 2>&1; then
+      echo "Candidate health check passed on attempt $attempt"
+      candidate_healthy=1
+      break
+    fi
+    sleep 5
+  done
+  test "$candidate_healthy" = "1"
+
+  install -d -m 0755 "$proxy_state_dir"
+  write_proxy_target() {
+    local target_name="$1"
+    local temporary_target
+    temporary_target="$(mktemp "$proxy_state_dir/target.XXXXXX")"
+    printf '%s\n' "$target_name" > "$temporary_target"
+    chmod 0644 "$temporary_target"
+    mv -f "$temporary_target" "$proxy_target_file"
+  }
+
+  proxy_preexisting=0
+  if docker inspect "$proxy_container" > /dev/null 2>&1; then
+    proxy_preexisting=1
+  fi
+  rollback_needed=1
+  rollback() {
+    code=$?
+    if [ "$rollback_needed" = "1" ]; then
+      echo "Blue/green deployment failed; restoring $previous_api_container" >&2
+      if [ "$proxy_preexisting" = "1" ]; then
+        docker start "$previous_api_container" > /dev/null 2>&1 || true
+        write_proxy_target "$previous_api_container"
+      else
+        docker rm -f "$proxy_container" > /dev/null 2>&1 || true
+        docker start "$previous_api_container" > /dev/null 2>&1 || true
+      fi
+      docker rm -f "$candidate_container" > /dev/null 2>&1 || true
+    fi
+    rm -f "$inspect_file" "$env_file"
+    exit "$code"
+  }
+  trap rollback ERR
+
+  if [ "$proxy_preexisting" = "1" ]; then
+    # Atomic rename: new TCP connections immediately resolve the new
+    # target while established connections continue draining through
+    # the previous release container.
+    write_proxy_target "$candidate_container"
+  else
+    # One-time bootstrap: replace the legacy direct port binding with
+    # the permanent proxy. All later releases use the zero-downtime
+    # branch above and never release the public port.
+    docker stop "$previous_api_container" > /dev/null
+    write_proxy_target "$candidate_container"
+    docker run --detach \
+      --name "$proxy_container" \
+      --restart unless-stopped \
+      --network "$api_network" \
+      --publish "$port_spec" \
+      --volume "$proxy_state_dir:/run/wtp-api-proxy:ro" \
+      "$image_tag" python /app/deploy/tcp_proxy.py > /dev/null
+  fi
+
+  public_healthy=0
+  for attempt in $(seq 1 18); do
+    if curl --fail --silent --show-error http://127.0.0.1:8006/health > /dev/null; then
+      echo "Blue/green health check passed on attempt $attempt"
+      public_healthy=1
+      break
+    fi
+    sleep 2
+  done
+  test "$public_healthy" = "1"
+
+  api_container="$candidate_container"
+  git -C "$checkout" switch --detach "$target" > /dev/null
+
+  # Take an online SQLite backup before activating any importer.
+  # sqlite3.Connection.backup() is safe while the API is serving.
+  backup_path="$(docker exec -i "$api_container" python - <<'PY'
+from datetime import datetime, timezone
+from pathlib import Path
+import sqlite3
+
+from models.database import engine
+
+if engine.url.get_backend_name() != "sqlite":
+    raise SystemExit("legislative activity activation expects SQLite")
+database = Path(engine.url.database).resolve()
+backup_dir = database.parent / "backups"
+backup_dir.mkdir(parents=True, exist_ok=True)
+# Remove interrupted copies, discard corrupt backups, and keep
+# only the newest verified backup. A fresh copy is written to a
+# temporary file and atomically promoted after quick_check passes.
+for stale in backup_dir.glob("pre-legislative-activity-sync-*.tmp"):
+    stale.unlink(missing_ok=True)
+valid_backups = []
+for candidate in backup_dir.glob("pre-legislative-activity-sync-*.db"):
+    try:
+        probe = sqlite3.connect(candidate)
+        result = probe.execute("PRAGMA quick_check").fetchone()
+    except sqlite3.DatabaseError:
+        result = None
+    finally:
+        if "probe" in locals():
+            probe.close()
+            del probe
+    if result and result[0] == "ok":
+        valid_backups.append(candidate)
+    else:
+        candidate.unlink(missing_ok=True)
+for stale in sorted(valid_backups, key=lambda item: item.stat().st_mtime, reverse=True)[1:]:
+    stale.unlink()
+
+destination = backup_dir / (
+    "pre-legislative-activity-sync-"
+    + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    + ".db"
+)
+temporary = destination.with_suffix(".tmp")
+source = sqlite3.connect(database)
+check = source.execute("PRAGMA quick_check").fetchone()
+if not check or check[0] != "ok":
+    source.close()
+    raise SystemExit(f"SQLite quick_check failed: {check}")
+target = sqlite3.connect(temporary)
+try:
+    source.backup(target)
+    copied_check = target.execute("PRAGMA quick_check").fetchone()
+    if not copied_check or copied_check[0] != "ok":
+        raise SystemExit(f"backup quick_check failed: {copied_check}")
+except BaseException:
+    target.close()
+    source.close()
+    temporary.unlink(missing_ok=True)
+    raise
+else:
+    target.close()
+    source.close()
+    temporary.replace(destination)
+print(destination)
+PY
+  )"
+  test -n "$backup_path"
+  echo "activity_sync_backup=$backup_path"
+
+  unit_dir="/etc/systemd/system"
+  activity_units=(
+    wtp-congress-legislation-sync.service
+    wtp-congress-legislation-sync.timer
+    wtp-house-votes-sync.service
+    wtp-house-votes-sync.timer
+    wtp-senate-votes-sync.service
+    wtp-senate-votes-sync.timer
+  )
+  for unit in "${activity_units[@]}"; do
+    install -m 0644 "$release/deploy/$unit" "$unit_dir/$unit"
+  done
+  systemd-analyze verify "${activity_units[@]/#/$unit_dir/}"
+  systemctl daemon-reload
+
+  activity_timers=(
+    wtp-congress-legislation-sync.timer
+    wtp-house-votes-sync.timer
+    wtp-senate-votes-sync.timer
+  )
+  systemctl enable --now "${activity_timers[@]}"
+  for timer in "${activity_timers[@]}"; do
+    systemctl is-enabled --quiet "$timer"
+    systemctl is-active --quiet "$timer"
+  done
+
+  # Catch up in the background, one writer at a time. Each service
+  # also shares the same flock, so timer overlap cannot create a
+  # second SQLite writer.
+  catchup_unit="wtp-legislative-activity-catchup-$(date +%s)"
+  systemd-run --unit "$catchup_unit" --collect /bin/bash -lc \
+    'set -euo pipefail
+     systemctl start wtp-congress-legislation-sync.service
+     systemctl start wtp-house-votes-sync.service
+     systemctl start wtp-senate-votes-sync.service'
+  echo "activity_sync_catchup_unit=$catchup_unit"
+
+  # The new release is healthy and all post-cutover work passed.
+  # Stop the drained predecessor only now, retaining it for a fast
+  # manual rollback. Cleanup failure must not disturb the live API.
+  rollback_needed=0
+  trap - ERR
+  previous_id="$(docker inspect -f '{{ .Id }}' "$previous_api_container" | cut -c1-12)"
+  previous_container="wtp-api-rollback-$previous_id"
+  if docker stop "$previous_api_container" > /dev/null 2>&1; then
+    if [ "$previous_api_container" != "$previous_container" ]; then
+      docker rename "$previous_api_container" "$previous_container" > /dev/null 2>&1 || \
+        echo "::warning::Could not rename drained API container"
+    fi
+  else
+    echo "::warning::Could not stop drained API container"
+    previous_container="$previous_api_container"
+  fi
+  rm -f "$inspect_file" "$env_file"
+  echo "deployed_sha=$target"
+  echo "active_container=$api_container"
+  echo "rollback_container=$previous_container"
+REMOTE
