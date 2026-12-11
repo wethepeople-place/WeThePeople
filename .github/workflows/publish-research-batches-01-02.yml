@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-research-batches-01-02-v2
+  group: publish-research-batches-01-02-v3
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
               'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
             if [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)*$ ]] \
               && ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec '$api_container' python -c 'from jobs.publish_research_batches_01_02 import BATCH, validate_batch; validate_batch(); assert len(BATCH[\"parents\"]) == 171; assert len(BATCH[\"milestones\"]) == 30'"; then
+              "docker exec '$api_container' python -c 'from jobs.publish_research_batches_01_02 import PUBLISHER_REVISION; assert PUBLISHER_REVISION == \"2026-12-11-research-batches-01-02-clean-v1\"'"; then
               ready=true
               break
             fi
