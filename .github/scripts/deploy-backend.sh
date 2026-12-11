@@ -21,8 +21,10 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   google_oauth_secret_file="/tmp/wtp-google-oauth-client-secret"
   github_oauth_id_file="/tmp/wtp-github-oauth-client-id"
   github_oauth_secret_file="/tmp/wtp-github-oauth-client-secret"
+  congress_key_file="/tmp/wtp-congress-api-key"
   test -s "$lda_key_file"
   test -s "$fec_key_file"
+  test -s "$congress_key_file"
   test -s "$openrouter_key_file"
   test -s "$usajobs_key_file"
   test -s "$usajobs_email_file"
@@ -32,8 +34,8 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   test -s "$google_oauth_secret_file"
   test -s "$github_oauth_id_file"
   test -s "$github_oauth_secret_file"
-  chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
-  trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
 
   # Recover either the blue/green proxy deployment or the legacy
   # direct-port container. The proxy target file is the source of
@@ -147,7 +149,7 @@ active_path.write_text(json.dumps(active))
 PY
     rm -f "$proxy_inspect_file"
   fi
-  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" <<'PY'
+  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" <<'PY'
 import json
 import pathlib
 import sys
@@ -165,10 +167,13 @@ google_oauth_id = pathlib.Path(sys.argv[10]).read_text()
 google_oauth_secret = pathlib.Path(sys.argv[11]).read_text()
 github_oauth_id = pathlib.Path(sys.argv[12]).read_text()
 github_oauth_secret = pathlib.Path(sys.argv[13]).read_text()
+congress_key = pathlib.Path(sys.argv[14]).read_text()
 if not lda_key or any(char in lda_key for char in "\r\n"):
     raise SystemExit("LDA API key is empty or contains unsupported newlines")
 if not fec_key or any(char in fec_key for char in "\r\n"):
     raise SystemExit("FEC API key is empty or contains unsupported newlines")
+if not congress_key or any(char in congress_key for char in "\r\n"):
+    raise SystemExit("Congress API key is empty or contains unsupported newlines")
 if not openrouter_key or any(char in openrouter_key for char in "\r\n"):
     raise SystemExit("OpenRouter API key is empty or contains unsupported newlines")
 if not usajobs_key or any(char in usajobs_key for char in "\r\n"):
@@ -192,6 +197,8 @@ values = [
     if not value.startswith((
         "LDA_API_KEY=",
         "FEC_API_KEY=",
+        "API_KEY_CONGRESS=",
+        "CONGRESS_API_KEY=",
         "OPENROUTER_API_KEY=",
         "USAJOBS_API_KEY=",
         "USAJOBS_EMAIL=",
@@ -231,6 +238,7 @@ values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
 values.append("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC=1")
 values.append(f"LDA_API_KEY={lda_key}")
 values.append(f"FEC_API_KEY={fec_key}")
+values.append(f"CONGRESS_API_KEY={congress_key}")
 values.append(f"OPENROUTER_API_KEY={openrouter_key}")
 values.append(f"USAJOBS_API_KEY={usajobs_key}")
 values.append(f"USAJOBS_EMAIL={usajobs_email}")
