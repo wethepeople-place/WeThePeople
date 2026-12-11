@@ -1,6 +1,11 @@
 name: Check Congress legislation sync
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/check-congress-legislation-sync.yml"
   schedule:
     - cron: "23 */6 * * *"
   workflow_dispatch:
