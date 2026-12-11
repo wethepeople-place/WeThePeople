@@ -1,0 +1,122 @@
+import { Database, ExternalLink, FileWarning, RefreshCw, ShieldCheck } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+
+import {
+  fetchAdminSystemEvents,
+  type AdminSystemEvent,
+  type AdminSystemEventPage,
+  type GovernmentFeedType,
+  type SystemEventBackfillStatus,
+  type SystemEventPublishState,
+} from '../api/governmentFeed';
+import { useAuth } from '../contexts/AuthContext';
+
+const PAGE_SIZE = 50;
+
+function formatDate(value: string | null) {
+  if (!value) return 'Not published';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Unavailable' : date.toLocaleString();
+}
+
+function readable(value: string) {
+  return value.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function stateClass(state: SystemEventPublishState) {
+  if (state === 'published') return 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300';
+  if (state === 'suppressed') return 'border-rose-400/30 bg-rose-400/10 text-rose-300';
+  return 'border-amber-400/30 bg-amber-400/10 text-amber-200';
+}
+
+const EMPTY_PAGE: AdminSystemEventPage = {
+  items: [], total: 0, next_offset: null, has_more: false,
+  backfill: { total: 0, live: 0, backfilled: 0, pending: 0, failed: 0 },
+};
+
+export default function SystemPostsAdminPage() {
+  const { user, loading: authLoading, authedFetch } = useAuth();
+  const [page, setPage] = useState<AdminSystemEventPage>(EMPTY_PAGE);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [feedType, setFeedType] = useState<GovernmentFeedType>('all');
+  const [eventType, setEventType] = useState('');
+  const [sourceType, setSourceType] = useState('');
+  const [publishState, setPublishState] = useState<SystemEventPublishState | ''>('');
+  const [backfillStatus, setBackfillStatus] = useState<SystemEventBackfillStatus | ''>('');
+  const [searchDraft, setSearchDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [revision, setRevision] = useState(0);
+
+  const load = useCallback((signal?: AbortSignal) => {
+    if (user?.role !== 'admin') return;
+    setLoading(true); setError('');
+    fetchAdminSystemEvents(authedFetch, {
+      limit: PAGE_SIZE, offset, feedType, eventType, sourceType,
+      publishState, backfillStatus, query, signal,
+    }).then(setPage).catch((reason) => {
+      if (reason instanceof DOMException && reason.name === 'AbortError') return;
+      setError(reason instanceof Error ? reason.message : 'System events could not load.');
+    }).finally(() => setLoading(false));
+  }, [authedFetch, backfillStatus, eventType, feedType, offset, publishState, query, sourceType, user?.role]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    load(controller.signal);
+    return () => controller.abort();
+  }, [load, revision]);
+
+  if (authLoading) return <main className="min-h-screen bg-[#0D131F] p-8 text-[#F1F5F9]">Checking administrator access.</main>;
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent('/admin/system-posts')}`} replace />;
+  if (user.role !== 'admin') return <Navigate to="/" replace />;
+
+  const submitSearch = (event: FormEvent) => {
+    event.preventDefault(); setQuery(searchDraft.trim()); setOffset(0);
+  };
+  const reset = () => {
+    setFeedType('all'); setEventType(''); setSourceType(''); setPublishState('');
+    setBackfillStatus(''); setSearchDraft(''); setQuery(''); setOffset(0);
+  };
+
+  return <main className="min-h-screen bg-[#0D131F] px-4 py-10 text-[#F1F5F9] sm:px-6">
+    <div className="mx-auto max-w-7xl">
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+        <div><p className="flex items-center gap-2 text-xs font-bold uppercase tracking-[.18em] text-[#F8C21A]"><ShieldCheck className="h-4 w-4" />Administrator</p><h1 className="mt-2 text-3xl font-black">System event ledger</h1><p className="mt-2 max-w-3xl text-sm leading-6 text-[#94A3B8]">Audit what the system published, what it suppressed, where each event came from, and whether it was created live or recovered by backfill.</p></div>
+        <button type="button" onClick={() => setRevision((value) => value + 1)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#334155] px-4 font-bold hover:border-[#64748B]"><RefreshCw className="h-4 w-4" />Refresh ledger</button>
+      </div>
+
+      <section aria-label="Backfill status" className="mt-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        {([['Total events', page.backfill.total], ['Live', page.backfill.live], ['Backfilled', page.backfill.backfilled], ['Pending', page.backfill.pending], ['Failed', page.backfill.failed]] as const).map(([label, value]) => <div key={label} className="rounded-xl border border-[#263042] bg-[#161C28] p-4"><p className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">{label}</p><p className="mt-2 text-2xl font-black">{value.toLocaleString()}</p></div>)}
+      </section>
+
+      <section className="mt-6 rounded-xl border border-[#263042] bg-[#161C28] p-4">
+        <form onSubmit={submitSearch} className="grid gap-4 lg:grid-cols-6">
+          <label className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Feed<select value={feedType} onChange={(event) => { setFeedType(event.target.value as GovernmentFeedType); setOffset(0); }} className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white"><option value="all">All</option><option value="legislation">Legislation</option><option value="votes">Votes</option></select></label>
+          <label className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Event type<select value={eventType} onChange={(event) => { setEventType(event.target.value); setOffset(0); }} className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white"><option value="">All types</option><option value="bill_action">Suppressed bill action</option><option value="bill_introduced">Bill introduced</option><option value="bill_committee">Committee action</option><option value="bill_passed_house">Passed House</option><option value="bill_passed_senate">Passed Senate</option><option value="bill_passed_congress">Passed Congress</option><option value="bill_sent_to_president">Sent to President</option><option value="bill_enacted">Enacted</option><option value="bill_vetoed">Vetoed</option><option value="member_sponsored">Sponsorship</option><option value="member_vote">Vote</option></select></label>
+          <label className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Source<select value={sourceType} onChange={(event) => { setSourceType(event.target.value); setOffset(0); }} className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white"><option value="">All sources</option><option value="bill_action">Bill action</option><option value="sponsorship_action">Sponsorship action</option><option value="member_vote">Member vote</option></select></label>
+          <label className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Publish state<select value={publishState} onChange={(event) => { setPublishState(event.target.value as SystemEventPublishState | ''); setOffset(0); }} className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white"><option value="">All states</option><option value="published">Published</option><option value="suppressed">Suppressed</option><option value="pending">Pending</option></select></label>
+          <label className="text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Backfill<select value={backfillStatus} onChange={(event) => { setBackfillStatus(event.target.value as SystemEventBackfillStatus | ''); setOffset(0); }} className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white"><option value="">All statuses</option><option value="live">Live</option><option value="backfilled">Backfilled</option><option value="pending">Pending</option><option value="failed">Failed</option></select></label>
+          <div className="flex items-end gap-2"><label className="min-w-0 flex-1 text-xs font-bold uppercase tracking-wider text-[#94A3B8]">Search<input value={searchDraft} onChange={(event) => setSearchDraft(event.target.value)} placeholder="ID, title, source" className="mt-2 min-h-11 w-full rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm normal-case text-white" /></label><button type="submit" className="min-h-11 rounded-lg bg-[#F8C21A] px-4 font-bold text-[#171103]">Find</button></div>
+        </form>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-4"><p className="text-sm font-semibold text-[#CBD5E1]">{loading ? 'Loading ledger.' : `${page.total.toLocaleString()} matching event${page.total === 1 ? '' : 's'}`}</p><button type="button" onClick={reset} className="text-sm font-bold text-[#F8C21A] underline">Clear filters</button></div>
+      </section>
+
+      {error && <div role="alert" className="mt-5 rounded-xl border border-rose-400/40 bg-rose-400/10 p-4 text-rose-200">{error}</div>}
+      {!loading && !error && page.items.length === 0 && <section className="mt-5 rounded-xl border border-dashed border-[#334155] p-8 text-center"><Database className="mx-auto h-8 w-8 text-[#64748B]" /><h2 className="mt-3 text-lg font-bold">No system events match these filters</h2></section>}
+
+      <div className="mt-5 space-y-4">
+        {page.items.map((item: AdminSystemEvent) => <article key={item.id} className="rounded-xl border border-[#263042] bg-[#161C28] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-bold uppercase tracking-[.14em] text-[#F8C21A]">{readable(item.event_type)}</p><h2 className="mt-2 text-xl font-bold leading-7">{item.headline}</h2><p className="mt-1 break-all text-xs text-[#64748B]">{item.id}</p></div><div className="flex flex-wrap gap-2"><span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${stateClass(item.publish_state)}`}>{readable(item.publish_state)}</span><span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-1 text-xs font-bold text-sky-200">{readable(item.backfill_status)}</span></div></div>
+          <p className="mt-4 line-clamp-3 text-sm leading-6 text-[#CBD5E1]">{item.summary}</p>
+          {item.suppression_reason && <div className="mt-4 flex gap-3 rounded-lg border border-rose-400/30 bg-rose-400/[.08] p-4 text-sm text-rose-200"><FileWarning className="h-5 w-5 shrink-0" /><div><p className="font-bold">Suppression reason</p><p className="mt-1">{readable(item.suppression_reason)}</p></div></div>}
+          <dl className="mt-5 grid gap-4 text-sm text-[#94A3B8] sm:grid-cols-2 lg:grid-cols-4"><div><dt className="font-bold text-[#CBD5E1]">Source record</dt><dd className="mt-1 break-all">{readable(item.source_type)} #{item.source_record_id}</dd></div><div><dt className="font-bold text-[#CBD5E1]">Occurred</dt><dd className="mt-1">{formatDate(item.occurred_at)}</dd></div><div><dt className="font-bold text-[#CBD5E1]">Published</dt><dd className="mt-1">{formatDate(item.published_at)}</dd></div><div><dt className="font-bold text-[#CBD5E1]">Last reconciled</dt><dd className="mt-1">{formatDate(item.last_seen_at)}</dd></div></dl>
+          <div className="mt-5 flex flex-wrap gap-2 border-t border-[#263042] pt-4">{item.publish_state === 'published' && <Link to={`/?feed=${item.event_type === 'member_vote' ? 'votes' : 'legislation'}`} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#334155] px-3 text-sm font-bold hover:border-[#64748B]"><Database className="h-4 w-4" />View public feed</Link>}<a href={item.source_url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#334155] px-3 text-sm font-bold hover:border-[#64748B]"><ExternalLink className="h-4 w-4" />{item.source_label}</a></div>
+        </article>)}
+      </div>
+
+      <div className="mt-6 flex justify-between gap-3"><button type="button" disabled={offset === 0 || loading} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))} className="min-h-11 rounded-lg border border-[#334155] px-4 font-bold disabled:opacity-40">Previous</button><button type="button" disabled={!page.has_more || loading} onClick={() => setOffset(page.next_offset || offset + PAGE_SIZE)} className="min-h-11 rounded-lg border border-[#334155] px-4 font-bold disabled:opacity-40">Next</button></div>
+    </div>
+  </main>;
+}
