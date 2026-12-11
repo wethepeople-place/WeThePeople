@@ -3,6 +3,13 @@
 .env.*
 !.env.example
 
+# Operator-local credential files and folders
+/api keys/
+/db passwords/
+/openrouter api wethepeople.txt
+/mediabuy password.txt
+/usajobsapikey.txt
+
 # Python
 __pycache__/
 *.py[cod]
