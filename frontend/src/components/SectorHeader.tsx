@@ -44,6 +44,8 @@ interface SectorHeaderProps {
   mark?: string;
   /** Remove the standard page gap when content provides its own sticky surface. */
   flushBottom?: boolean;
+  /** At xl widths the Feed provides the politics links in its own left rail. */
+  feedSidebarMode?: boolean;
 }
 
 /**
@@ -65,6 +67,7 @@ function SectorHeader({
   accent = 'var(--color-accent)',
   mark = 'WTP',
   flushBottom = false,
+  feedSidebarMode = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
 
@@ -125,7 +128,7 @@ function SectorHeader({
 
   return (
     <nav
-      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
+      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
       style={{
         borderBottom: '1px solid var(--color-border)',
         backgroundColor: 'rgba(7, 9, 12, 0.88)',
@@ -404,7 +407,7 @@ function SectorHeader({
 
 // ── Pre-configured sector headers (NavLink arrays preserved verbatim) ──
 
-const POLITICS_LINKS: NavLink[] = [
+export const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/politics' },
   { label: 'Feed', to: '/videos' },
@@ -456,8 +459,8 @@ const TECH_LINKS: NavLink[] = [
   { label: 'Compare', to: '/technology/compare' },
 ];
 
-export function PoliticsSectorHeader({ flushBottom = false }: { flushBottom?: boolean }) {
-  return <SectorHeader sector="politics" links={POLITICS_LINKS} flushBottom={flushBottom} />;
+export function PoliticsSectorHeader({ flushBottom = false, feedSidebarMode = false }: { flushBottom?: boolean; feedSidebarMode?: boolean }) {
+  return <SectorHeader sector="politics" links={POLITICS_LINKS} flushBottom={flushBottom} feedSidebarMode={feedSidebarMode} />;
 }
 
 export function FinanceSectorHeader() {

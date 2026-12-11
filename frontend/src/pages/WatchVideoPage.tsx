@@ -1,5 +1,5 @@
 import { ArrowRight, BarChart3, BriefcaseBusiness, ExternalLink, Image as ImageIcon, Play, SquarePen, Video as VideoIcon, Zap } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -8,6 +8,7 @@ import { fetchGovernmentFeed, interleaveOfficialUpdates, type GovernmentFeedEven
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
+import FeedDesktopSidebar from '../components/FeedDesktopSidebar';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
@@ -113,6 +114,18 @@ function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }
     <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
     <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
+}
+
+function FeedPageFrame({ children }: { children: ReactNode }) {
+  return <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
+    <div className="mx-auto w-full max-w-[1228px] xl:grid xl:grid-cols-[220px_minmax(0,740px)_220px] xl:gap-6">
+      <FeedDesktopSidebar />
+      <div className="w-full max-w-[740px] space-y-4 sm:space-y-5">
+        {children}
+      </div>
+      <div className="hidden xl:block" aria-hidden="true" />
+    </div>
+  </main>;
 }
 
 function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (next: Video) => void; onComments: () => void }) {
@@ -624,14 +637,13 @@ export default function WatchVideoPage() {
   }, [governmentEvents, posts, videos]);
   const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !governmentCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
 
-  if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#0D131F] p-8 text-center text-[#F1F5F9]" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></main>;
-  if (!loaded) return <main className="min-h-screen bg-[#0D131F] p-12 text-center text-[#F1F5F9]">Loading Feed.</main>;
+  if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
+  if (!loaded) return <FeedPageFrame><p className="min-h-[70vh] p-12 text-center">Loading Feed.</p></FeedPageFrame>;
 
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
   const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
   return <>
-    <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-      <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
+    <FeedPageFrame>
         <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'government'
           ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} />
@@ -641,8 +653,7 @@ export default function WatchVideoPage() {
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
-      </div>
-    </main>
+    </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
