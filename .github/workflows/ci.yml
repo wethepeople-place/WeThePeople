@@ -65,6 +65,7 @@ jobs:
           tests/test_congress_legislation_sync.py
           tests/test_congress_sync_health.py
           tests/test_promise_backfill_pilot.py
+          tests/test_publish_research_batches_01_02.py
           tests/test_publish_research_test_10.py
           tests/test_guide.py
           tests/test_guide_influence_tools.py
