@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "${HETZNER_USER}@${HETZNER_HOST}" 'bash -s' <<'REMOTE'
   set -Eeuo pipefail
 
   legacy_api_container="wtp-api"
