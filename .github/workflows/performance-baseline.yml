@@ -1,27 +1,32 @@
 name: Production performance baseline
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/performance-baseline.yml"
-      - "tests/load/**"
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type RUN-SAFE-BASELINE to run the read-only smoke and 10-user baseline against production
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: production-performance-baseline
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   read-only-baseline:
-    name: Smoke then baseline
+    name: Smoke then 10-user baseline
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
+
+      - name: Confirm explicit operator intent
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: test "$CONFIRMATION" = "RUN-SAFE-BASELINE"
 
       - name: Prepare result directory
         run: mkdir -p perf-results
@@ -43,6 +48,7 @@ jobs:
             echo
             rm -f "$body_file"
           done
+
       - name: Run 30-second production smoke test
         run: |
           set -o pipefail
@@ -67,17 +73,6 @@ jobs:
             --summary-export=/workspace/perf-results/baseline-summary.json \
             tests/load/baseline.js 2>&1 | tee perf-results/baseline.log
 
-      - name: Run sustained 50-user production stress test
-        run: |
-          set -o pipefail
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace" \
-            -w /workspace \
-            -e BASE_URL=https://api.wethepeople.place \
-            grafana/k6:1.0.0 run \
-            --summary-export=/workspace/perf-results/stress-summary.json \
-            tests/load/stress.js 2>&1 | tee perf-results/stress.log
       - name: Preserve performance evidence
         if: always()
         uses: actions/upload-artifact@v4

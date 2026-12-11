@@ -1,18 +1,19 @@
 name: Production 100-user spike
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - ".github/workflows/performance-spike.yml"
   workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type RUN-100-USER-SPIKE after the smoke, baseline, and 50-user stress gates pass
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
   group: production-performance-spike
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   read-only-spike:
@@ -21,6 +22,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
+
+      - name: Confirm explicit operator intent
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: test "$CONFIRMATION" = "RUN-100-USER-SPIKE"
 
       - name: Prepare result directory
         run: mkdir -p perf-results
