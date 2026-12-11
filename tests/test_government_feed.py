@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
 from routers.government_feed import classify_bill_action
+from utils.bill_lifecycle import bill_lifecycle_context
 from utils.vote_legislation import vote_bill_reference
 
 
@@ -29,6 +30,14 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
 
     assert classify_bill_action(introduced, bill) == ("bill_introduced", "Bill introduced", 55)
     assert classify_bill_action(clerical, bill) is None
+
+
+def test_bill_lifecycle_context_handles_concurrent_resolution_after_house_vote():
+    status, next_step = bill_lifecycle_context("passed_house", "hconres")
+
+    assert status == "Passed the House"
+    assert "Senate must consider" in next_step
+    assert "do not go to the President" in next_step
 
 
 def test_vote_bill_reference_recovers_legacy_vote_metadata():

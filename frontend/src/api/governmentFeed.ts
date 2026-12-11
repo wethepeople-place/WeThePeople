@@ -22,6 +22,10 @@ export type GovernmentFeedEvent = {
   bill_display: string | null;
   bill_title: string | null;
   bill_summary: string | null;
+  bill_current_status?: string | null;
+  bill_next_step?: string | null;
+  bill_latest_action?: string | null;
+  bill_latest_action_date?: string | null;
   person: {
     person_id: string;
     display_name: string;

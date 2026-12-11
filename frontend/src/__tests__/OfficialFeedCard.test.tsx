@@ -21,6 +21,10 @@ const event: GovernmentFeedEvent = {
   bill_display: 'H.R. 2041',
   bill_title: 'Housing Supply Act',
   bill_summary: 'Creates grants for cities that approve more affordable housing. Prioritizes projects near public transportation and employment centers. Requires public reports explaining how grant money was spent.',
+  bill_current_status: 'Passed the House',
+  bill_next_step: 'The Senate must consider and agree to the measure next.',
+  bill_latest_action: 'Passed House by recorded vote.',
+  bill_latest_action_date: '2026-12-10T00:00:00Z',
   person: null,
   issue: { slug: 'housing-rent', title: 'Housing & Rent' },
   source_label: 'Congress.gov',
@@ -134,6 +138,10 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('H.R. 2041: Housing Supply Act')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByText('Creates grants for cities that approve more affordable housing.')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What is next for this bill?' })).toBeTruthy();
+    expect(screen.getByText('Passed the House')).toBeTruthy();
+    expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
+    expect(screen.getByText(/Passed House by recorded vote/)).toBeTruthy();
   });
 
   it('shows a Nay vote in red', () => {
