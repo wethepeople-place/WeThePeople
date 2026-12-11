@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-research-batches-01-02-v3
+  group: publish-research-batches-01-02-v4
   cancel-in-progress: false
 
 jobs:
@@ -39,16 +39,17 @@ jobs:
         run: |
           set -euo pipefail
           ready=false
-          for attempt in {1..60}; do
+          for attempt in {1..3}; do
             api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
               'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+            echo "Checking publication code in active container: $api_container"
             if [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)*$ ]] \
               && ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
               "docker exec '$api_container' python -c 'from jobs.publish_research_batches_01_02 import PUBLISHER_REVISION; assert PUBLISHER_REVISION == \"2026-12-11-research-batches-01-02-clean-v1\"'"; then
               ready=true
               break
             fi
-            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            echo "Waiting for backend deployment (attempt ${attempt}/3)"
             sleep 10
           done
           if [[ "${ready}" != "true" ]]; then
