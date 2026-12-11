@@ -10,6 +10,7 @@ import {
   type PublicDiscussionPost,
 } from '../api/civic';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
+import XPostEmbed from './XPostEmbed';
 
 type Props = {
   item: PublicDiscussionPost;
@@ -127,7 +128,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
 
       <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(displayBody, item.id)}</div>
       {item.video_link && (mode === 'proposal' || structuredPostLink(item)) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
-      {xPostUrl && <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-text-1/20 bg-text-1/5 p-5 text-left outline-none transition hover:border-text-1/40 focus-visible:ring-4 focus-visible:ring-accent/30" href={xPostUrl} target="_blank" rel="noopener noreferrer"><span><span className="block text-xs font-bold uppercase tracking-widest text-text-1">X post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on X</span><span className="mt-1 block text-sm text-text-2">X may ask you to sign in.</span></span><ExternalLink className="h-6 w-6 shrink-0 text-text-1" aria-hidden="true" /></a>}
+      {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
       {mode === 'proposal' && item.attachments.length > 0 && <aside aria-label="Civic context" className="mt-4 flex flex-wrap gap-2">{item.attachments.map((attachment) => {
         const url = attachmentUrl(attachment, item.attachments);
