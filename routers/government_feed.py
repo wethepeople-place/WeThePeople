@@ -24,6 +24,7 @@ from services.issue_connections import BILL_RULES
 from services.jwt_auth import get_current_user, get_optional_user
 from utils.congress_urls import congress_bill_url
 from utils.normalization import normalize_bill_id
+from utils.vote_legislation import vote_bill_reference
 
 
 router = APIRouter(prefix="/feed/government", tags=["feed"])
@@ -377,11 +378,13 @@ def _vote_events(db: Session, candidate_limit: int, preferred_ids: set[str], iss
         bill_id = None
         display = None
         bill_title = None
-        if vote.related_bill_congress and vote.related_bill_type and vote.related_bill_number:
-            bill_id = normalize_bill_id(vote.related_bill_congress, vote.related_bill_type, vote.related_bill_number)
+        bill_reference = vote_bill_reference(vote)
+        if bill_reference:
+            bill_congress, bill_type, bill_number = bill_reference
+            bill_id = normalize_bill_id(bill_congress, bill_type, bill_number)
             if issue_slug and db.query(IssueBill).filter_by(issue_slug=issue_slug, bill_id=bill_id).first() is None:
                 continue
-            display = _bill_display(vote.related_bill_type, vote.related_bill_number)
+            display = _bill_display(bill_type, bill_number)
             bill = db.get(Bill, bill_id)
             bill_title = bill.title if bill else None
         elif issue_slug:

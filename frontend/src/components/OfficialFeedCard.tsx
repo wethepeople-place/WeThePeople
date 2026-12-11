@@ -101,6 +101,20 @@ function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
+function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPath: string | null }) {
+  if (item.event_type !== 'member_vote' || !item.bill_display) return null;
+  const content = <>
+    <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F5B800]">Bill voted on</span>
+    <strong className="mt-1 block text-base leading-6 text-white sm:text-lg">
+      {item.bill_display}{item.bill_title ? `: ${item.bill_title}` : ''}
+    </strong>
+  </>;
+
+  return <section className="mt-4 rounded-lg border border-[#F5B800]/35 bg-[#F5B800]/[0.06] px-4 py-3 sm:px-5">
+    {billPath ? <Link to={billPath} className="block rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#F5B800]">{content}</Link> : content}
+  </section>;
+}
+
 export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
   const [busy, setBusy] = useState('');
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
@@ -138,6 +152,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </div>
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
+      <VoteBillDetails item={item} billPath={billPath} />
       <OfficialSummaryPoints item={item} />
 
       <OfficialPostVisual item={item} />
