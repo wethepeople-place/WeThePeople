@@ -186,6 +186,7 @@ jobs:
         env:
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
           FEC_API_KEY: ${{ secrets.FEC_API_KEY }}
+          CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY || secrets.API_KEY_CONGRESS }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           USAJOBS_API_KEY: ${{ secrets.USAJOBS_API_KEY }}
           USAJOBS_EMAIL: ${{ secrets.USAJOBS_EMAIL }}
@@ -199,6 +200,7 @@ jobs:
           set -euo pipefail
           test -n "$LDA_API_KEY"
           test -n "$FEC_API_KEY"
+          test -n "$CONGRESS_API_KEY"
           test -n "$OPENROUTER_API_KEY"
           test -n "$USAJOBS_API_KEY"
           test -n "$USAJOBS_EMAIL"
@@ -212,6 +214,7 @@ jobs:
           fi
           lda_key_file="$(mktemp)"
           fec_key_file="$(mktemp)"
+          congress_key_file="$(mktemp)"
           openrouter_key_file="$(mktemp)"
           usajobs_key_file="$(mktemp)"
           usajobs_email_file="$(mktemp)"
@@ -221,10 +224,11 @@ jobs:
           google_oauth_secret_file="$(mktemp)"
           github_oauth_id_file="$(mktemp)"
           github_oauth_secret_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
+          printf '%s' "$CONGRESS_API_KEY" > "$congress_key_file"
           printf '%s' "$OPENROUTER_API_KEY" > "$openrouter_key_file"
           printf '%s' "$USAJOBS_API_KEY" > "$usajobs_key_file"
           printf '%s' "$USAJOBS_EMAIL" > "$usajobs_email_file"
@@ -236,6 +240,7 @@ jobs:
           printf '%s' "$GITHUB_OAUTH_CLIENT_SECRET" > "$github_oauth_secret_file"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
