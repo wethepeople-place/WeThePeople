@@ -35,6 +35,9 @@ jobs:
             set -euo pipefail
             systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
             systemctl is-active --quiet wtp-congress-legislation-sync.timer
+            systemctl show wtp-congress-legislation-sync.service \
+              --property=ActiveState,SubState,Result,ExecMainCode,ExecMainStatus \
+              --no-pager
 
             api_container="wtp-api"
             proxy_container="wtp-api-proxy"
