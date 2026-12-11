@@ -262,8 +262,8 @@ PY
   test "$restart_policy" = "unless-stopped"
 
   processes="$(docker top "$previous_api_container" -eo pid,args)"
-  if grep -Eq '[j]obs[./]sync_donations' <<< "$processes"; then
-    echo "Deploy deferred while the FEC importer is active."
+  if grep -Eq '[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' <<< "$processes"; then
+    echo "Deploy deferred while a protected production importer is active."
     exit 1
   fi
 
