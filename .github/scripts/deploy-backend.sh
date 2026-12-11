@@ -294,9 +294,18 @@ PY
   previous_api_container="$api_container"
   test "$restart_policy" = "unless-stopped"
 
-  processes="$(docker top "$previous_api_container" -eo pid,args)"
-  if grep -Eq '[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' <<< "$processes"; then
-    echo "Deploy deferred while a protected production importer is active."
+  importer_cleared=0
+  for attempt in $(seq 1 30); do
+    processes="$(docker top "$previous_api_container" -eo pid,args)"
+    if ! grep -Eq '[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' <<< "$processes"; then
+      importer_cleared=1
+      break
+    fi
+    echo "Protected production importer is active; waiting before cutover ($attempt/30)."
+    sleep 30
+  done
+  if [ "$importer_cleared" != "1" ]; then
+    echo "Deploy deferred after waiting 15 minutes for the protected importer."
     exit 1
   fi
 
