@@ -10,6 +10,7 @@ from sqlalchemy import (
     Column,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     String,
@@ -267,6 +268,53 @@ class GovernmentFeedComment(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
     author = relationship("User")
+
+
+class SystemEvent(Base):
+    """Durable, source-backed event ledger for system-generated feed posts.
+
+    ``event_key`` is also the public feed ID.  Keeping that identity stable is
+    what lets reactions, comments, bookmarks, and shared links survive a move
+    from a live projection to durable publication.
+    """
+
+    __tablename__ = "system_events"
+    __table_args__ = (
+        UniqueConstraint("event_key", name="uq_system_event_key"),
+        CheckConstraint(
+            "publish_state IN ('pending','published','suppressed')",
+            name="ck_system_event_publish_state",
+        ),
+        CheckConstraint(
+            "backfill_status IN ('live','backfilled','pending','failed')",
+            name="ck_system_event_backfill_status",
+        ),
+        Index("ix_system_events_public_feed", "publish_state", "event_type", "occurred_at"),
+        Index("ix_system_events_source_identity", "source_type", "source_record_id"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_key = Column(String(100), nullable=False, index=True)
+    event_type = Column(String(80), nullable=False, index=True)
+    source_type = Column(String(80), nullable=False, index=True)
+    source_record_id = Column(String(120), nullable=False, index=True)
+    source_label = Column(String(160), nullable=False)
+    source_url = Column(Text, nullable=False)
+    publish_state = Column(String(20), nullable=False, server_default="published", index=True)
+    suppression_reason = Column(String(255), nullable=True)
+    backfill_status = Column(String(20), nullable=False, server_default="live", index=True)
+    payload_json = Column(Text, nullable=False)
+    payload_version = Column(Integer, nullable=False, server_default="1")
+    importance = Column(Integer, nullable=False, server_default="0", index=True)
+    issue_slug = Column(String(100), nullable=True, index=True)
+    bill_id = Column(String(100), nullable=True, index=True)
+    person_id = Column(String(100), nullable=True, index=True)
+    occurred_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    published_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    first_seen_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_seen_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
 class DiscussionEdit(Base):
