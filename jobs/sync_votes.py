@@ -188,8 +188,10 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         related_bill_congress = congress
         related_bill_type = None
         related_bill_number = None
-        leg_type = vote_summary.get("legislationType")
-        leg_number = vote_summary.get("legislationNumber")
+        # Congress.gov exposes the legislation reference at both list and
+        # detail levels, but either response may lag or omit a field.
+        leg_type = vote_summary.get("legislationType") or (vote_data or {}).get("legislationType")
+        leg_number = vote_summary.get("legislationNumber") or (vote_data or {}).get("legislationNumber")
         if leg_type:
             related_bill_type = leg_type.upper()
         if leg_number:
@@ -219,7 +221,8 @@ def ingest_vote(congress: int, session: int, roll_number: int,
             present_count=present_count or None,
             not_voting_count=not_voting_count or None,
             source_url=source_url,
-            metadata_json=vote_data,
+            # Keep list-level legislation fields alongside the vote detail.
+            metadata_json={**vote_summary, **(vote_data or {})},
         )
         db.add(vote)
         db.flush()

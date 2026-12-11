@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 
-from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember
+from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
 from routers.government_feed import classify_bill_action
+from utils.vote_legislation import vote_bill_reference
 
 
 def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
@@ -28,6 +29,36 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
 
     assert classify_bill_action(introduced, bill) == ("bill_introduced", "Bill introduced", 55)
     assert classify_bill_action(clerical, bill) is None
+
+
+def test_vote_bill_reference_recovers_legacy_vote_metadata():
+    vote = Vote(
+        congress=119,
+        chamber="house",
+        vote_session=2,
+        roll_number=341,
+        metadata_json={
+            "legislationType": "HRES",
+            "legislationNumber": "938",
+            "legislationUrl": "https://api.congress.gov/v3/bill/119/hres/938",
+        },
+    )
+
+    assert vote_bill_reference(vote) == (119, "HRES", 938)
+
+
+def test_vote_bill_reference_recovers_congress_page_url():
+    vote = Vote(
+        congress=119,
+        chamber="house",
+        vote_session=2,
+        roll_number=342,
+        metadata_json={
+            "legislationUrl": "https://www.congress.gov/bill/119th-congress/house-resolution/939",
+        },
+    )
+
+    assert vote_bill_reference(vote) == (119, "HRES", 939)
 
 
 def test_official_feed_projects_bill_and_member_records_once(client, db_session):

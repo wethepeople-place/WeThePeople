@@ -105,6 +105,30 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
   });
 
+  it('shows the bill identity and bill summary on a member vote post', () => {
+    const voteEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'member-vote:77',
+      event_type: 'member_vote',
+      label: 'Voted Yea',
+      headline: 'Test Representative voted Yea on H.R. 2041',
+      person: {
+        person_id: 'test-representative',
+        display_name: 'Test Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={voteEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByText('Bill voted on')).toBeTruthy();
+    expect(screen.getByText('H.R. 2041: Housing Supply Act')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
+    expect(screen.getByText('Creates grants for cities that approve more affordable housing.')).toBeTruthy();
+  });
+
   it('limits official cards to one after each three organic cards', () => {
     expect(interleaveOfficialUpdates(['a', 'b', 'c', 'd', 'e', 'f'], ['g1', 'g2'])).toEqual([
       'a', 'b', 'c', 'g1', 'd', 'e', 'f', 'g2',

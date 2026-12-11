@@ -14,6 +14,7 @@ from datetime import datetime, time
 from typing import Optional, List, Dict, Any
 from sqlalchemy.exc import IntegrityError
 from models.database import Bill, BillAction, SessionLocal, Vote, MemberVote
+from utils.vote_legislation import vote_bill_reference
 
 logger = logging.getLogger(__name__)
 
@@ -110,12 +111,15 @@ def ensure_related_bill_from_vote(db, vote: Vote) -> bool:
 
 def backfill_related_bills(session) -> int:
     created = 0
-    votes = session.query(Vote).filter(
-        Vote.related_bill_congress.isnot(None),
-        Vote.related_bill_type.isnot(None),
-        Vote.related_bill_number.isnot(None),
-    ).all()
+    votes = session.query(Vote).all()
     for vote in votes:
+        reference = vote_bill_reference(vote)
+        if reference is None:
+            continue
+        congress, bill_type, bill_number = reference
+        vote.related_bill_congress = congress
+        vote.related_bill_type = bill_type
+        vote.related_bill_number = bill_number
         created += int(ensure_related_bill_from_vote(session, vote))
     session.commit()
     return created

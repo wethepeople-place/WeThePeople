@@ -57,3 +57,31 @@ def test_vote_reference_creates_sourced_bill_shell_and_is_idempotent(tmp_path, m
         response = politics_bills.get_bill("hres1075-119")
         assert response["congress_url"].endswith("/house-resolution/1075")
         assert response["timeline"][0]["action_type"] == "recorded-vote"
+
+def test_vote_reference_backfill_recovers_legacy_metadata(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy-vote-bill.db'}")
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+
+    with Session() as session:
+        session.add(Vote(
+            congress=119,
+            chamber="house",
+            roll_number=341,
+            vote_session=2,
+            question="On Agreeing to the Resolution",
+            vote_date=date(2026, 12, 10),
+            result="Passed",
+            metadata_json={
+                "legislationType": "HRES",
+                "legislationNumber": "938",
+                "legislationUrl": "https://api.congress.gov/v3/bill/119/hres/938",
+            },
+        ))
+        session.commit()
+
+        assert backfill_related_bills(session) == 1
+        vote = session.query(Vote).one()
+        assert (vote.related_bill_congress, vote.related_bill_type, vote.related_bill_number) == (119, "HRES", 938)
+        assert session.query(Bill).one().bill_id == "hres938-119"
+
