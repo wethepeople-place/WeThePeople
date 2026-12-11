@@ -9,7 +9,80 @@ services:
     domains:
       - app.wethepeople.place
     routes:
+      # Keep already-canonical root and trailing-slash URLs to one redirect.
+      - type: redirect
+        source: /
+        destination: https://wethepeople.place/
+      - type: redirect
+        source: /*/
+        destination: https://wethepeople.place/*/
+
+      # File-like URLs must not gain a trailing slash.
+      - type: redirect
+        source: /*.xml
+        destination: https://wethepeople.place/*.xml
+      - type: redirect
+        source: /*.txt
+        destination: https://wethepeople.place/*.txt
+      - type: redirect
+        source: /*.ico
+        destination: https://wethepeople.place/*.ico
+      - type: redirect
+        source: /*.json
+        destination: https://wethepeople.place/*.json
+      - type: redirect
+        source: /*.webmanifest
+        destination: https://wethepeople.place/*.webmanifest
+      - type: redirect
+        source: /*.js
+        destination: https://wethepeople.place/*.js
+      - type: redirect
+        source: /*.css
+        destination: https://wethepeople.place/*.css
+      - type: redirect
+        source: /*.map
+        destination: https://wethepeople.place/*.map
+      - type: redirect
+        source: /*.png
+        destination: https://wethepeople.place/*.png
+      - type: redirect
+        source: /*.jpg
+        destination: https://wethepeople.place/*.jpg
+      - type: redirect
+        source: /*.jpeg
+        destination: https://wethepeople.place/*.jpeg
+      - type: redirect
+        source: /*.gif
+        destination: https://wethepeople.place/*.gif
+      - type: redirect
+        source: /*.webp
+        destination: https://wethepeople.place/*.webp
+      - type: redirect
+        source: /*.svg
+        destination: https://wethepeople.place/*.svg
+      - type: redirect
+        source: /*.woff
+        destination: https://wethepeople.place/*.woff
+      - type: redirect
+        source: /*.woff2
+        destination: https://wethepeople.place/*.woff2
+      - type: redirect
+        source: /*.ttf
+        destination: https://wethepeople.place/*.ttf
+      - type: redirect
+        source: /*.otf
+        destination: https://wethepeople.place/*.otf
+      - type: redirect
+        source: /*.mp4
+        destination: https://wethepeople.place/*.mp4
+      - type: redirect
+        source: /*.webm
+        destination: https://wethepeople.place/*.webm
+      - type: redirect
+        source: /*.pdf
+        destination: https://wethepeople.place/*.pdf
+
+      # GitHub Pages serves exported page routes with a canonical trailing slash.
       - type: redirect
         source: /*
-        destination: https://wethepeople.place/*
-
+        destination: https://wethepeople.place/*/
