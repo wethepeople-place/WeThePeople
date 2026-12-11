@@ -68,6 +68,7 @@ const ActModerationPage = React.lazy(() => import("./pages/ActModerationPage"));
 const ElectionsPage = React.lazy(() => import("./pages/ElectionsPage"));
 const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscoveryPage"));
 const ForecastModerationPage = React.lazy(() => import("./pages/ForecastModerationPage"));
+const SystemPostsAdminPage = React.lazy(() => import("./pages/SystemPostsAdminPage"));
 
 function ElectionsEntry() {
   const location = useLocation();
@@ -310,6 +311,7 @@ const App: React.FC = () => (
           <Route path="/elections" element={<ElectionsEntry />} />
           <Route path="/forecasts" element={<ForecastDiscoveryPage />} />
           <Route path="/forecasts/moderation" element={<ForecastModerationPage />} />
+          <Route path="/admin/system-posts" element={<SystemPostsAdminPage />} />
           <Route path="/politics/trades" element={<PoliticsLayout><CongressionalTradesPage /></PoliticsLayout>} />
           <Route path="/politics/lobbying" element={<PoliticsLayout><SectorLobbyingPage /></PoliticsLayout>} />
           <Route path="/politics/contracts" element={<PoliticsLayout><SectorContractsPage /></PoliticsLayout>} />
