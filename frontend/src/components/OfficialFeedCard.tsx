@@ -56,7 +56,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
       <figcaption className="flex min-w-0 flex-col justify-end p-4 sm:p-5">
         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F8C21A]">Related member</span>
         <strong className="mt-2 text-lg leading-6 text-white sm:text-xl">{item.person.display_name}</strong>
-        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} � {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
+        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} · {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
       </figcaption>
     </figure>;
   }
@@ -98,7 +98,7 @@ export default function OfficialFeedCard({ item, topics }: Props) {
   const sharePath = billPath || personPath || '/videos';
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person
-    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' � ')
+    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
 
   return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
@@ -114,7 +114,7 @@ export default function OfficialFeedCard({ item, topics }: Props) {
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.person?.display_name || 'United States Congress'}</p>
-          <p className="text-[11px] text-[#94A3B8]">Official congressional update � {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">Official congressional update · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
