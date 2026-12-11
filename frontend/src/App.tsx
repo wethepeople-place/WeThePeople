@@ -30,6 +30,7 @@ import CivicJourneyNav from "./components/CivicJourneyNav";
 import RouteScrollManager from "./components/RouteScrollManager";
 import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
+import PoliticsDesktopShell from "./components/PoliticsDesktopShell";
 
 // �� Lazy-loaded pages ��
 
@@ -242,6 +243,7 @@ const App: React.FC = () => (
       <AppChrome />
       <SeoRouteMetadata />
       <RouteScrollManager />
+      <PoliticsDesktopShell>
       <Suspense fallback={
         <div className="flex h-screen items-center justify-center bg-slate-950">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
@@ -488,6 +490,7 @@ const App: React.FC = () => (
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
+      </PoliticsDesktopShell>
       <Analytics />
       <SpeedInsights />
     </BrowserRouter>

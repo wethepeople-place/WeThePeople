@@ -43,14 +43,14 @@ export default function FeedDesktopSidebar() {
   return (
     <aside
       className="hidden border-r border-white/[.06] py-4 pr-4 xl:block"
-      aria-label="Feed navigation"
-      data-testid="feed-desktop-sidebar"
+      aria-label="Politics navigation"
+      data-testid="politics-desktop-sidebar"
     >
       <div className="sticky top-[68px] max-h-[calc(100vh-84px)] overflow-y-auto pr-1 [scrollbar-width:thin]">
         <div className="mb-3 px-3 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#64748B]">
           Politics
         </div>
-        <nav className="space-y-1" aria-label="Politics feed menu">
+        <nav className="space-y-1" aria-label="Politics menu">
           {POLITICS_LINKS.map((item) => {
             const Icon = ICONS[item.label as keyof typeof ICONS] ?? LayoutList;
             const to = item.label === 'Feed' ? '/' : item.to;
