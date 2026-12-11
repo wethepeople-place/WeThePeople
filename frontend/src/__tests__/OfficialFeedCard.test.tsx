@@ -38,7 +38,7 @@ describe('OfficialFeedCard', () => {
     expect(card?.className).toContain('rounded-xl');
     expect(card?.className).toContain('bg-[#161C28]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
-    expect(screen.getByText('Passed the House')).toBeTruthy();
+    expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
     expect(screen.getByRole('button', { name: 'Share this official update' })).toBeTruthy();
@@ -52,7 +52,11 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Comments, 0' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save official update' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Official update' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What is next for this bill?' })).toBeTruthy();
+    expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to follow' }).getAttribute('href')).toContain('/login?next=');
     expect(screen.getByRole('list', { name: 'What this bill does' }).querySelectorAll('li')).toHaveLength(3);
     expect(screen.getByText('Prioritizes projects near public transportation and employment centers.')).toBeTruthy();
   });
