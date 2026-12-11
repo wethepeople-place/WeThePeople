@@ -122,9 +122,27 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   short_target="$(printf '%s' "$target" | cut -c1-7)"
   # Release directories are immutable. Use the full SHA so an old
   # seven-character directory can never collide with a new release.
-  release="/opt/wethepeople/releases/$target"
+  release_root="/opt/wethepeople/releases"
+  release="$release_root/$target"
   image_tag="wethepeople-api:$short_target"
-  test ! -e "$release"
+  case "$target" in
+    ""|*[!0-9a-f]*)
+      echo "Refusing unsafe release target: $target" >&2
+      exit 1
+      ;;
+  esac
+  if [ -e "$release" ]; then
+    resolved_release="$(readlink -f "$release")"
+    case "$resolved_release" in
+      "$release_root"/*) ;;
+      *)
+        echo "Refusing to remove release outside $release_root: $resolved_release" >&2
+        exit 1
+        ;;
+    esac
+    echo "Removing incomplete release from an earlier attempt: $resolved_release"
+    rm -rf -- "$resolved_release"
+  fi
   mkdir "$release"
   git -C "$checkout" archive "$target" | tar -x -C "$release"
 
