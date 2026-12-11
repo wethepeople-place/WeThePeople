@@ -7,6 +7,7 @@ import { summaryToPoints } from '../utils/summaryPoints';
 import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import FeedTypePicker from './FeedTypePicker';
+import RepresentativeActPanel from './RepresentativeActPanel';
 
 type Props = {
   item: GovernmentFeedEvent;
@@ -31,6 +32,14 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
+}
+
+function voteLabelClass(item: GovernmentFeedEvent) {
+  if (item.event_type !== 'member_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
+  const label = item.label.toLowerCase();
+  if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
+  if (/\b(nay|no)\b/.test(label)) return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
+  return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
 }
 
 const visualPalettes = [
@@ -125,6 +134,12 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
   const currentTopic = item.issue || legislationTopic;
+  const billContext = item.bill_id && item.bill_display ? {
+    issueSlug: currentTopic.slug,
+    billId: item.bill_id,
+    billNumber: item.bill_display,
+    billTitle: item.bill_title || '',
+  } : null;
   const feedType = item.event_type === 'member_vote' ? 'votes' : 'legislation';
   const run = async (key: string, task?: () => Promise<void> | void) => {
     if (!task) return;
@@ -139,7 +154,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
           <FeedTypePicker currentType={feedType} />
           <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
         </div>
-        <span className="rounded-full border border-[#F5B800]/35 bg-[#F5B800]/10 px-3 py-1.5 text-[11px] font-bold text-[#F8C21A]">{item.label}</span>
+        <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
       </div>
 
       <div className="mt-3 flex items-center gap-3">
@@ -149,6 +164,16 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
           <p className="text-[11px] text-[#94A3B8]">Official congressional update · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
+        {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
+          <RepresentativeActPanel
+            personId={item.person.person_id}
+            displayName={item.person.display_name}
+            issueSlug={currentTopic.slug}
+            billContext={billContext}
+            buttonLabel="Contact office"
+            buttonVariant="compact"
+          />
+        </div>}
       </div>
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
