@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
 import json
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -21,7 +22,6 @@ from models.database import Bill, TrackedMember, get_db
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.government_system_events import (
-    backfill_government_events,
     classify_bill_action,
     ensure_recent_government_events,
 )
@@ -31,6 +31,7 @@ from utils.bill_lifecycle import bill_lifecycle_context
 
 
 router = APIRouter(prefix="/feed/government", tags=["feed"])
+logger = logging.getLogger(__name__)
 
 
 class FeedIssue(BaseModel):
@@ -359,7 +360,6 @@ def list_admin_system_events(
 ):
     """Audit durable publication state for system-generated feed events."""
 
-    backfill_government_events(db, candidate_limit=2500, backfill_status="backfilled")
     query = db.query(SystemEvent)
     if feed_type == "votes":
         query = query.filter(SystemEvent.event_type == "member_vote")
@@ -446,7 +446,14 @@ def list_government_feed(
     db: Session = Depends(get_db),
 ):
     """Return published durable events, newest first."""
-    ensure_recent_government_events(db)
+    try:
+        ensure_recent_government_events(db)
+    except Exception:
+        # Reconciliation is best-effort on this read path.  A Congress sync may
+        # temporarily own SQLite's writer lock; existing durable events must
+        # remain readable while that importer finishes.
+        db.rollback()
+        logger.exception("Government event reconciliation deferred; serving the durable ledger")
     query = _published_system_event_query(
         db,
         user=user,
