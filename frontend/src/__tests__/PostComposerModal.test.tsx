@@ -45,6 +45,20 @@ it('identifies a published video so the feed can open it directly', async () => 
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video', undefined));
 });
 
+it('publishes an X status link as a civic post, including iPhone share parameters', async () => {
+  const onPublished = vi.fn();
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 688, moderation_status: 'published', message: 'Posted' });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
+  const url = 'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46';
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', link_url: url }));
+  expect(onPublished).toHaveBeenCalledWith(688, 'post', undefined);
+});
+
 
 it('offers a temporary uncategorized agenda for genuinely new civic topics', async () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
