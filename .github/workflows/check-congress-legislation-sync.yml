@@ -35,7 +35,18 @@ jobs:
             set -euo pipefail
             systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
             systemctl is-active --quiet wtp-congress-legislation-sync.timer
-            docker inspect wtp-api > /dev/null
-            docker exec wtp-api python jobs/check_congress_legislation_sync.py --max-age-hours 8
+
+            api_container="wtp-api"
+            proxy_container="wtp-api-proxy"
+            proxy_target_file="/run/wtp-api-proxy/target"
+            if docker inspect "$proxy_container" > /dev/null 2>&1; then
+              test -s "$proxy_target_file"
+              api_container="$(tr -d '\r\n' < "$proxy_target_file")"
+              test -n "$api_container"
+            fi
+
+            docker inspect "$api_container" > /dev/null
+            echo "checking_active_container=$api_container"
+            docker exec "$api_container" python jobs/check_congress_legislation_sync.py --max-age-hours 8
             systemctl list-timers wtp-congress-legislation-sync.timer --no-pager --no-legend
           REMOTE
