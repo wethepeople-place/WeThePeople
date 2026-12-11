@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
 import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
+import { fetchGovernmentFeed, interleaveOfficialUpdates, type GovernmentFeedEvent } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
@@ -11,6 +12,7 @@ import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
 import PostOptionsMenu from '../components/PostOptionsMenu';
+import OfficialFeedCard from '../components/OfficialFeedCard';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { getOfficialEmbedUrl } from '../features/watch/providers';
@@ -42,9 +44,15 @@ type Topic = { slug: string; title: string };
 type AgendaFallback = { kind: 'agenda'; key: string; slug: string; title: string; summary: string | null; evidenceNote: string | null; billCount: number };
 type BillFallback = { kind: 'bill'; key: string; billId: string; title: string; latestAction: string | null; latestActionDate: string | null };
 type CivicFallback = AgendaFallback | BillFallback;
+type OrganicFeedEntry =
+  | { kind: 'post'; time: number; item: PublicDiscussionPost }
+  | { kind: 'video'; time: number; item: Video };
+type OfficialFeedEntry = { kind: 'government'; time: number; item: GovernmentFeedEvent };
+type MixedFeedEntry = OrganicFeedEntry | OfficialFeedEntry;
 
 const VIDEO_PAGE_SIZE = 6;
 const COMMUNITY_PAGE_SIZE = 4;
+const GOVERNMENT_PAGE_SIZE = 3;
 const CIVIC_PAGE_SIZE = 10;
 const CONTINUATION_TIMEOUT_MS = 12_000;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
@@ -259,6 +267,7 @@ export default function WatchVideoPage() {
   const initialIssueSlug = useRef(selectedIssueSlug);
   const initialVideoIds = useRef(new Set<string>());
   const initialPostIds = useRef(new Set<number>());
+  const initialGovernmentIds = useRef(new Set<string>());
   const continuationBatchByKey = useRef(new Map<string, number>());
   const continuationBatchCounter = useRef(0);
   const scrolledTarget = useRef('');
@@ -266,6 +275,7 @@ export default function WatchVideoPage() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [videos, setVideos] = useState<Video[]>([]);
   const [posts, setPosts] = useState<PublicDiscussionPost[]>([]);
+  const [governmentEvents, setGovernmentEvents] = useState<GovernmentFeedEvent[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [fallbacks, setFallbacks] = useState<CivicFallback[]>([]);
   const [activeId, setActiveId] = useState(videoId || '');
@@ -276,6 +286,8 @@ export default function WatchVideoPage() {
   const [videoCatalogExhausted, setVideoCatalogExhausted] = useState(false);
   const [communityCatalogExhausted, setCommunityCatalogExhausted] = useState(false);
   const [communityOffset, setCommunityOffset] = useState(0);
+  const [governmentOffset, setGovernmentOffset] = useState(0);
+  const [governmentCatalogExhausted, setGovernmentCatalogExhausted] = useState(false);
   const [agendaLoaded, setAgendaLoaded] = useState(false);
   const [billOffset, setBillOffset] = useState(0);
   const [billCatalogExhausted, setBillCatalogExhausted] = useState(false);
@@ -343,11 +355,12 @@ export default function WatchVideoPage() {
     const controller = new AbortController();
     const loadFeed = async () => {
       resetFeedScroll();
-      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0);
+      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-      const [feedResponse, community] = await Promise.all([
+      const [feedResponse, community, government] = await Promise.all([
         authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }),
         fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, 'discussions').catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })),
+        fetchGovernmentFeed(authedFetch, { limit: GOVERNMENT_PAGE_SIZE, issueSlug: selectedIssueSlug || undefined, signal: controller.signal }).catch(() => ({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false })),
       ]);
       if (!feedResponse.ok) throw new Error('Feed could not load');
       const feed = await feedResponse.json() as Feed;
@@ -359,13 +372,17 @@ export default function WatchVideoPage() {
         items = [await exactResponse.json() as Video, ...items];
       }
       const communityItems = Array.isArray(community?.items) ? community.items : [];
+      const governmentItems = Array.isArray(government?.items) ? government.items : [];
       initialVideoIds.current = new Set(items.map((item) => item.video_id));
       initialPostIds.current = new Set(communityItems.map((item) => item.id));
+      initialGovernmentIds.current = new Set(governmentItems.map((item) => item.id));
       continuationBatchByKey.current.clear();
       continuationBatchCounter.current = 0;
-      setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems);
+      setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems); setGovernmentEvents(governmentItems);
       setCommunityOffset(communityItems.length);
       setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
+      setGovernmentOffset(government.next_offset ?? governmentItems.length);
+      setGovernmentCatalogExhausted(!government.has_more);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
       setActiveId(requestedId || items[0]?.video_id || ''); setLoaded(true);
     };
@@ -387,6 +404,13 @@ export default function WatchVideoPage() {
     });
     return [...current, ...incoming.filter((item) => !seen.has(item.id))];
   }), []);
+  const appendUniqueGovernmentEvents = useCallback((incoming: GovernmentFeedEvent[], batch: number) => setGovernmentEvents((current) => {
+    const seen = new Set(current.map((item) => item.id));
+    incoming.forEach((item) => {
+      if (!seen.has(item.id)) continuationBatchByKey.current.set(`government:${item.id}`, batch);
+    });
+    return [...current, ...incoming.filter((item) => !seen.has(item.id))];
+  }), []);
   const appendUniqueFallbacks = useCallback((incoming: CivicFallback[]) => setFallbacks((current) => { const seen = new Set(current.map((item) => item.key)); return [...current, ...incoming.filter((item) => !seen.has(item.key))]; }), []);
   const loadContinuation = useCallback(async () => {
     if (continuationInFlight.current) return;
@@ -398,7 +422,7 @@ export default function WatchVideoPage() {
       if (!videoCatalogExhausted && nextVideoCursor) {
         realContentRequests.push((async () => {
           const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-          const response = await fetchFeedContinuation((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`, { signal }));
+          const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`, { signal }));
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
           appendUniqueVideos(page.videos, continuationBatch);
@@ -416,6 +440,20 @@ export default function WatchVideoPage() {
           const nextOffset = pageOffset + items.length;
           setCommunityOffset(nextOffset);
           setCommunityCatalogExhausted(items.length === 0 || nextOffset >= page.total);
+        })());
+      }
+      if (!governmentCatalogExhausted) {
+        realContentRequests.push((async () => {
+          const page = await fetchFeedContinuation((signal) => fetchGovernmentFeed(authedFetch, {
+            limit: GOVERNMENT_PAGE_SIZE,
+            offset: governmentOffset,
+            issueSlug: selectedIssueSlug || undefined,
+            signal,
+          }));
+          appendUniqueGovernmentEvents(page.items, continuationBatch);
+          const nextOffset = page.next_offset ?? governmentOffset + page.items.length;
+          setGovernmentOffset(nextOffset);
+          setGovernmentCatalogExhausted(!page.has_more || page.items.length === 0);
         })());
       }
       if (realContentRequests.length) {
@@ -440,9 +478,9 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityOffset, nextVideoCursor, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityOffset, governmentCatalogExhausted, governmentOffset, nextVideoCursor, selectedIssueSlug, videoCatalogExhausted]);
 
-  useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, loadContinuation, loaded, posts.length, videos.length]);
+  useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !governmentEvents.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, governmentEvents.length, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
     const pendingIds = videos.filter((item) => item.content_origin === 'community' && (item.summary_status === 'pending' || item.summary_status === 'processing')).map((item) => item.video_id);
     if (!pendingIds.length) return;
@@ -462,7 +500,7 @@ export default function WatchVideoPage() {
   }, [authedFetch, videos]);
   useEffect(() => {
     const sentinel = continuationSentinel.current;
-    const exhausted = videoCatalogExhausted && communityCatalogExhausted && agendaLoaded && billCatalogExhausted;
+    const exhausted = videoCatalogExhausted && communityCatalogExhausted && governmentCatalogExhausted && agendaLoaded && billCatalogExhausted;
     if (!sentinel || !loaded || error || exhausted) return;
     if (typeof IntersectionObserver === 'undefined') {
       const nearEnd = () => {
@@ -476,14 +514,14 @@ export default function WatchVideoPage() {
     }, { rootMargin: '800px 0px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [agendaLoaded, billCatalogExhausted, communityCatalogExhausted, error, loadContinuation, loaded, videoCatalogExhausted]);
+  }, [agendaLoaded, billCatalogExhausted, communityCatalogExhausted, error, governmentCatalogExhausted, loadContinuation, loaded, videoCatalogExhausted]);
   useEffect(() => {
-    if (!videos.length && !posts.length) return;
+    if (!videos.length && !posts.length && !governmentEvents.length) return;
     let frame = 0;
     const syncActiveVideo = () => {
       frame = 0;
       const anchor = Math.min(window.innerHeight * 0.35, 320);
-      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'));
+      const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]'));
       const visible = cards
         .map((node) => ({ node, rect: node.getBoundingClientRect() }))
         .filter(({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight);
@@ -491,7 +529,7 @@ export default function WatchVideoPage() {
       const selected = anchored || visible.sort((a, b) => Math.abs(a.rect.top - anchor) - Math.abs(b.rect.top - anchor))[0];
       const node = selected?.node;
       if (!node) return;
-      if (node.dataset.feedPostId) { setActiveId(''); return; }
+      if (node.dataset.feedPostId || node.dataset.officialEventId) { setActiveId(''); return; }
       const id = node.dataset.videoId || '';
       if (id) setActiveId((current) => current === id ? current : id);
     };
@@ -506,7 +544,7 @@ export default function WatchVideoPage() {
       window.removeEventListener('resize', scheduleSync);
       if (frame) window.cancelAnimationFrame(frame);
     };
-  }, [posts, videos]);
+  }, [governmentEvents, posts, videos]);
   useEffect(() => {
     if (!loaded || !videoId || !videos.length) return;
     const routeId = `video:${videoId}`;
@@ -514,7 +552,7 @@ export default function WatchVideoPage() {
     const requested = Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId);
     if (!requested) return;
     scrolledTarget.current = routeId;
-    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
+    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]');
     if (requested && requested === firstFeedEntry) {
       resetFeedScroll();
       return;
@@ -542,7 +580,7 @@ export default function WatchVideoPage() {
     const requested = document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`);
     if (!requested) return;
     scrolledTarget.current = routeId;
-    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id]');
+    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]');
     if (requested && requested === firstFeedEntry) {
       resetFeedScroll();
       return;
@@ -551,7 +589,7 @@ export default function WatchVideoPage() {
   }, [loaded, location.search, posts]);
 
   const mixedItems = useMemo(() => {
-    const initialItems = [
+    const initialOrganic: OrganicFeedEntry[] = [
       ...posts
         .filter((item) => initialPostIds.current.has(item.id))
         .map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
@@ -559,19 +597,32 @@ export default function WatchVideoPage() {
         .filter((item) => initialVideoIds.current.has(item.video_id))
         .map((item) => ({ kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item })),
     ].sort((a, b) => b.time - a.time);
-    const appendedItems = [
+    const initialOfficial: OfficialFeedEntry[] = governmentEvents
+      .filter((item) => initialGovernmentIds.current.has(item.id))
+      .map((item) => ({ kind: 'government' as const, time: new Date(item.occurred_at).getTime() || 0, item }))
+      .sort((a, b) => b.time - a.time);
+
+    const appendedOrganic = [
       ...posts
         .filter((item) => !initialPostIds.current.has(item.id))
-        .map((item) => ({ kind: 'post' as const, batch: continuationBatchByKey.current.get(`post:${item.id}`) ?? Number.MAX_SAFE_INTEGER, time: new Date(item.created_at).getTime() || 0, item })),
+        .map((item) => ({ batch: continuationBatchByKey.current.get(`post:${item.id}`) ?? Number.MAX_SAFE_INTEGER, entry: { kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item } as OrganicFeedEntry })),
       ...videos
         .filter((item) => !initialVideoIds.current.has(item.video_id))
-        .map((item) => ({ kind: 'video' as const, batch: continuationBatchByKey.current.get(`video:${item.video_id}`) ?? Number.MAX_SAFE_INTEGER, time: new Date(item.published_at).getTime() || 0, item })),
-    ].sort((a, b) => a.batch - b.batch || b.time - a.time);
+        .map((item) => ({ batch: continuationBatchByKey.current.get(`video:${item.video_id}`) ?? Number.MAX_SAFE_INTEGER, entry: { kind: 'video' as const, time: new Date(item.published_at).getTime() || 0, item } as OrganicFeedEntry })),
+    ];
+    const appendedOfficial = governmentEvents
+      .filter((item) => !initialGovernmentIds.current.has(item.id))
+      .map((item) => ({ batch: continuationBatchByKey.current.get(`government:${item.id}`) ?? Number.MAX_SAFE_INTEGER, entry: { kind: 'government' as const, time: new Date(item.occurred_at).getTime() || 0, item } as OfficialFeedEntry }));
+    const batchNumbers = Array.from(new Set([...appendedOrganic, ...appendedOfficial].map((item) => item.batch))).sort((a, b) => a - b);
+    const appendedItems = batchNumbers.flatMap((batch) => interleaveOfficialUpdates(
+      appendedOrganic.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
+      appendedOfficial.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
+    ));
     // Preserve the order of every completed continuation batch. Newer API
     // records must never be inserted above content the reader already passed.
-    return [...initialItems, ...appendedItems];
-  }, [posts, videos]);
-  const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
+    return [...interleaveOfficialUpdates(initialOrganic, initialOfficial), ...appendedItems] as MixedFeedEntry[];
+  }, [governmentEvents, posts, videos]);
+  const hasMoreFeed = !videoCatalogExhausted || !communityCatalogExhausted || !governmentCatalogExhausted || !agendaLoaded || !billCatalogExhausted;
 
   if (error) return <main className="flex min-h-screen flex-col items-center justify-center bg-[#0D131F] p-8 text-center text-[#F1F5F9]" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></main>;
   if (!loaded) return <main className="min-h-screen bg-[#0D131F] p-12 text-center text-[#F1F5F9]">Loading Feed.</main>;
@@ -582,9 +633,11 @@ export default function WatchVideoPage() {
     <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
       <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
         <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
-        {mixedItems.map((entry) => entry.kind === 'post'
-          ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
-          : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
+        {mixedItems.map((entry) => entry.kind === 'government'
+          ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} />
+          : entry.kind === 'post'
+            ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
+            : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
@@ -595,6 +648,8 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
+
+
 
 
 

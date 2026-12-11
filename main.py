@@ -208,6 +208,7 @@ from routers.forecasts import router as forecasts_router
 from routers.bulk import router as bulk_export_router, bulk_router
 from routers.tips import router as tips_router
 from routers.events import router as events_router
+from routers.government_feed import router as government_feed_router
 
 # --- Backward-compatible mounts (unprefixed, existing clients) ---
 app.include_router(auth_router)
@@ -247,6 +248,7 @@ app.include_router(fara_router)
 app.include_router(lookup_router)
 app.include_router(tips_router)
 app.include_router(events_router)
+app.include_router(government_feed_router)
 app.include_router(civic_router)
 app.include_router(issues_router)
 app.include_router(videos_router)
@@ -309,6 +311,9 @@ v1.include_router(elections_router)
 v1.include_router(forecasts_router)
 v1.include_router(bulk_export_router)
 v1.include_router(bulk_router)
+v1.include_router(government_feed_router)
 
 app.include_router(v1)
+
+
 
