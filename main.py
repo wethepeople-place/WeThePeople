@@ -48,13 +48,14 @@ async def lifespan(app: FastAPI):
     # the existing bare-metal deployment, whose restart script does not run
     # Alembic. The canonical migration remains the source of truth for managed
     # environments; checkfirst makes this a no-op once it has run.
-    from models.database import engine
+    from models.database import SessionLocal, engine
     from models.social_models import (
         DiscussionImage,
         DiscussionVideoSummary,
         GovernmentFeedBookmark,
         GovernmentFeedComment,
         GovernmentFeedReaction,
+        SystemEvent,
     )
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
@@ -65,6 +66,7 @@ async def lifespan(app: FastAPI):
     GovernmentFeedReaction.__table__.create(bind=engine, checkfirst=True)
     GovernmentFeedBookmark.__table__.create(bind=engine, checkfirst=True)
     GovernmentFeedComment.__table__.create(bind=engine, checkfirst=True)
+    SystemEvent.__table__.create(bind=engine, checkfirst=True)
 
     def _bg_video_summaries():
         try:
@@ -76,6 +78,28 @@ async def lifespan(app: FastAPI):
             _logger.warning("Video summary backfill failed: %s", exc)
 
     threading.Thread(target=_bg_video_summaries, daemon=True).start()
+
+    def _bg_system_events():
+        db = SessionLocal()
+        try:
+            from services.government_system_events import backfill_government_events
+
+            result = backfill_government_events(db, candidate_limit=2500)
+            if result.scanned:
+                _logger.info(
+                    "System event backfill scanned=%s published=%s suppressed=%s",
+                    result.scanned,
+                    result.published,
+                    result.suppressed,
+                )
+        except Exception as exc:
+            db.rollback()
+            _logger.warning("System event backfill failed: %s", exc)
+        finally:
+            db.close()
+
+    if os.getenv("DISABLE_STARTUP_FETCH") != "1":
+        threading.Thread(target=_bg_system_events, daemon=True).start()
 
     if os.getenv("DISABLE_STARTUP_FETCH") != "1":
         def _bg_fetch():

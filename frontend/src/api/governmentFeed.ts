@@ -60,6 +60,39 @@ export type GovernmentFeedPage = {
   has_more: boolean;
 };
 
+export type SystemEventPublishState = 'pending' | 'published' | 'suppressed';
+export type SystemEventBackfillStatus = 'live' | 'backfilled' | 'pending' | 'failed';
+
+export type AdminSystemEvent = {
+  id: string;
+  event_type: string;
+  label: string;
+  headline: string;
+  summary: string;
+  occurred_at: string;
+  issue: { slug: string; title: string } | null;
+  bill_id: string | null;
+  person: GovernmentFeedEvent['person'];
+  source_type: string;
+  source_record_id: string;
+  source_label: string;
+  source_url: string;
+  publish_state: SystemEventPublishState;
+  suppression_reason: string | null;
+  backfill_status: SystemEventBackfillStatus;
+  published_at: string | null;
+  last_seen_at: string;
+  updated_at: string;
+};
+
+export type AdminSystemEventPage = {
+  items: AdminSystemEvent[];
+  total: number;
+  next_offset: number | null;
+  has_more: boolean;
+  backfill: Record<SystemEventBackfillStatus | 'total', number>;
+};
+
 export function interleaveOfficialUpdates<T, G>(organic: T[], official: G[], spacing = 3): Array<T | G> {
   if (!organic.length) return [...official];
   const result: Array<T | G> = [];
@@ -93,6 +126,52 @@ export async function fetchGovernmentFeed(
     items: Array.isArray(payload.items) ? payload.items : [],
     next_offset: Number.isInteger(payload.next_offset) ? payload.next_offset as number : null,
     has_more: payload.has_more === true,
+  };
+}
+
+export async function fetchAdminSystemEvents(
+  fetcher: FeedFetcher,
+  options: {
+    limit?: number;
+    offset?: number;
+    feedType?: GovernmentFeedType;
+    eventType?: string;
+    sourceType?: string;
+    publishState?: SystemEventPublishState | '';
+    backfillStatus?: SystemEventBackfillStatus | '';
+    query?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<AdminSystemEventPage> {
+  const params = new URLSearchParams({
+    limit: String(options.limit || 50),
+    offset: String(options.offset || 0),
+  });
+  if (options.feedType && options.feedType !== 'all') params.set('feed_type', options.feedType);
+  if (options.eventType) params.set('event_type', options.eventType);
+  if (options.sourceType) params.set('source_type', options.sourceType);
+  if (options.publishState) params.set('publish_state', options.publishState);
+  if (options.backfillStatus) params.set('backfill_status', options.backfillStatus);
+  if (options.query?.trim()) params.set('q', options.query.trim());
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/admin/posts?${params.toString()}`, {
+    signal: options.signal,
+  });
+  if (!response.ok) {
+    throw new Error(response.status === 403 ? 'Administrator access is required.' : 'System events could not load.');
+  }
+  const payload = await response.json() as Partial<AdminSystemEventPage>;
+  return {
+    items: Array.isArray(payload.items) ? payload.items : [],
+    total: Number.isInteger(payload.total) ? payload.total as number : 0,
+    next_offset: Number.isInteger(payload.next_offset) ? payload.next_offset as number : null,
+    has_more: payload.has_more === true,
+    backfill: {
+      total: Number(payload.backfill?.total || 0),
+      live: Number(payload.backfill?.live || 0),
+      backfilled: Number(payload.backfill?.backfilled || 0),
+      pending: Number(payload.backfill?.pending || 0),
+      failed: Number(payload.backfill?.failed || 0),
+    },
   };
 }
 
