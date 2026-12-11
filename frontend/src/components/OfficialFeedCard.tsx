@@ -9,6 +9,8 @@ import ShareButton from './ShareButton';
 
 type Props = { item: GovernmentFeedEvent; topics: FeedTopic[] };
 
+const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
+
 const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 
 function postedDate(value: string) {
@@ -61,7 +63,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
     </figure>;
   }
 
-  const topic = item.issue?.title || 'United States Congress';
+  const topic = item.issue?.title || legislationTopic.title;
   const visualKey = item.issue?.slug || item.event_type;
   return <figure
     role="img"
@@ -100,13 +102,12 @@ export default function OfficialFeedCard({ item, topics }: Props) {
   const personMeta = item.person
     ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
+  const currentTopic = item.issue || legislationTopic;
 
   return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        {item.issue
-          ? <FeedTopicPicker currentTopic={item.issue} topics={topics} />
-          : <span className="inline-flex min-h-8 items-center rounded-full border border-[#334155] bg-[#0D131F] px-3 text-[11px] font-bold uppercase tracking-[0.08em] text-[#F8C21A]">Official record</span>}
+        <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
         <span className="rounded-full border border-[#F5B800]/35 bg-[#F5B800]/10 px-3 py-1.5 text-[11px] font-bold text-[#F8C21A]">{item.label}</span>
       </div>
 
