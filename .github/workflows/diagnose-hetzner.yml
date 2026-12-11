@@ -68,7 +68,22 @@ jobs:
             else
               echo "wtp-api is absent"
             fi
-            echo "=== local health ==="
+            echo "=== protected importer processes ==="
+            active_api_container="wtp-api"
+            if [ -s /run/wtp-api-proxy/target ]; then
+              active_api_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+            fi
+            echo "active_api_container=$active_api_container"
+            if docker inspect "$active_api_container" > /dev/null 2>&1; then
+              docker top "$active_api_container" -eo pid,etimes,args |
+                grep -E 'PID|[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' || true
+            fi
+            echo "=== protected importer services ==="
+            for unit in wtp-congress-legislation-sync.service wtp-house-votes-sync.service wtp-senate-votes-sync.service; do
+              echo "unit=$unit"
+              systemctl show "$unit" --property=ActiveState,SubState,Result,ExecMainStartTimestamp,ExecMainStatus --no-pager || true
+            done
+                        echo "=== local health ==="
             curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8006/health || true
             echo
             echo "=== public health ==="
