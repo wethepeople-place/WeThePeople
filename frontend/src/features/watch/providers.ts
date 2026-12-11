@@ -33,17 +33,18 @@ export function getValidatedProvider(delivery: ProviderDelivery): WatchProvider 
   return provider
 }
 
-export function getOfficialEmbedUrl(delivery: ProviderDelivery): string | null {
+export function getOfficialEmbedUrl(delivery: ProviderDelivery, autoplay = true): string | null {
   const provider = getValidatedProvider(delivery)
   if (!provider) return null
   const id = delivery.provider_video_id as string
+  const numericAutoplay = autoplay ? '1' : '0'
   if (provider === 'youtube') {
-    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&mute=1&playsinline=1&controls=1&cc_load_policy=1`
+    return `https://www.youtube-nocookie.com/embed/${id}?autoplay=${numericAutoplay}&mute=1&playsinline=1&controls=1&cc_load_policy=1`
   }
   if (provider === 'tiktok') {
-    return `https://www.tiktok.com/player/v1/${id}?autoplay=1&mute=1&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=1`
+    return `https://www.tiktok.com/player/v1/${id}?autoplay=${numericAutoplay}&muted=1&controls=1&progress_bar=1&play_button=1&volume_control=1&fullscreen_button=1`
   }
-  return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(delivery.canonical_url)}&show_text=false&autoplay=1&muted=1`
+  return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(delivery.canonical_url)}&show_text=false&autoplay=${autoplay ? 'true' : 'false'}`
 }
 
 export function getProviderPrivacyUrl(provider: WatchProvider): string {
