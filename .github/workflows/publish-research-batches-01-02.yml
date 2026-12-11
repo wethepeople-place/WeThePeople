@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-research-batches-01-02
+  group: publish-research-batches-01-02-v2
   cancel-in-progress: false
 
 jobs:
