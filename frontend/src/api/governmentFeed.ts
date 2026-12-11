@@ -17,6 +17,7 @@ export type GovernmentFeedEvent = {
   headline: string;
   summary: string;
   occurred_at: string;
+  published_at: string;
   importance: number;
   bill_id: string | null;
   bill_display: string | null;
@@ -30,7 +31,7 @@ export type GovernmentFeedEvent = {
     chamber: string | null;
     photo_url: string | null;
   } | null;
-  issue: { slug: string; title: string } | null;
+  issue: { slug: string; title: string };
   source_label: string;
   source_url: string;
   like_count?: number;
@@ -54,6 +55,10 @@ export type GovernmentFeedPage = {
   items: GovernmentFeedEvent[];
   next_offset: number | null;
   has_more: boolean;
+};
+
+export type GovernmentAdminFeedPage = GovernmentFeedPage & {
+  total: number;
 };
 
 export function interleaveOfficialUpdates<T, G>(organic: T[], official: G[], spacing = 3): Array<T | G> {
@@ -91,6 +96,40 @@ export async function fetchGovernmentFeed(
     has_more: payload.has_more === true,
   };
 }
+
+export async function fetchGovernmentAdminFeed(
+  fetcher: FeedFetcher,
+  options: {
+    limit?: number;
+    offset?: number;
+    issueSlug?: string;
+    feedType?: GovernmentFeedType;
+    query?: string;
+    signal?: AbortSignal;
+  } = {},
+): Promise<GovernmentAdminFeedPage> {
+  const params = new URLSearchParams({
+    limit: String(options.limit || 24),
+    offset: String(options.offset || 0),
+  });
+  if (options.issueSlug) params.set('issue_slug', options.issueSlug);
+  if (options.feedType && options.feedType !== 'all') params.set('feed_type', options.feedType);
+  if (options.query?.trim()) params.set('q', options.query.trim());
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/admin/posts?${params.toString()}`, {
+    signal: options.signal,
+  });
+  if (!response.ok) throw new Error(response.status === 403
+    ? 'Administrator access is required.'
+    : 'System posts could not be loaded.');
+  const payload = await response.json() as Partial<GovernmentAdminFeedPage>;
+  return {
+    items: Array.isArray(payload.items) ? payload.items : [],
+    total: typeof payload.total === 'number' ? payload.total : 0,
+    next_offset: Number.isInteger(payload.next_offset) ? payload.next_offset as number : null,
+    has_more: payload.has_more === true,
+  };
+}
+
 
 export async function setGovernmentFeedReaction(
   fetcher: FeedFetcher,
