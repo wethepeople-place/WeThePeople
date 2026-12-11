@@ -61,7 +61,7 @@ BILL_RULES: dict[str, BillRule] = {
     "housing-rent": BillRule(("Housing and Community Development",)),
     "immigration": BillRule(("Immigration",)),
     "inflation": BillRule(("Economics and Public Finance",), ("inflation", "price", "purchasing power")),
-    "jobs-unemployment": BillRule(("Labor and Employment",), ("job", "employ", "unemploy", "workforce")),
+    "jobs-unemployment": BillRule(("Labor and Employment",), ("job", "employ", "unemploy", "workforce", "workplace")),
     "poverty-hunger-homelessness": BillRule(("Social Welfare", "Agriculture and Food", "Housing and Community Development"), ("poverty", "hunger", "homeless", "food security", "nutrition assistance")),
     "social-security": BillRule(("Social Welfare",), ("social security", "old-age", "disability insurance", "oasdi")),
     "taxes": BillRule(("Taxation",)),
@@ -177,3 +177,4 @@ def bill_match_note(slug: str, bill: Bill) -> str:
         f"Automatically connected from the official Congress.gov policy area “{bill.policy_area}”; "
         "not an editorial endorsement."
     )
+

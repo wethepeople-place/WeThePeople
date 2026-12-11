@@ -34,6 +34,15 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
     expect(screen.getByRole('button', { name: 'Share this official update' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose feed type from Legislation' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
+    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
+    expect(screen.getByRole('button', { name: 'Like official update, 0 likes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Dislike official update, 0 dislikes' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Comments, 0' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Save official update' })).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByRole('list', { name: 'What this bill does' }).querySelectorAll('li')).toHaveLength(3);
@@ -88,11 +97,20 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
   });
 
+  it('keeps legislation and votes in a separate feed-type dropdown', () => {
+    render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Choose feed type from Legislation' }));
+    expect(screen.getByRole('option', { name: 'All' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Legislation' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
+  });
+
   it('limits official cards to one after each three organic cards', () => {
     expect(interleaveOfficialUpdates(['a', 'b', 'c', 'd', 'e', 'f'], ['g1', 'g2'])).toEqual([
       'a', 'b', 'c', 'g1', 'd', 'e', 'f', 'g2',
     ]);
   });
 });
+
 
 

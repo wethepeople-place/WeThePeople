@@ -1,13 +1,20 @@
-import { ExternalLink, FileText, Landmark, UserRound, Vote } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { GovernmentFeedEvent } from '../api/governmentFeed';
 import { summaryToPoints } from '../utils/summaryPoints';
+import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
-import ShareButton from './ShareButton';
+import FeedTypePicker from './FeedTypePicker';
 
-type Props = { item: GovernmentFeedEvent; topics: FeedTopic[] };
+type Props = {
+  item: GovernmentFeedEvent;
+  topics: FeedTopic[];
+  onReaction?: (reaction: 'like' | 'disagree', active: boolean) => Promise<void> | void;
+  onSave?: (active: boolean) => Promise<void> | void;
+  onComments?: () => void;
+};
 
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
 
@@ -94,7 +101,8 @@ function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
-export default function OfficialFeedCard({ item, topics }: Props) {
+export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
+  const [busy, setBusy] = useState('');
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/person/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = billPath || personPath || '/videos';
@@ -103,11 +111,20 @@ export default function OfficialFeedCard({ item, topics }: Props) {
     ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
   const currentTopic = item.issue || legislationTopic;
+  const feedType = item.event_type === 'member_vote' ? 'votes' : 'legislation';
+  const run = async (key: string, task?: () => Promise<void> | void) => {
+    if (!task) return;
+    setBusy(key);
+    try { await task(); } finally { setBusy(''); }
+  };
 
   return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+        <div className="flex min-w-0 flex-col items-start gap-0.5">
+          <FeedTypePicker currentType={feedType} />
+          <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+        </div>
         <span className="rounded-full border border-[#F5B800]/35 bg-[#F5B800]/10 px-3 py-1.5 text-[11px] font-bold text-[#F8C21A]">{item.label}</span>
       </div>
 
@@ -125,14 +142,23 @@ export default function OfficialFeedCard({ item, topics }: Props) {
 
       <OfficialPostVisual item={item} />
 
+      <div className="mt-4 grid w-full grid-cols-3 gap-2">
+        <Link to={`/issues/${currentTopic.slug}`} aria-label={`View ${currentTopic.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
+        <Link to={`/issues/${currentTopic.slug}#federal-jobs`} aria-label={`View ${currentTopic.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
+        <Link to={`/forecasts?issue=${encodeURIComponent(currentTopic.slug)}`} aria-label={`Forecast ${currentTopic.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
+      </div>
+
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#263042] pt-3">
         {billPath && <Link to={billPath} className={`${actionClass} border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4" />View bill</Link>}
         {personPath && <Link to={personPath} className={actionClass}><UserRound className="h-4 w-4" />View member</Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" className={actionClass}><ExternalLink className="h-4 w-4" />{item.source_label}</a>
-        <ShareButton feedAction ariaLabel="Share this official update" url={shareUrl} title={item.headline} text={item.summary} />
+      </div>
+      <div className="mt-3">
+        <FeedActionBar contentType="official update" likeCount={item.like_count || 0} dislikeCount={item.dislike_count || 0} commentCount={item.comment_count || 0} liked={Boolean(item.liked)} disliked={Boolean(item.disliked)} saved={Boolean(item.saved)} likeBusy={busy === 'like'} dislikeBusy={busy === 'disagree'} saveBusy={busy === 'save'} onLike={() => void run('like', () => onReaction?.('like', !item.liked))} onDislike={() => void run('disagree', () => onReaction?.('disagree', !item.disliked))} onComments={() => onComments?.()} onSave={() => void run('save', () => onSave?.(!item.saved))} shareUrl={shareUrl} shareTitle={item.headline} shareText={item.summary} />
       </div>
     </div>
   </article>;
 }
+
 
 

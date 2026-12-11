@@ -230,6 +230,45 @@ class DiscussionBookmark(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class GovernmentFeedReaction(Base):
+    __tablename__ = "government_feed_reactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "event_id", "reaction", name="uq_government_feed_reaction"),
+        CheckConstraint("reaction IN ('like','disagree')", name="ck_government_feed_reaction_value"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_id = Column(String(100), nullable=False, index=True)
+    reaction = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GovernmentFeedBookmark(Base):
+    __tablename__ = "government_feed_bookmarks"
+    __table_args__ = (UniqueConstraint("user_id", "event_id", name="uq_government_feed_bookmark"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_id = Column(String(100), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GovernmentFeedComment(Base):
+    __tablename__ = "government_feed_comments"
+    __table_args__ = (
+        CheckConstraint("length(body) BETWEEN 1 AND 10000", name="ck_government_feed_comment_body_length"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(100), nullable=False, index=True)
+    author_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+    author = relationship("User")
+
+
 class DiscussionEdit(Base):
     __tablename__ = "discussion_edits"
     __table_args__ = (CheckConstraint("target_type IN ('post','reply')", name="ck_discussion_edit_target"),)
@@ -276,6 +315,7 @@ class DiscussionBlock(Base):
     blocker_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     blocked_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
 
 
 
