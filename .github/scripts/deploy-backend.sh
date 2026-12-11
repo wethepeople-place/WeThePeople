@@ -195,6 +195,9 @@ values = [
         "OPENROUTER_API_KEY=",
         "USAJOBS_API_KEY=",
         "USAJOBS_EMAIL=",
+        # The production importer is approved and must not silently
+        # inherit a disabled value from an older release.
+        "WTP_ENABLE_CONGRESS_LEGISLATION_SYNC=",
         # Congress is derived from the date. Drop any inherited
         # fixed value so production rolls over automatically.
         "WTP_CURRENT_CONGRESS=",
@@ -225,6 +228,7 @@ values.append("WTP_PUBLIC_APP_URL=https://wethepeople.place")
 values.append("WTP_PUBLIC_API_URL=https://api.wethepeople.place")
 values.append("WTP_PUBLIC_ORIGIN=https://wethepeople.place")
 values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
+values.append("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC=1")
 values.append(f"LDA_API_KEY={lda_key}")
 values.append(f"FEC_API_KEY={fec_key}")
 values.append(f"OPENROUTER_API_KEY={openrouter_key}")
@@ -244,6 +248,9 @@ if webshare_username:
     ]
     values.append(f"WEBSHARE_PROXY_USERNAME={webshare_username}")
     values.append(f"WEBSHARE_PROXY_PASSWORD={webshare_password}")
+environment = dict(value.split("=", 1) for value in values if "=" in value)
+if not (environment.get("API_KEY_CONGRESS") or environment.get("CONGRESS_API_KEY")):
+    raise SystemExit("Congress API key is not configured in the production container")
 if any("\n" in value or "\r" in value for value in values):
     raise SystemExit("container environment contains unsupported newlines")
 pathlib.Path(sys.argv[2]).write_text("\n".join(values) + "\n")
@@ -480,6 +487,9 @@ PY
   # Catch up in the background, one writer at a time. Each service
   # also shares the same flock, so timer overlap cannot create a
   # second SQLite writer.
+  congress_previous_start="$(systemctl show wtp-congress-legislation-sync.service \
+    --property=ExecMainStartTimestampMonotonic --value)"
+  systemctl reset-failed wtp-congress-legislation-sync.service || true
   catchup_unit="wtp-legislative-activity-catchup-$(date +%s)"
   systemd-run --unit "$catchup_unit" --collect /bin/bash -lc \
     'set -euo pipefail
@@ -487,6 +497,40 @@ PY
      systemctl start wtp-house-votes-sync.service
      systemctl start wtp-senate-votes-sync.service'
   echo "activity_sync_catchup_unit=$catchup_unit"
+
+  # Confirm that this deployment started a new Congress importer invocation.
+  # Only non-secret systemd state is emitted on failure.
+  congress_sync_started=0
+  for attempt in $(seq 1 20); do
+    congress_current_start="$(systemctl show wtp-congress-legislation-sync.service \
+      --property=ExecMainStartTimestampMonotonic --value)"
+    if [ "$congress_current_start" != "$congress_previous_start" ] \
+      && [ "$congress_current_start" != "0" ]; then
+      congress_active_state="$(systemctl show wtp-congress-legislation-sync.service \
+        --property=ActiveState --value)"
+      congress_result="$(systemctl show wtp-congress-legislation-sync.service \
+        --property=Result --value)"
+      congress_exec_status="$(systemctl show wtp-congress-legislation-sync.service \
+        --property=ExecMainStatus --value)"
+      if [ "$congress_active_state" = "failed" ]; then
+        systemctl show wtp-congress-legislation-sync.service \
+          --property=ActiveState,SubState,Result,ExecMainCode,ExecMainStatus \
+          --no-pager
+        exit 1
+      fi
+      if [ "$congress_active_state" = "active" ] \
+        || [ "$congress_active_state" = "activating" ] \
+        || { [ "$congress_active_state" = "inactive" ] \
+          && [ "$congress_result" = "success" ] \
+          && [ "$congress_exec_status" = "0" ]; }; then
+        congress_sync_started=1
+        break
+      fi
+    fi
+    sleep 1
+  done
+  test "$congress_sync_started" = "1"
+  echo "activity_sync_congress_state=$congress_active_state"
 
   # The new release is healthy and all post-cutover work passed.
   # Stop the drained predecessor only now, retaining it for a fast
