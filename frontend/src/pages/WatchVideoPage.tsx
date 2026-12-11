@@ -166,7 +166,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     try { return new URL(delivery.canonical_url).pathname.split('/').filter(Boolean).includes('reel'); }
     catch { return false; }
   })();
-  const facebookPreviewUrl = isFacebook && embedUrl ? embedUrl.replace('autoplay=1', 'autoplay=0') : null;
+  const facebookPreviewUrl = isFacebook && delivery ? getOfficialEmbedUrl(delivery, false) : null;
   const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
 
   useEffect(() => {
