@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
-from routers.government_feed import classify_bill_action
+from routers.government_feed import _feed_bill_summary, classify_bill_action
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.vote_legislation import vote_bill_reference
 
@@ -38,6 +38,26 @@ def test_bill_lifecycle_context_handles_concurrent_resolution_after_house_vote()
     assert status == "Passed the House"
     assert "Senate must consider" in next_step
     assert "do not go to the President" in next_step
+
+
+def test_feed_bill_summary_uses_cached_grounded_points_when_crs_is_missing():
+    bill = Bill(
+        bill_id="hr9002-999",
+        congress=999,
+        bill_type="hr",
+        bill_number=9002,
+        metadata_json={
+            "ai_summary_points": [
+                "Creates a pilot grant program for qualifying local governments.",
+                "Requires annual public reports on awarded grants.",
+            ],
+        },
+    )
+
+    assert _feed_bill_summary(bill) == (
+        "Creates a pilot grant program for qualifying local governments.\n"
+        "Requires annual public reports on awarded grants."
+    )
 
 
 def test_vote_bill_reference_recovers_legacy_vote_metadata():

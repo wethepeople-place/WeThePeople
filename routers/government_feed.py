@@ -20,6 +20,7 @@ from models.auth_models import User, UserWatchlistItem
 from models.database import Action, Bill, BillAction, MemberVote, TrackedMember, Vote, get_db
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction
+from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.issue_connections import BILL_RULES
 from services.jwt_auth import get_current_user, get_optional_user
 from utils.bill_lifecycle import bill_lifecycle_context
@@ -151,6 +152,13 @@ def _timestamp(value: str) -> float:
         return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     except (TypeError, ValueError):
         return 0.0
+
+
+def _feed_bill_summary(bill: Bill) -> str | None:
+    """Return the best already-grounded summary available for feed cards."""
+    if bill.summary_text and bill.summary_text.strip():
+        return bill.summary_text.strip()
+    return cached_ai_summary(bill)
 
 
 def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int] | None:
@@ -449,9 +457,9 @@ def list_government_feed(
     issues = _issue_map(db, bills)
     bill_summaries = {
         bill_id: summary
-        for bill_id, summary in db.query(Bill.bill_id, Bill.summary_text).filter(Bill.bill_id.in_(bill_ids)).all()
-        if summary and summary.strip()
-    } if bill_ids else {}
+        for bill_id, bill in bills.items()
+        if (summary := _feed_bill_summary(bill))
+    }
     for item in raw:
         item["issue"] = issues.get(item.get("bill_id"), LEGISLATION_ISSUE)
         item["bill_summary"] = bill_summaries.get(item.get("bill_id"))
@@ -474,7 +482,12 @@ def list_government_feed(
         reverse=True,
     )
     page = ordered[offset:offset + limit]
+    scheduled_summaries = 0
     for item in page:
+        bill_id = item.get("bill_id")
+        if bill_id and not item.get("bill_summary") and scheduled_summaries < 2:
+            if schedule_summary_generation(bill_id):
+                scheduled_summaries += 1
         item.update(_engagement(db, item["id"], user))
     has_more = offset + len(page) < len(ordered)
     return {

@@ -7,6 +7,7 @@ import { summaryToPoints } from '../utils/summaryPoints';
 import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import FeedTypePicker from './FeedTypePicker';
+import FollowButton from './FollowButton';
 import RepresentativeActPanel from './RepresentativeActPanel';
 
 type Props = {
@@ -97,7 +98,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
-  if (item.event_type !== 'member_vote' || (!item.bill_current_status && !item.bill_next_step)) return null;
+  if (!item.bill_id || (!item.bill_current_status && !item.bill_next_step)) return null;
   return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
@@ -106,18 +107,26 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
-function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
-  const usesBillSummary = Boolean(item.bill_summary?.trim());
-  const label = usesBillSummary ? 'What this bill does' : 'Official update';
-  const points = summaryToPoints(item.bill_summary || item.summary, 4, 180);
+function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; label: string; text: string; suffix?: string }) {
+  const points = summaryToPoints(text, 4, 180);
   if (!points.length) return null;
 
-  return <section className="mt-4 rounded-lg border border-[#334155] bg-[#0D131F] p-4 sm:p-5" aria-labelledby={`official-summary-${item.id}`}>
-    <h3 id={`official-summary-${item.id}`} className="text-base font-bold text-white sm:text-lg">{label}</h3>
+  return <section className="mt-4 rounded-lg border border-[#334155] bg-[#0D131F] p-4 sm:p-5" aria-labelledby={`official-summary-${itemId}${suffix}`}>
+    <h3 id={`official-summary-${itemId}${suffix}`} className="text-base font-bold text-white sm:text-lg">{label}</h3>
     <ul aria-label={label} className="mt-3 grid list-disc gap-2.5 pl-5 text-sm leading-6 text-[#DDE2F4] marker:text-[#F5B800] sm:text-base">
       {points.map((point, index) => <li key={`${index}-${point}`} className="pl-1">{point}</li>)}
     </ul>
   </section>;
+}
+
+function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type === 'member_vote') {
+    return <SummaryPoints itemId={item.id} label={item.bill_summary?.trim() ? 'What this bill does' : 'Official update'} text={item.bill_summary || item.summary} />;
+  }
+  return <>
+    <SummaryPoints itemId={item.id} label="Official update" text={item.summary} />
+    {item.bill_summary?.trim() && <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} suffix="-bill" />}
+  </>;
 }
 
 function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPath: string | null }) {
@@ -201,6 +210,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#263042] pt-3">
         {billPath && <Link to={billPath} className={`${actionClass} border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4" />View bill</Link>}
+        {item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         {personPath && <Link to={personPath} className={actionClass}><UserRound className="h-4 w-4" />View member</Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" className={actionClass}><ExternalLink className="h-4 w-4" />{item.source_label}</a>
       </div>
