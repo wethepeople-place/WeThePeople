@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
-import { PoliticsSectorHeader } from '../components/SectorHeader';
+import { FinanceSectorHeader, PoliticsSectorHeader } from '../components/SectorHeader';
 
 describe('SectorHeader mobile containment', () => {
   it('marks Feed active on the root feed route', () => {
@@ -58,6 +58,16 @@ describe('SectorHeader mobile containment', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/politics']}>
         <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector('.wtp-sector-header')?.className).toContain('xl:hidden');
+  });
+
+  it('hides the horizontal Finance header when the shared desktop sidebar is available', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/finance/contracts']}>
+        <FinanceSectorHeader />
       </MemoryRouter>,
     );
 

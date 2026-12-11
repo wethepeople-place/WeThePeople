@@ -5,7 +5,7 @@ import Logo from './Logo';
 import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
 
-interface NavLink {
+export interface NavLink {
   label: string;
   to: string;
 }
@@ -46,6 +46,8 @@ interface SectorHeaderProps {
   flushBottom?: boolean;
   /** At xl widths the Feed provides the politics links in its own left rail. */
   feedSidebarMode?: boolean;
+  /** At xl widths the shared sector shell provides navigation in a left rail. */
+  desktopSidebarMode?: boolean;
 }
 
 /**
@@ -68,6 +70,7 @@ function SectorHeader({
   mark = 'WTP',
   flushBottom = false,
   feedSidebarMode = false,
+  desktopSidebarMode = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
 
@@ -128,7 +131,7 @@ function SectorHeader({
 
   return (
     <nav
-      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
+      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode || desktopSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
       style={{
         borderBottom: '1px solid var(--color-border)',
         backgroundColor: 'rgba(7, 9, 12, 0.88)',
@@ -426,7 +429,7 @@ export const POLITICS_LINKS: NavLink[] = [
   { label: 'Promises', to: '/promises' },
 ];
 
-const FINANCE_LINKS: NavLink[] = [
+export const FINANCE_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/finance' },
   { label: 'Institutions', to: '/finance/institutions' },
@@ -437,7 +440,7 @@ const FINANCE_LINKS: NavLink[] = [
   { label: 'Compare', to: '/finance/compare' },
 ];
 
-const HEALTH_LINKS: NavLink[] = [
+export const HEALTH_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/health' },
   { label: 'Companies', to: '/health/companies' },
@@ -448,7 +451,7 @@ const HEALTH_LINKS: NavLink[] = [
   { label: 'Compare', to: '/health/compare' },
 ];
 
-const TECH_LINKS: NavLink[] = [
+export const TECH_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/technology' },
   { label: 'Companies', to: '/technology/companies' },
@@ -464,18 +467,18 @@ export function PoliticsSectorHeader({ flushBottom = false, feedSidebarMode = tr
 }
 
 export function FinanceSectorHeader() {
-  return <SectorHeader sector="finance" links={FINANCE_LINKS} />;
+  return <SectorHeader sector="finance" links={FINANCE_LINKS} desktopSidebarMode />;
 }
 
 export function HealthSectorHeader() {
-  return <SectorHeader sector="health" links={HEALTH_LINKS} />;
+  return <SectorHeader sector="health" links={HEALTH_LINKS} desktopSidebarMode />;
 }
 
 export function TechSectorHeader() {
-  return <SectorHeader sector="technology" links={TECH_LINKS} />;
+  return <SectorHeader sector="technology" links={TECH_LINKS} desktopSidebarMode />;
 }
 
-const ENERGY_LINKS: NavLink[] = [
+export const ENERGY_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/energy' },
   { label: 'Companies', to: '/energy/companies' },
@@ -486,10 +489,10 @@ const ENERGY_LINKS: NavLink[] = [
 ];
 
 export function EnergySectorHeader() {
-  return <SectorHeader sector="energy" links={ENERGY_LINKS} />;
+  return <SectorHeader sector="energy" links={ENERGY_LINKS} desktopSidebarMode />;
 }
 
-const TRANSPORTATION_LINKS: NavLink[] = [
+export const TRANSPORTATION_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/transportation' },
   { label: 'Companies', to: '/transportation/companies' },
@@ -500,10 +503,10 @@ const TRANSPORTATION_LINKS: NavLink[] = [
 ];
 
 export function TransportationSectorHeader() {
-  return <SectorHeader sector="transportation" links={TRANSPORTATION_LINKS} />;
+  return <SectorHeader sector="transportation" links={TRANSPORTATION_LINKS} desktopSidebarMode />;
 }
 
-const DEFENSE_LINKS: NavLink[] = [
+export const DEFENSE_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/defense' },
   { label: 'Companies', to: '/defense/companies' },
@@ -514,10 +517,10 @@ const DEFENSE_LINKS: NavLink[] = [
 ];
 
 export function DefenseSectorHeader() {
-  return <SectorHeader sector="defense" links={DEFENSE_LINKS} />;
+  return <SectorHeader sector="defense" links={DEFENSE_LINKS} desktopSidebarMode />;
 }
 
-const CHEMICALS_LINKS: NavLink[] = [
+export const CHEMICALS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/chemicals' },
   { label: 'Companies', to: '/chemicals/companies' },
@@ -528,10 +531,10 @@ const CHEMICALS_LINKS: NavLink[] = [
 ];
 
 export function ChemicalsSectorHeader() {
-  return <SectorHeader sector="chemicals" links={CHEMICALS_LINKS} />;
+  return <SectorHeader sector="chemicals" links={CHEMICALS_LINKS} desktopSidebarMode />;
 }
 
-const AGRICULTURE_LINKS: NavLink[] = [
+export const AGRICULTURE_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/agriculture' },
   { label: 'Companies', to: '/agriculture/companies' },
@@ -542,10 +545,10 @@ const AGRICULTURE_LINKS: NavLink[] = [
 ];
 
 export function AgricultureSectorHeader() {
-  return <SectorHeader sector="agriculture" links={AGRICULTURE_LINKS} />;
+  return <SectorHeader sector="agriculture" links={AGRICULTURE_LINKS} desktopSidebarMode />;
 }
 
-const TELECOM_LINKS: NavLink[] = [
+export const TELECOM_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/telecom' },
   { label: 'Companies', to: '/telecom/companies' },
@@ -556,10 +559,10 @@ const TELECOM_LINKS: NavLink[] = [
 ];
 
 export function TelecomSectorHeader() {
-  return <SectorHeader sector="telecom" links={TELECOM_LINKS} />;
+  return <SectorHeader sector="telecom" links={TELECOM_LINKS} desktopSidebarMode />;
 }
 
-const EDUCATION_LINKS: NavLink[] = [
+export const EDUCATION_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/education' },
   { label: 'Companies', to: '/education/companies' },
@@ -570,7 +573,7 @@ const EDUCATION_LINKS: NavLink[] = [
 ];
 
 export function EducationSectorHeader() {
-  return <SectorHeader sector="education" links={EDUCATION_LINKS} />;
+  return <SectorHeader sector="education" links={EDUCATION_LINKS} desktopSidebarMode />;
 }
 
 const CIVIC_LINKS: NavLink[] = [

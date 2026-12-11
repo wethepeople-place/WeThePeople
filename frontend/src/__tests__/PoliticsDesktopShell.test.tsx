@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
-import PoliticsDesktopShell, { usesPoliticsDesktopSidebar } from '../components/PoliticsDesktopShell';
+import PoliticsDesktopShell, { desktopSectorForPath, usesPoliticsDesktopSidebar } from '../components/PoliticsDesktopShell';
 
 describe('PoliticsDesktopShell', () => {
   it.each([
@@ -26,6 +26,23 @@ describe('PoliticsDesktopShell', () => {
     expect(usesPoliticsDesktopSidebar(pathname)).toBe(false);
   });
 
+  it.each([
+    ['/finance', 'finance'],
+    ['/finance/contracts', 'finance'],
+    ['/finance/affirm', 'finance'],
+    ['/health/companies', 'health'],
+    ['/technology/contracts', 'technology'],
+    ['/energy', 'energy'],
+    ['/transportation/compare', 'transportation'],
+    ['/defense/company-1', 'defense'],
+    ['/chemicals/lobbying', 'chemicals'],
+    ['/agriculture/enforcement', 'agriculture'],
+    ['/telecom', 'telecom'],
+    ['/education/companies', 'education'],
+  ])('selects the %s desktop sector', (pathname, expectedSector) => {
+    expect(desktopSectorForPath(pathname)?.key).toBe(expectedSector);
+  });
+
   it('renders the full Politics menu and reserves the desktop column', () => {
     render(
       <MemoryRouter initialEntries={['/politics/legislation']}>
@@ -33,7 +50,7 @@ describe('PoliticsDesktopShell', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByTestId('politics-desktop-shell').className).toContain('xl:grid-cols-[220px_minmax(0,1fr)]');
+    expect(screen.getByTestId('sector-desktop-shell').className).toContain('xl:grid-cols-[220px_minmax(0,1fr)]');
     const sidebar = screen.getByRole('complementary', { name: 'Politics navigation' });
     expect(sidebar.className).toContain('z-20');
     expect(sidebar.className).toContain('bg-[#0D131F]');
@@ -42,15 +59,28 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByRole('link', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('leaves non-Politics pages untouched', () => {
+  it('renders the Finance menu and treats institution profiles as Institutions', () => {
     render(
-      <MemoryRouter initialEntries={['/finance']}>
-        <PoliticsDesktopShell><main>Finance</main></PoliticsDesktopShell>
+      <MemoryRouter initialEntries={['/finance/affirm']}>
+        <PoliticsDesktopShell><main>Affirm</main></PoliticsDesktopShell>
       </MemoryRouter>,
     );
 
-    expect(screen.queryByTestId('politics-desktop-shell')).toBeNull();
-    expect(screen.queryByRole('complementary', { name: 'Politics navigation' })).toBeNull();
+    expect(screen.getByTestId('sector-desktop-shell').getAttribute('data-sector')).toBe('finance');
+    expect(screen.getByRole('complementary', { name: 'Finance navigation' })).toBeTruthy();
+    expect(screen.getByRole('navigation', { name: 'Finance menu' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Institutions' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('leaves pages outside the desktop sector routes untouched', () => {
+    render(
+      <MemoryRouter initialEntries={['/search']}>
+        <PoliticsDesktopShell><main>Search</main></PoliticsDesktopShell>
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId('sector-desktop-shell')).toBeNull();
+    expect(screen.queryByTestId('sector-desktop-sidebar')).toBeNull();
   });
 });
 
