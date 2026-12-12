@@ -1,4 +1,4 @@
-name: Resolve Expo 55 chat dependencies
+name: Resolve Expo 54 chat dependencies
 
 on:
   push:
@@ -25,14 +25,14 @@ jobs:
           node-version: 20.19.4
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - name: Upgrade Expo and install chat-native peers
+      - name: Restore Expo 54 and install compatible chat-native peers
         working-directory: mobile
         env:
           CI: "1"
         run: |
-          npm install expo@^55.0.0 --save
+          npm install expo@~54.0.36 --save
           npx expo install --fix --npm
-          npx expo install --npm @kesha-antonov/react-native-chat react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-keyboard-controller
+          npx expo install --npm @kesha-antonov/react-native-chat@5.0.1 react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-keyboard-controller
       - name: Validate Expo dependency graph
         working-directory: mobile
         env:
@@ -42,7 +42,7 @@ jobs:
           npx tsc --noEmit
       - uses: actions/upload-artifact@v5
         with:
-          name: expo-55-chat-dependencies
+          name: expo-54-chat-dependencies
           path: |
             mobile/package.json
             mobile/package-lock.json
