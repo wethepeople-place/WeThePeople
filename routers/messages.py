@@ -223,6 +223,7 @@ def _conversation_payload(row: DirectConversation, user: User, db: Session) -> d
         "request_direction": "outgoing" if pending_outgoing else "incoming" if pending_incoming else None,
         "other_user": {
             "id": other_id,
+            "username": (other.username or f"member{other_id}") if other else f"member{other_id}",
             "display_name": (other.display_name or "WeThePeople member") if other else "WeThePeople member",
         },
         "last_message": _message_payload(last) if last else None,
@@ -246,20 +247,25 @@ def search_users(
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "messages:user-search", SEARCH_LIMIT, db)
+    username_query = q.strip().lower().lstrip("@")
     blocked_subquery = db.query(DiscussionBlock.blocked_id).filter(DiscussionBlock.blocker_id == user.id)
     blocked_by_subquery = db.query(DiscussionBlock.blocker_id).filter(DiscussionBlock.blocked_id == user.id)
     rows = db.query(User).filter(
         User.id != user.id,
         User.is_active == 1,
         User.suspended_at.is_(None),
-        User.display_name.isnot(None),
-        User.display_name.ilike(f"%{q.strip()}%"),
+        User.username.isnot(None),
+        User.username.ilike(f"%{username_query}%"),
         ~User.id.in_(blocked_subquery),
         ~User.id.in_(blocked_by_subquery),
-    ).order_by(User.display_name.asc(), User.id.asc()).limit(limit).all()
+    ).order_by(User.username.asc(), User.id.asc()).limit(limit).all()
     return {
         "items": [
-            {"id": row.id, "display_name": row.display_name or "WeThePeople member"}
+            {
+                "id": row.id,
+                "username": row.username or f"member{row.id}",
+                "display_name": row.display_name or "WeThePeople member",
+            }
             for row in rows
         ]
     }
@@ -278,7 +284,11 @@ def get_messageable_user(
         raise HTTPException(status_code=404, detail="Member not found")
     if _blocked(user.id, member.id, db):
         raise HTTPException(status_code=404, detail="Member not found")
-    return {"id": member.id, "display_name": member.display_name or "WeThePeople member"}
+    return {
+        "id": member.id,
+        "username": member.username or f"member{member.id}",
+        "display_name": member.display_name or "WeThePeople member",
+    }
 
 
 @router.get("/preferences")
