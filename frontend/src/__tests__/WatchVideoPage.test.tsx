@@ -248,6 +248,37 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('img', { name: /sponsor/i })).toBeNull();
   });
 
+  it('shows the full TikTok thumbnail in a portrait frame before playback', async () => {
+    const videoUrl = 'https://www.tiktok.com/@creator/video/7718245373420031263';
+    const video = makeVideo({
+      video_id: 'community-780',
+      caption: 'TikTok video about Cost of Living',
+      media_url: videoUrl,
+      delivery: {
+        ...makeVideo().delivery,
+        provider: 'tiktok',
+        provider_video_id: '7718245373420031263',
+        canonical_url: videoUrl,
+        source_label: 'TikTok',
+        poster_url: '/videos/community/780/poster',
+      },
+      source: { url: videoUrl, publisher: 'TikTok' },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (input: string) => {
+      if (String(input).includes('/videos')) {
+        return { ok: true, json: async () => ({ videos: [video], next_cursor: null, has_more: false }) };
+      }
+      return { ok: true, json: async () => ({ items: [], total: 0, bills: [] }) };
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    await screen.findByText(video.caption);
+    const frame = container.querySelector('[data-video-autoplay-id="community-780"]');
+    expect(frame?.getAttribute('data-video-layout')).toBe('portrait');
+    expect(frame?.classList.contains('aspect-[9/16]')).toBe(true);
+    expect(frame?.querySelector('button img')?.classList.contains('object-contain')).toBe(true);
+  });
+
   it('renders Facebook reels in a centered portrait frame', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
