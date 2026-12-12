@@ -6,6 +6,7 @@ on:
       - codex/user-messaging
     paths:
       - mobile/package.json
+      - mobile/app.config.ts
       - .github/workflows/mobile-expo-chat-resolve.yml
 
 permissions:
