@@ -221,7 +221,7 @@ function formatDate(iso: string | null | undefined): string {
 // ── Main ─────────────────────────────────────────────────────────────
 
 export default function AccountPage() {
-  const { user, isAuthenticated, loading, logout, authedFetch } = useAuth();
+  const { user, isAuthenticated, loading, logout, refresh, authedFetch } = useAuth();
 
   // Tab is driven by `?tab=` so deep-links from UserMenu / external nav
   // land on the right pane (e.g. /account?tab=follows for the watchlist).
@@ -324,6 +324,7 @@ export default function AccountPage() {
   // /auth/preferences; display_name still goes through the existing
   // user mutation flow elsewhere; email is read-only.
   const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [zipCode, setZipCode] = useState('');
   const [profileSaving, setProfileSaving] = useState(false);
@@ -333,6 +334,7 @@ export default function AccountPage() {
   useEffect(() => {
     if (user) {
       setDisplayName(user.display_name ?? '');
+      setUsername(user.username ?? '');
       setEmail(user.email);
     }
   }, [user]);
@@ -647,12 +649,28 @@ export default function AccountPage() {
   const saveProfile = async () => {
     setProfileError(null);
     const trimmed = zipCode.trim();
+    const normalizedUsername = username.trim().toLowerCase().replace(/^@/, '');
+    if (!/^[a-z][a-z0-9_]{2,29}$/.test(normalizedUsername)) {
+      setProfileError('Username must be 3–30 characters, start with a letter, and use only letters, numbers, or underscores.');
+      return;
+    }
     if (trimmed && !/^\d{5}$/.test(trimmed)) {
       setProfileError('ZIP code must be exactly 5 digits.');
       return;
     }
     setProfileSaving(true);
     try {
+      const usernameResponse = await authedFetch(`${API_BASE}/auth/username`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: normalizedUsername }),
+      });
+      if (!usernameResponse.ok) {
+        const detail = await usernameResponse.json().catch(() => null);
+        throw new Error(
+          (detail && (detail.detail || detail.message)) || `HTTP ${usernameResponse.status}`,
+        );
+      }
       const response = await authedFetch(`${API_BASE}/auth/preferences`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -665,6 +683,8 @@ export default function AccountPage() {
         );
       }
       setStoredProfileZip(trimmed);
+      setUsername(normalizedUsername);
+      await refresh();
       setProfileSavedAt(Date.now());
     } catch (err) {
       setProfileError(err instanceof Error ? err.message : 'Could not save profile');
@@ -679,16 +699,17 @@ export default function AccountPage() {
   );
 
   const profileName = user?.display_name || user?.email?.split('@')[0] || 'Your account';
-  const profileHandle = (user?.email?.split('@')[0] || 'member').replace(/[^a-zA-Z0-9_.-]/g, '');
+  const profileHandle = user?.username || 'member';
   const joinedLabel = user?.created_at
     ? new Date(user.created_at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })
     : null;
   const profileCompleteness = [
     Boolean(displayName.trim()),
+    Boolean(username.trim()),
     Boolean(zipCode.trim()),
     persSectors.length > 0,
     persConcerns.length > 0,
-  ].filter(Boolean).length * 25;
+  ].filter(Boolean).length * 20;
   const profileInterests = persSectors
     .map((value) => PERS_SECTORS.find((option) => option.value === value)?.label || value)
     .slice(0, 5);
@@ -842,6 +863,19 @@ export default function AccountPage() {
                   <div>
                     <label htmlFor="account-display-name">Display name</label>
                     <input id="account-display-name" value={displayName} readOnly />
+                  </div>
+                  <div>
+                    <label htmlFor="account-username">Username</label>
+                    <input
+                      id="account-username"
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '').slice(0, 30))}
+                      placeholder="your_username"
+                      autoComplete="username"
+                      minLength={3}
+                      maxLength={30}
+                    />
+                    <small>Public and searchable. People use @username to message you.</small>
                   </div>
                   <div>
                     <label htmlFor="account-email">Email</label>
