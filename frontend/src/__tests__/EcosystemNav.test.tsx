@@ -1,10 +1,26 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
 import EcosystemNav from '../components/EcosystemNav';
 
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
+const authState = vi.hoisted(() => ({ isAuthenticated: false }));
+const getMessageSummaryMock = vi.hoisted(() => vi.fn());
+
+vi.mock('../contexts/AuthContext', () => ({
+  useAuth: () => ({ isAuthenticated: authState.isAuthenticated, authedFetch: vi.fn() }),
+}));
+vi.mock('../api/messages', () => ({
+  getMessageSummary: (...args: unknown[]) => getMessageSummaryMock(...args),
+}));
+vi.mock('../components/UserMenu', () => ({
+  default: ({ messageCount }: { messageCount?: number }) => <div data-testid="user-menu" data-message-count={messageCount} />,
+}));
+
+beforeEach(() => {
+  authState.isAuthenticated = false;
+  getMessageSummaryMock.mockReset();
+});
 
 it('shows the global quiz, search, and desktop post actions', () => {
   render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
@@ -24,3 +40,24 @@ it('shows the global quiz, search, and desktop post actions', () => {
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
 });
 
+
+
+it('places desktop Messages between Search and the profile menu with the shared unread count', async () => {
+  authState.isAuthenticated = true;
+  getMessageSummaryMock.mockResolvedValue({ unread_count: 2, request_count: 1, total_count: 3 });
+
+  render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
+
+  const search = screen.getByRole('button', { name: 'Search WeThePeople' });
+  const messages = await screen.findByRole('link', { name: 'Messages, 3 unread' });
+  const profileShell = screen.getByTestId('user-menu').parentElement;
+  const actions = search.parentElement;
+  const children = Array.from(actions?.children || []);
+
+  expect(messages.getAttribute('href')).toBe('/messages');
+  expect(messages.className).toContain('md:inline-flex');
+  expect(screen.getByTestId('user-menu').getAttribute('data-message-count')).toBe('3');
+  expect(children.indexOf(search)).toBeLessThan(children.indexOf(messages));
+  expect(profileShell).not.toBeNull();
+  expect(children.indexOf(messages)).toBeLessThan(children.indexOf(profileShell as Element));
+});
