@@ -1,9 +1,9 @@
 """
-Zip Code Lookup — Rich representative profiles by zip code.
+Zip Code Lookup - Rich representative profiles by zip code.
 
 GET /lookup/{zip_code}
-  Maps zip → district via:
-    1. data/zip_district_overrides.json — local override file for ZIPs
+  Maps zip  district via:
+    1. data/zip_district_overrides.json - local override file for ZIPs
        where whoismyrepresentative.com returns stale data (pre-2022
        redistricting, retired reps). Hand-curated; authoritative.
     2. U.S. House and Census Bureau district sources - used for every
@@ -13,7 +13,7 @@ GET /lookup/{zip_code}
        districts or the authoritative district sources are unavailable.
 
   Returns trades, donors, committees, anomalies, and votes for each
-  matched member — all in batch queries.
+  matched member - all in batch queries.
 """
 
 import json
@@ -33,7 +33,10 @@ from typing import Optional, Dict, Any, List, Tuple
 
 from cachetools import TTLCache
 
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request, Response
+from pydantic import BaseModel, Field, field_validator
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 from sqlalchemy import func, desc, and_
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import OperationalError
@@ -51,12 +54,39 @@ from models.database import (
 )
 from models.committee_models import Committee, CommitteeMembership
 from models.forecast_models import ForecastMarket
+from connectors.cicero import CiceroNotConfiguredError, CiceroUnavailableError
+from services.government_directory import CivicLookupBudgetExceeded, lookup_government, provider_status
+from services.rbac import require_role
 
 router = APIRouter(tags=["lookup"])
 log = logging.getLogger("lookup")
+limiter = Limiter(key_func=get_remote_address)
 
 
-# ── District lookup cache (zip -> results, TTL 1 hour) ──
+class GovernmentAddressLookupRequest(BaseModel):
+    street: str = Field(min_length=3, max_length=120)
+    city: str = Field(min_length=2, max_length=80)
+    state: str = Field(pattern=r"^[A-Za-z]{2}$")
+    zip_code: str = Field(pattern=r"^\d{5}(?:-?\d{4})?$")
+
+    @field_validator("street", "city", "state", "zip_code", mode="before")
+    @classmethod
+    def trim_lookup_input(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("state")
+    @classmethod
+    def normalize_state(cls, value: str) -> str:
+        return value.upper()
+
+    @field_validator("zip_code")
+    @classmethod
+    def normalize_zip(cls, value: str) -> str:
+        digits = "".join(character for character in value if character.isdigit())
+        return digits if len(digits) == 5 else f"{digits[:5]}-{digits[5:]}"
+
+
+# �� District lookup cache (zip -> results, TTL 1 hour) ��
 _district_cache: TTLCache = TTLCache(maxsize=500, ttl=3600)
 _district_lock = threading.Lock()
 _official_district_cache: TTLCache = TTLCache(maxsize=500, ttl=3600)
@@ -110,7 +140,7 @@ _STATE_FIPS = {
 }
 
 
-# ── ZIP override map ──
+# �� ZIP override map ��
 # Loaded once at module import. Keys are zero-padded 5-digit ZIPs;
 # values are {"state": "MI", "district": "04"}. Used to bypass the
 # stale whoismyrepresentative.com lookup for ZIPs we know it gets
@@ -140,7 +170,7 @@ try:
     with open(_OVERRIDE_PATH, "r", encoding="utf-8") as _f:
         _zip_overrides = json.load(_f).get("overrides", {}) or {}
     _overrides_log.info(
-        "Loaded %d ZIP→district overrides from %s",
+        "Loaded %d ZIPdistrict overrides from %s",
         len(_zip_overrides), _OVERRIDE_PATH,
     )
 except FileNotFoundError:
@@ -532,7 +562,7 @@ def _merge_official_house_member(
     return merged
 
 
-# ── Zip → State (reuse the digest fallback map) ──
+# �� Zip  State (reuse the digest fallback map) ��
 
 def _zip_to_state(zip_code: str) -> Optional[str]:
     """Resolve 5-digit zip to state code via 3-digit prefix lookup."""
@@ -545,7 +575,52 @@ def _zip_to_state(zip_code: str) -> Optional[str]:
     return None
 
 
-# ── Endpoint ──
+# �� Endpoint ��
+
+@router.get("/lookup/address/status")
+def government_address_lookup_status(
+    _admin=Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Readiness and spend status without exposing credentials."""
+    return provider_status(db)
+
+
+@router.post("/lookup/address")
+@limiter.limit("5/minute")
+def government_address_lookup(
+    body: GovernmentAddressLookupRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Resolve state and local officials without retaining the raw address."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return lookup_government(
+            db,
+            street=body.street,
+            city=body.city,
+            state=body.state,
+            zip_code=body.zip_code,
+        )
+    except CiceroNotConfiguredError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="State and local government lookup is not enabled yet.",
+        ) from exc
+    except CivicLookupBudgetExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail="Today's local-government lookup budget has been reached. Please try again tomorrow.",
+            headers={"Retry-After": "86400"},
+        ) from exc
+    except CiceroUnavailableError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="The state and local government source is temporarily unavailable.",
+        ) from exc
+
 
 @router.get("/lookup/{zip_code}")
 def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
@@ -557,7 +632,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     """
     cleaned = "".join(c for c in zip_code if c.isdigit())[:5]
     if len(cleaned) < 5:
-        raise HTTPException(status_code=400, detail="Invalid zip code — must be 5 digits")
+        raise HTTPException(status_code=400, detail="Invalid zip code - must be 5 digits")
 
     cached_response = _get_cached_lookup_response(cleaned)
     if cached_response is not None:
@@ -570,7 +645,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     if not state:
         raise HTTPException(status_code=404, detail=f"No state mapping found for zip code {cleaned}")
 
-    # ── 1. Find all active members for this state ──
+    # �� 1. Find all active members for this state ��
     all_state_members = (
         db.query(TrackedMember)
         .filter(TrackedMember.state == state, TrackedMember.is_active == 1)
@@ -578,7 +653,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         .all()
     )
 
-    # ── 1b. District-specific filtering ──
+    # �� 1b. District-specific filtering ��
     resolved_districts: set[int] = set()
     live_members: list[dict[str, Any]] = []
     district_resolution_required = True
@@ -602,7 +677,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 members.append(m)
         if not any(m.chamber and m.chamber.lower() == "house" for m in members):
             # Override pointed at a person_id that isn't an active
-            # TrackedMember — likely a typo in the override file or the
+            # TrackedMember - likely a typo in the override file or the
             # rep retired. Fall back so the user still sees senators.
             log.warning(
                 "ZIP override %s -> %s/%s but no active House TrackedMember matches; resolving from official sources",
@@ -718,7 +793,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     bioguide_ids = [m.bioguide_id for m in members]
     ninety_days_ago = date.today() - timedelta(days=90)
 
-    # ── 2. Batch: recent trades (last 90 days, up to 10 per member) ──
+    # �� 2. Batch: recent trades (last 90 days, up to 10 per member) ��
     all_trades = (
         db.query(CongressionalTrade)
         .filter(
@@ -734,7 +809,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         if bucket is not None and len(bucket) < 10:
             bucket.append(t)
 
-    # ── 3. Batch: top donors (top 5 by total amount per member) ──
+    # �� 3. Batch: top donors (top 5 by total amount per member) ��
     # Subquery: sum donations grouped by (person_id, entity_id, entity_type)
     donor_rows = []
     try:
@@ -772,7 +847,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "donation_count": row.donation_count,
             })
 
-    # ── 4. Batch: committee memberships ──
+    # �� 4. Batch: committee memberships ��
     memberships = []
     try:
         memberships = (
@@ -795,7 +870,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "thomas_id": membership.committee_thomas_id,
             })
 
-    # ── 5. Batch: anomalies ──
+    # �� 5. Batch: anomalies ��
     anomaly_rows = []
     try:
         anomaly_rows = (
@@ -816,8 +891,8 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         if bucket is not None:
             bucket.append(a)
 
-    # ── 6. Batch: latest recorded votes (up to 12 per member) ──
-    # Use bioguide_id for filtering — it's the canonical Congress.gov identifier
+    # �� 6. Batch: latest recorded votes (up to 12 per member) ��
+    # Use bioguide_id for filtering - it's the canonical Congress.gov identifier
     # and more reliably populated than person_id on MemberVote rows.
     bioguide_to_pid = {m.bioguide_id: m.person_id for m in members if m.bioguide_id}
     vote_rows = []
@@ -862,7 +937,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 "source_name": "Congress.gov",
             })
 
-    # ── 7. Batch: latest sponsored/cosponsored bills ──
+    # �� 7. Batch: latest sponsored/cosponsored bills ��
     bill_rows = []
     try:
         bill_rows = (
@@ -898,7 +973,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
             "source_name": "Congress.gov",
         })
 
-    # ── 8. Connect open election forecasts to candidate names ──
+    # �� 8. Connect open election forecasts to candidate names ��
     forecast_rows = []
     try:
         forecast_rows = (
@@ -936,7 +1011,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                     "forecast_url": "/forecasts",
                 })
 
-    # ── 9. Assemble response ──
+    # �� 9. Assemble response ��
     representatives = []
     for m in members:
         pid = m.person_id
@@ -1030,10 +1105,10 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     })
 
 
-# ── Helpers ──
+# �� Helpers ��
 
 def _parse_gap_days(gap_str: str) -> int:
-    """Parse '38 Days' → 38. Returns 0 on failure."""
+    """Parse '38 Days'  38. Returns 0 on failure."""
     try:
         return int(gap_str.split()[0])
     except (ValueError, IndexError, AttributeError):

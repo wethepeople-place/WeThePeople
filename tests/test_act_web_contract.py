@@ -39,14 +39,15 @@ def test_act_contact_is_deliberate_private_and_never_auto_sends():
 
 def test_act_hub_exposes_truthful_voting_and_representative_tools():
     for anchor in (
-        "Plan my vote",
-        "Contact my representatives",
+        "Find and contact my representatives",
+        "See my next election",
         "nothing is sent without your say",
-        "Enter your ZIP code",
+        "Start with the officials who represent you today",
     ):
         assert anchor in HUB
     assert 'src="/elections?embed=1"' in HUB
     assert 'src="/politics/find-rep?embed=1"' in HUB
+    assert HUB.index("Find and contact my representatives") < HUB.index("See my next election")
     assert "Join lawsuit" not in HUB
     assert "RSVP privately" not in HUB
 

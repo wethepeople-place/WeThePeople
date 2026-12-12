@@ -108,7 +108,7 @@ def _civic_get(
 
 
 # ============================================================================
-# DIVISIONS BY ADDRESS — What political districts cover this address?
+# DIVISIONS BY ADDRESS - What political districts cover this address?
 # ============================================================================
 
 def lookup_divisions_by_address(address: str) -> Optional[Dict[str, Any]]:
@@ -138,7 +138,9 @@ def lookup_divisions_by_address(address: str) -> Optional[Dict[str, Any]]:
         return None
 
     divisions = data.get("divisions", {})
-    logger.info("Found %d divisions for address: %s", len(divisions), address[:50])
+    # A residential street address is sensitive civic data. Log only the
+    # public result count, never the input or a provider URL containing it.
+    logger.info("Division lookup returned %d political divisions", len(divisions))
     return data
 
 
@@ -172,7 +174,7 @@ def get_congressional_district(address: str) -> Optional[Dict[str, str]]:
                 "district_number": district_match.group(1) if district_match else "",
             }
 
-    logger.info("No congressional district found for address: %s", address[:50])
+    logger.info("Division lookup returned no congressional district")
     return None
 
 
@@ -285,7 +287,7 @@ def get_all_districts(address: str) -> Dict[str, Any]:
 
 
 # ============================================================================
-# ELECTIONS — Upcoming elections
+# ELECTIONS - Upcoming elections
 # ============================================================================
 
 def list_elections_with_status() -> Optional[List[Dict[str, Any]]]:
@@ -310,7 +312,7 @@ def list_elections() -> List[Dict[str, Any]]:
 
 
 # ============================================================================
-# VOTER INFO — Polling places, contests, ballot info
+# VOTER INFO - Polling places, contests, ballot info
 # ============================================================================
 
 def lookup_voter_info(
@@ -376,7 +378,7 @@ def get_upcoming_contests(address: str) -> List[Dict[str, Any]]:
 
 
 # ============================================================================
-# DIVISION SEARCH — Find OCD division IDs by name
+# DIVISION SEARCH - Find OCD division IDs by name
 # ============================================================================
 
 def search_divisions(query: str) -> List[Dict[str, Any]]:

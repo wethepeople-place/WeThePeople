@@ -1,5 +1,6 @@
 import logging
 
+import pytest
 import requests
 
 from connectors import google_civic
@@ -17,7 +18,8 @@ def test_request_failure_does_not_log_address_or_api_key(monkeypatch, caplog):
 
     monkeypatch.setattr(requests, "get", fail_request)
     with caplog.at_level(logging.ERROR):
-        assert google_civic.lookup_voter_info(private_address) is None
+        with pytest.raises(google_civic.CivicApiUnavailableError):
+            google_civic.lookup_voter_info(private_address)
 
     assert private_address not in caplog.text
     assert private_key not in caplog.text
