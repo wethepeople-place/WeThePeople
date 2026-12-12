@@ -76,26 +76,26 @@ export default function ActHubPage() {
       </header>
 
       <div aria-label="ACT options" className="mt-9 sm:mt-12">
-        <section aria-labelledby="act-option-vote" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
+        <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
           <div className="flex items-start gap-4 border-b border-[#315A91] bg-[#173B70] p-5 sm:items-center sm:p-7">
             <span className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#F2B84B] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#070B14]">Step 1</span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 &middot; Voting</p>
-              <h2 id="act-option-vote" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Plan my vote</h2>
-              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Choose your state below. We&rsquo;ll guide you through the rest.</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 &middot; Representation</p>
+              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Find and contact my representatives</h2>
+              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Start with the officials who represent you today. Review their public records before deciding who to contact.</p>
             </div>
-            <Vote className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
+            <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
           </div>
-          <iframe ref={electionsFrame} title="Step 1: Plan my vote" src="/elections?embed=1" style={{ height: frameHeights.elections }} className="block w-full border-0 bg-[#eef1f5]" loading="eager" />
+          <iframe ref={representativesFrame} title="Step 1: Contact my representatives" src="/politics/find-rep?embed=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="eager" />
         </section>
 
         <div className="relative flex min-h-28 items-center justify-center py-5" aria-label="Continue to step 2">
           <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#2A3A52]" />
           <a
-            href="#act-option-reps"
+            href="#act-option-vote"
             className="group relative flex min-h-14 w-full max-w-md items-center justify-between gap-4 rounded-xl border border-[#3A4B64] bg-[#17243A] px-5 text-sm font-extrabold text-[#F8FAFC] shadow-xl shadow-black/25 transition hover:-translate-y-0.5 hover:border-[#F2B84B]/70 hover:bg-[#1E2E47] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25 sm:w-auto sm:min-w-96"
           >
-            <span className="hidden sm:inline">Next: contact your representatives</span>
+            <span className="hidden sm:inline">Next: see my next election</span>
             <span className="sm:hidden">Continue to step 2</span>
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#262015] text-[#F2B84B]">
               <ArrowDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
@@ -103,22 +103,20 @@ export default function ActHubPage() {
           </a>
         </div>
 
-        <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
+        <section aria-labelledby="act-option-vote" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
           <div className="flex items-start gap-4 border-b border-[#2A3A52] bg-[#121F33] p-5 sm:items-center sm:p-7">
             <span className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-[#4B5C74] bg-[#1E2E47] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#D8E1ED]">Step 2</span>
             <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 &middot; Representation</p>
-              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">Contact my representatives</h2>
-              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">Enter your ZIP code. Your senators and House member appear one after another, so you can review every record before deciding who to contact.</p>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 &middot; Elections</p>
+              <h2 id="act-option-vote" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">See my next election</h2>
+              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">See the next published election and deadlines first. Enter your address only when exact ballot or polling-place information is available.</p>
             </div>
-            <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
+            <Vote className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
           </div>
-          <iframe ref={representativesFrame} title="Step 2: Contact my representatives" src="/politics/find-rep?embed=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="lazy" />
+          <iframe ref={electionsFrame} title="Step 2: See my next election" src="/elections?embed=1" style={{ height: frameHeights.elections }} className="block w-full border-0 bg-[#eef1f5]" loading="lazy" />
         </section>
       </div>
     </div>
   </main>;
 }
-
-
 
