@@ -294,18 +294,28 @@ PY
   previous_api_container="$api_container"
   test "$restart_policy" = "unless-stopped"
 
+  # A deploy must be able to activate new importer limits even when an older,
+  # unbounded systemd invocation is still running. Ask the known activity
+  # services to stop, then give their current transaction time to roll back.
+  for importer_unit in \
+    wtp-congress-legislation-sync.service \
+    wtp-house-votes-sync.service \
+    wtp-senate-votes-sync.service; do
+    systemctl stop --no-block "$importer_unit" 2>/dev/null || true
+  done
+
   importer_cleared=0
-  for attempt in $(seq 1 30); do
+  for attempt in $(seq 1 12); do
     processes="$(docker top "$previous_api_container" -eo pid,args)"
     if ! grep -Eq '[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' <<< "$processes"; then
       importer_cleared=1
       break
     fi
-    echo "Protected production importer is active; waiting before cutover ($attempt/30)."
-    sleep 30
+    echo "Waiting for production importer shutdown ($attempt/12)."
+    sleep 10
   done
   if [ "$importer_cleared" != "1" ]; then
-    echo "Deploy deferred after waiting 15 minutes for the protected importer."
+    echo "Deploy blocked: importer did not stop within 2 minutes."
     exit 1
   fi
 
@@ -515,7 +525,6 @@ PY
   activity_timers=(
     wtp-congress-legislation-sync.timer
     wtp-house-votes-sync.timer
-    wtp-senate-votes-sync.timer
   )
   systemctl enable --now "${activity_timers[@]}"
   for timer in "${activity_timers[@]}"; do
