@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime
 from pathlib import Path
@@ -27,6 +28,11 @@ from jobs.sync_senate_votes import build_senator_map, match_senator, normalize_p
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("import_senate_xml")
+
+DEFAULT_MAX_VOTES = 200
+HARD_MAX_VOTES = 500
+DEFAULT_MAX_SECONDS = 20 * 60
+HARD_MAX_SECONDS = 30 * 60
 
 
 def _value(root: ET.Element, path: str, default: str = "") -> str:
@@ -215,27 +221,75 @@ def upsert_vote(
         db.close()
 
 
-def run(source_dir: Path, congress: int, session: int) -> int:
-    files = sorted(source_dir.glob(f"vote_{congress}_{session}_*.xml"))
-    if not files:
+def _roll_from_path(path: Path) -> int:
+    try:
+        return int(path.stem.rsplit("_", 1)[1])
+    except (IndexError, ValueError) as exc:
+        raise ValueError(f"Unexpected Senate vote filename: {path.name}") from exc
+
+
+def select_pending_vote_files(
+    files: list[Path],
+    existing_rolls: set[int],
+    max_votes: int,
+) -> tuple[list[Path], int]:
+    pending = [path for path in files if _roll_from_path(path) not in existing_rolls]
+    return pending[:max_votes], len(pending)
+
+
+def run(
+    source_dir: Path,
+    congress: int,
+    session: int,
+    *,
+    max_votes: int = DEFAULT_MAX_VOTES,
+    max_seconds: int = DEFAULT_MAX_SECONDS,
+) -> int:
+    if not 1 <= max_votes <= HARD_MAX_VOTES:
+        raise ValueError(f"max_votes must be between 1 and {HARD_MAX_VOTES}")
+    if not 1 <= max_seconds <= HARD_MAX_SECONDS:
+        raise ValueError(f"max_seconds must be between 1 and {HARD_MAX_SECONDS}")
+
+    discovered_files = sorted(source_dir.glob(f"vote_{congress}_{session}_*.xml"))
+    if not discovered_files:
         log.error("No official Senate XML files found in %s", source_dir)
         return 1
 
     db = SessionLocal()
     try:
         by_last_state, by_full_name, by_bioguide = build_senator_map(db)
+        existing_rolls = {
+            roll
+            for (roll,) in db.query(Vote.roll_number).filter(
+                Vote.congress == congress,
+                Vote.chamber == "senate",
+                Vote.vote_session == session,
+            ).all()
+        }
     finally:
         db.close()
 
+    files, pending_count = select_pending_vote_files(
+        discovered_files, existing_rolls, max_votes
+    )
+
     stats = {
-        "files": len(files),
+        "discovered": len(discovered_files),
+        "already_imported": len(discovered_files) - pending_count,
+        "pending": pending_count,
+        "selected": len(files),
         "inserted": 0,
         "updated": 0,
         "failed": 0,
         "member_votes": 0,
         "matched_member_votes": 0,
     }
+    started_monotonic = time.monotonic()
+    checkpoint_reason = None
     for index, path in enumerate(files, start=1):
+        if time.monotonic() - started_monotonic >= max_seconds:
+            checkpoint_reason = f"wall-clock budget {max_seconds}s exhausted"
+            break
         try:
             record = parse_vote_xml(path)
             if record["congress"] != congress or record["session"] != session:
@@ -252,6 +306,14 @@ def run(source_dir: Path, congress: int, session: int) -> int:
         if index % 25 == 0 or index == len(files):
             log.info("Official Senate XML progress %s/%s: %s", index, len(files), stats)
 
+    stats["elapsed_seconds"] = round(time.monotonic() - started_monotonic, 3)
+    stats["remaining"] = max(
+        0, pending_count - stats["inserted"] - stats["updated"]
+    )
+    if checkpoint_reason is None and pending_count > len(files):
+        checkpoint_reason = f"vote budget {max_votes} exhausted"
+    if checkpoint_reason:
+        log.info("Official Senate XML checkpoint: %s", checkpoint_reason)
     log.info("Official Senate XML import complete: %s", stats)
     return 1 if stats["failed"] else 0
 
@@ -261,9 +323,22 @@ def main() -> int:
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--congress", type=int, required=True)
     parser.add_argument("--session", type=int, required=True)
+    parser.add_argument("--max-votes", type=int, default=DEFAULT_MAX_VOTES)
+    parser.add_argument("--max-seconds", type=int, default=DEFAULT_MAX_SECONDS)
     args = parser.parse_args()
-    return run(args.source_dir, args.congress, args.session)
+    if not 1 <= args.max_votes <= HARD_MAX_VOTES:
+        parser.error(f"--max-votes must be between 1 and {HARD_MAX_VOTES}")
+    if not 1 <= args.max_seconds <= HARD_MAX_SECONDS:
+        parser.error(f"--max-seconds must be between 1 and {HARD_MAX_SECONDS}")
+    return run(
+        args.source_dir,
+        args.congress,
+        args.session,
+        max_votes=args.max_votes,
+        max_seconds=args.max_seconds,
+    )
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

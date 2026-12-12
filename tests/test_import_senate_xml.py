@@ -1,6 +1,14 @@
 from datetime import date
+from pathlib import Path
 
-from jobs.import_senate_xml import parse_vote_xml
+import pytest
+
+from jobs.import_senate_xml import (
+    HARD_MAX_VOTES,
+    parse_vote_xml,
+    run,
+    select_pending_vote_files,
+)
 
 
 OFFICIAL_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -84,3 +92,32 @@ def test_rejects_xml_without_member_votes(tmp_path):
         assert "no member vote rows" in str(exc)
     else:
         raise AssertionError("Expected empty official vote XML to be rejected")
+
+
+def test_pending_vote_batch_skips_imported_rolls_and_resumes():
+    files = [Path(f"vote_119_2_{roll:05d}.xml") for roll in range(1, 7)]
+
+    first, pending = select_pending_vote_files(files, {1, 2}, max_votes=2)
+    assert pending == 4
+    assert [path.name for path in first] == [
+        "vote_119_2_00003.xml",
+        "vote_119_2_00004.xml",
+    ]
+
+    second, pending = select_pending_vote_files(files, {1, 2, 3, 4}, max_votes=2)
+    assert pending == 2
+    assert [path.name for path in second] == [
+        "vote_119_2_00005.xml",
+        "vote_119_2_00006.xml",
+    ]
+
+
+def test_run_rejects_more_than_hard_vote_ceiling(tmp_path):
+    with pytest.raises(ValueError, match="max_votes"):
+        run(
+            tmp_path,
+            119,
+            2,
+            max_votes=HARD_MAX_VOTES + 1,
+        )
+
