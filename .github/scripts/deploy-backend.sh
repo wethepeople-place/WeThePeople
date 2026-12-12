@@ -295,8 +295,35 @@ PY
   test "$restart_policy" = "unless-stopped"
 
   # A deploy must be able to activate new importer limits even when an older,
-  # unbounded systemd invocation is still running. Ask the known activity
-  # services to stop, then give their current transaction time to roll back.
+  # unbounded systemd invocation is still running. Stop the timers first so
+  # they cannot restart an importer during the long image build and migration
+  # window. Remember the active timers so any failed rollout can restore them.
+  importer_timers=(
+    wtp-congress-legislation-sync.timer
+    wtp-house-votes-sync.timer
+    wtp-senate-votes-sync.timer
+  )
+  paused_importer_timers=()
+  for importer_timer in "${importer_timers[@]}"; do
+    if systemctl is-active --quiet "$importer_timer"; then
+      paused_importer_timers+=("$importer_timer")
+    fi
+    systemctl stop "$importer_timer" 2>/dev/null || true
+  done
+  restore_paused_importer_timers() {
+    for importer_timer in "${paused_importer_timers[@]}"; do
+      systemctl start "$importer_timer" 2>/dev/null || true
+    done
+    paused_importer_timers=()
+  }
+  restore_importer_timers_on_error() {
+    code=$?
+    trap - ERR
+    restore_paused_importer_timers
+    exit "$code"
+  }
+  trap restore_importer_timers_on_error ERR
+
   for importer_unit in \
     wtp-congress-legislation-sync.service \
     wtp-house-votes-sync.service \
@@ -433,6 +460,7 @@ PY
       fi
       docker rm -f "$candidate_container" > /dev/null 2>&1 || true
     fi
+    restore_paused_importer_timers
     rm -f "$inspect_file" "$env_file"
     exit "$code"
   }
@@ -568,6 +596,7 @@ PY
     systemctl is-enabled --quiet "$timer"
     systemctl is-active --quiet "$timer"
   done
+  paused_importer_timers=()
 
   # Catch up in the background, one writer at a time. Each service
   # also shares the same flock, so timer overlap cannot create a
