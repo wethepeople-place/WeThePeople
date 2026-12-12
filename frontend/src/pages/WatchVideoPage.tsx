@@ -118,7 +118,7 @@ function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }
 
 function FeedPageFrame({ children }: { children: ReactNode }) {
   return <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5 xl:mx-0">
+    <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
       {children}
     </div>
   </main>;
