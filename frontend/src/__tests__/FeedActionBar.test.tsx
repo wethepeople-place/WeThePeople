@@ -11,7 +11,7 @@ const actions = {
 };
 
 describe('FeedActionBar', () => {
-  it('keeps every labeled post action together on the left', () => {
+  it('keeps every post action accessible and left aligned', () => {
     render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
 
     const bar = screen.getByLabelText('Post actions');
@@ -24,6 +24,24 @@ describe('FeedActionBar', () => {
     expect(within(bar).getByRole('button', { name: 'Share this post' }).textContent).toContain('Share');
   });
 
+  it('fits all five actions on one mobile row and restores labels on desktop', () => {
+    render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
+
+    const bar = screen.getByLabelText('Post actions');
+    expect(bar.className).toContain('flex-nowrap');
+    expect(bar.className).toContain('md:flex-wrap');
+
+    for (const label of ['Like', 'Dislike', 'Comments', 'Save', 'Share']) {
+      const text = within(bar).getByText(label);
+      expect(text.className).toContain('hidden');
+      expect(text.className).toContain('md:inline');
+    }
+
+    expect(within(bar).getAllByRole('button')).toHaveLength(5);
+    expect(within(bar).getByRole('button', { name: 'Like post, 4 likes' }).className).toContain('flex-1');
+    expect(within(bar).getByRole('button', { name: 'Share this post' }).className).toContain('md:flex-none');
+  });
+
   it('uses the same left-aligned controls for video cards', () => {
     render(<FeedActionBar contentType="video" likeCount={8} dislikeCount={1} commentCount={5} liked disliked saved {...actions} shareUrl="https://wethepeople.place/videos/community-42" shareTitle="Civic video" shareText="Civic video" />);
 
@@ -34,3 +52,4 @@ describe('FeedActionBar', () => {
     expect(within(bar).getByRole('button', { name: 'Remove video from saved' }).textContent).toContain('Saved');
   });
 });
+

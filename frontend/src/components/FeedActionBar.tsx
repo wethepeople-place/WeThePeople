@@ -22,7 +22,7 @@ type Props = {
   shareText: string;
 };
 
-const actionClass = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+const actionClass = 'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg border border-[#334155] bg-[#0D131F] px-1 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:flex-none md:gap-1.5 md:px-3';
 
 export default function FeedActionBar({
   contentType,
@@ -45,12 +45,13 @@ export default function FeedActionBar({
 }: Props) {
   const actionLabel = contentType === 'video' ? 'Video actions' : contentType === 'post' ? 'Post actions' : 'Official update actions';
 
-  return <div className="flex w-full flex-wrap items-center justify-start gap-2" aria-label={actionLabel}>
-    <button type="button" disabled={likeBusy} onClick={onLike} aria-label={`${liked ? 'Unlike' : 'Like'} ${contentType}, ${likeCount} likes`} className={`${actionClass} ${liked ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F8C21A]' : ''}`}><ThumbsUp className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} /><span>Like</span><span>{likeCount}</span></button>
-    <button type="button" disabled={dislikeBusy} onClick={onDislike} aria-label={`${disliked ? 'Remove dislike from' : 'Dislike'} ${contentType}, ${dislikeCount} dislikes`} className={`${actionClass} ${disliked ? 'border-[#F87171] bg-[#7F1D1D]/20 text-[#FCA5A5]' : ''}`}><ThumbsDown className={`h-4 w-4 ${disliked ? 'fill-current' : ''}`} /><span>Dislike</span><span>{dislikeCount}</span></button>
-    <button type="button" onClick={onComments} aria-label={`Comments, ${commentCount}`} className={actionClass}><MessageCircle className="h-4 w-4" /><span>Comments</span><span>{commentCount}</span></button>
-    <button type="button" disabled={saveBusy} onClick={onSave} aria-label={saved ? `Remove ${contentType} from saved` : `Save ${contentType}`} className={`${actionClass} ${saved ? 'border-[#38BDF8] bg-[#0C4A6E]/20 text-[#7DD3FC]' : ''}`}><Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} /><span>{saved ? 'Saved' : 'Save'}</span></button>
+  return <div className="flex w-full flex-nowrap items-center justify-start gap-1 md:flex-wrap md:gap-2" aria-label={actionLabel}>
+    <button type="button" disabled={likeBusy} onClick={onLike} aria-label={`${liked ? 'Unlike' : 'Like'} ${contentType}, ${likeCount} likes`} className={`${actionClass} ${liked ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F8C21A]' : ''}`}><ThumbsUp className={`h-4 w-4 shrink-0 ${liked ? 'fill-current' : ''}`} /><span className="hidden md:inline">Like</span><span>{likeCount}</span></button>
+    <button type="button" disabled={dislikeBusy} onClick={onDislike} aria-label={`${disliked ? 'Remove dislike from' : 'Dislike'} ${contentType}, ${dislikeCount} dislikes`} className={`${actionClass} ${disliked ? 'border-[#F87171] bg-[#7F1D1D]/20 text-[#FCA5A5]' : ''}`}><ThumbsDown className={`h-4 w-4 shrink-0 ${disliked ? 'fill-current' : ''}`} /><span className="hidden md:inline">Dislike</span><span>{dislikeCount}</span></button>
+    <button type="button" onClick={onComments} aria-label={`Comments, ${commentCount}`} className={actionClass}><MessageCircle className="h-4 w-4 shrink-0" /><span className="hidden md:inline">Comments</span><span>{commentCount}</span></button>
+    <button type="button" disabled={saveBusy} onClick={onSave} aria-label={saved ? `Remove ${contentType} from saved` : `Save ${contentType}`} className={`${actionClass} ${saved ? 'border-[#38BDF8] bg-[#0C4A6E]/20 text-[#7DD3FC]' : ''}`}><Bookmark className={`h-4 w-4 shrink-0 ${saved ? 'fill-current' : ''}`} /><span className="hidden md:inline">{saved ? 'Saved' : 'Save'}</span></button>
     <ShareButton feedAction ariaLabel={`Share this ${contentType}`} url={shareUrl} title={shareTitle} text={shareText} />
   </div>;
 }
+
 
