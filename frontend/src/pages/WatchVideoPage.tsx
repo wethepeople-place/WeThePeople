@@ -8,6 +8,7 @@ import { fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookma
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
+import FeedCommentPreview from '../components/FeedCommentPreview';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
@@ -246,6 +247,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
 
       <Narrative item={item} onChange={onChange} />
       <VideoActions item={item} onChange={onChange} onComments={onComments} />
+      <FeedCommentPreview kind="video" id={item.video_id} count={item.discussion_count} onComments={onComments} />
     </div>
   </article>;
 }
