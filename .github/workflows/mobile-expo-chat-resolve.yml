@@ -7,6 +7,7 @@ on:
     paths:
       - mobile/package.json
       - mobile/app.config.ts
+      - mobile/src/screens/MessageThreadScreen.tsx
       - .github/workflows/mobile-expo-chat-resolve.yml
 
 permissions:
