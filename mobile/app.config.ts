@@ -36,7 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   web: {
     favicon: "./assets/favicon.png",
   },
-  plugins: ["expo-video"],
+  plugins: ["expo-video", "expo-font"],
   owner: "obelus-labs-llc",
   runtimeVersion: {
     policy: "appVersion",
