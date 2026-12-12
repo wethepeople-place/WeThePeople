@@ -416,4 +416,3 @@ def ensure_recent_government_events(db: Session, *, candidate_limit: int = 600) 
     }
     if len(present) != len(latest_keys):
         backfill_government_events(db, candidate_limit=candidate_limit, backfill_status="backfilled")
-
