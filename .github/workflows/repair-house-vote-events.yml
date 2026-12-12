@@ -1,0 +1,143 @@
+name: Repair 2026 House vote events
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Number of newest House votes to reconcile
+        required: true
+        default: "50"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-politics-production
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Validate requested batch
+        shell: bash
+        env:
+          VOTE_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          [[ "$VOTE_LIMIT" =~ ^[0-9]+$ ]]
+          (( VOTE_LIMIT >= 1 && VOTE_LIMIT <= 250 ))
+
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Reconcile House votes and durable system events
+        shell: bash
+        env:
+          API_KEY_CONGRESS: ${{ secrets.CONGRESS_API_KEY || secrets.API_KEY_CONGRESS }}
+          VOTE_LIMIT: ${{ inputs.limit }}
+        run: |
+          set -euo pipefail
+          test -n "$API_KEY_CONGRESS"
+          {
+            printf '%s\n' "$API_KEY_CONGRESS"
+            printf '%s\n' "$VOTE_LIMIT"
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          proxy_container="wtp-api-proxy"
+          proxy_target_file="/run/wtp-api-proxy/target"
+          if docker inspect "$proxy_container" >/dev/null 2>&1; then
+            test -s "$proxy_target_file"
+            api_container="$(tr -d '\r\n' < "$proxy_target_file")"
+            test -n "$api_container"
+          fi
+          docker inspect "$api_container" >/dev/null
+
+          printf '%s\n' "$API_KEY_CONGRESS" | docker exec -i \
+            -e VOTE_LIMIT="$VOTE_LIMIT" \
+            "$api_container" sh -c '
+              IFS= read -r API_KEY_CONGRESS
+              export API_KEY_CONGRESS
+              exec python jobs/sync_votes.py \
+                --congress 119 \
+                --session 2 \
+                --limit "$VOTE_LIMIT"
+            '
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+
+          from models.database import MemberVote, SessionLocal, Vote
+          from models.social_models import SystemEvent
+          from services.government_system_events import refresh_vote_system_events
+
+          db = SessionLocal()
+          try:
+              vote = db.query(Vote).filter_by(
+                  congress=119,
+                  chamber="house",
+                  vote_session=2,
+                  roll_number=355,
+              ).one()
+              refresh_vote_system_events(db, {vote.id})
+
+              member_vote = db.query(MemberVote).filter_by(
+                  vote_id=vote.id,
+                  bioguide_id="R000606",
+              ).one()
+              event = db.query(SystemEvent).filter_by(
+                  event_key=f"member-vote:{member_vote.id}",
+              ).one()
+              payload = json.loads(event.payload_json)
+              report = {
+                  "vote_id": vote.id,
+                  "roll_number": vote.roll_number,
+                  "bill_id": event.bill_id,
+                  "issue_slug": event.issue_slug,
+                  "publish_state": event.publish_state,
+                  "headline": payload.get("headline"),
+                  "bill_title": payload.get("bill_title"),
+              }
+              print(json.dumps(report, indent=2, sort_keys=True))
+
+              assert vote.related_bill_congress == 119
+              assert vote.related_bill_type == "HR"
+              assert vote.related_bill_number == 11270
+              assert event.bill_id == "hr11270-119"
+              assert event.issue_slug == "food-costs-security"
+              assert event.publish_state == "published"
+              assert "H.R. 11270" in (payload.get("headline") or "")
+              assert payload.get("bill_title")
+          finally:
+              db.close()
+          PY
+          REMOTE
+          } | ssh \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=60 \
+            -o TCPKeepAlive=yes \
+            "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'IFS= read -r API_KEY_CONGRESS; IFS= read -r VOTE_LIMIT; export API_KEY_CONGRESS VOTE_LIMIT; bash -s'
+
+      - name: Verify public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error \
+            --retry 12 --retry-delay 5 --retry-all-errors \
+            "https://api.wethepeople.place/feed/government?issue_slug=food-costs-security&limit=24" \
+            | python -c 'import json,sys; data=json.load(sys.stdin); assert any(item.get("vote_roll_number") == 355 and item.get("bill_id") == "hr11270-119" for item in data.get("items", [])); print("Verified Roll Call 355 in the public system feed")'
+
