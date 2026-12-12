@@ -34,9 +34,26 @@ from utils.normalization import compute_action_dedupe_hash, extract_chamber_from
 API_ROOT = "https://api.congress.gov/v3"
 SOURCE_NAME = "congress.gov.api.v3"
 VALID_TYPES = {"hr", "s", "hjres", "sjres", "hconres", "sconres", "hres", "sres"}
+DEFAULT_MAX_DETAIL_BILLS = 750
+HARD_MAX_DETAIL_BILLS = 1000
+DEFAULT_MAX_SECONDS = 45 * 60
+HARD_MAX_SECONDS = 60 * 60
+HARD_MAX_REQUESTS = 4500
 
 
-class RequestBudgetExhausted(RuntimeError):
+class SyncCheckpoint(RuntimeError):
+    """A normal, resumable stop after a run reaches one of its guardrails."""
+
+
+class RequestBudgetExhausted(SyncCheckpoint):
+    pass
+
+
+class BillBudgetExhausted(SyncCheckpoint):
+    pass
+
+
+class TimeBudgetExhausted(SyncCheckpoint):
     pass
 
 
@@ -141,14 +158,24 @@ class CongressClient:
         self.delay = delay
         self.requests_made = 0
         self.http = session or requests.Session()
+        self.deadline_monotonic: float | None = None
 
-    def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def start_time_budget(self, max_seconds: int) -> None:
+        self.deadline_monotonic = time.monotonic() + max_seconds
+
+    def check_budget(self) -> None:
+        if self.deadline_monotonic is not None and time.monotonic() >= self.deadline_monotonic:
+            raise TimeBudgetExhausted("wall-clock budget exhausted")
         if self.requests_made >= self.max_requests:
             raise RequestBudgetExhausted(f"request budget {self.max_requests} exhausted")
+
+    def get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        self.check_budget()
         query = {"format": "json", "api_key": self.api_key, **(params or {})}
         url = f"{API_ROOT}{path}"
         last_error = ""
         for attempt in range(5):
+            self.check_budget()
             self.requests_made += 1
             response = self.http.get(url, params=query, timeout=45)
             if response.status_code == 200:
@@ -322,16 +349,42 @@ def sync_bill(db, client: CongressClient, index_item: dict[str, Any], *, refresh
     return "created" if existing is None else "updated"
 
 
-def run(db_url: str, client: CongressClient, *, congress: int, refresh_all: bool = False, max_bills: int | None = None) -> dict[str, Any]:
+def run(
+    db_url: str,
+    client: CongressClient,
+    *,
+    congress: int,
+    refresh_all: bool = False,
+    max_bills: int | None = None,
+    max_detail_bills: int = DEFAULT_MAX_DETAIL_BILLS,
+    max_seconds: int = DEFAULT_MAX_SECONDS,
+) -> dict[str, Any]:
+    if not 1 <= max_detail_bills <= HARD_MAX_DETAIL_BILLS:
+        raise ValueError(f"max_detail_bills must be between 1 and {HARD_MAX_DETAIL_BILLS}")
+    if not 1 <= max_seconds <= HARD_MAX_SECONDS:
+        raise ValueError(f"max_seconds must be between 1 and {HARD_MAX_SECONDS}")
     engine = create_engine(db_url)
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     run_id = f"congress-legislation-{uuid.uuid4()}"
     started = utcnow()
-    counts = {"indexed": 0, "created": 0, "updated": 0, "unchanged": 0, "failed": 0}
+    started_monotonic = time.monotonic()
+    client.start_time_budget(max_seconds)
+    counts = {"indexed": 0, "detail_attempted": 0, "created": 0, "updated": 0, "unchanged": 0, "failed": 0}
     failures: list[dict[str, str]] = []
     with Session() as db:
-        manifest = PipelineRun(run_id=run_id, started_at=started, args_json=json.dumps({"congress": congress, "refresh_all": refresh_all, "max_bills": max_bills}), status="running")
+        manifest = PipelineRun(
+            run_id=run_id,
+            started_at=started,
+            args_json=json.dumps({
+                "congress": congress,
+                "refresh_all": refresh_all,
+                "max_bills": max_bills,
+                "max_detail_bills": max_detail_bills,
+                "max_seconds": max_seconds,
+            }),
+            status="running",
+        )
         db.add(manifest)
         db.commit()
         try:
@@ -342,10 +395,19 @@ def run(db_url: str, client: CongressClient, *, congress: int, refresh_all: bool
             counts["indexed"] = len(index)
             for item in index[:max_bills] if max_bills else index:
                 try:
+                    client.check_budget()
+                    bill_id = f"{str(item['type']).lower()}{int(item['number'])}-{int(item['congress'])}"
+                    needs_detail = _needs_detail(db.get(Bill, bill_id), item, refresh_all)
+                    if needs_detail:
+                        if counts["detail_attempted"] >= max_detail_bills:
+                            raise BillBudgetExhausted(
+                                f"bill detail budget {max_detail_bills} exhausted"
+                            )
+                        counts["detail_attempted"] += 1
                     outcome = sync_bill(db, client, item, refresh_all=refresh_all)
                     counts[outcome] += 1
                     db.commit()
-                except RequestBudgetExhausted:
+                except SyncCheckpoint:
                     db.rollback()
                     raise
                 except Exception as exc:
@@ -353,7 +415,7 @@ def run(db_url: str, client: CongressClient, *, congress: int, refresh_all: bool
                     counts["failed"] += 1
                     failures.append({"bill": f"{item.get('type')}{item.get('number')}-{item.get('congress')}", "error": str(exc)})
             status = "success" if not failures else "partial"
-        except RequestBudgetExhausted as exc:
+        except SyncCheckpoint as exc:
             status = "checkpoint"
             failures.append({"bill": "checkpoint", "error": str(exc)})
         except Exception as exc:
@@ -362,10 +424,27 @@ def run(db_url: str, client: CongressClient, *, congress: int, refresh_all: bool
         manifest = db.get(PipelineRun, run_id)
         manifest.status = status
         manifest.finished_at = utcnow()
-        manifest.counts_json = json.dumps({**counts, "requests": client.requests_made})
+        elapsed_seconds = round(time.monotonic() - started_monotonic, 3)
+        manifest.counts_json = json.dumps({
+            **counts,
+            "requests": client.requests_made,
+            "elapsed_seconds": elapsed_seconds,
+            "max_detail_bills": max_detail_bills,
+            "max_seconds": max_seconds,
+        })
         manifest.error = json.dumps(failures[:100]) if failures else None
         db.commit()
-    return {"run_id": run_id, "status": status, "congress": congress, **counts, "requests": client.requests_made, "failures": failures}
+    return {
+        "run_id": run_id,
+        "status": status,
+        "congress": congress,
+        **counts,
+        "requests": client.requests_made,
+        "elapsed_seconds": elapsed_seconds,
+        "max_detail_bills": max_detail_bills,
+        "max_seconds": max_seconds,
+        "failures": failures,
+    }
 
 
 def main() -> int:
@@ -377,10 +456,30 @@ def main() -> int:
         help="Congress number; defaults to WTP_CURRENT_CONGRESS or the current Congress",
     )
     parser.add_argument("--db-url", default=os.getenv("WTP_DB_URL"))
-    parser.add_argument("--max-requests", type=int, default=4500)
+    parser.add_argument("--max-requests", type=int, default=HARD_MAX_REQUESTS)
     parser.add_argument("--max-bills", type=int)
+    parser.add_argument(
+        "--max-detail-bills",
+        type=int,
+        default=DEFAULT_MAX_DETAIL_BILLS,
+        help=f"Stop after this many new/changed bill attempts (maximum {HARD_MAX_DETAIL_BILLS})",
+    )
+    parser.add_argument(
+        "--max-seconds",
+        type=int,
+        default=DEFAULT_MAX_SECONDS,
+        help=f"Stop cleanly after this many seconds (maximum {HARD_MAX_SECONDS})",
+    )
     parser.add_argument("--refresh-all", action="store_true")
     args = parser.parse_args()
+    if not 1 <= args.max_requests <= HARD_MAX_REQUESTS:
+        parser.error(f"--max-requests must be between 1 and {HARD_MAX_REQUESTS}")
+    if args.max_bills is not None and not 1 <= args.max_bills <= HARD_MAX_DETAIL_BILLS:
+        parser.error(f"--max-bills must be between 1 and {HARD_MAX_DETAIL_BILLS}")
+    if not 1 <= args.max_detail_bills <= HARD_MAX_DETAIL_BILLS:
+        parser.error(f"--max-detail-bills must be between 1 and {HARD_MAX_DETAIL_BILLS}")
+    if not 1 <= args.max_seconds <= HARD_MAX_SECONDS:
+        parser.error(f"--max-seconds must be between 1 and {HARD_MAX_SECONDS}")
     environment = (os.getenv("WTP_ENV") or "").strip().lower()
     enabled = (os.getenv("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC") or "").strip() == "1"
     if environment in {"staging", "production"} and not enabled:
@@ -391,7 +490,15 @@ def main() -> int:
         raise SystemExit("--db-url or WTP_DB_URL is required")
     congress = args.congress if args.congress is not None else configured_congress()
     key = os.getenv("API_KEY_CONGRESS") or os.getenv("CONGRESS_API_KEY") or ""
-    report = run(args.db_url, CongressClient(key, max_requests=args.max_requests), congress=congress, refresh_all=args.refresh_all, max_bills=args.max_bills)
+    report = run(
+        args.db_url,
+        CongressClient(key, max_requests=args.max_requests),
+        congress=congress,
+        refresh_all=args.refresh_all,
+        max_bills=args.max_bills,
+        max_detail_bills=args.max_detail_bills,
+        max_seconds=args.max_seconds,
+    )
     report_dir = Path(os.getenv("WTP_SYNC_REPORT_DIR") or ROOT / "runtime_data" / "sync_reports")
     report_dir.mkdir(parents=True, exist_ok=True)
     report_path = report_dir / f"congress-legislation-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.json"
@@ -402,3 +509,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
