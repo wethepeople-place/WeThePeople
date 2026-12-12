@@ -545,6 +545,7 @@ def main():
     total_dupes = 0
     total_committees = 0
     failed_entities: list[str] = []
+    inserted_dedupe_hashes: set[str] = set()
 
     for i, entity in enumerate(entities):
         log.info(f"[{i + 1}/{len(entities)}] {entity['display_name']} ({entity['entity_type']})")
@@ -638,6 +639,7 @@ def main():
                                 ),
                                 dedupe_hash=dedupe,
                             ))
+                            inserted_dedupe_hashes.add(dedupe)
                             page_inserted += 1
                         else:
                             log.info(
@@ -673,6 +675,21 @@ def main():
 
     log.info(f"\nDone! {total_inserted} new donations inserted, {total_dupes} dupes skipped, "
              f"{total_committees} total committees searched")
+    if total_inserted > 0 and not args.dry_run:
+        from services.influence_system_events import backfill_donation_events
+
+        event_result = backfill_donation_events(
+            session,
+            candidate_limit=min(1000, max(1, len(inserted_dedupe_hashes))),
+            backfill_status="live",
+            dedupe_hashes=inserted_dedupe_hashes,
+        )
+        log.info(
+            "Donation system events refreshed: scanned=%s published=%s suppressed=%s",
+            event_result.scanned,
+            event_result.published,
+            event_result.suppressed,
+        )
     session.close()
 
     if failed_entities:
@@ -685,5 +702,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
