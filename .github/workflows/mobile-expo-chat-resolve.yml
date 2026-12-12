@@ -47,11 +47,11 @@ jobs:
         working-directory: mobile
         run: |
           echo "PACKAGE_JSON_BASE64_BEGIN"
-          base64 -w 0 package.json
+          base64 package.json
           echo
           echo "PACKAGE_JSON_BASE64_END"
           echo "PACKAGE_LOCK_BASE64_BEGIN"
-          base64 -w 0 package-lock.json
+          base64 package-lock.json
           echo
           echo "PACKAGE_LOCK_BASE64_END"
       - uses: actions/upload-artifact@v5
