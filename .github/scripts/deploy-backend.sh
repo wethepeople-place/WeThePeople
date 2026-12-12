@@ -310,11 +310,14 @@ PY
       signal_name="$1"
       for process_path in /proc/[0-9]*; do
         process_id="${process_path##*/}"
-        if [ "$process_id" = "$" ] || [ "$process_id" = "1" ]; then
+        if [ "$process_id" = "1" ]; then
           continue
         fi
         command_line="$(tr "\000" " " < "$process_path/cmdline" 2>/dev/null || true)"
         case "$command_line" in
+          *importer-signal*)
+            continue
+            ;;
           *jobs.sync_donations*|*jobs/sync_donations*|\
           *jobs.sync_congress_legislation*|*jobs/sync_congress_legislation*|\
           *jobs.sync_votes*|*jobs/sync_votes*|\
