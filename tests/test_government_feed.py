@@ -5,7 +5,7 @@ from models.database import Action, Bill, BillAction, MemberVote, SourceDocument
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from routers.government_feed import _feed_bill_summary, _hydrate_published_events, classify_bill_action
-from services.government_system_events import backfill_government_events
+from services.government_system_events import backfill_government_events, refresh_vote_system_events
 from services.jwt_auth import create_access_token
 from services.system_events import SystemEventDraft, publish_system_event
 from utils.bill_lifecycle import bill_lifecycle_context
@@ -151,6 +151,109 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
         db_session.delete(member_vote)
         db_session.delete(vote)
         db_session.delete(member)
+        db_session.commit()
+
+
+def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
+    issue = Issue(slug="food-costs-security", title="Food Costs & Security")
+    bill = Bill(
+        bill_id="hr11270-999",
+        congress=999,
+        bill_type="hr",
+        bill_number=11270,
+        title="Farm, Food, and National Security Act of 2026",
+        summary_text="Updates federal agriculture and nutrition programs.",
+        policy_area="Agriculture and Food",
+        status_bucket="passed_house",
+    )
+    member = TrackedMember(
+        person_id="targeted_vote_refresh_member",
+        bioguide_id="T999999",
+        display_name="Targeted Vote Refresh Member",
+        chamber="house",
+        state="MD",
+        party="D",
+        is_active=1,
+    )
+    vote = Vote(
+        congress=999,
+        chamber="house",
+        vote_session=2,
+        roll_number=355,
+        question="On Passage",
+        vote_date=datetime(2026, 12, 11, tzinfo=timezone.utc).date(),
+        result="Passed",
+        related_bill_congress=999,
+        related_bill_type="HR",
+        related_bill_number=11270,
+        source_url="https://clerk.house.gov/Votes/2026355",
+    )
+    db_session.add_all([issue, bill, member, vote])
+    db_session.flush()
+    member_vote = MemberVote(
+        vote_id=vote.id,
+        person_id=member.person_id,
+        bioguide_id=member.bioguide_id,
+        position="Yea",
+        member_name=member.display_name,
+        party=member.party,
+        state=member.state,
+    )
+    db_session.add(member_vote)
+    db_session.commit()
+
+    try:
+        result = refresh_vote_system_events(db_session, {vote.id})
+        event = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        hydrated = _hydrate_published_events(db_session, [event], None)[0]
+
+        assert result.published == 1
+        assert event.bill_id == bill.bill_id
+        assert event.issue_slug == issue.slug
+        assert hydrated["headline"] == f"{member.display_name} voted Yea on H.R. 11270"
+        assert hydrated["bill_title"] == bill.title
+        assert hydrated["bill_summary"] == bill.summary_text
+        assert hydrated["issue"] == {"slug": issue.slug, "title": issue.title}
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.delete(member_vote)
+        db_session.delete(vote)
+        db_session.delete(member)
+        db_session.delete(bill)
+        db_session.delete(issue)
+        db_session.commit()
+
+
+def test_topic_classifier_does_not_treat_every_armed_forces_bill_as_war(db_session):
+    issue = Issue(slug="wars", title="Wars")
+    bill = Bill(
+        bill_id="hr5362-999",
+        congress=999,
+        bill_type="hr",
+        bill_number=5362,
+        title="To name a Department of Veterans Affairs multispecialty clinic",
+        policy_area="Armed Forces and National Security",
+        status_bucket="introduced",
+    )
+    action = BillAction(
+        bill_id=bill.bill_id,
+        action_date=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        action_text="Introduced in House",
+        action_code="Intro-H",
+        dedupe_hash="armed-forces-is-not-always-war",
+    )
+    db_session.add_all([issue, bill, action])
+    db_session.commit()
+
+    try:
+        backfill_government_events(db_session, candidate_limit=100)
+        event = db_session.query(SystemEvent).filter_by(event_key=f"bill-action:{action.id}").one()
+        assert event.issue_slug == "legislation"
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=f"bill-action:{action.id}").delete()
+        db_session.delete(action)
+        db_session.delete(bill)
+        db_session.delete(issue)
         db_session.commit()
 
 
@@ -349,5 +452,6 @@ def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(clien
     finally:
         db_session.delete(row)
         db_session.commit()
+
 
 
