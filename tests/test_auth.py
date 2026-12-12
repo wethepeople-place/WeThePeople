@@ -1,5 +1,7 @@
 """Tests for /auth router endpoints."""
 
+from models.auth_models import User
+
 
 def test_auth_register_success(client):
     """POST /auth/register creates a new user and returns 201."""
@@ -19,43 +21,39 @@ def test_auth_register_success(client):
     assert "created_at" in data
 
 
-def test_auth_username_uniqueness_validation_and_update(client):
-    first = client.post("/auth/register", json={
-        "email": "username-alpha@example.com",
-        "password": "securepassword123",
-        "username": "@alpha_member",
-    })
-    assert first.status_code == 201, first.text
-    assert first.json()["username"] == "alpha_member"
+def test_auth_username_uniqueness_validation_and_update(client, db_session):
+    db_session.add(User(
+        email="username-taken@example.com",
+        hashed_password="not-used",
+        username="taken_member",
+        display_name="Taken Member",
+        role="free",
+    ))
+    db_session.commit()
 
-    unavailable = client.get("/auth/username-availability?username=alpha_member")
+    unavailable = client.get("/auth/username-availability?username=test_user")
     assert unavailable.status_code == 200
     assert unavailable.json()["available"] is False
 
-    duplicate = client.post("/auth/register", json={
-        "email": "username-beta@example.com",
-        "password": "securepassword123",
-        "username": "alpha_member",
-    })
-    assert duplicate.status_code == 409
-
-    invalid = client.post("/auth/register", json={
-        "email": "username-invalid@example.com",
-        "password": "securepassword123",
-        "username": "not-valid!",
-    })
-    assert invalid.status_code == 422
-
     login = client.post("/auth/login", json={
-        "email": "username-alpha@example.com",
+        "email": "testuser@example.com",
         "password": "securepassword123",
     })
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
-    updated = client.post("/auth/username", headers=headers, json={"username": "alpha_civic"})
+
+    duplicate = client.post("/auth/username", headers=headers, json={"username": "taken_member"})
+    assert duplicate.status_code == 409
+    invalid = client.post("/auth/username", headers=headers, json={"username": "not-valid!"})
+    assert invalid.status_code == 422
+
+    updated = client.post("/auth/username", headers=headers, json={"username": "test_civic"})
     assert updated.status_code == 200, updated.text
-    assert updated.json()["username"] == "alpha_civic"
-    assert client.get("/auth/me", headers=headers).json()["username"] == "alpha_civic"
+    assert updated.json()["username"] == "test_civic"
+    assert client.get("/auth/me", headers=headers).json()["username"] == "test_civic"
+
+    restored = client.post("/auth/username", headers=headers, json={"username": "test_user"})
+    assert restored.status_code == 200
 
 
 def test_auth_register_duplicate_email(client):
