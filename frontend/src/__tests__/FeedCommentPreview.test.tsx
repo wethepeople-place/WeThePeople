@@ -1,0 +1,31 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fetchPublicDiscussion } from '../api/civic';
+import FeedCommentPreview from '../components/FeedCommentPreview';
+
+vi.mock('../api/civic', () => ({ fetchPublicDiscussion: vi.fn(), fetchVideoComments: vi.fn() }));
+vi.mock('../api/governmentFeed', () => ({ fetchGovernmentFeedComments: vi.fn() }));
+
+describe('FeedCommentPreview', () => {
+  beforeEach(() => vi.clearAllMocks());
+  it('shows at most three WeThePeople comments and opens the full conversation', async () => {
+    vi.mocked(fetchPublicDiscussion).mockResolvedValue({
+      replies: [1, 2, 3, 4].map((id) => ({ id, body: `Comment ${id}`, author: { display_name: `Member ${id}` } })),
+    } as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
+    const onComments = vi.fn();
+    render(<FeedCommentPreview kind="post" id={42} count={300} onComments={onComments} />);
+
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Member \d/ })).toHaveLength(3));
+    expect(fetchPublicDiscussion).toHaveBeenCalledWith(42, true);
+    expect(screen.queryByText('Comment 4')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View all 300 comments' }));
+    expect(onComments).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the feed unchanged when there are no comments', () => {
+    render(<FeedCommentPreview kind="post" id={42} count={0} onComments={vi.fn()} />);
+    expect(screen.queryByLabelText('WeThePeople comment previews')).toBeNull();
+    expect(fetchPublicDiscussion).not.toHaveBeenCalled();
+  });
+});

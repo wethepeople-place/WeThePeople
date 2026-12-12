@@ -1009,6 +1009,7 @@ def get_discussion(
     post_id: int,
     reply_limit: int = Query(50, ge=1, le=100),
     reply_offset: int = Query(0, ge=0),
+    reply_order: Literal["oldest", "recent"] = Query("oldest"),
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -1025,7 +1026,8 @@ def get_discussion(
     if blocked:
         replies_query = replies_query.filter(~DiscussionReply.author_id.in_(blocked))
     total = replies_query.count()
-    replies = replies_query.order_by(DiscussionReply.created_at.asc(), DiscussionReply.id.asc()).offset(reply_offset).limit(reply_limit).all()
+    ordering = (DiscussionReply.created_at.desc(), DiscussionReply.id.desc()) if reply_order == "recent" else (DiscussionReply.created_at.asc(), DiscussionReply.id.asc())
+    replies = replies_query.order_by(*ordering).offset(reply_offset).limit(reply_limit).all()
     return {
         **_post(row, total, db, user),
         "replies": [{

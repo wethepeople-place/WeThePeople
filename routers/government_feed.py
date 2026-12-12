@@ -571,15 +571,19 @@ def set_government_feed_bookmark(
 
 
 @router.get("/{event_id}/comments", response_model=list[GovernmentFeedCommentItem])
-def list_government_feed_comments(event_id: str, db: Session = Depends(get_db)):
+def list_government_feed_comments(
+    event_id: str,
+    limit: int | None = Query(None, ge=1, le=3),
+    db: Session = Depends(get_db),
+):
     _validate_event_id(event_id)
-    rows = (
+    query = (
         db.query(GovernmentFeedComment)
         .options(joinedload(GovernmentFeedComment.author))
         .filter_by(event_id=event_id)
-        .order_by(GovernmentFeedComment.created_at.asc(), GovernmentFeedComment.id.asc())
-        .all()
     )
+    ordering = (GovernmentFeedComment.created_at.desc(), GovernmentFeedComment.id.desc()) if limit else (GovernmentFeedComment.created_at.asc(), GovernmentFeedComment.id.asc())
+    rows = query.order_by(*ordering).limit(limit).all() if limit else query.order_by(*ordering).all()
     return [
         {
             "id": row.id,

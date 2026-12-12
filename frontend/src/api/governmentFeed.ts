@@ -211,8 +211,8 @@ export async function setGovernmentFeedBookmark(fetcher: FeedFetcher, eventId: s
   return response.json() as Promise<Pick<GovernmentFeedEvent, 'like_count' | 'dislike_count' | 'comment_count' | 'liked' | 'disliked' | 'saved'>>;
 }
 
-export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal): Promise<GovernmentFeedComment[]> {
-  const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments`, { signal });
+export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal, preview = false): Promise<GovernmentFeedComment[]> {
+  const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments${preview ? '?limit=3' : ''}`, { signal });
   if (!response.ok) throw new Error('Comments could not load.');
   const payload = await response.json();
   return Array.isArray(payload) ? payload : [];
