@@ -83,7 +83,9 @@ jobs:
               echo "unit=$unit"
               systemctl show "$unit" --property=ActiveState,SubState,Result,ExecMainStartTimestamp,ExecMainStatus --no-pager || true
             done
-                        echo "=== local health ==="
+            echo "=== Senate importer journal ==="
+            journalctl -u wtp-senate-votes-sync.service -n 120 --no-pager --output=short-iso || true
+            echo "=== local health ==="
             curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8006/health || true
             echo
             echo "=== public health ==="
