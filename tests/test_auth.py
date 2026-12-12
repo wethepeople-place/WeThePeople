@@ -7,14 +7,55 @@ def test_auth_register_success(client):
         "email": "testuser@example.com",
         "password": "securepassword123",
         "display_name": "Test User",
+        "username": "test_user",
         "zip_code": "21136",
     })
     assert r.status_code == 201
     data = r.json()
     assert data["email"] == "testuser@example.com"
     assert data["role"] == "free"
+    assert data["username"] == "test_user"
     assert "id" in data
     assert "created_at" in data
+
+
+def test_auth_username_uniqueness_validation_and_update(client):
+    first = client.post("/auth/register", json={
+        "email": "username-alpha@example.com",
+        "password": "securepassword123",
+        "username": "@alpha_member",
+    })
+    assert first.status_code == 201, first.text
+    assert first.json()["username"] == "alpha_member"
+
+    unavailable = client.get("/auth/username-availability?username=alpha_member")
+    assert unavailable.status_code == 200
+    assert unavailable.json()["available"] is False
+
+    duplicate = client.post("/auth/register", json={
+        "email": "username-beta@example.com",
+        "password": "securepassword123",
+        "username": "alpha_member",
+    })
+    assert duplicate.status_code == 409
+
+    invalid = client.post("/auth/register", json={
+        "email": "username-invalid@example.com",
+        "password": "securepassword123",
+        "username": "not-valid!",
+    })
+    assert invalid.status_code == 422
+
+    login = client.post("/auth/login", json={
+        "email": "username-alpha@example.com",
+        "password": "securepassword123",
+    })
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    updated = client.post("/auth/username", headers=headers, json={"username": "alpha_civic"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["username"] == "alpha_civic"
+    assert client.get("/auth/me", headers=headers).json()["username"] == "alpha_civic"
 
 
 def test_auth_register_duplicate_email(client):
@@ -91,6 +132,7 @@ def test_auth_me_with_valid_token(client):
     data = r.json()
     assert data["email"] == "testuser@example.com"
     assert data["role"] == "free"
+    assert data["username"] == "test_user"
     assert data["zip_code"] == "21136"
     assert "is_active" in data
     assert data["is_active"] is True
