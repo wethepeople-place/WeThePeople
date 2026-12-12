@@ -78,7 +78,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     const feed = await screen.findByRole('main', { name: 'Civic feed' });
     expect(feed.className).not.toContain('snap-');
     expect(feed.className).not.toContain('overflow-y-auto');
-    expect(Array.from(container.querySelectorAll('div')).some((node) => node.className.includes('max-w-[740px]'))).toBe(true);
+    const feedColumn = Array.from(container.querySelectorAll('div')).find((node) => node.className.includes('max-w-[740px]'));
+    expect(feedColumn).toBeTruthy();
+    expect(feedColumn?.className).toContain('mx-auto');
+    expect(feedColumn?.className).not.toContain('xl:mx-0');
     expect(screen.queryByRole('complementary', { name: 'Politics navigation' })).toBeNull();
     expect(screen.getByText(post.body)).toBeTruthy();
     expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
