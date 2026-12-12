@@ -304,6 +304,36 @@ PY
     systemctl stop --no-block "$importer_unit" 2>/dev/null || true
   done
 
+  signal_container_importers() {
+    local signal_name="$1"
+    docker exec "$previous_api_container" /bin/sh -c '
+      signal_name="$1"
+      for process_path in /proc/[0-9]*; do
+        process_id="${process_path##*/}"
+        if [ "$process_id" = "1" ]; then
+          continue
+        fi
+        command_line="$(tr "\000" " " < "$process_path/cmdline" 2>/dev/null || true)"
+        case "$command_line" in
+          *importer-signal*)
+            continue
+            ;;
+          *jobs.sync_donations*|*jobs/sync_donations*|\
+          *jobs.sync_congress_legislation*|*jobs/sync_congress_legislation*|\
+          *jobs.sync_votes*|*jobs/sync_votes*|\
+          *jobs.sync_senate_votes*|*jobs/sync_senate_votes*)
+            kill "-$signal_name" "$process_id" 2>/dev/null || true
+            ;;
+        esac
+      done
+    ' importer-signal "$signal_name"
+  }
+
+  # Stopping the host unit only terminates the docker-exec wrapper. Signal the
+  # matching child process inside the old container so SQLite can roll back its
+  # current transaction and the bounded release can take over.
+  signal_container_importers TERM
+
   importer_cleared=0
   for attempt in $(seq 1 12); do
     processes="$(docker top "$previous_api_container" -eo pid,args)"
@@ -315,8 +345,14 @@ PY
     sleep 10
   done
   if [ "$importer_cleared" != "1" ]; then
-    echo "Deploy blocked: importer did not stop within 2 minutes."
-    exit 1
+    echo "Importer ignored TERM; forcing the exact importer process to stop."
+    signal_container_importers KILL
+    sleep 2
+    processes="$(docker top "$previous_api_container" -eo pid,args)"
+    if grep -Eq '[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' <<< "$processes"; then
+      echo "Deploy blocked: importer process survived TERM and KILL."
+      exit 1
+    fi
   fi
 
   # Migrations and data preparation run while the current API keeps
