@@ -1,6 +1,8 @@
 name: Sync official 2026 Senate votes
 
 on:
+  schedule:
+    - cron: "47 */6 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -34,6 +36,10 @@ jobs:
             | sed 's/^0*//' | sort -n | tail -1)"
           if [ "$actual" -ne "$max_vote" ]; then
             echo "Official Senate index is incomplete: found $actual of $max_vote roll calls" >&2
+            exit 1
+          fi
+          if [ "$actual" -gt 500 ]; then
+            echo "Refusing an unbounded Senate download: $actual votes exceeds the 500-vote hard ceiling" >&2
             exit 1
           fi
 
@@ -78,6 +84,13 @@ jobs:
             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
           set -Eeuo pipefail
           api_container="wtp-api"
+          if [ -s /run/wtp-api-proxy/target ]; then
+            api_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+          fi
+          case "$api_container" in
+            wtp-api|wtp-api-release-[a-f0-9]*) ;;
+            *) echo "Invalid active API container name" >&2; exit 1 ;;
+          esac
           temp_root="$(mktemp -d)"
           cleanup() {
             code=$?
@@ -89,6 +102,8 @@ jobs:
           trap cleanup EXIT
 
           docker inspect "$api_container" >/dev/null
+          exec 9>/opt/wethepeople/data/.legislative-activity-sync.lock
+          flock -w 600 9
           tar -xzf /tmp/wtp-senate-votes.tgz -C "$temp_root"
           docker exec "$api_container" rm -rf /tmp/senate-votes
           docker cp "$temp_root/senate-votes" "$api_container":/tmp/senate-votes
@@ -96,7 +111,9 @@ jobs:
           docker exec "$api_container" python jobs/import_senate_xml.py \
             --source-dir /tmp/senate-votes \
             --congress 119 \
-            --session 2
+            --session 2 \
+            --max-votes 200 \
+            --max-seconds 1200
           docker exec "$api_container" python -c 'import json; from sqlalchemy import text; from models.database import SessionLocal; db=SessionLocal(); rows=[list(row) for row in db.execute(text("SELECT COUNT(*), COUNT(DISTINCT mv.vote_id), COUNT(mv.id), MIN(v.vote_date), MAX(v.vote_date) FROM votes v LEFT JOIN member_votes mv ON mv.vote_id=v.id WHERE v.congress=119 AND v.chamber=\047senate\047 AND v.vote_session=2")).all()]; print(json.dumps({"senate_2026":rows},default=str)); db.close()'
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
           REMOTE
