@@ -195,7 +195,7 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         # sequences (both start at 1), so a session-1 row with the
         # same roll_number would otherwise block ingestion of the
         # corresponding session-2 row. That's why House votes were
-        # stuck at 27 session-2 ingests when 155 were available -
+        # stuck at 27 session-2 ingests when 155 were available —
         # all 155 found "existing" matches against 2025 session-1
         # rows. Filter by vote_session too.
         existing = db.query(Vote).filter(
@@ -423,4 +423,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
