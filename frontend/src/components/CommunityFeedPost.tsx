@@ -1,4 +1,4 @@
-import { BarChart3, BriefcaseBusiness, Expand, Play, X, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, Expand, ExternalLink, Play, X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -26,19 +26,31 @@ type SocialVideoPreview = {
   url: string;
   provider: 'TikTok' | 'YouTube';
   posterPath: 'tiktok' | 'youtube';
+  kind: 'post' | 'video';
 };
+
+function isTikTokPhotoPost(url: string) {
+  try {
+    const parts = new URL(url).pathname.split('/').filter(Boolean);
+    return parts.length === 3 && parts[1] === 'photo';
+  } catch { return false; }
+}
 
 function socialVideoFrom(item: PublicDiscussionPost): SocialVideoPreview | null {
   if (item.video_link?.provider === 'tiktok') {
-    return { url: item.video_link.canonical_url, provider: 'TikTok', posterPath: 'tiktok' };
+    const url = item.video_link.canonical_url;
+    return { url, provider: 'TikTok', posterPath: 'tiktok', kind: isTikTokPhotoPost(url) ? 'post' : 'video' };
   }
   if (item.video_link?.provider === 'youtube') {
-    return { url: item.video_link.canonical_url, provider: 'YouTube', posterPath: 'youtube' };
+    return { url: item.video_link.canonical_url, provider: 'YouTube', posterPath: 'youtube', kind: 'video' };
   }
   const tiktok = item.body.match(/https:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s<]+/i)?.[0];
-  if (tiktok) return { url: tiktok.replace(/[),.;!?]+$/, ''), provider: 'TikTok', posterPath: 'tiktok' };
+  if (tiktok) {
+    const url = tiktok.replace(/[),.;!?]+$/, '');
+    return { url, provider: 'TikTok', posterPath: 'tiktok', kind: isTikTokPhotoPost(url) ? 'post' : 'video' };
+  }
   const youtube = item.body.match(/https:\/\/(?:(?:www\.|m\.)?youtube\.com\/(?:watch\?[^\s<]+|shorts\/[^\s<]+|embed\/[^\s<]+)|youtu\.be\/[^\s<]+)/i)?.[0];
-  return youtube ? { url: youtube.replace(/[),.;!?]+$/, ''), provider: 'YouTube', posterPath: 'youtube' } : null;
+  return youtube ? { url: youtube.replace(/[),.;!?]+$/, ''), provider: 'YouTube', posterPath: 'youtube', kind: 'video' } : null;
 }
 
 export default function CommunityFeedPost({ item, topics, onChange, onDeleted, onComments }: Props) {
@@ -107,11 +119,11 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
         {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
-        {socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} video`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+        {socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
-          <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
-          <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on {socialVideo.provider}</span>
+          <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl">{socialVideo.kind === 'post' ? <ExternalLink className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7 fill-current" />}</span></span>
+          <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{socialVideo.kind === 'post' ? 'Open' : 'Watch'} on {socialVideo.provider}</span>
         </a>}
 
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">

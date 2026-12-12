@@ -54,5 +54,17 @@ describe('DiscussionVideoEmbed', () => {
     expect(player).not.toBeNull();
     expect(player?.className).toContain('aspect-video');
   });
+
+  it('opens TikTok photo posts as post cards instead of video players', () => {
+    const url = 'https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333';
+    render(<DiscussionVideoEmbed
+      title="TikTok photo post"
+      video={{ provider: 'tiktok', provider_video_id: '7717984928373165333', canonical_url: url }}
+    />);
+
+    const link = screen.getByRole('link', { name: /Open the shared post on TikTok/ });
+    expect(link.getAttribute('href')).toBe(url);
+    expect(screen.queryByRole('button', { name: /Play video/ })).toBeNull();
+  });
 });
 

@@ -55,7 +55,8 @@ function structuredPostLink(item: PublicDiscussionPost) {
   try {
     const parts = new URL(item.video_link.canonical_url).pathname.split('/').filter(Boolean);
     return (item.video_link.provider === 'facebook' && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p'))))
-      || (item.video_link.provider === 'instagram' && parts.length === 2 && parts[0] === 'p');
+      || (item.video_link.provider === 'instagram' && parts.length === 2 && parts[0] === 'p')
+      || (item.video_link.provider === 'tiktok' && parts.length === 3 && parts[1] === 'photo');
   } catch { return false; }
 }
 
