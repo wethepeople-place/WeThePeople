@@ -1,0 +1,69 @@
+name: Promote owner account to administrator once
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/promote-owner-admin-once.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Promote verified owner account
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Promote the verified owner account
+        shell: bash
+        env:
+          HETZNER_USER: ${{ vars.HETZNER_USER }}
+          HETZNER_HOST: ${{ vars.HETZNER_HOST }}
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$HETZNER_USER@$HETZNER_HOST" 'bash -s' <<'REMOTE'
+            set -euo pipefail
+            api_container="wtp-api"
+            if [ -s /run/wtp-api-proxy/target ]; then
+              api_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+            fi
+            test -n "$api_container"
+            docker inspect "$api_container" >/dev/null
+            docker exec -i "$api_container" python - <<'PY'
+          from sqlalchemy import func
+
+          from models.auth_models import User
+          from models.database import SessionLocal
+
+          email = "ilyaripa@gmail.com"
+          db = SessionLocal()
+          try:
+              users = db.query(User).filter(func.lower(User.email) == email).all()
+              if len(users) != 1:
+                  raise SystemExit(f"Expected exactly one owner account; found {len(users)}")
+              user = users[0]
+              before = user.role
+              user.role = "admin"
+              db.commit()
+              db.refresh(user)
+              if user.role != "admin":
+                  raise SystemExit("Owner role update did not persist")
+              print(f"owner_admin_promotion user_id={user.id} before={before} after={user.role}")
+          finally:
+              db.close()
+          PY
+          REMOTE
