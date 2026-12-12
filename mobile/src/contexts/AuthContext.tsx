@@ -13,9 +13,11 @@ export interface AuthUser {
   email: string;
   role: string;
   display_name?: string | null;
+  username?: string | null;
 }
 
 interface RegisterOptions {
+  username?: string;
   displayName?: string;
   zipCode?: string;
   digestOptIn?: boolean;
@@ -97,6 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: data.email,
         role: data.role,
         display_name: data.display_name,
+        username: data.username,
       });
       return;
     } catch (e) {
@@ -122,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         email: data.email,
         role: data.role,
         display_name: data.display_name,
+        username: data.username,
       });
     } catch (e) {
       const status = (e as ApiError | undefined)?.status;
@@ -170,6 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await apiClient.register({
       email: email.trim().toLowerCase(),
       password,
+      username: options.username,
       display_name: options.displayName,
       zip_code: options.zipCode,
       digest_opt_in: options.digestOptIn,

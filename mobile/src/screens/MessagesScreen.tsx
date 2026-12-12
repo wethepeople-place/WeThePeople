@@ -87,7 +87,7 @@ export default function MessagesScreen({ navigation }: { navigation: any }) {
 
   const openConversation = (item: ConversationSummary) => navigation.navigate('MessageThread', {
     conversationId: item.id,
-    title: item.other_user.display_name,
+    title: `@${item.other_user.username}`,
   });
 
   const startConversation = (member: MessageUser) => {
@@ -95,7 +95,7 @@ export default function MessagesScreen({ navigation }: { navigation: any }) {
     setResults([]);
     navigation.navigate('MessageThread', {
       recipientId: member.id,
-      title: member.display_name,
+      title: `@${member.username}`,
     });
   };
 
@@ -105,7 +105,7 @@ export default function MessagesScreen({ navigation }: { navigation: any }) {
       <TextInput
         value={query}
         onChangeText={setQuery}
-        placeholder="Find a member"
+        placeholder="Search @username"
         placeholderTextColor={UI_COLORS.TEXT_MUTED}
         style={styles.searchInput}
         autoCapitalize="none"
@@ -114,8 +114,8 @@ export default function MessagesScreen({ navigation }: { navigation: any }) {
 
     {results.length > 0 && <View style={styles.results}>
       {results.map((member) => <Pressable key={member.id} style={styles.resultRow} onPress={() => startConversation(member)}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>{member.display_name.slice(0, 1).toUpperCase()}</Text></View>
-        <Text style={styles.memberName}>{member.display_name}</Text>
+        <View style={styles.avatar}><Text style={styles.avatarText}>{member.username.slice(0, 1).toUpperCase()}</Text></View>
+        <View style={styles.rowBody}><Text style={styles.memberName}>@{member.username}</Text><Text style={styles.preview}>{member.display_name}</Text></View>
         <Ionicons name="chevron-forward" size={18} color={UI_COLORS.TEXT_MUTED} />
       </Pressable>)}
     </View>}
@@ -141,9 +141,9 @@ export default function MessagesScreen({ navigation }: { navigation: any }) {
         <Text style={styles.emptyBody}>Search for a member above to start one.</Text>
       </View>}
       renderItem={({ item }) => <Pressable style={styles.row} onPress={() => openConversation(item)}>
-        <View style={styles.avatar}><Text style={styles.avatarText}>{item.other_user.display_name.slice(0, 1).toUpperCase()}</Text></View>
+        <View style={styles.avatar}><Text style={styles.avatarText}>{item.other_user.username.slice(0, 1).toUpperCase()}</Text></View>
         <View style={styles.rowBody}>
-          <Text style={styles.memberName} numberOfLines={1}>{item.other_user.display_name}</Text>
+          <Text style={styles.memberName} numberOfLines={1}>@{item.other_user.username}</Text>
           <Text style={[styles.preview, item.unread_count > 0 && styles.unreadPreview]} numberOfLines={1}>
             {item.last_message?.body || (item.request_direction === 'outgoing' ? 'Message request sent' : 'New message request')}
           </Text>

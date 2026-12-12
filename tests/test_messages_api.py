@@ -20,6 +20,7 @@ def messaging_users(db_session):
             email=f"messages-{label.lower()}-{suffix}@example.com",
             hashed_password="not-used",
             display_name=f"Message {label}",
+            username=f"message_{label.lower()}_{suffix}",
             role="free",
         )
         db_session.add(user)
@@ -53,6 +54,7 @@ def test_message_request_acceptance_delivery_read_and_report(client, db_session,
     conversation_id = conversation["id"]
     assert conversation["status"] == "pending"
     assert conversation["request_direction"] == "outgoing"
+    assert conversation["other_user"]["username"] == recipient.username
     assert conversation["can_send"] is False
 
     # A pending request is deliberately limited to one message to prevent
@@ -158,9 +160,10 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
     assert accepted.status_code == 201
     assert accepted.json()["status"] == "accepted"
 
-    search = client.get("/messages/users?q=Private", headers=sender_headers)
+    search = client.get(f"/messages/users?q={private_user.username[1:10]}", headers=sender_headers)
     assert search.status_code == 200
-    assert any(item["id"] == private_user.id for item in search.json()["items"])
+    match = next(item for item in search.json()["items"] if item["id"] == private_user.id)
+    assert match["username"] == private_user.username
 
     db_session.add(DiscussionBlock(blocker_id=private_user.id, blocked_id=sender.id))
     db_session.commit()
@@ -170,6 +173,6 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
         json={"body": "Should not deliver", "client_message_id": "blocked-message-01"},
     )
     assert blocked_send.status_code == 403
-    hidden_search = client.get("/messages/users?q=Private", headers=sender_headers)
+    hidden_search = client.get(f"/messages/users?q={private_user.username[1:10]}", headers=sender_headers)
     assert all(item["id"] != private_user.id for item in hidden_search.json()["items"])
 

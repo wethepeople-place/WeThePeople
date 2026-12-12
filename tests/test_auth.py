@@ -1,5 +1,7 @@
 """Tests for /auth router endpoints."""
 
+from models.auth_models import User
+
 
 def test_auth_register_success(client):
     """POST /auth/register creates a new user and returns 201."""
@@ -7,14 +9,51 @@ def test_auth_register_success(client):
         "email": "testuser@example.com",
         "password": "securepassword123",
         "display_name": "Test User",
+        "username": "test_user",
         "zip_code": "21136",
     })
     assert r.status_code == 201
     data = r.json()
     assert data["email"] == "testuser@example.com"
     assert data["role"] == "free"
+    assert data["username"] == "test_user"
     assert "id" in data
     assert "created_at" in data
+
+
+def test_auth_username_uniqueness_validation_and_update(client, db_session):
+    db_session.add(User(
+        email="username-taken@example.com",
+        hashed_password="not-used",
+        username="taken_member",
+        display_name="Taken Member",
+        role="free",
+    ))
+    db_session.commit()
+
+    unavailable = client.get("/auth/username-availability?username=test_user")
+    assert unavailable.status_code == 200
+    assert unavailable.json()["available"] is False
+
+    login = client.post("/auth/login", json={
+        "email": "testuser@example.com",
+        "password": "securepassword123",
+    })
+    token = login.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    duplicate = client.post("/auth/username", headers=headers, json={"username": "taken_member"})
+    assert duplicate.status_code == 409
+    invalid = client.post("/auth/username", headers=headers, json={"username": "not-valid!"})
+    assert invalid.status_code == 422
+
+    updated = client.post("/auth/username", headers=headers, json={"username": "test_civic"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["username"] == "test_civic"
+    assert client.get("/auth/me", headers=headers).json()["username"] == "test_civic"
+
+    restored = client.post("/auth/username", headers=headers, json={"username": "test_user"})
+    assert restored.status_code == 200
 
 
 def test_auth_register_duplicate_email(client):
@@ -91,6 +130,7 @@ def test_auth_me_with_valid_token(client):
     data = r.json()
     assert data["email"] == "testuser@example.com"
     assert data["role"] == "free"
+    assert data["username"] == "test_user"
     assert data["zip_code"] == "21136"
     assert "is_active" in data
     assert data["is_active"] is True

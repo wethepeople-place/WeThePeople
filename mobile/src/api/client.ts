@@ -1006,6 +1006,7 @@ class WTPClient {
     body: {
       email: string;
       password: string;
+      username?: string;
       display_name?: string;
       zip_code?: string;
       digest_opt_in?: boolean;

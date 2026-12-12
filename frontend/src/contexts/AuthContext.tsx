@@ -7,12 +7,14 @@ interface AuthUser {
   email: string;
   role: string;
   display_name?: string;
+  username?: string;
   zip_code?: string;
   created_at?: string;
   email_verified?: boolean;
 }
 
 interface RegisterOptions {
+  username?: string;
   displayName?: string;
   zipCode?: string;
   digestOptIn?: boolean;
@@ -27,6 +29,7 @@ interface AuthContextType {
   beginOAuth: (provider: 'google' | 'github', next?: string) => void;
   completeOAuth: () => Promise<void>;
   register: (email: string, password: string, options?: RegisterOptions) => Promise<void>;
+  refresh: () => Promise<void>;
   logout: () => Promise<void>;
   /**
    * Drop-in replacement for fetch() that auto-attaches the access token,
@@ -154,6 +157,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           email: data.email,
           role: data.role,
           display_name: data.display_name,
+          username: data.username,
           zip_code: data.zip_code,
           created_at: data.created_at,
           email_verified: data.email_verified,
@@ -296,6 +300,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const body: Record<string, unknown> = {
       email: cleanEmail,
       password,
+      username: options.username,
       display_name: options.displayName,
     };
     if (options.zipCode) body.zip_code = options.zipCode;
@@ -344,6 +349,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         beginOAuth,
         completeOAuth,
         register,
+        refresh: fetchMe,
         logout,
         authedFetch,
       }}

@@ -20,6 +20,7 @@ export default function SignupScreen() {
   const { register } = useAuth();
 
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [zip, setZip] = useState('');
@@ -32,21 +33,24 @@ export default function SignupScreen() {
 
   const passwordOk = password.length >= 12;
   const emailOk = isEmailSyntactic(email);
+  const usernameOk = /^[a-z][a-z0-9_]{2,29}$/.test(username);
   const zipOk = !zip || /^\d{5}$/.test(zip);
   const canSubmit = useMemo(
-    () => emailOk && passwordOk && zipOk && acceptTerms && !submitting,
-    [emailOk, passwordOk, zipOk, acceptTerms, submitting],
+    () => emailOk && usernameOk && passwordOk && zipOk && acceptTerms && !submitting,
+    [emailOk, usernameOk, passwordOk, zipOk, acceptTerms, submitting],
   );
 
   const handleSubmit = async () => {
     setError('');
     if (!emailOk) { setError('Enter a valid email.'); return; }
+    if (!usernameOk) { setError('Username must be 3–30 characters, start with a letter, and use only letters, numbers, or underscores.'); return; }
     if (!passwordOk) { setError('Password must be at least 12 characters.'); return; }
     if (!zipOk) { setError('ZIP code must be exactly 5 digits (or leave blank).'); return; }
     if (!acceptTerms) { setError('You must agree to the Terms and Privacy Policy.'); return; }
     setSubmitting(true);
     try {
       await register(email, password, {
+        username,
         displayName: displayName || undefined,
         zipCode: zip || undefined,
         digestOptIn,
@@ -97,6 +101,19 @@ export default function SignupScreen() {
             value={email}
             onChangeText={setEmail}
           />
+
+          <Text style={styles.label}>Username</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="your_username"
+            placeholderTextColor={UI_COLORS.TEXT_MUTED}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="username"
+            value={username}
+            onChangeText={(value) => setUsername(value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '').slice(0, 30))}
+          />
+          <Text style={styles.hint}>Your unique public @username. People use it to find and message you.</Text>
 
           <Text style={styles.label}>Password</Text>
           <View style={styles.passwordWrap}>

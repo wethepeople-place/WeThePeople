@@ -12,6 +12,7 @@ import AuthShell, { AuthField } from '../components/AuthShell';
  */
 export default function SignupPage() {
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [zipCode, setZipCode] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
@@ -34,6 +35,11 @@ export default function SignupPage() {
       setError('You must agree to the Terms of Use and Privacy Policy.');
       return;
     }
+    const normalizedUsername = username.trim().toLowerCase().replace(/^@/, '');
+    if (!/^[a-z][a-z0-9_]{2,29}$/.test(normalizedUsername)) {
+      setError('Username must be 3–30 characters, start with a letter, and use only letters, numbers, or underscores.');
+      return;
+    }
     if (password.length < 12) {
       setError('Password must be at least 12 characters.');
       return;
@@ -44,6 +50,7 @@ export default function SignupPage() {
       // on /auth/register (see routers/auth.py RegisterRequest). They can also
       // be updated afterwards via POST /auth/preferences.
       await register(email, password, {
+        username: normalizedUsername,
         zipCode: zipCode || undefined,
         digestOptIn,
         alertOptIn,
@@ -188,6 +195,17 @@ export default function SignupPage() {
           placeholder="you@example.com"
           helper="We'll send a verification link here."
           autoComplete="email"
+          required
+        />
+        <AuthField
+          label="Username"
+          value={username}
+          onChange={(value) => setUsername(value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '').slice(0, 30))}
+          placeholder="your_username"
+          helper="Your unique public @username. People will use this to find and message you."
+          autoComplete="username"
+          minLength={3}
+          maxLength={30}
           required
         />
         <AuthField
