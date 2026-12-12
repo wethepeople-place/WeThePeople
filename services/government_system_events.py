@@ -131,7 +131,9 @@ def _issue_map(db: Session, bills: dict[str, Bill]) -> dict[str, dict[str, str]]
             if slug not in available or policy_area not in rule.policy_areas:
                 continue
             term_match = any(term.lower() in searchable for term in rule.title_terms)
-            score = 3 if rule.title_terms and term_match else 2 if not rule.title_terms else 1
+            if rule.title_terms and not term_match:
+                continue
+            score = 3 if rule.title_terms else 2
             candidates.append((score, slug))
         if candidates:
             _, slug = max(candidates, key=lambda item: (item[0], item[1]))
@@ -144,17 +146,22 @@ def build_government_event_drafts(
     *,
     candidate_limit: int = 2500,
     backfill_status: str = "backfilled",
+    vote_ids: set[int] | None = None,
 ) -> list[SystemEventDraft]:
     """Project canonical bill, sponsorship, and vote rows into event drafts."""
 
-    bill_rows = (
+    targeted_votes = vote_ids is not None
+    if targeted_votes and not vote_ids:
+        return []
+
+    bill_rows = [] if targeted_votes else (
         db.query(BillAction, Bill)
         .join(Bill, Bill.bill_id == BillAction.bill_id)
         .order_by(BillAction.action_date.desc(), BillAction.id.desc())
         .limit(candidate_limit)
         .all()
     )
-    sponsorship_rows = (
+    sponsorship_rows = [] if targeted_votes else (
         db.query(Action, TrackedMember)
         .join(TrackedMember, TrackedMember.person_id == Action.person_id)
         .options(joinedload(Action.source))
@@ -163,15 +170,18 @@ def build_government_event_drafts(
         .limit(candidate_limit)
         .all()
     )
-    vote_rows = (
+    vote_query = (
         db.query(MemberVote, Vote, TrackedMember)
         .join(Vote, Vote.id == MemberVote.vote_id)
         .join(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
         .filter(Vote.vote_date.isnot(None), TrackedMember.is_active == 1)
         .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
-        .limit(candidate_limit)
-        .all()
     )
+    if targeted_votes:
+        vote_query = vote_query.filter(Vote.id.in_(tuple(vote_ids)))
+    else:
+        vote_query = vote_query.limit(candidate_limit)
+    vote_rows = vote_query.all()
 
     bill_ids = {bill.bill_id for _, bill in bill_rows}
     sponsorship_bill_ids: dict[int, str] = {}
@@ -338,6 +348,30 @@ def backfill_government_events(
         db,
         candidate_limit=candidate_limit,
         backfill_status=backfill_status,
+    )
+    publish_system_events(db, drafts)
+    if commit:
+        db.commit()
+    return GovernmentBackfillResult(
+        scanned=len(drafts),
+        published=sum(draft.publish_state == "published" for draft in drafts),
+        suppressed=sum(draft.publish_state == "suppressed" for draft in drafts),
+    )
+
+
+def refresh_vote_system_events(
+    db: Session,
+    vote_ids: set[int],
+    *,
+    backfill_status: str = "live",
+    commit: bool = True,
+) -> GovernmentBackfillResult:
+    """Publish or refresh every tracked-member event for specific roll calls."""
+
+    drafts = build_government_event_drafts(
+        db,
+        backfill_status=backfill_status,
+        vote_ids=vote_ids,
     )
     publish_system_events(db, drafts)
     if commit:
