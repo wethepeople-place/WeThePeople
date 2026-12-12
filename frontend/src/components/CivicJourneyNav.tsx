@@ -1,4 +1,4 @@
-import { LayoutList, ScrollText, SquarePen, UserRound } from 'lucide-react';
+import { LayoutList, Mail, ScrollText, SquarePen, UserRound } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 
@@ -6,6 +6,7 @@ const mobileItems = [
   { label: 'Feed', to: '/videos', icon: LayoutList, primary: false },
   { label: 'Agenda', to: '/agenda', icon: ScrollText, primary: false },
   { label: 'Post', to: '/videos?compose=1', icon: SquarePen, primary: true },
+  { label: 'Messages', to: '/messages', icon: Mail, primary: false },
   { label: 'Profile', to: '/account', icon: UserRound, primary: false },
 ] as const;
 
@@ -106,7 +107,7 @@ export default function CivicJourneyNav() {
       data-hidden={mobileNavHidden ? 'true' : 'false'}
       className={`fixed inset-x-2 bottom-2 z-[70] rounded-[1.2rem] border border-white/10 bg-[#070b12]/92 px-1 pb-[max(.15rem,env(safe-area-inset-bottom))] pt-1 text-[#9ba6b8] shadow-[0_18px_50px_rgba(0,0,0,.5)] backdrop-blur-2xl transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none lg:hidden ${mobileNavHidden ? 'pointer-events-none translate-y-[120%] opacity-0' : 'translate-y-0 opacity-100'}`}
     >
-      <div className="mx-auto grid max-w-xl grid-cols-4 gap-1">
+      <div className="mx-auto grid max-w-xl grid-cols-5 gap-1">
         {mobileItems.map((item) => {
           const Icon = item.icon;
           const composeOpen = new URLSearchParams(location.search).get('compose') === '1';
