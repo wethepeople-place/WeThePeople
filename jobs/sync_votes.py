@@ -27,7 +27,9 @@ from typing import Dict, Optional, List, Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models.database import SessionLocal, TrackedMember, Vote, MemberVote, PipelineRun
+from connectors.congress_votes import ensure_related_bill_from_vote
+from models.database import MemberVote, PipelineRun, SessionLocal, TrackedMember, Vote
+from services.government_system_events import refresh_vote_system_events
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -193,7 +195,7 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         # sequences (both start at 1), so a session-1 row with the
         # same roll_number would otherwise block ingestion of the
         # corresponding session-2 row. That's why House votes were
-        # stuck at 27 session-2 ingests when 155 were available —
+        # stuck at 27 session-2 ingests when 155 were available -
         # all 155 found "existing" matches against 2025 session-1
         # rows. Filter by vote_session too.
         existing = db.query(Vote).filter(
@@ -204,7 +206,9 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         ).first()
         if existing:
             changed = _refresh_existing_vote_from_summary(existing, vote_summary, congress)
-            if changed:
+            bill_created = ensure_related_bill_from_vote(db, existing)
+            if changed or bill_created:
+                refresh_vote_system_events(db, {existing.id}, commit=False)
                 db.commit()
                 return ("updated", existing.id)
             return ("existing", existing.id)
@@ -304,6 +308,9 @@ def ingest_vote(congress: int, session: int, roll_number: int,
             db.add(mv)
             member_count += 1
 
+        db.flush()
+        ensure_related_bill_from_vote(db, vote)
+        refresh_vote_system_events(db, {vote.id}, commit=False)
         db.commit()
         logger.info(f"Ingested vote 119/house/{roll_number} ({member_count} members)",
                      extra={"job": "sync_votes"})
@@ -416,3 +423,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
