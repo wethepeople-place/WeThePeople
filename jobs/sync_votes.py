@@ -136,6 +136,52 @@ def fetch_vote_members(congress: int, session: int, roll_number: int) -> List[Di
     return member_data.get("results", [])
 
 
+def _refresh_existing_vote_from_summary(
+    vote: Vote,
+    vote_summary: Dict[str, Any],
+    congress: int,
+) -> bool:
+    """Fill source facts that older House imports skipped without refetching members."""
+    changed = False
+
+    legislation_type = vote_summary.get("legislationType")
+    legislation_number = vote_summary.get("legislationNumber")
+    try:
+        parsed_number = int(legislation_number) if legislation_number is not None else None
+    except (TypeError, ValueError):
+        parsed_number = None
+
+    updates = {
+        "related_bill_congress": congress if legislation_type and parsed_number else None,
+        "related_bill_type": str(legislation_type).upper() if legislation_type else None,
+        "related_bill_number": parsed_number,
+        "result": vote_summary.get("result"),
+    }
+    start_date = vote_summary.get("startDate")
+    if start_date:
+        try:
+            updates["vote_date"] = datetime.fromisoformat(str(start_date).replace("Z", "+00:00")).date()
+        except (TypeError, ValueError):
+            pass
+
+    for field, value in updates.items():
+        if value is not None and getattr(vote, field) != value:
+            setattr(vote, field, value)
+            changed = True
+
+    metadata = vote.metadata_json if isinstance(vote.metadata_json, dict) else {}
+    merged_metadata = {**metadata, **vote_summary}
+    if merged_metadata != metadata:
+        vote.metadata_json = merged_metadata
+        changed = True
+
+    if not vote.source_url and vote.vote_date:
+        vote.source_url = f"https://clerk.house.gov/Votes/{vote.vote_date.year}{vote.roll_number}"
+        changed = True
+
+    return changed
+
+
 def ingest_vote(congress: int, session: int, roll_number: int,
                 vote_summary: Dict[str, Any],
                 bioguide_map: Dict[str, str]) -> Optional[int]:
@@ -157,6 +203,10 @@ def ingest_vote(congress: int, session: int, roll_number: int,
             Vote.roll_number == roll_number,
         ).first()
         if existing:
+            changed = _refresh_existing_vote_from_summary(existing, vote_summary, congress)
+            if changed:
+                db.commit()
+                return ("updated", existing.id)
             return ("existing", existing.id)
 
         # Get vote detail for totals

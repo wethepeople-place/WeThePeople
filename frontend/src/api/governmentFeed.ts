@@ -26,6 +26,17 @@ export type GovernmentFeedEvent = {
   bill_next_step?: string | null;
   bill_latest_action?: string | null;
   bill_latest_action_date?: string | null;
+  vote_position?: string | null;
+  vote_question?: string | null;
+  vote_result?: string | null;
+  vote_chamber?: string | null;
+  vote_congress?: number | null;
+  vote_session?: number | null;
+  vote_roll_number?: number | null;
+  vote_yea_count?: number | null;
+  vote_nay_count?: number | null;
+  vote_present_count?: number | null;
+  vote_not_voting_count?: number | null;
   person: {
     person_id: string;
     display_name: string;
