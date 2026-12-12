@@ -454,4 +454,3 @@ def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(clien
         db_session.commit()
 
 
-
