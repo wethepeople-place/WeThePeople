@@ -156,13 +156,17 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
 
 def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
     issue = Issue(slug="food-costs-security", title="Food Costs & Security")
+    competing_issue = Issue(
+        slug="poverty-hunger-homelessness",
+        title="Poverty, Hunger & Homelessness",
+    )
     bill = Bill(
         bill_id="hr11270-999",
         congress=999,
         bill_type="hr",
         bill_number=11270,
         title="Farm, Food, and National Security Act of 2026",
-        summary_text="Updates federal agriculture and nutrition programs.",
+        summary_text="Updates federal agriculture and nutrition assistance programs.",
         policy_area="Agriculture and Food",
         status_bucket="passed_house",
     )
@@ -188,7 +192,7 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         related_bill_number=11270,
         source_url="https://clerk.house.gov/Votes/2026355",
     )
-    db_session.add_all([issue, bill, member, vote])
+    db_session.add_all([issue, competing_issue, bill, member, vote])
     db_session.flush()
     member_vote = MemberVote(
         vote_id=vote.id,
@@ -220,6 +224,7 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         db_session.delete(vote)
         db_session.delete(member)
         db_session.delete(bill)
+        db_session.delete(competing_issue)
         db_session.delete(issue)
         db_session.commit()
 
