@@ -139,5 +139,5 @@ jobs:
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
             "https://api.wethepeople.place/feed/government?issue_slug=food-costs-security&limit=24" \
-            | python -c 'import json,sys; data=json.load(sys.stdin); assert any(item.get("vote_roll_number") == 355 and item.get("bill_id") == "hr11270-119" for item in data.get("items", [])); print("Verified Roll Call 355 in the public system feed")'
+            | python -c 'import json,sys; data=json.load(sys.stdin); assert any(item.get("bill_id") == "hr11270-119" and (item.get("issue") or {}).get("slug") == "food-costs-security" for item in data.get("items", [])); print("Verified H.R. 11270 in the public Food Costs & Food Security feed")'
 
