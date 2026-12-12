@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark } from 'lucide-react';
+import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark, Mail } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { getMessageSummary } from '../api/messages';
 
 const ROLE_COLORS: Record<string, string> = {
   free: 'text-zinc-400 bg-zinc-800',
@@ -11,8 +12,9 @@ const ROLE_COLORS: Record<string, string> = {
 };
 
 export default function UserMenu() {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, logout, authedFetch } = useAuth();
   const [open, setOpen] = useState(false);
+  const [messageCount, setMessageCount] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -22,6 +24,17 @@ export default function UserMenu() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) { setMessageCount(0); return; }
+    let active = true;
+    const load = () => getMessageSummary(authedFetch).then((summary) => {
+      if (active) setMessageCount(summary.total_count);
+    }).catch(() => { /* The menu stays usable if messaging is temporarily unavailable. */ });
+    void load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [authedFetch, isAuthenticated]);
 
   if (!isAuthenticated) {
     return (
@@ -56,6 +69,11 @@ export default function UserMenu() {
           <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Settings size={14} />
             Account
+          </Link>
+          <Link to="/messages" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
+            <Mail size={14} />
+            <span className="flex-1">Messages</span>
+            {messageCount > 0 && <span className="grid h-5 min-w-5 place-content-center rounded-full bg-amber-400 px-1 text-[11px] font-bold text-zinc-950">{messageCount > 99 ? '99+' : messageCount}</span>}
           </Link>
           <Link to="/account?tab=follows" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Star size={14} />

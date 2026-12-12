@@ -1,4 +1,5 @@
 import React from 'react';
+import { Pressable } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -57,6 +58,8 @@ import ActivityFeedScreen from '../screens/ActivityFeedScreen';
 import WatchScreen from '../screens/WatchScreen';
 import DiscussFeedScreen from '../screens/DiscussFeedScreen';
 import DiscussDetailScreen from '../screens/DiscussDetailScreen';
+import MessagesScreen from '../screens/MessagesScreen';
+import MessageThreadScreen from '../screens/MessageThreadScreen';
 
 // Wave A (civic + cross-sector trackers + detail views)
 import BadgesScreen from '../screens/BadgesScreen';
@@ -443,8 +446,24 @@ function HomeStackScreen() {
 
 function DiscussStackScreen() {
   return <DiscussStack.Navigator screenOptions={stackScreenOptions}>
-    <DiscussStack.Screen name="DiscussFeed" component={DiscussFeedScreen} options={{ title: 'Discuss' }} />
+    <DiscussStack.Screen
+      name="DiscussFeed"
+      component={DiscussFeedScreen}
+      options={({ navigation }) => ({
+        title: 'Discuss',
+        headerRight: () => <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open private messages"
+          onPress={() => navigation.navigate('Messages')}
+          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+        >
+          <Ionicons name="mail-outline" size={22} color={UI_COLORS.ACCENT} />
+        </Pressable>,
+      })}
+    />
     <DiscussStack.Screen name="DiscussDetail" component={DiscussDetailScreen} options={{ title: 'Discussion' }} />
+    <DiscussStack.Screen name="Messages" component={MessagesScreen} options={{ title: 'Messages' }} />
+    <DiscussStack.Screen name="MessageThread" component={MessageThreadScreen} options={{ title: 'Conversation' }} />
     <DiscussStack.Screen name="Login" component={LoginScreen} options={{ title: 'Sign in' }} />
     <DiscussStack.Screen name="Signup" component={SignupScreen} options={{ title: 'Create account' }} />
   </DiscussStack.Navigator>;

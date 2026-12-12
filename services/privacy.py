@@ -137,6 +137,25 @@ def get_data_inventory() -> List[PIITable]:
             retention_days=730,
         ),
         PIITable(
+            table_name="direct_messages",
+            description="Private one-to-one messages between registered users",
+            pii_columns=[
+                PIIColumn("body", "free_text", "Private message text (may contain PII)", is_direct_identifier=False),
+            ],
+            user_id_column="sender_id",
+            retention_days=None,  # Retained as correspondence for the other participant
+        ),
+        PIITable(
+            table_name="direct_message_reports",
+            description="Private safety reports about direct messages",
+            pii_columns=[
+                PIIColumn("details", "free_text", "Reporter-provided moderation context", is_direct_identifier=False),
+                PIIColumn("message_snapshot", "free_text", "Immutable moderation evidence", is_direct_identifier=False),
+            ],
+            user_id_column="reporter_id",
+            retention_days=None,  # Retained for trust-and-safety review
+        ),
+        PIITable(
             table_name="digest_subscribers",
             description="Email digest subscribers with location data",
             pii_columns=[
@@ -316,6 +335,10 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
             if table is not None and name in table.c
             and any(key.target_fullname == "users.id" for key in table.c[name].foreign_keys)
         ]
+        if table_name == "direct_message_reports":
+            # Members can export reports they filed, but a reported member must
+            # not receive the reporter's identity or confidential narrative.
+            identity_columns = [name for name in identity_columns if name == "reporter_id"]
         if table is None or not identity_columns:
             continue
         rows = db.execute(
@@ -327,6 +350,33 @@ def export_user_data(db: Session, user_id: int) -> Dict[str, Any]:
         ]
         export["metadata"]["tables_searched"].append(table_name)
     export["classified_records"] = classified_records
+
+    # A message recipient has a right to export their side of the
+    # correspondence too.  ``direct_messages.sender_id`` alone would only
+    # select sent messages, so replace that classified slice with every
+    # message in conversations where this user is a participant.  Safety
+    # reports are intentionally *not* selected by reported_user_id: revealing
+    # another member's confidential report would undermine abuse reporting.
+    conversations = Base.metadata.tables.get("direct_conversations")
+    messages = Base.metadata.tables.get("direct_messages")
+    if conversations is not None and messages is not None:
+        conversation_ids = select(conversations.c.id).where(
+            or_(
+                conversations.c.user_low_id == user_id,
+                conversations.c.user_high_id == user_id,
+            )
+        )
+        rows = db.execute(
+            select(messages)
+            .where(messages.c.conversation_id.in_(conversation_ids))
+            .order_by(messages.c.created_at, messages.c.id)
+        ).mappings().all()
+        classified_records["direct_messages"] = [
+            {key: _portable_value(value) for key, value in row.items() if key not in SECRET_EXPORT_COLUMNS}
+            for row in rows
+        ]
+        if "direct_messages" not in export["metadata"]["tables_searched"]:
+            export["metadata"]["tables_searched"].append("direct_messages")
 
     logger.info(
         "Exported user data for user_id=%d: %d tables, %d total records",
@@ -501,6 +551,13 @@ def anonymize_user(db: Session, user_id: int) -> AnonymizationResult:
         result.tables_affected["discussion_reports"] = db.execute(
             update(reports).where(reports.c.reporter_id == user_id).values(details=None)
         ).rowcount or 0
+        direct_reports = Base.metadata.tables.get("direct_message_reports")
+        if direct_reports is not None:
+            result.tables_affected["direct_message_reports"] = db.execute(
+                update(direct_reports)
+                .where(direct_reports.c.reporter_id == user_id)
+                .values(details=None)
+            ).rowcount or 0
 
         from services.rate_limit_store import RateLimitRecord
         rate_count = 0

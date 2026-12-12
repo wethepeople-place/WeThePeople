@@ -163,6 +163,7 @@ const SignupPage = React.lazy(() => import("./pages/SignupPage"));
 const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage"));
 const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage"));
 const AccountPage = React.lazy(() => import("./pages/AccountPage"));
+const MessagesPage = React.lazy(() => import("./pages/MessagesPage"));
 const ZipLookupPage = React.lazy(() => import("./pages/ZipLookupPage"));
 // Stories moved to the Journal site - routes redirect via MovedToJournalPage
 const MovedToJournalPage = React.lazy(() => import("./pages/MovedToJournalPage"));
@@ -466,6 +467,7 @@ const App: React.FC = () => (
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/messages" element={<MessagesPage />} />
           <Route path="/saved" element={<SavedVideosPage />} />
 
           {/* Legal / Info pages */}
