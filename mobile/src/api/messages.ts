@@ -4,6 +4,7 @@ export type MessagePolicy = 'requests' | 'following' | 'nobody';
 
 export interface MessageUser {
   id: number;
+  username: string;
   display_name: string;
 }
 
