@@ -126,6 +126,17 @@ describe('OfficialFeedCard', () => {
       event_type: 'member_vote',
       label: 'Voted Yea',
       headline: 'Test Representative voted Yea on H.R. 2041',
+      vote_position: 'Yea',
+      vote_question: 'On Passage',
+      vote_result: 'Passed',
+      vote_chamber: 'house',
+      vote_congress: 119,
+      vote_session: 2,
+      vote_roll_number: 355,
+      vote_yea_count: 376,
+      vote_nay_count: 43,
+      vote_present_count: 0,
+      vote_not_voting_count: 12,
       person: {
         person_id: 'test-representative',
         display_name: 'Test Representative',
@@ -140,6 +151,13 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('Voted Yea').className).toContain('bg-emerald-400/15');
     expect(screen.getByRole('button', { name: 'Contact office' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Official vote result' })).toBeTruthy();
+    expect(screen.getByText('On Passage')).toBeTruthy();
+    expect(screen.getByText('House roll call 355 · 119th Congress')).toBeTruthy();
+    expect(screen.getByLabelText('Official vote count')).toBeTruthy();
+    expect(screen.getByText('376')).toBeTruthy();
+    expect(screen.getByText('43')).toBeTruthy();
+    expect(screen.getByText('12')).toBeTruthy();
     expect(screen.getByText('Bill voted on')).toBeTruthy();
     expect(screen.getByText('H.R. 2041: Housing Supply Act')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
@@ -148,6 +166,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('Passed the House')).toBeTruthy();
     expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
     expect(screen.getByText(/Passed House by recorded vote/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View member' }).getAttribute('href')).toBe('/politics/people/test-representative');
   });
 
   it('shows a Nay vote in red', () => {
