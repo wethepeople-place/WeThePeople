@@ -43,6 +43,17 @@ jobs:
         run: |
           npx expo-doctor
           npx tsc --noEmit
+      - name: Export validated package files
+        working-directory: mobile
+        run: |
+          echo "PACKAGE_JSON_BASE64_BEGIN"
+          base64 -w 0 package.json
+          echo
+          echo "PACKAGE_JSON_BASE64_END"
+          echo "PACKAGE_LOCK_BASE64_BEGIN"
+          base64 -w 0 package-lock.json
+          echo
+          echo "PACKAGE_LOCK_BASE64_END"
       - uses: actions/upload-artifact@v5
         with:
           name: expo-54-chat-dependencies
