@@ -1149,7 +1149,7 @@ BATCH = json.loads(r'''{
       "category": "lgbtq_rights",
       "commitment_type": "campaign_promise",
       "confidence": 0.85,
-      "verbatim_quote": "Standing up for transgender rights and protecting access to lifesaving care by leading efforts to codify a "Transgender Bill of Rights" to ensure legal recognition, safety, and equal treatment nationwide, while expanding access to gender-affirming health care and investing in providers so people can get the care they need, no matter where they live.",
+      "verbatim_quote": "Standing up for transgender rights and protecting access to lifesaving care by leading efforts to codify a \"Transgender Bill of Rights\" to ensure legal recognition, safety, and equal treatment nationwide, while expanding access to gender-affirming health care and investing in providers so people can get the care they need, no matter where they live.",
       "verification_status": "verified",
       "verification_notes": "Bullet action.",
       "promoted_from_child": true
@@ -1170,7 +1170,7 @@ BATCH = json.loads(r'''{
       "category": "criminal_justice",
       "commitment_type": "campaign_promise",
       "confidence": 0.85,
-      "verbatim_quote": "Taking on hate and violence directly by banning the use of so-called "panic" defenses that attempt to justify violence against LGBTQ+ people.",
+      "verbatim_quote": "Taking on hate and violence directly by banning the use of so-called \"panic\" defenses that attempt to justify violence against LGBTQ+ people.",
       "verification_status": "verified",
       "verification_notes": "Bullet action.",
       "promoted_from_child": true
@@ -1359,7 +1359,7 @@ BATCH = json.loads(r'''{
       "category": "guns",
       "commitment_type": "campaign_promise",
       "confidence": 0.85,
-      "verbatim_quote": "Stopping untraceable "ghost guns" before they hit our streets by banning the online distribution of gun blueprints and closing a dangerous loophole that allows weapons to be 3D printed, sold, and carried without serial numbers or detection.",
+      "verbatim_quote": "Stopping untraceable \"ghost guns\" before they hit our streets by banning the online distribution of gun blueprints and closing a dangerous loophole that allows weapons to be 3D printed, sold, and carried without serial numbers or detection.",
       "verification_status": "verified",
       "verification_notes": "Bullet action.",
       "promoted_from_child": true
@@ -2854,7 +2854,7 @@ BATCH = json.loads(r'''{
       "category": "reproductive_rights",
       "commitment_type": "campaign_promise",
       "confidence": 0.9,
-      "verbatim_quote": "Together, we will make it plain that "there is no room in our wombs for politicians" and we're taking our rights back!",
+      "verbatim_quote": "Together, we will make it plain that \"there is no room in our wombs for politicians\" and we're taking our rights back!",
       "verification_status": "verified",
       "verification_notes": "First-person victory-speech excerpt published by the campaign."
     },
