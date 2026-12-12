@@ -1,0 +1,49 @@
+name: Resolve Expo 55 chat dependencies
+
+on:
+  push:
+    branches:
+      - codex/user-messaging
+    paths:
+      - mobile/package.json
+      - .github/workflows/mobile-expo-chat-resolve.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-expo-chat-resolve
+  cancel-in-progress: true
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 20.19.4
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Upgrade Expo and install chat-native peers
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: |
+          npm install expo@^55.0.0 --save
+          npx expo install --fix --npm
+          npx expo install --npm @kesha-antonov/react-native-chat react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-keyboard-controller
+      - name: Validate Expo dependency graph
+        working-directory: mobile
+        env:
+          CI: "1"
+        run: |
+          npx expo-doctor
+          npx tsc --noEmit
+      - uses: actions/upload-artifact@v5
+        with:
+          name: expo-55-chat-dependencies
+          path: |
+            mobile/package.json
+            mobile/package-lock.json
+          if-no-files-found: error

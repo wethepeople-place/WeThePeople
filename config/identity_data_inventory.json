@@ -328,6 +328,44 @@
       ],
       "classification": "public_content",
       "erasure": "retain_with_anonymous_author"
+    },
+    "direct_conversations": {
+      "identity_columns": [
+        "user_low_id",
+        "user_high_id",
+        "requester_id"
+      ],
+      "classification": "private_correspondence",
+      "erasure": "retain_with_anonymous_participant"
+    },
+    "direct_messages": {
+      "identity_columns": [
+        "sender_id"
+      ],
+      "classification": "private_correspondence",
+      "erasure": "retain_for_other_participant_with_anonymous_sender"
+    },
+    "direct_message_read_states": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_activity",
+      "erasure": "delete"
+    },
+    "direct_message_preferences": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "direct_message_reports": {
+      "identity_columns": [
+        "reporter_id",
+        "reported_user_id"
+      ],
+      "classification": "private_moderation",
+      "erasure": "anonymize_reporter"
     }
   }
 }

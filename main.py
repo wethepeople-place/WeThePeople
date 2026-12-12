@@ -232,6 +232,7 @@ from routers.civic import router as civic_router
 from routers.issues import router as issues_router
 from routers.videos import router as videos_router
 from routers.discussions import router as discussions_router
+from routers.messages import router as messages_router
 from routers.agenda_proposals import router as agenda_proposals_router
 from routers.act import router as act_router
 from routers.solutions import router as solutions_router
@@ -286,6 +287,7 @@ app.include_router(civic_router)
 app.include_router(issues_router)
 app.include_router(videos_router)
 app.include_router(discussions_router)
+app.include_router(messages_router)
 app.include_router(agenda_proposals_router)
 app.include_router(act_router)
 app.include_router(solutions_router)
