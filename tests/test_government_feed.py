@@ -1,10 +1,10 @@
 from datetime import datetime, timezone
 
 from models.auth_models import User
-from models.database import Action, Bill, BillAction, SourceDocument, TrackedMember, Vote
+from models.database import Action, Bill, BillAction, MemberVote, SourceDocument, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
-from routers.government_feed import _feed_bill_summary, classify_bill_action
+from routers.government_feed import _feed_bill_summary, _hydrate_published_events, classify_bill_action
 from services.government_system_events import backfill_government_events
 from services.jwt_auth import create_access_token
 from services.system_events import SystemEventDraft, publish_system_event
@@ -95,6 +95,65 @@ def test_vote_bill_reference_recovers_congress_page_url():
     assert vote_bill_reference(vote) == (119, "HRES", 939)
 
 
+def test_vote_system_event_exposes_official_roll_call_context(db_session):
+    member = TrackedMember(
+        person_id="vote_system_card_member",
+        bioguide_id="V999999",
+        display_name="Vote System Card Member",
+        chamber="house",
+        state="MD",
+        party="D",
+        is_active=1,
+    )
+    vote = Vote(
+        congress=999,
+        chamber="house",
+        vote_session=2,
+        roll_number=355,
+        question="On Passage",
+        vote_date=datetime(2026, 12, 11, tzinfo=timezone.utc).date(),
+        result="Passed",
+        yea_count=376,
+        nay_count=43,
+        present_count=0,
+        not_voting_count=12,
+        source_url="https://clerk.house.gov/Votes/2026355",
+    )
+    db_session.add_all([member, vote])
+    db_session.flush()
+    member_vote = MemberVote(
+        vote_id=vote.id,
+        person_id=member.person_id,
+        bioguide_id=member.bioguide_id,
+        position="Yea",
+        member_name=member.display_name,
+        party=member.party,
+        state=member.state,
+    )
+    db_session.add(member_vote)
+    db_session.commit()
+
+    try:
+        backfill_government_events(db_session, candidate_limit=100)
+        event = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        hydrated = _hydrate_published_events(db_session, [event], None)[0]
+        assert hydrated["vote_position"] == "Yea"
+        assert hydrated["vote_question"] == "On Passage"
+        assert hydrated["vote_result"] == "Passed"
+        assert hydrated["vote_chamber"] == "house"
+        assert hydrated["vote_roll_number"] == 355
+        assert hydrated["vote_yea_count"] == 376
+        assert hydrated["vote_nay_count"] == 43
+        assert hydrated["vote_present_count"] == 0
+        assert hydrated["vote_not_voting_count"] == 12
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.delete(member_vote)
+        db_session.delete(vote)
+        db_session.delete(member)
+        db_session.commit()
+
+
 def test_official_feed_publishes_durable_bill_and_member_records_once(client, db_session):
     source = SourceDocument(
         url="https://www.congress.gov/bill/999th-congress/house-bill/9001",
@@ -127,7 +186,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
     )
     user = User(
         email="system-event-reader@example.test",
-        hashed_password="not-used",
+        password_hash="not-used",
         display_name="System Event Reader",
         role="free",
     )
@@ -205,7 +264,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
 def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, db_session):
     admin = User(
         email="system-event-admin@example.test",
-        hashed_password="not-used",
+        password_hash="not-used",
         display_name="System Event Admin",
         role="admin",
     )
