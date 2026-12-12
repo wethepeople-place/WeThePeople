@@ -26,10 +26,12 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
-import { Search, Sparkles, SquarePen } from 'lucide-react';
+import { Mail, Search, Sparkles, SquarePen } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
 import { openGlobalSearch } from './searchBus';
 import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
+import { getMessageSummary } from '../api/messages';
 
 type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
 
@@ -111,8 +113,20 @@ const PLAYFAIR = "'Playfair Display', Georgia, serif";
 const INTER = "'Inter', sans-serif";
 
 export default function EcosystemNav(_props: EcosystemNavProps) {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, authedFetch } = useAuth();
+  const [messageCount, setMessageCount] = useState(0);
   useMobileHeaderAutoHide();
+
+  useEffect(() => {
+    if (!isAuthenticated) { setMessageCount(0); return; }
+    let active = true;
+    const load = () => getMessageSummary(authedFetch).then((summary) => {
+      if (active) setMessageCount(summary.total_count);
+    }).catch(() => { /* Keep navigation usable if messaging is temporarily unavailable. */ });
+    void load();
+    const timer = window.setInterval(load, 30_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [authedFetch, isAuthenticated]);
 
   return (
     <>
@@ -221,6 +235,21 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             <span className="hidden text-xs font-semibold sm:inline">Search</span>
             <kbd className="hidden rounded border border-white/10 bg-black/20 px-1.5 py-0.5 text-[9px] text-white/35 lg:inline">Ctrl K</kbd>
           </button>
+          {isAuthenticated && (
+            <Link
+              to="/messages"
+              aria-label={messageCount > 0 ? `Messages, ${messageCount} unread` : 'Messages'}
+              title="Messages"
+              className="relative hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
+            >
+              <Mail className="h-4 w-4" aria-hidden="true" />
+              {messageCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 grid h-5 min-w-5 place-content-center rounded-full bg-amber-400 px-1 text-[10px] font-black text-zinc-950">
+                  {messageCount > 99 ? '99+' : messageCount}
+                </span>
+              )}
+            </Link>
+          )}
 
         {/* Authentication controls stay in the same position on every page. */}
         <div
@@ -231,7 +260,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           }}
         >
           {isAuthenticated ? (
-            <UserMenu />
+            <UserMenu messageCount={messageCount} />
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <a
