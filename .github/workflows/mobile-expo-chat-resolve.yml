@@ -32,6 +32,7 @@ jobs:
         run: |
           npm install expo@~54.0.36 --save
           npx expo install --fix --npm
+          npx expo install --npm expo-font
           npx expo install --npm @kesha-antonov/react-native-chat@5.0.1 react-native-reanimated react-native-worklets react-native-gesture-handler react-native-safe-area-context react-native-keyboard-controller
       - name: Validate Expo dependency graph
         working-directory: mobile
