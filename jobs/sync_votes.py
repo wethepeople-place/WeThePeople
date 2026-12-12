@@ -65,7 +65,13 @@ def build_bioguide_map() -> Dict[str, str]:
 
 
 def fetch_house_votes_list(congress: int, session: int, limit: int = 250) -> List[Dict[str, Any]]:
-    """Fetch House roll call vote list from Congress.gov API v3."""
+    """Fetch the newest House roll calls from Congress.gov API v3.
+
+    The endpoint is oldest-first and has no sort parameter.  A bounded request
+    therefore has to start near the end of the result set; otherwise a repair
+    with ``--limit 50`` repeatedly reconciles rolls 1-50 instead of the newest
+    50 votes.
+    """
     url = f"{BASE_URL}/house-vote/{congress}/{session}"
     params = {
         "api_key": CONGRESS_API_KEY,
@@ -90,6 +96,20 @@ def fetch_house_votes_list(congress: int, session: int, limit: int = 250) -> Lis
         if not votes:
             break
 
+        # Congress.gov returns this collection oldest-first.  Use its total
+        # count to seek to the newest bounded window before accumulating rows.
+        # Full-coverage runs (limit >= count) continue from offset zero.
+        if not all_votes and offset == 0:
+            total = (data.get("pagination") or {}).get("count")
+            try:
+                total_count = int(total)
+            except (TypeError, ValueError):
+                total_count = 0
+            newest_offset = max(total_count - limit, 0)
+            if newest_offset:
+                offset = newest_offset
+                continue
+
         all_votes.extend(votes)
         offset += len(votes)
 
@@ -98,7 +118,12 @@ def fetch_house_votes_list(congress: int, session: int, limit: int = 250) -> Lis
 
         time.sleep(RATE_LIMIT_DELAY)
 
-    return all_votes[:limit]
+    # Keep processing deterministic and start with the newest roll call.
+    return sorted(
+        all_votes[:limit],
+        key=lambda vote: int(vote.get("rollCallNumber") or 0),
+        reverse=True,
+    )
 
 
 def fetch_vote_detail(congress: int, session: int, roll_number: int) -> Optional[Dict[str, Any]]:
@@ -212,7 +237,7 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         # sequences (both start at 1), so a session-1 row with the
         # same roll_number would otherwise block ingestion of the
         # corresponding session-2 row. That's why House votes were
-        # stuck at 27 session-2 ingests when 155 were available —
+        # stuck at 27 session-2 ingests when 155 were available -
         # all 155 found "existing" matches against 2025 session-1
         # rows. Filter by vote_session too.
         existing = db.query(Vote).filter(
@@ -448,3 +473,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
