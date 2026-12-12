@@ -148,7 +148,6 @@ export default function MessageThreadScreen({ navigation, route }: { navigation:
         onSend={send}
         user={{ _id: user.id, name: user.display_name || 'You' }}
         colorScheme="dark"
-        appearance="plain"
         isSendButtonAlwaysVisible
         renderInputToolbar={canSend ? undefined : () => null}
       />
