@@ -126,6 +126,7 @@ describe('OfficialFeedCard', () => {
       event_type: 'member_vote',
       label: 'Voted Yea',
       headline: 'Test Representative voted Yea on H.R. 2041',
+      source_label: 'Official roll call',
       vote_position: 'Yea',
       vote_question: 'On Passage',
       vote_result: 'Passed',
@@ -160,13 +161,24 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('12')).toBeTruthy();
     expect(screen.getByText('Bill voted on')).toBeTruthy();
     expect(screen.getByText('H.R. 2041: Housing Supply Act')).toBeTruthy();
+    const topicRow = screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' }).closest('[data-official-card-topic]');
+    expect(topicRow?.className).toContain('col-span-2');
+    expect(screen.queryByRole('heading', { name: 'What this bill does' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'What is next for this bill?' })).toBeNull();
+    const detailsButton = screen.getByRole('button', { name: 'View more' });
+    expect(detailsButton.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(detailsButton);
+    expect(screen.getByRole('button', { name: 'View less' }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByText('Creates grants for cities that approve more affordable housing.')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What is next for this bill?' })).toBeTruthy();
     expect(screen.getByText('Passed the House')).toBeTruthy();
     expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
     expect(screen.getByText(/Passed House by recorded vote/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View bill' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View member' }).getAttribute('href')).toBe('/politics/people/test-representative');
+    expect(screen.getByRole('link', { name: 'Official roll call' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Official roll call' }).closest('[data-official-card-links]')?.className).toContain('grid-cols-3');
   });
 
   it('shows a Nay vote in red', () => {
