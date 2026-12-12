@@ -1,8 +1,12 @@
 import sys
 from datetime import datetime, timezone
 
+import pytest
+
 from jobs.sync_congress_legislation import (
     CongressClient,
+    HARD_MAX_DETAIL_BILLS,
+    TimeBudgetExhausted,
     classify_status,
     configured_congress,
     congress_for_date,
@@ -40,6 +44,53 @@ class FakeHTTP:
             "/bill/119/s/3270/text": {"textVersions": [{"date": "2025-11-20", "formats": [{"type": "Formatted Text", "url": "https://www.congress.gov/119/bills/s3270/BILLS-119s3270is.htm"}]}]},
         }
         return Response(payloads[path])
+
+
+class ManyBillsHTTP:
+    def __init__(self, count=3):
+        self.calls = []
+        self.count = count
+
+    def get(self, url, params, timeout):
+        self.calls.append((url, params))
+        path = url.removeprefix("https://api.congress.gov/v3")
+        if path == "/bill/119":
+            bills = [
+                {
+                    "congress": 119,
+                    "type": "HR",
+                    "number": str(number),
+                    "title": f"Bill {number}",
+                    "updateDate": "2026-12-01",
+                }
+                for number in range(1, self.count + 1)
+            ]
+            return Response({"bills": bills, "pagination": {"count": len(bills)}})
+
+        match = path.split("/")
+        number = int(match[4])
+        suffix = "/".join(match[5:])
+        if not suffix:
+            return Response({"bill": {
+                "congress": 119,
+                "type": "HR",
+                "number": str(number),
+                "title": f"Bill {number}",
+                "introducedDate": "2026-01-01",
+                "updateDate": "2026-12-01",
+                "sponsors": [],
+            }})
+        if suffix == "actions":
+            return Response({"actions": [], "pagination": {"count": 0}})
+        if suffix == "cosponsors":
+            return Response({"cosponsors": [], "pagination": {"count": 0}})
+        if suffix == "summaries":
+            return Response({"summaries": []})
+        if suffix == "subjects":
+            return Response({"subjects": {"legislativeSubjects": []}})
+        if suffix == "text":
+            return Response({"textVersions": []})
+        raise AssertionError(path)
 
 
 def test_classifies_committee_and_bicameral_passage():
@@ -104,3 +155,54 @@ def test_full_sync_is_authoritative_and_idempotent(tmp_path, monkeypatch):
     second = run(db_url, CongressClient("secret", delay=0, session=second_fake), congress=119)
     assert second["unchanged"] == 1
     assert len(second_fake.calls) == 1
+
+
+def test_detail_budget_checkpoints_and_next_run_resumes(tmp_path):
+    db_url = f"sqlite:///{tmp_path / 'legislation-staging.db'}"
+
+    first = run(
+        db_url,
+        CongressClient("secret", delay=0, session=ManyBillsHTTP()),
+        congress=119,
+        max_detail_bills=2,
+    )
+    assert first["status"] == "checkpoint"
+    assert first["indexed"] == 3
+    assert first["detail_attempted"] == 2
+    assert first["created"] == 2
+    assert "bill detail budget 2 exhausted" in first["failures"][0]["error"]
+
+    second = run(
+        db_url,
+        CongressClient("secret", delay=0, session=ManyBillsHTTP()),
+        congress=119,
+        max_detail_bills=2,
+    )
+    assert second["status"] == "success"
+    assert second["unchanged"] == 2
+    assert second["detail_attempted"] == 1
+    assert second["created"] == 1
+
+
+def test_wall_clock_budget_stops_before_another_request(monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr("jobs.sync_congress_legislation.time.monotonic", lambda: now[0])
+    fake = ManyBillsHTTP(count=1)
+    client = CongressClient("secret", delay=0, session=fake)
+    client.start_time_budget(60)
+    now[0] = 161.0
+
+    with pytest.raises(TimeBudgetExhausted):
+        client.get("/bill/119")
+    assert fake.calls == []
+
+
+def test_run_rejects_more_than_hard_bill_ceiling(tmp_path):
+    with pytest.raises(ValueError, match="max_detail_bills"):
+        run(
+            f"sqlite:///{tmp_path / 'legislation-staging.db'}",
+            CongressClient("secret", delay=0, session=ManyBillsHTTP(count=1)),
+            congress=119,
+            max_detail_bills=HARD_MAX_DETAIL_BILLS + 1,
+        )
+
