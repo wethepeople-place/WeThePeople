@@ -509,7 +509,7 @@ export function fetchPublicDiscussion(postId: number) {
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {
-  return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string }>('/discussions', { method: 'POST', body: data });
+  return apiFetch<{ id: number; moderation_status: 'pending' | 'published'; message: string; content_kind?: 'post' | 'video' }>('/discussions', { method: 'POST', body: data });
 }
 
 export interface AgendaProposal {

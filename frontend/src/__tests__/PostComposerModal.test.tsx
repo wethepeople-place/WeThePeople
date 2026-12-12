@@ -59,6 +59,21 @@ it('publishes an X status link as a civic post, including iPhone share parameter
   expect(onPublished).toHaveBeenCalledWith(688, 'post', undefined);
 });
 
+it('uses the server classification for a TikTok short link that resolves to a photo post', async () => {
+  const onPublished = vi.fn();
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 778, moderation_status: 'published', message: 'Posted', content_kind: 'post' });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
+  const url = 'https://www.tiktok.com/t/ZPFRAeKku/';
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
+  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+
+  await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', video_url: url }));
+  expect(onPublished).toHaveBeenCalledWith(778, 'post', undefined);
+});
+
 
 it('offers a temporary uncategorized agenda for genuinely new civic topics', async () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);

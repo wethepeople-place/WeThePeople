@@ -589,15 +589,25 @@ export default function WatchVideoPage() {
   useEffect(() => {
     if (!loaded || !videoId || videos.some((item) => item.video_id === videoId)) return;
     const controller = new AbortController();
-    void authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(videoId)}`, { signal: controller.signal })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error('Video unavailable')))
-      .then((item: Video) => {
+    void (async () => {
+      const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(videoId)}`, { signal: controller.signal });
+      if (!response.ok) {
+        const communityPostId = /^community-([1-9][0-9]*)$/.exec(videoId)?.[1];
+        if (response.status === 404 && communityPostId) {
+          const postResponse = await authedFetch(`${getApiBaseUrl()}/discussions/${communityPostId}`, { signal: controller.signal });
+          if (postResponse.ok) {
+            navigate(`/?post=${communityPostId}`, { replace: true });
+            return;
+          }
+        }
+        throw new Error('Video unavailable');
+      }
+      const item = await response.json() as Video;
         setVideos((current) => appendUniqueVideoItems([], [item, ...current]));
         setActiveId(item.video_id);
-      })
-      .catch((reason) => { if (reason?.name !== 'AbortError') setContinuationError('This civic video is temporarily unavailable.'); });
+    })().catch((reason) => { if (reason?.name !== 'AbortError') setContinuationError('This civic video is temporarily unavailable.'); });
     return () => controller.abort();
-  }, [authedFetch, loaded, videoId, videos]);
+  }, [authedFetch, loaded, navigate, videoId, videos]);
   useEffect(() => {
     if (!loaded || !posts.length) return;
     const postId = Number(new URLSearchParams(location.search).get('post'));
