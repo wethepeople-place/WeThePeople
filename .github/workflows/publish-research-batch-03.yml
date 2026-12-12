@@ -1,0 +1,114 @@
+name: Publish cleaned promise research batch 03
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-research-batch-03.yml"
+      - "jobs/publish_research_batch_03.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-research-batch-03-v1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish 57 promises and 13 milestones
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for publication code to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..150}; do
+            api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+            echo "Checking publication code in active container: $api_container"
+            if [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)*$ ]] \
+              && ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec '$api_container' python -c 'from jobs.publish_research_batch_03 import PUBLISHER_REVISION; assert PUBLISHER_REVISION == \"2026-12-12-research-batch-03-clean-v1\"'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/150)"
+            sleep 10
+          done
+          if [[ "${ready}" != "true" ]]; then
+            echo "The production API did not receive the publication code in time." >&2
+            exit 1
+          fi
+
+      - name: Publish idempotent reviewed batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+          [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)*$ ]]
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec '$api_container' python jobs/publish_research_batch_03.py"
+
+      - name: Verify database rows
+        shell: bash
+        run: |
+          set -euo pipefail
+          api_container="$(ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            'if [ -s /run/wtp-api-proxy/target ]; then tr -d "\r\n" < /run/wtp-api-proxy/target; else printf %s wtp-api; fi')"
+          [[ "$api_container" =~ ^wtp-api(-[a-z0-9]+)*$ ]]
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec '$api_container' python -c 'from jobs.publish_research_batch_03 import verify_published; from models.database import SessionLocal; db=SessionLocal(); print(verify_published(db)); db.close()'"
+
+      - name: Verify public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          expected_titles = {
+              "Protecting Social Security and Medicare",
+              "Gun violence prevention: keep fighting to save lives",
+              "Fight for a humane immigration system",
+              "Making Northwest Ohio More Affordable",
+              "Retirement Security: protect Social Security from erosion",
+          }
+          last_titles = set()
+          for _ in range(12):
+              with urllib.request.urlopen(
+                  "https://api.wethepeople.place/civic/promises?limit=200&sort=newest",
+                  timeout=30,
+              ) as response:
+                  payload = json.load(response)
+              last_titles = {item.get("title") for item in payload.get("items", [])}
+              if expected_titles <= last_titles:
+                  print(f"Verified {len(expected_titles)} cleaned promises in the public API")
+                  break
+              time.sleep(5)
+          else:
+              raise AssertionError(
+                  "Public API did not expose the cleaned batch; missing="
+                  f"{sorted(expected_titles - last_titles)}"
+              )
+          PY
+
