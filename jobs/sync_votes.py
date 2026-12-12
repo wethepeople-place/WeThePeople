@@ -157,6 +157,7 @@ def _refresh_existing_vote_from_summary(
         "related_bill_congress": congress if legislation_type and parsed_number else None,
         "related_bill_type": str(legislation_type).upper() if legislation_type else None,
         "related_bill_number": parsed_number,
+        "question": vote_summary.get("voteQuestion"),
         "result": vote_summary.get("result"),
     }
     start_date = vote_summary.get("startDate")
@@ -184,6 +185,22 @@ def _refresh_existing_vote_from_summary(
     return changed
 
 
+def _existing_vote_source_facts(
+    congress: int,
+    session: int,
+    roll_number: int,
+    vote_summary: Dict[str, Any],
+) -> tuple[Dict[str, Any], bool]:
+    """Fetch item-level facts when the list response omits its legislation link."""
+
+    if vote_summary.get("legislationType") and vote_summary.get("legislationNumber"):
+        return vote_summary, False
+    vote_detail = fetch_vote_detail(congress, session, roll_number)
+    if not vote_detail:
+        return vote_summary, True
+    return {**vote_summary, **vote_detail}, True
+
+
 def ingest_vote(congress: int, session: int, roll_number: int,
                 vote_summary: Dict[str, Any],
                 bioguide_map: Dict[str, str]) -> Optional[int]:
@@ -205,7 +222,15 @@ def ingest_vote(congress: int, session: int, roll_number: int,
             Vote.roll_number == roll_number,
         ).first()
         if existing:
-            changed = _refresh_existing_vote_from_summary(existing, vote_summary, congress)
+            source_facts, fetched_detail = _existing_vote_source_facts(
+                congress,
+                session,
+                roll_number,
+                vote_summary,
+            )
+            if fetched_detail:
+                time.sleep(RATE_LIMIT_DELAY)
+            changed = _refresh_existing_vote_from_summary(existing, source_facts, congress)
             bill_created = ensure_related_bill_from_vote(db, existing)
             if changed or bill_created:
                 refresh_vote_system_events(db, {existing.id}, commit=False)
