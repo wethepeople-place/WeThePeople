@@ -8,6 +8,7 @@ const labels: Record<GovernmentFeedType, string> = {
   all: 'All',
   legislation: 'Legislation',
   votes: 'Votes',
+  money: 'Money & Influence',
 };
 
 export default function FeedTypePicker({ currentType }: { currentType: Exclude<GovernmentFeedType, 'all'> }) {
@@ -57,7 +58,8 @@ export default function FeedTypePicker({ currentType }: { currentType: Exclude<G
       <span>{labels[currentType]}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
     {open && <div role="listbox" aria-label="Feed types" className="absolute left-0 top-full z-[70] mt-1 w-48 rounded-lg border border-[#334155] bg-[#080E1A] p-1.5 text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl">
-      {(['all', 'legislation', 'votes'] as GovernmentFeedType[]).map((type) => <button key={type} type="button" role="option" aria-selected={false} onClick={() => choose(type)} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">{labels[type]}</button>)}
+      {(['all', 'legislation', 'votes', 'money'] as GovernmentFeedType[]).map((type) => <button key={type} type="button" role="option" aria-selected={false} onClick={() => choose(type)} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">{labels[type]}</button>)}
     </div>}
   </div>;
 }
+

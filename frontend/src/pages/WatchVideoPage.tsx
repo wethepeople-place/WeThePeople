@@ -273,7 +273,7 @@ export default function WatchVideoPage() {
   const { authedFetch, isAuthenticated } = useAuth();
   const selectedIssueSlug = new URLSearchParams(location.search).get('issue') || '';
   const requestedFeedType = new URLSearchParams(location.search).get('feed');
-  const selectedFeedType: GovernmentFeedType = requestedFeedType === 'legislation' || requestedFeedType === 'votes' ? requestedFeedType : 'all';
+  const selectedFeedType: GovernmentFeedType = requestedFeedType === 'legislation' || requestedFeedType === 'votes' || requestedFeedType === 'money' ? requestedFeedType : 'all';
   const initialVideoId = useRef(videoId || '');
   const initialIssueSlug = useRef(selectedIssueSlug);
   const initialVideoIds = useRef(new Set<string>());
@@ -677,6 +677,7 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
+
 
 
 

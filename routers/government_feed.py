@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timezone
 import json
 import logging
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -66,6 +67,7 @@ class GovernmentFeedEvent(BaseModel):
         "bill_vetoed",
         "member_sponsored",
         "member_vote",
+        "political_donation",
     ]
     label: str
     headline: str
@@ -91,6 +93,13 @@ class GovernmentFeedEvent(BaseModel):
     vote_nay_count: int | None = None
     vote_present_count: int | None = None
     vote_not_voting_count: int | None = None
+    money_amount: float | None = None
+    money_entity_name: str | None = None
+    money_recipient_name: str | None = None
+    money_committee_name: str | None = None
+    money_cycle: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
     person: FeedPerson | None = None
     issue: FeedIssue | None = None
     source_label: str = "Congress.gov"
@@ -238,7 +247,9 @@ def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]
 
 def _validate_event_id(event_id: str) -> None:
     prefix, separator, value = event_id.partition(":")
-    if separator != ":" or prefix not in {"bill-action", "member-action", "member-vote"} or not value.isdigit():
+    numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and value.isdigit()
+    donation_event = prefix == "donation" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    if separator != ":" or not (numeric_event or donation_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -376,13 +387,15 @@ def _published_system_event_query(
     *,
     user: User | None,
     issue_slug: str | None,
-    feed_type: Literal["all", "legislation", "votes"],
+    feed_type: Literal["all", "legislation", "votes", "money"],
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
     if feed_type == "votes":
         query = query.filter(SystemEvent.event_type == "member_vote")
     elif feed_type == "legislation":
-        query = query.filter(SystemEvent.event_type != "member_vote")
+        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
+    elif feed_type == "money":
+        query = query.filter(SystemEvent.event_type == "political_donation")
 
     preferred_ids = _preferred_person_ids(db, user)
     if feed_type == "votes":
@@ -407,7 +420,7 @@ def _published_system_event_query(
 def list_admin_system_events(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    feed_type: Literal["all", "legislation", "votes"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money"] = Query("all"),
     event_type: str | None = Query(None, min_length=1, max_length=80),
     source_type: str | None = Query(None, min_length=1, max_length=80),
     publish_state: Literal["pending", "published", "suppressed"] | None = Query(None),
@@ -422,7 +435,9 @@ def list_admin_system_events(
     if feed_type == "votes":
         query = query.filter(SystemEvent.event_type == "member_vote")
     elif feed_type == "legislation":
-        query = query.filter(SystemEvent.event_type != "member_vote")
+        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
+    elif feed_type == "money":
+        query = query.filter(SystemEvent.event_type == "political_donation")
     if event_type:
         query = query.filter(SystemEvent.event_type == event_type)
     if source_type:
@@ -499,7 +514,7 @@ def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
-    feed_type: Literal["all", "legislation", "votes"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money"] = Query("all"),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -612,6 +627,7 @@ def create_government_feed_comment(
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
     }
+
 
 
 
