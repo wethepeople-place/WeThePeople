@@ -1,4 +1,4 @@
-import { BarChart3, BriefcaseBusiness, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ChevronDown, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -182,6 +182,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
 
 export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
   const [busy, setBusy] = useState('');
+  const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = billPath || personPath || '/videos';
@@ -197,6 +198,14 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     billTitle: item.bill_title || '',
   } : null;
   const feedType = item.event_type === 'member_vote' ? 'votes' : 'legislation';
+  const hasCollapsibleVoteDetails = item.event_type === 'member_vote' && Boolean(
+    item.bill_summary?.trim()
+    || item.bill_current_status
+    || item.bill_next_step
+    || item.bill_latest_action,
+  );
+  const showBillDetails = item.event_type !== 'member_vote' || voteDetailsExpanded;
+  const compactSourceLabel = item.source_label.toLowerCase().includes('roll call') ? 'Roll call' : 'Source';
   const run = async (key: string, task?: () => Promise<void> | void) => {
     if (!task) return;
     setBusy(key);
@@ -205,12 +214,14 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
   return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
     <div className="p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col items-start gap-0.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:flex sm:justify-between sm:gap-3">
+        <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
           <FeedTypePicker currentType={feedType} />
-          <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+          <div data-official-card-topic className="col-span-2 row-start-2 min-w-0 sm:block">
+            <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+          </div>
         </div>
-        <div data-official-card-top-actions className="flex shrink-0 flex-col items-end gap-2">
+        <div data-official-card-top-actions className="col-start-2 row-start-1 flex shrink-0 flex-col items-end gap-2">
           <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
           {item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         </div>
@@ -238,8 +249,20 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
-      <OfficialSummaryPoints item={item} />
-      <BillNextStep item={item} />
+      {hasCollapsibleVoteDetails && <button
+        type="button"
+        aria-expanded={voteDetailsExpanded}
+        aria-controls={`vote-bill-details-${item.id}`}
+        onClick={() => setVoteDetailsExpanded((expanded) => !expanded)}
+        className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm font-bold text-[#CBD5E1] outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+      >
+        {voteDetailsExpanded ? 'View less' : 'View more'}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${voteDetailsExpanded ? 'rotate-180' : ''}`} />
+      </button>}
+      {showBillDetails && <div id={`vote-bill-details-${item.id}`}>
+        <OfficialSummaryPoints item={item} />
+        <BillNextStep item={item} />
+      </div>}
 
       <OfficialPostVisual item={item} />
 
@@ -249,10 +272,10 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <Link to={`/forecasts?issue=${encodeURIComponent(currentTopic.slug)}`} aria-label={`Forecast ${currentTopic.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
       </div>
 
-      <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#263042] pt-3">
-        {billPath && <Link to={billPath} className={`${actionClass} border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4" />View bill</Link>}
-        {personPath && <Link to={personPath} className={actionClass}><UserRound className="h-4 w-4" />View member</Link>}
-        <a href={item.source_url} target="_blank" rel="noreferrer" className={actionClass}><ExternalLink className="h-4 w-4" />{item.source_label}</a>
+      <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${item.event_type === 'member_vote' ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
+        {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
+        {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
+        <a href={item.source_url} target="_blank" rel="noreferrer" aria-label={item.source_label} className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><ExternalLink className="h-4 w-4 shrink-0" /><span className="sm:hidden">{compactSourceLabel}</span><span className="hidden sm:inline">{item.source_label}</span></a>
       </div>
       <div className="mt-3">
         <FeedActionBar contentType="official update" likeCount={item.like_count || 0} dislikeCount={item.dislike_count || 0} commentCount={item.comment_count || 0} liked={Boolean(item.liked)} disliked={Boolean(item.disliked)} saved={Boolean(item.saved)} likeBusy={busy === 'like'} dislikeBusy={busy === 'disagree'} saveBusy={busy === 'save'} onLike={() => void run('like', () => onReaction?.('like', !item.liked))} onDislike={() => void run('disagree', () => onReaction?.('disagree', !item.disliked))} onComments={() => onComments?.()} onSave={() => void run('save', () => onSave?.(!item.saved))} shareUrl={shareUrl} shareTitle={item.headline} shareText={item.summary} />
