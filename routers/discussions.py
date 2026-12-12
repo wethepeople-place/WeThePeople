@@ -505,10 +505,10 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             if resolved.scheme != "https" or (resolved.hostname or "").lower() not in TIKTOK_DIRECT_HOSTS:
                 raise HTTPException(status_code=422, detail="TikTok share link did not resolve to a direct TikTok video")
             parts = [part for part in resolved.path.split("/") if part]
-        if len(parts) == 3 and parts[0].startswith("@") and parts[1] == "video":
+        if len(parts) == 3 and parts[0].startswith("@") and parts[1] in {"video", "photo"}:
             video_id = parts[2]
         if video_id and TIKTOK_ID.fullmatch(video_id):
-            return "tiktok", video_id, f"https://www.tiktok.com/{parts[0]}/video/{video_id}"
+            return "tiktok", video_id, f"https://www.tiktok.com/{parts[0]}/{parts[1]}/{video_id}"
     elif host in FACEBOOK_HOSTS:
         normalized_video = _facebook_direct_video(parsed)
         if normalized_video:
@@ -549,6 +549,8 @@ def _external_post_link(raw_url: str) -> tuple[str, str, str]:
 def _social_post_link(provider: str, canonical_url: str) -> bool:
     """Return true for social posts that should display as link cards, not video embeds."""
     parts = [part for part in urlparse(canonical_url).path.split("/") if part]
+    if provider == "tiktok":
+        return len(parts) == 3 and parts[0].startswith("@") and parts[1] == "photo"
     if provider == "instagram":
         return len(parts) == 2 and parts[0] == "p"
     if provider == "facebook":
@@ -577,6 +579,10 @@ def _social_post_expression():
         and_(
             DiscussionVideoLink.provider == "instagram",
             DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
+        ),
+        and_(
+            DiscussionVideoLink.provider == "tiktok",
+            DiscussionVideoLink.canonical_url.like("https://www.tiktok.com/@%/photo/%"),
         ),
     )
 
@@ -673,12 +679,12 @@ def create_discussion(
         ))
     db.add(post)
     db.flush()
-    if video_link:
+    if video_link and not is_link_card:
         db.add(DiscussionVideoSummary(post_id=post.id, points=[], status="pending"))
     db.commit()
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
-    if video_link:
+    if video_link and not is_link_card:
         background_tasks.add_task(summarize_discussion_video, post.id)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 

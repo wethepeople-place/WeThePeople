@@ -15,7 +15,8 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   })();
   const postProvider = video.provider === 'facebook' && (linkParts.includes('posts')
     || (linkParts[0] === 'share' && (linkParts.length === 2 || linkParts[1] === 'p'))) ? 'Facebook'
-    : video.provider === 'instagram' && linkParts.length === 2 && linkParts[0] === 'p' ? 'Instagram' : '';
+    : video.provider === 'instagram' && linkParts.length === 2 && linkParts[0] === 'p' ? 'Instagram'
+      : video.provider === 'tiktok' && linkParts.length === 3 && linkParts[1] === 'photo' ? 'TikTok' : '';
   const isFacebookReel = video.provider === 'facebook' && linkParts.includes('reel');
   if (postProvider) return <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-accent/30 bg-accent/10 p-5 text-left outline-none transition hover:border-accent/60 focus-visible:ring-4 focus-visible:ring-accent/30" href={video.canonical_url} target="_blank" rel="noopener noreferrer">
     <span><span className="block text-xs font-bold uppercase tracking-widest text-accent-text">{postProvider} post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on {postProvider}</span><span className="mt-1 block text-sm text-text-2">{postProvider} may ask you to sign in.</span></span>

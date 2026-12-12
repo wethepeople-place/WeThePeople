@@ -388,6 +388,40 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
+def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    def resolve(url, *, allow_redirects, **kwargs):
+        assert allow_redirects is False
+        if url == "https://www.tiktok.com/t/ZPFRAeKku/":
+            return _facebook_response(
+                url,
+                status=302,
+                location="https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333?_r=1",
+            )
+        return _facebook_response(url)
+
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    created = client.post("/discussions", json={
+        "body": "Are u scared? 😱",
+        "video_url": "https://www.tiktok.com/t/ZPFRAeKku/",
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == "Are u scared? 😱"
+    assert detail["video_link"] == {
+        "provider": "tiktok",
+        "provider_video_id": "7717984928373165333",
+        "canonical_url": "https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333",
+    }
+    assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
+    assert client.get("/discussions", params={"content": "videos"}).json()["total"] == 0
+
+
 def test_tiktok_short_link_rejects_non_tiktok_redirect_before_following(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)

@@ -261,6 +261,10 @@ def _community_query(db: Session):
                     DiscussionVideoLink.provider == "instagram",
                     DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
                 ),
+                and_(
+                    DiscussionVideoLink.provider == "tiktok",
+                    DiscussionVideoLink.canonical_url.like("https://www.tiktok.com/@%/photo/%"),
+                ),
             ),
         )
     )
