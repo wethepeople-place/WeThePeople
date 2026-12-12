@@ -62,7 +62,10 @@ BILL_RULES: dict[str, BillRule] = {
     "immigration": BillRule(("Immigration",)),
     "inflation": BillRule(("Economics and Public Finance",), ("inflation", "price", "purchasing power")),
     "jobs-unemployment": BillRule(("Labor and Employment",), ("job", "employ", "unemploy", "workforce", "workplace")),
-    "poverty-hunger-homelessness": BillRule(("Social Welfare", "Agriculture and Food", "Housing and Community Development"), ("poverty", "hunger", "homeless", "food security", "nutrition assistance")),
+    # Agriculture and Food has its own dedicated Agenda topic above. Keep the
+    # poverty classifier on social-welfare and housing bills so nutrition text
+    # inside a farm bill cannot override the bill's canonical food topic.
+    "poverty-hunger-homelessness": BillRule(("Social Welfare", "Housing and Community Development"), ("poverty", "hunger", "homeless", "food security", "nutrition assistance")),
     "social-security": BillRule(("Social Welfare",), ("social security", "old-age", "disability insurance", "oasdi")),
     "taxes": BillRule(("Taxation",)),
     "trade-tariffs": BillRule(("Foreign Trade and International Finance",)),
