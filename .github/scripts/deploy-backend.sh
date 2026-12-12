@@ -500,13 +500,16 @@ PY
     wtp-congress-legislation-sync.timer
     wtp-house-votes-sync.service
     wtp-house-votes-sync.timer
-    wtp-senate-votes-sync.service
-    wtp-senate-votes-sync.timer
   )
   for unit in "${activity_units[@]}"; do
     install -m 0644 "$release/deploy/$unit" "$unit_dir/$unit"
   done
   systemd-analyze verify "${activity_units[@]/#/$unit_dir/}"
+  # The legacy Senate timer calls GovTrack's retired API. Official Senate XML
+  # now runs in a bounded GitHub Actions job because senate.gov blocks this host.
+  systemctl disable --now wtp-senate-votes-sync.timer 2>/dev/null || true
+  systemctl stop wtp-senate-votes-sync.service 2>/dev/null || true
+  systemctl reset-failed wtp-senate-votes-sync.service 2>/dev/null || true
   systemctl daemon-reload
 
   activity_timers=(
@@ -530,8 +533,7 @@ PY
   systemd-run --unit "$catchup_unit" --collect /bin/bash -lc \
     'set -euo pipefail
      systemctl start wtp-congress-legislation-sync.service
-     systemctl start wtp-house-votes-sync.service
-     systemctl start wtp-senate-votes-sync.service'
+     systemctl start wtp-house-votes-sync.service'
   echo "activity_sync_catchup_unit=$catchup_unit"
 
   # Confirm that this deployment started a new Congress importer invocation.
