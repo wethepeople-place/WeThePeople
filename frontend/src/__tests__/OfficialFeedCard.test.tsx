@@ -117,6 +117,53 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'All' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Legislation' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Money & Influence' })).toBeTruthy();
+  });
+
+  it('renders a source-backed donation card with money and influence context', () => {
+    const donationEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `donation:${'a'.repeat(64)}`,
+      event_type: 'political_donation',
+      label: 'PAC donation',
+      headline: 'Example Defense PAC reported $25,000 to Test Representative',
+      summary: 'Federal Election Commission records show a $25,000 disbursement. This does not by itself prove influence.',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      bill_current_status: null,
+      bill_next_step: null,
+      bill_latest_action: null,
+      bill_latest_action_date: null,
+      money_amount: 25000,
+      money_entity_name: 'Example Defense PAC',
+      money_recipient_name: 'Test Representative',
+      money_committee_name: 'Example Defense PAC',
+      money_cycle: '2026',
+      entity_type: 'defense',
+      entity_id: 'example-defense',
+      person: {
+        person_id: 'test-representative',
+        display_name: 'Test Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+      issue: { slug: 'wars', title: 'Wars' },
+      source_label: 'FEC filing',
+      source_url: 'https://www.fec.gov/data/disbursements/?committee_id=C00999999',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={donationEvent} topics={[donationEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Money & Influence' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'FEC donation record' })).toBeTruthy();
+    expect(screen.getByText('$25,000')).toBeTruthy();
+    expect(screen.getByText('Test Representative')).toBeTruthy();
+    expect(screen.getByText(/does not by itself prove influence or wrongdoing/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What the filing shows' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'FEC filing' }).getAttribute('href')).toBe(donationEvent.source_url);
   });
 
   it('shows the bill identity and bill summary on a member vote post', () => {
@@ -154,7 +201,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official vote result' })).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
-    expect(screen.getByText('House roll call 355 · 119th Congress')).toBeTruthy();
+    expect(screen.getByText('House roll call 355 � 119th Congress')).toBeTruthy();
     expect(screen.getByLabelText('Official vote count')).toBeTruthy();
     expect(screen.getByText('376')).toBeTruthy();
     expect(screen.getByText('43')).toBeTruthy();
@@ -207,6 +254,7 @@ describe('OfficialFeedCard', () => {
     ]);
   });
 });
+
 
 
 

@@ -1,4 +1,4 @@
-import { BarChart3, BriefcaseBusiness, ChevronDown, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -32,10 +32,12 @@ function postedDate(value: string) {
 function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
+  if (item.event_type === 'political_donation') return <DollarSign className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
 function voteLabelClass(item: GovernmentFeedEvent) {
+  if (item.event_type === 'political_donation') return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
   if (item.event_type !== 'member_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
@@ -120,6 +122,9 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 }
 
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type === 'political_donation') {
+    return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
+  }
   if (item.event_type === 'member_vote') {
     return item.bill_summary?.trim()
       ? <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} />
@@ -129,6 +134,29 @@ function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
     <SummaryPoints itemId={item.id} label="Official update" text={item.summary} />
     {item.bill_summary?.trim() && <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} suffix="-bill" />}
   </>;
+}
+
+function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type !== 'political_donation') return null;
+  const formattedAmount = typeof item.money_amount === 'number'
+    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(item.money_amount)
+    : null;
+  const details = [
+    { label: 'Amount', value: formattedAmount },
+    { label: 'Reported by', value: item.money_entity_name },
+    { label: 'Recipient', value: item.money_recipient_name },
+    { label: 'Election cycle', value: item.money_cycle },
+  ].filter((entry) => entry.value);
+  return <section className="mt-4 rounded-lg border border-emerald-400/30 bg-emerald-400/[0.07] p-4 sm:p-5" aria-labelledby={`money-details-${item.id}`}>
+    <h3 id={`money-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">FEC donation record</h3>
+    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+      {details.map((entry) => <div key={entry.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{entry.label}</dt>
+        <dd className="mt-1 text-sm font-bold text-[#E2E8F0] sm:text-base">{entry.value}</dd>
+      </div>)}
+    </dl>
+    <p className="mt-3 text-xs leading-5 text-[#94A3B8]">A disclosed political contribution is public-record context; it does not by itself prove influence or wrongdoing.</p>
+  </section>;
 }
 
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -153,7 +181,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -197,7 +225,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     billNumber: item.bill_display,
     billTitle: item.bill_title || '',
   } : null;
-  const feedType = item.event_type === 'member_vote' ? 'votes' : 'legislation';
+  const feedType = item.event_type === 'member_vote' ? 'votes' : item.event_type === 'political_donation' ? 'money' : 'legislation';
   const hasCollapsibleVoteDetails = item.event_type === 'member_vote' && Boolean(
     item.bill_summary?.trim()
     || item.bill_current_status
@@ -230,8 +258,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.person?.display_name || 'United States Congress'}</p>
-          <p className="text-[11px] text-[#94A3B8]">Official congressional update � {postedDate(item.occurred_at)}</p>
+          <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || 'United States Congress'}</p>
+          <p className="text-[11px] text-[#94A3B8]">{item.event_type === 'political_donation' ? 'Federal Election Commission filing' : 'Official congressional update'} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
         {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
@@ -247,6 +275,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </div>
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
+      <MoneyDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button
@@ -283,6 +312,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
 
 
 
