@@ -16,8 +16,15 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   const postProvider = video.provider === 'facebook' && (linkParts.includes('posts')
     || (linkParts[0] === 'share' && (linkParts.length === 2 || linkParts[1] === 'p'))) ? 'Facebook'
     : video.provider === 'instagram' && linkParts.length === 2 && linkParts[0] === 'p' ? 'Instagram'
-      : video.provider === 'tiktok' && linkParts.length === 3 && linkParts[1] === 'photo' ? 'TikTok' : '';
+      : '';
+  const isTikTokPhoto = video.provider === 'tiktok' && linkParts.length === 3 && linkParts[1] === 'photo';
   const isFacebookReel = video.provider === 'facebook' && linkParts.includes('reel');
+  if (isTikTokPhoto && embedUrl) return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#050505] text-white" data-social-post="tiktok-photo">
+    <div className="relative mx-auto aspect-[9/16] w-full max-w-[28rem]">
+      <iframe className="absolute inset-0 h-full w-full" src={`${embedUrl}&description=1&music_info=1`} title={title} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen />
+    </div>
+    <a className="flex min-h-11 items-center justify-center gap-2 border-t border-white/15 px-4 text-sm font-bold text-amber-300 underline" href={video.canonical_url} target="_blank" rel="noopener noreferrer">Open the photo post on TikTok<ExternalLink className="h-4 w-4" aria-hidden="true" /></a>
+  </div>;
   if (postProvider) return <a className="mt-4 flex min-h-24 items-center justify-between gap-4 rounded-card border border-accent/30 bg-accent/10 p-5 text-left outline-none transition hover:border-accent/60 focus-visible:ring-4 focus-visible:ring-accent/30" href={video.canonical_url} target="_blank" rel="noopener noreferrer">
     <span><span className="block text-xs font-bold uppercase tracking-widest text-accent-text">{postProvider} post</span><span className="mt-1 block font-semibold text-text-1">Open the shared post on {postProvider}</span><span className="mt-1 block text-sm text-text-2">{postProvider} may ask you to sign in.</span></span>
     <ExternalLink className="h-6 w-6 shrink-0 text-accent-text" aria-hidden="true" />

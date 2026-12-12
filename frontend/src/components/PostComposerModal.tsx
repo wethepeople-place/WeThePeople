@@ -88,7 +88,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
       const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
         ? await createAgendaProposal({ title: agendaTitle.trim(), summary: agendaSummary.trim(), source_post_id: result.id })
         : null;
-      const publishedKind: PublishedPostKind = mode === 'video-link' && !xPost ? 'video' : 'post';
+      const publishedKind: PublishedPostKind = ('content_kind' in result ? result.content_kind : undefined)
+        || (mode === 'video-link' && !xPost ? 'video' : 'post');
       resetAndClose();
       onPublished?.(result.id, publishedKind, proposal?.slug);
     } catch (reason) {

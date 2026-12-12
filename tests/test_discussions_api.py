@@ -418,6 +418,7 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
         "provider_video_id": "7717984928373165333",
         "canonical_url": "https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333",
     }
+    assert created.json()["content_kind"] == "post"
     assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
     assert client.get("/discussions", params={"content": "videos"}).json()["total"] == 0
 

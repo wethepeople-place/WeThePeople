@@ -186,6 +186,7 @@ class DiscussionCreatedResponse(BaseModel):
     id: int
     moderation_status: Literal["pending", "published"]
     message: str
+    content_kind: Literal["post", "video"] = "post"
 
 
 class DiscussionAuthor(BaseModel):
@@ -686,7 +687,12 @@ def create_discussion(
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
     if video_link and not is_link_card:
         background_tasks.add_task(summarize_discussion_video, post.id)
-    return {"id": post.id, "moderation_status": "published", "message": "Posted"}
+    return {
+        "id": post.id,
+        "moderation_status": "published",
+        "message": "Posted",
+        "content_kind": "video" if video_link and not is_link_card else "post",
+    }
 
 
 def _sanitize_image(raw: bytes) -> tuple[bytes, int, int]:

@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import PostOptionsMenu from './PostOptionsMenu';
+import DiscussionVideoEmbed from './DiscussionVideoEmbed';
 import XPostEmbed, { getXStatusId } from './XPostEmbed';
 
 type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
@@ -119,7 +120,9 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
         {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
-        {socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+        {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'
+          ? <DiscussionVideoEmbed video={item.video_link} title={`TikTok photo post shared by ${item.author.display_name}`} postId={item.id} />
+          : socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
           <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl">{socialVideo.kind === 'post' ? <ExternalLink className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7 fill-current" />}</span></span>

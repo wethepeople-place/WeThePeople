@@ -38,6 +38,26 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
   });
 
+  it('repairs an old video route when the shared link is actually a social post', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.endsWith('/videos/community-778')) return Promise.resolve({ ok: false, status: 404 });
+      if (url.endsWith('/discussions/778')) return Promise.resolve({ ok: true, json: async () => ({ ...post, id: 778, video_link: { provider: 'tiktok', provider_video_id: '7717984928373165333', canonical_url: 'https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333' } }) });
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/watch/community-778']}><Routes>
+      <Route path="/watch/:videoId" element={<><WatchVideoPage /><RouteProbe /></>} />
+      <Route path="/" element={<RouteProbe />} />
+    </Routes></MemoryRouter>);
+
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/?post=778'));
+  });
+
   beforeEach(() => {
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
@@ -493,6 +513,32 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByText(tiktokUrl)).toBeNull();
     expect(preview.querySelector('img')?.getAttribute('src')).toContain('/videos/tiktok/poster?url=');
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
+  });
+
+  it('renders a resolved TikTok photo post in the official image-post player', async () => {
+    const photoPost = {
+      ...post,
+      id: 778,
+      body: 'Shared a TikTok post.',
+      video_link: {
+        provider: 'tiktok' as const,
+        provider_video_id: '7717984928373165333',
+        canonical_url: 'https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333',
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [photoPost] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos?post=778']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const frame = await screen.findByTitle('TikTok photo post shared by Elena Morales');
+    expect(frame.getAttribute('src')).toContain('/player/v1/7717984928373165333');
+    expect(container.querySelector('[data-social-post="tiktok-photo"]')).not.toBeNull();
+    expect(container.querySelector('[data-feed-post-id="778"]')).toBeTruthy();
   });
 
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {
