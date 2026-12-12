@@ -127,7 +127,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
     )
     user = User(
         email="system-event-reader@example.test",
-        password_hash="not-used",
+        hashed_password="not-used",
         display_name="System Event Reader",
         role="free",
     )
@@ -205,7 +205,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
 def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, db_session):
     admin = User(
         email="system-event-admin@example.test",
-        password_hash="not-used",
+        hashed_password="not-used",
         display_name="System Event Admin",
         role="admin",
     )

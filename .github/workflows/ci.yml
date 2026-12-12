@@ -69,6 +69,7 @@ jobs:
           tests/test_guide.py
           tests/test_guide_influence_tools.py
           tests/test_vote_bill_backfill.py
+          tests/test_government_feed.py
           tests/backfill_jobs/test_backfill_smoke.py
           tests/backfill_jobs/test_backfill_stock_fundamentals.py
           tests/test_sync_donations_cycle.py
