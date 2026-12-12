@@ -121,12 +121,49 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote') {
-    return <SummaryPoints itemId={item.id} label={item.bill_summary?.trim() ? 'What this bill does' : 'Official update'} text={item.bill_summary || item.summary} />;
+    return item.bill_summary?.trim()
+      ? <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} />
+      : null;
   }
   return <>
     <SummaryPoints itemId={item.id} label="Official update" text={item.summary} />
     {item.bill_summary?.trim() && <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} suffix="-bill" />}
   </>;
+}
+
+function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type !== 'member_vote') return null;
+
+  const counts = [
+    { label: 'Yea', value: item.vote_yea_count, tone: 'text-emerald-200' },
+    { label: 'Nay', value: item.vote_nay_count, tone: 'text-rose-200' },
+    { label: 'Present', value: item.vote_present_count, tone: 'text-sky-200' },
+    { label: 'Not voting', value: item.vote_not_voting_count, tone: 'text-slate-300' },
+  ].filter((entry) => entry.value !== null && entry.value !== undefined);
+  const chamber = item.vote_chamber
+    ? item.vote_chamber[0].toUpperCase() + item.vote_chamber.slice(1)
+    : null;
+  const rollCall = chamber && item.vote_roll_number
+    ? `${chamber} roll call ${item.vote_roll_number}`
+    : chamber || (item.vote_roll_number ? `Roll call ${item.vote_roll_number}` : null);
+  const question = item.vote_question?.trim() || item.summary?.trim();
+
+  return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`vote-result-${item.id}`}>
+    <h3 id={`vote-result-${item.id}`} className="text-base font-bold text-white sm:text-lg">Official vote result</h3>
+    <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+      </div>
+      {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
+    </div>
+    {counts.length > 0 && <dl aria-label="Official vote count" className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+      {counts.map((entry) => <div key={entry.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3 text-center">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{entry.label}</dt>
+        <dd className={`mt-1 text-xl font-bold ${entry.tone}`}>{entry.value}</dd>
+      </div>)}
+    </dl>}
+  </section>;
 }
 
 function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPath: string | null }) {
@@ -146,7 +183,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
 export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
   const [busy, setBusy] = useState('');
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
-  const personPath = item.person ? `/politics/person/${encodeURIComponent(item.person.person_id)}` : null;
+  const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = billPath || personPath || '/videos';
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person
@@ -199,6 +236,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </div>
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
+      <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       <OfficialSummaryPoints item={item} />
       <BillNextStep item={item} />
