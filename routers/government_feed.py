@@ -262,6 +262,7 @@ def _preferred_person_ids(db: Session, user: User | None) -> set[str]:
     return watched
 
 
+def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     try:
         payload = json.loads(row.payload_json)
     except (TypeError, ValueError):
