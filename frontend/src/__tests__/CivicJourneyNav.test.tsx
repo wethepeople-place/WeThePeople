@@ -22,15 +22,16 @@ it('keeps Feed in the mobile navigation and removes the duplicate desktop bottom
   expect(screen.queryByRole('link', { name: 'Videos' })).toBeNull();
 });
 
-it('shows only Feed, Agenda, Post, and Profile in the mobile navigation', () => {
+it('shows Feed, Agenda, Post, Messages, and Profile in the mobile navigation', () => {
   render(<MemoryRouter initialEntries={['/videos']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
-  for (const label of ['Feed', 'Agenda', 'Post', 'Profile']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
+  for (const label of ['Feed', 'Agenda', 'Post', 'Messages', 'Profile']) expect(within(mobile).getByRole('link', { name: label })).toBeTruthy();
   for (const label of ['Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts', 'More']) expect(within(mobile).queryByText(label)).toBeNull();
   expect(within(mobile).getByRole('link', { name: 'Post' }).getAttribute('href')).toBe('/videos?compose=1');
   expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('bg-[#F5B800]');
+  expect(within(mobile).getByRole('link', { name: 'Messages' }).getAttribute('href')).toBe('/messages');
   expect(within(mobile).getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/account');
-  expect(mobile.querySelector('.grid')?.className).toContain('grid-cols-4');
+  expect(mobile.querySelector('.grid')?.className).toContain('grid-cols-5');
   expect(screen.queryByRole('navigation', { name: 'Desktop primary navigation' })).toBeNull();
 });
 
