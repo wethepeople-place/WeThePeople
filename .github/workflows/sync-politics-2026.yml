@@ -19,7 +19,7 @@ jobs:
           vote_dir="$RUNNER_TEMP/senate-votes"
           menu_url="https://www.senate.gov/legislative/LIS/roll_call_lists/vote_menu_119_2.htm"
           base_url="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192"
-          user_agent="WeThePeople/1.0 (civic transparency; https://wethepeople.place)"
+          user_agent="WeThePeople/1.0 (civic transparency; https://app.wethepeople.place)"
           mkdir -p "$vote_dir"
           curl --fail --silent --show-error --location \
             --retry 5 --retry-all-errors --connect-timeout 20 --max-time 60 \
@@ -146,7 +146,9 @@ jobs:
             run_with_congress_key \
               python jobs/sync_congress_legislation.py \
               --congress 119 \
-              --max-requests 4500
+              --max-requests 4500 \
+              --max-detail-bills 750 \
+              --max-seconds 2700
             echo "::endgroup::"
 
             echo "::group::Member sponsored and cosponsored legislation"
@@ -203,3 +205,4 @@ jobs:
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
             https://api.wethepeople.place/health >/dev/null
+
