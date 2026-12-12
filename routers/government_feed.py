@@ -18,7 +18,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User, UserWatchlistItem
-from models.database import Bill, TrackedMember, get_db
+from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.government_system_events import (
@@ -28,6 +28,8 @@ from services.government_system_events import (
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from utils.bill_lifecycle import bill_lifecycle_context
+from utils.normalization import normalize_bill_id
+from utils.vote_legislation import vote_bill_reference
 
 
 router = APIRouter(prefix="/feed/government", tags=["feed"])
@@ -78,6 +80,17 @@ class GovernmentFeedEvent(BaseModel):
     bill_next_step: str | None = None
     bill_latest_action: str | None = None
     bill_latest_action_date: str | None = None
+    vote_position: str | None = None
+    vote_question: str | None = None
+    vote_result: str | None = None
+    vote_chamber: str | None = None
+    vote_congress: int | None = None
+    vote_session: int | None = None
+    vote_roll_number: int | None = None
+    vote_yea_count: int | None = None
+    vote_nay_count: int | None = None
+    vote_present_count: int | None = None
+    vote_not_voting_count: int | None = None
     person: FeedPerson | None = None
     issue: FeedIssue | None = None
     source_label: str = "Congress.gov"
@@ -292,6 +305,49 @@ def _hydrate_published_events(
     user: User | None,
 ) -> list[dict[str, Any]]:
     items = [_system_event_payload(row) for row in rows]
+
+    # Durable events intentionally keep their public IDs, even when an older
+    # payload predates richer vote-card fields. Hydrate vote facts in one
+    # canonical batch so old posts immediately gain the same official context
+    # as newly published posts without changing engagement IDs.
+    vote_items = {
+        int(row.source_record_id): item
+        for row, item in zip(rows, items)
+        if row.source_type == "member_vote" and str(row.source_record_id).isdigit()
+    }
+    if vote_items:
+        vote_rows = (
+            db.query(MemberVote, Vote)
+            .join(Vote, Vote.id == MemberVote.vote_id)
+            .filter(MemberVote.id.in_(tuple(vote_items)))
+            .all()
+        )
+        for member_vote, vote in vote_rows:
+            item = vote_items[member_vote.id]
+            item.update({
+                "vote_position": member_vote.position,
+                "vote_question": vote.question,
+                "vote_result": vote.result,
+                "vote_chamber": vote.chamber,
+                "vote_congress": vote.congress,
+                "vote_session": vote.vote_session,
+                "vote_roll_number": vote.roll_number,
+                "vote_yea_count": vote.yea_count,
+                "vote_nay_count": vote.nay_count,
+                "vote_present_count": vote.present_count,
+                "vote_not_voting_count": vote.not_voting_count,
+            })
+            reference = vote_bill_reference(vote)
+            if reference:
+                congress, bill_type, number = reference
+                bill_id = normalize_bill_id(congress, bill_type, number)
+                display = _bill_display(bill_type, number)
+                item["bill_id"] = bill_id
+                item["bill_display"] = display
+                person_name = (item.get("person") or {}).get("display_name")
+                if person_name:
+                    item["headline"] = f"{person_name} voted {member_vote.position} on {display}"
+
     bill_ids = {item["bill_id"] for item in items if item.get("bill_id")}
     bills = {
         bill.bill_id: bill
@@ -301,6 +357,7 @@ def _hydrate_published_events(
     for item in items:
         bill = bills.get(item.get("bill_id"))
         if bill is not None:
+            item["bill_title"] = bill.title
             item["bill_summary"] = _feed_bill_summary(bill)
             current_status, next_step = bill_lifecycle_context(bill.status_bucket, bill.bill_type)
             item["bill_current_status"] = current_status
