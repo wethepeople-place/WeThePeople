@@ -295,8 +295,16 @@ PY
   test "$restart_policy" = "unless-stopped"
 
   # A deploy must be able to activate new importer limits even when an older,
-  # unbounded systemd invocation is still running. Ask the known activity
-  # services to stop, then give their current transaction time to roll back.
+  # unbounded systemd invocation is still running. Stop the timers first so
+  # they cannot restart an importer during the long image build and migration
+  # window. Then stop the known services and give their current transaction
+  # time to roll back.
+  for importer_timer in \
+    wtp-congress-legislation-sync.timer \
+    wtp-house-votes-sync.timer \
+    wtp-senate-votes-sync.timer; do
+    systemctl stop "$importer_timer" 2>/dev/null || true
+  done
   for importer_unit in \
     wtp-congress-legislation-sync.service \
     wtp-house-votes-sync.service \
