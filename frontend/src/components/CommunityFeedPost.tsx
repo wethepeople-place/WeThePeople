@@ -8,12 +8,18 @@ import { useAuth } from '../contexts/AuthContext';
 import FeedActionBar from './FeedActionBar';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import PostOptionsMenu from './PostOptionsMenu';
+import XPostEmbed, { getXStatusId } from './XPostEmbed';
 
 type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
 
 function postedDate(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
+}
+
+function xPostLink(body: string) {
+  const candidate = body.match(/https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]+\/status\/[0-9]+(?:\?[^\s]*)?/i)?.[0] || '';
+  return getXStatusId(candidate) ? candidate : '';
 }
 
 type SocialVideoPreview = {
@@ -47,7 +53,8 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
   const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
   const socialVideo = socialVideoFrom(item);
-  const visibleBody = socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
+  const xPostUrl = xPostLink(item.body);
+  const visibleBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() : socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
   const socialPosterUrl = socialVideo ? `${getApiBaseUrl()}/videos/${socialVideo.posterPath}/poster?url=${encodeURIComponent(socialVideo.url)}` : '';
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
 
@@ -98,6 +105,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
         </div>
 
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
+        {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
         {socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} video`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}

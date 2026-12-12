@@ -112,6 +112,22 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByText('View Agenda')).toBeNull();
   });
 
+  it('shows a shared X post in the unified feed as a link card', async () => {
+    const url = 'https://x.com/zerohedge/status/2131099243796410433';
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const path = String(input);
+      if (path.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ ...post, body: url }] }) });
+      if (path.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (path.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const link = await screen.findByRole('link', { name: /Open the shared post on X/ });
+    expect(link.getAttribute('href')).toBe(url);
+    expect(screen.queryByText(url)).toBeNull();
+  });
+
   it('opens the existing composer from the desktop header without reloading the feed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);

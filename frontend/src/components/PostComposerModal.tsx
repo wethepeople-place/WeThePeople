@@ -13,6 +13,13 @@ type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number
 
 const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : 'video-link';
 
+function isXLink(value: string) {
+  try {
+    const host = new URL(value).hostname.toLowerCase();
+    return ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host);
+  } catch { return false; }
+}
+
 export default function PostComposerModal({ open, onClose, onPublished, initialAction = '' }: Props) {
   const { isAuthenticated } = useAuth();
   const [mode, setMode] = useState<Mode>('video-link');
@@ -74,13 +81,14 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     if (!canPublish) return;
     setSubmitting(true); setError('');
     try {
+      const xPost = mode === 'video-link' && isXLink(videoUrl.trim());
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
-        : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? { video_url: videoUrl.trim() } : {}) });
+        : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? xPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
       const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
         ? await createAgendaProposal({ title: agendaTitle.trim(), summary: agendaSummary.trim(), source_post_id: result.id })
         : null;
-      const publishedKind: PublishedPostKind = mode === 'video-link' ? 'video' : 'post';
+      const publishedKind: PublishedPostKind = mode === 'video-link' && !xPost ? 'video' : 'post';
       resetAndClose();
       onPublished?.(result.id, publishedKind, proposal?.slug);
     } catch (reason) {
@@ -115,7 +123,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         {(mode === 'text' || mode === 'image') && <label className="mt-5 block text-sm font-bold">Commentary {mode === 'image' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
-        {mode === 'video-link' && <><label className="mt-5 block text-sm font-bold">Video link<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, or Facebook" className={fieldClass} /></label><label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label></>}
+        {mode === 'video-link' && <><label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label><label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label></>}
 
         {mode === 'image' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <label className="block text-sm font-bold">Attached image<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
