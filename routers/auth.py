@@ -47,6 +47,7 @@ from services.jwt_auth import (
 from services.rbac import require_role, VALID_SCOPES
 from services.privacy import anonymize_user, export_user_data
 from services.audit import log_from_request
+from services.usernames import allocate_unique_username, validate_username
 from utils.secrets import get_secret
 
 logger = logging.getLogger(__name__)
@@ -198,9 +199,14 @@ class RegisterRequest(BaseModel):
     email: EmailStr = Field(..., description="User email")
     password: str = Field(..., min_length=8, max_length=128, description="Password (min 8 chars)")
     display_name: Optional[str] = Field(None, max_length=255)
+    username: Optional[str] = Field(None, max_length=30, description="Unique public username")
     zip_code: Optional[str] = Field(None, max_length=10, description="Optional ZIP code for rep lookup")
     digest_opt_in: bool = Field(True, description="Receive Weekly Digest emails")
     alert_opt_in: bool = Field(True, description="Receive anomaly alert emails")
+
+
+class UsernameUpdateRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=31)
 
 
 class PreferencesRequest(BaseModel):
@@ -309,6 +315,7 @@ class RegisterResponse(BaseModel):
     email: str
     role: str
     display_name: Optional[str] = None
+    username: Optional[str] = None
     created_at: str
     email_verified: bool = False
 
@@ -335,6 +342,7 @@ class UserInfoResponse(BaseModel):
     email: str
     role: str
     display_name: Optional[str] = None
+    username: Optional[str] = None
     zip_code: Optional[str] = None
     is_active: bool
     created_at: str
@@ -398,14 +406,44 @@ class AdminAccountStateResponse(BaseModel):
 # Endpoints
 # ---------------------------------------------------------------------------
 
+@router.get("/username-availability")
+@limiter.limit("30/minute")
+def username_availability(
+    request: Request,
+    username: str = Query(..., min_length=3, max_length=31),
+    db: Session = Depends(get_db),
+):
+    try:
+        normalized = validate_username(username)
+    except ValueError as exc:
+        return {"username": None, "available": False, "reason": str(exc)}
+    exists = db.query(User.id).filter(User.username == normalized).first() is not None
+    return {
+        "username": normalized,
+        "available": not exists,
+        "reason": "Username is already taken" if exists else None,
+    }
+
+
 @router.post("/register", response_model=RegisterResponse, status_code=201)
 @limiter.limit("5/minute")
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     """Create a new user account."""
-    # Check for duplicate email
+    # Check for duplicate email and validate the public username.
     existing = db.query(User).filter(User.email == body.email.lower().strip()).first()
     if existing:
         raise HTTPException(status_code=409, detail="Email already registered")
+
+    if body.username:
+        try:
+            username = validate_username(body.username)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if db.query(User.id).filter(User.username == username).first():
+            raise HTTPException(status_code=409, detail="Username is already taken")
+    else:
+        # Backward compatibility for older app builds and social-style clients.
+        username = allocate_unique_username(db, body.display_name)
 
     # Validate ZIP (5 digits only, optional). Reject anything else rather than
     # silently trimming — the frontend already enforces this shape.
@@ -421,6 +459,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         hashed_password=pwd_context.hash(body.password),
         role="free",
         display_name=body.display_name,
+        username=username,
         zip_code=zip_clean,
         digest_opt_in=1 if body.digest_opt_in else 0,
         alert_opt_in=1 if body.alert_opt_in else 0,
@@ -430,7 +469,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         db.commit()
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=409, detail="Email already registered")
+        raise HTTPException(status_code=409, detail="Email or username already registered")
     db.refresh(user)
 
     log_from_request(db, request, action="register", user_id=user.id, resource="users", resource_id=str(user.id))
@@ -440,6 +479,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
         email=user.email,
         role=user.role,
         display_name=user.display_name,
+        username=user.username,
         created_at=user.created_at.isoformat() if user.created_at else "",
         email_verified=user.email_verified_at is not None,
     )
@@ -566,6 +606,7 @@ def _oauth_user(db: Session, provider: str, identity_data: dict) -> User:
                 hashed_password=pwd_context.hash(secrets.token_urlsafe(48)),
                 role="free",
                 display_name=identity_data.get("display_name"),
+                username=allocate_unique_username(db, identity_data.get("display_name")),
                 email_verified_at=now,
             )
             db.add(user)
@@ -574,6 +615,8 @@ def _oauth_user(db: Session, provider: str, identity_data: dict) -> User:
             user.email_verified_at = now
         if not user.display_name and identity_data.get("display_name"):
             user.display_name = identity_data["display_name"]
+        if not user.username:
+            user.username = allocate_unique_username(db, user.display_name, exclude_user_id=user.id)
         identity = OAuthIdentity(
             user_id=user.id,
             provider=provider,
@@ -1192,6 +1235,42 @@ def get_my_activity(
     return list_account_activity(db, user.id, limit, offset)
 
 
+@router.post("/username")
+def update_username(
+    body: UsernameUpdateRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    try:
+        username = validate_username(body.username)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    conflict = db.query(User.id).filter(
+        User.username == username,
+        User.id != user.id,
+    ).first()
+    if conflict:
+        raise HTTPException(status_code=409, detail="Username is already taken")
+
+    user.username = username
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Username is already taken") from exc
+    log_from_request(
+        db,
+        request,
+        action="username_updated",
+        user_id=user.id,
+        resource="users",
+        resource_id=str(user.id),
+    )
+    return {"username": username}
+
+
 @router.get("/me", response_model=UserInfoResponse)
 def get_me(
     request: Request,
@@ -1240,6 +1319,7 @@ def get_me(
         email=user.email,
         role=user.role,
         display_name=user.display_name,
+        username=user.username,
         zip_code=user.zip_code,
         is_active=bool(user.is_active),
         created_at=user.created_at.isoformat() if user.created_at else "",
