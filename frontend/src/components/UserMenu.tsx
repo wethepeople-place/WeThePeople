@@ -4,6 +4,10 @@ import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark, Mail 
 import { useAuth } from '../contexts/AuthContext';
 import { getMessageSummary } from '../api/messages';
 
+interface UserMenuProps {
+  messageCount?: number;
+}
+
 const ROLE_COLORS: Record<string, string> = {
   free: 'text-zinc-400 bg-zinc-800',
   pro: 'text-blue-400 bg-blue-500/20',
@@ -11,10 +15,10 @@ const ROLE_COLORS: Record<string, string> = {
   admin: 'text-red-400 bg-red-500/20',
 };
 
-export default function UserMenu() {
+export default function UserMenu({ messageCount: externalMessageCount }: UserMenuProps) {
   const { user, isAuthenticated, logout, authedFetch } = useAuth();
   const [open, setOpen] = useState(false);
-  const [messageCount, setMessageCount] = useState(0);
+  const [internalMessageCount, setInternalMessageCount] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -26,15 +30,18 @@ export default function UserMenu() {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated) { setMessageCount(0); return; }
+    if (externalMessageCount !== undefined) return;
+    if (!isAuthenticated) { setInternalMessageCount(0); return; }
     let active = true;
     const load = () => getMessageSummary(authedFetch).then((summary) => {
-      if (active) setMessageCount(summary.total_count);
+      if (active) setInternalMessageCount(summary.total_count);
     }).catch(() => { /* The menu stays usable if messaging is temporarily unavailable. */ });
     void load();
     const timer = window.setInterval(load, 30_000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [authedFetch, isAuthenticated]);
+  }, [authedFetch, externalMessageCount, isAuthenticated]);
+
+  const messageCount = externalMessageCount ?? internalMessageCount;
 
   if (!isAuthenticated) {
     return (
