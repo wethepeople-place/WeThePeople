@@ -2,8 +2,11 @@
 
 import json
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from services.issue_jobs import search_issue_jobs
@@ -11,8 +14,9 @@ from services.community_agenda import ADDITIONAL_AGENDA_TOPICS, POSTING_TOPICS
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH, validate_fixture
 from models.database import Bill, SourceDocument, get_db
+from models.auth_models import User
 from models.civic_models import AgendaProposal
-from models.issue_models import EvidenceObservation, EvidenceSeries, Issue, IssueBill
+from models.issue_models import AgendaImportanceVote, EvidenceObservation, EvidenceSeries, Issue, IssueBill
 from models.response_schemas import (
     IssueAgendaResponse,
     IssueBillsResponse,
@@ -25,6 +29,7 @@ from services.issue_connections import (
     matched_bills_query,
 )
 from services.issue_money import agenda_money_series
+from services.jwt_auth import get_current_user, get_optional_user
 from utils.congress_urls import congress_bill_url
 
 
@@ -89,6 +94,110 @@ def _merge_topics(*groups: list[dict[str, str | None]]) -> list[dict[str, str | 
     return merged
 
 
+def _rank_topics(
+    db: Session,
+    topics: list[dict[str, str | None]],
+    number_key: str,
+    viewer: User | None = None,
+) -> list[dict[str, str | int | None]]:
+    """Rank one agenda list by its public Yes tally."""
+    slugs = [str(topic["slug"]) for topic in topics]
+    totals = {slug: {"yes": 0, "no": 0} for slug in slugs}
+    if slugs:
+        for issue_slug, choice, count in (
+            db.query(
+                AgendaImportanceVote.issue_slug,
+                AgendaImportanceVote.choice,
+                func.count(AgendaImportanceVote.user_id),
+            )
+            .filter(AgendaImportanceVote.issue_slug.in_(slugs))
+            .group_by(AgendaImportanceVote.issue_slug, AgendaImportanceVote.choice)
+            .all()
+        ):
+            totals[str(issue_slug)][str(choice)] = int(count)
+
+    viewer_choices: dict[str, str] = {}
+    if viewer is not None and slugs:
+        viewer_choices = {
+            str(issue_slug): str(choice)
+            for issue_slug, choice in (
+                db.query(AgendaImportanceVote.issue_slug, AgendaImportanceVote.choice)
+                .filter(
+                    AgendaImportanceVote.user_id == viewer.id,
+                    AgendaImportanceVote.issue_slug.in_(slugs),
+                )
+                .all()
+            )
+        }
+
+    original_position = {str(topic["slug"]): index for index, topic in enumerate(topics)}
+    ranked = sorted(
+        topics,
+        key=lambda topic: (
+            -totals[str(topic["slug"])]["yes"],
+            original_position[str(topic["slug"])],
+        ),
+    )
+    return [
+        {
+            **topic,
+            number_key: index,
+            "yes_count": totals[str(topic["slug"])]["yes"],
+            "no_count": totals[str(topic["slug"])]["no"],
+            "total_count": (
+                totals[str(topic["slug"])]["yes"] + totals[str(topic["slug"])]["no"]
+            ),
+            "viewer_choice": viewer_choices.get(str(topic["slug"])),
+        }
+        for index, topic in enumerate(ranked, start=1)
+    ]
+
+
+def _seed_agenda_topics(
+    db: Session,
+    priority_items: list[dict] | None = None,
+) -> list[dict[str, str | None]]:
+    """Return installed seed topics without exposing their former source ranking."""
+    if priority_items is None:
+        payload = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
+        validate_fixture(payload)
+        priority_items = payload["items"]
+    definitions = tuple(
+        {
+            "slug": str(item["slug"]),
+            "title": str(item["title"]),
+            "summary": str(item["summary"]),
+        }
+        for item in priority_items
+    )
+    return _available_topics(db, definitions)
+
+
+def _all_agenda_topics(
+    db: Session,
+    priority_items: list[dict] | None = None,
+) -> list[dict[str, str | None]]:
+    return _merge_topics(
+        _seed_agenda_topics(db, priority_items),
+        _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
+        _approved_community_topics(db),
+    )
+
+
+def _ranked_agenda_topics(
+    db: Session,
+    viewer: User | None = None,
+    priority_items: list[dict] | None = None,
+) -> list[dict[str, str | int | None]]:
+    """Return every native Agenda topic in one Yes-ranked list."""
+    return _rank_topics(
+        db,
+        _all_agenda_topics(db, priority_items),
+        "agenda_number",
+        viewer,
+    )
+
+
 def _bill_count(slug: str, db: Session) -> int:
     explicit_ids = {
         bill_id for bill_id, in db.query(IssueBill.bill_id).filter(IssueBill.issue_slug == slug)
@@ -98,71 +207,18 @@ def _bill_count(slug: str, db: Session) -> int:
 
 
 @router.get("", response_model=IssueAgendaResponse)
-def list_issue_agenda(db: Session = Depends(get_db)):
-    """Return the reviewed public-priorities Agenda without implying WTP popularity."""
+def list_issue_agenda(
+    db: Session = Depends(get_db),
+    viewer: User | None = Depends(get_optional_user),
+):
+    """Return every native Agenda topic in one member-ranked list."""
     payload = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
     validate_fixture(payload)
-    methodology = payload["methodology"]
     priority_items = payload["items"]
-    priorities = {item["slug"]: item for item in priority_items}
-    issues = db.query(Issue).filter(Issue.slug.in_(priorities)).all()
-    issue_by_slug = {issue.slug: issue for issue in issues}
-    items = []
-    for priority in priority_items:
-        issue = issue_by_slug.get(priority["slug"])
-        if issue is None:
-            continue
-        series = (
-            db.query(EvidenceSeries)
-            .options(selectinload(EvidenceSeries.observations))
-            .filter(EvidenceSeries.issue_slug == issue.slug)
-            .all()
-        )
-        observations = [observation for row in series for observation in row.observations]
-        latest = max(observations, key=lambda item: item.observation_date, default=None)
-        latest_series = next(
-            (row for row in series if latest is not None and row.id == latest.series_id),
-            None,
-        )
-        evidence_note = None
-        if latest is not None and latest_series is not None:
-            value = f"{latest.value:g}"
-            evidence_note = (
-                f"{latest_series.title}: {value} {latest_series.unit} "
-                f"({latest.observation_date.isoformat()})"
-            )
-        if evidence_note is None:
-            evidence_note = (
-                f"{priority['priority_share']}% of U.S. adults named this as a 2026 "
-                "government priority"
-            )
-        items.append({
-            "rank": priority["rank"],
-            "slug": issue.slug,
-            "title": issue.title,
-            "summary": issue.summary,
-            "evidence_note": evidence_note,
-            "evidence_series_count": len(series) + 1,
-            "bill_count": _bill_count(issue.slug, db),
-            "latest_evidence_date": (
-                latest.observation_date.isoformat() if latest else methodology["survey_end"]
-            ),
-            "priority_share": priority["priority_share"],
-            "priority_note": f"{priority['priority_share']}% named this as a 2026 government priority",
-            "community_score": None,
-        })
-
     approved_topics = _approved_community_topics(db)
-    additional_items = _merge_topics(
-        _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
-        approved_topics,
-    )
-    numbered_items = [
-        {**topic, "community_number": index}
-        for index, topic in enumerate(additional_items, start=1)
-    ]
-    community_number_by_slug = {
-        str(topic["slug"]): topic["community_number"] for topic in numbered_items
+    items = _ranked_agenda_topics(db, viewer, priority_items)
+    agenda_number_by_slug = {
+        str(topic["slug"]): topic["agenda_number"] for topic in items
     }
     posting_topics = _merge_topics(
         _available_topics(db, POSTING_TOPICS),
@@ -171,31 +227,58 @@ def list_issue_agenda(db: Session = Depends(get_db)):
     posting_topics = [
         {
             **topic,
-            "community_number": community_number_by_slug.get(str(topic["slug"])),
+            "agenda_number": agenda_number_by_slug.get(str(topic["slug"])),
         }
         for topic in posting_topics
     ]
 
     return {
         "total": len(items),
-        "methodology": {
-            "kind": "public_priorities_poll",
-            "label": methodology["label"],
-            "description": methodology["description"],
-            "community_ranked": False,
-            "sample_size": methodology["sample_size"],
-            "survey_start": methodology["survey_start"],
-            "survey_end": methodology["survey_end"],
-            "margin_of_error_points": methodology["margin_of_error_points"],
-            "source_url": methodology["source_url"],
-            "publisher": methodology["publisher"],
-            "question": methodology["question"],
-            "tie_break": methodology["tie_break"],
-            "updated_at": methodology["survey_end"],
-        },
         "items": items,
-        "additional_items": numbered_items,
         "posting_topics": posting_topics,
+    }
+
+
+class AgendaImportanceUpdate(BaseModel):
+    choice: Literal["yes", "no"]
+
+
+@router.put("/{slug}/importance")
+def update_agenda_importance(
+    slug: str,
+    body: AgendaImportanceUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    agenda_slugs = {
+        str(topic["slug"])
+        for topic in _all_agenda_topics(db)
+    }
+    if slug not in agenda_slugs:
+        raise HTTPException(status_code=404, detail="Agenda topic not found")
+
+    vote = db.get(AgendaImportanceVote, (slug, user.id))
+    if vote is None:
+        vote = AgendaImportanceVote(issue_slug=slug, user_id=user.id, choice=body.choice)
+        db.add(vote)
+    else:
+        vote.choice = body.choice
+    db.commit()
+
+    counts = {"yes": 0, "no": 0}
+    for choice, count in (
+        db.query(AgendaImportanceVote.choice, func.count(AgendaImportanceVote.user_id))
+        .filter(AgendaImportanceVote.issue_slug == slug)
+        .group_by(AgendaImportanceVote.choice)
+        .all()
+    ):
+        counts[str(choice)] = int(count)
+    return {
+        "issue_slug": slug,
+        "yes_count": counts["yes"],
+        "no_count": counts["no"],
+        "total_count": counts["yes"] + counts["no"],
+        "viewer_choice": body.choice,
     }
 
 

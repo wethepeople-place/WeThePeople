@@ -1,7 +1,4 @@
-"""Supplemental civic agendas and the posting intake topic.
-
-These topics are intentionally separate from the sourced AP-NORC priority ranking.
-"""
+"""Native Agenda topics and the posting intake topic."""
 
 HEMP_CANNABIS_TOPIC = {
     "slug": "hemp-cannabis",
@@ -49,9 +46,9 @@ UNCATEGORIZED_TOPIC = {
 }
 
 ADDITIONAL_AGENDA_TOPICS: tuple[dict[str, str], ...] = (
-    HEMP_CANNABIS_TOPIC,
     POLICE_CONDUCT_TOPIC,
     AI_SAFETY_TOPIC,
+    HEMP_CANNABIS_TOPIC,
     WARS_TOPIC,
 )
 POSTING_TOPICS: tuple[dict[str, str], ...] = (

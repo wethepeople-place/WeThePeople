@@ -1,86 +1,87 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import AgendaPage from '../pages/AgendaPage';
 
+beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem('wtp_agenda_quiz_seen_v1', 'true');
+});
 afterEach(() => vi.unstubAllGlobals());
 
 const mockAgenda = () => {
-  const items = Array.from({ length: 20 }, (_, index) => ({
-    rank: index + 1,
+  const legacyItems = Array.from({ length: 20 }, (_, index) => ({
     slug: index === 0 ? 'immigration' : index === 5 ? 'housing-rent' : index === 6 ? 'health-care' : `issue-${index + 1}`,
     title: index === 0 ? 'Immigration' : index === 5 ? 'Housing & Rent' : index === 6 ? 'Health Care' : `Issue ${index + 1}`,
-    summary: 'A sourced public priority.', evidence_note: null, evidence_series_count: 0, bill_count: 0,
-    latest_evidence_date: null, priority_share: Math.max(7, 44 - index * 2),
-    priority_note: `${Math.max(7, 44 - index * 2)}% named this as a 2026 government priority`, community_score: null,
+    summary: 'A public policy topic.',
   }));
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({
-      total: 20,
-      methodology: { kind: 'public_priorities_poll', label: '2026 public priorities', description: 'Ranked by a national poll.', community_ranked: false, sample_size: 1146, survey_start: '2025-12-04', survey_end: '2025-12-08', margin_of_error_points: 4, source_url: 'https://apnorc.org/example', publisher: 'AP-NORC', question: 'Name up to five.', tie_break: 'Published category order.', updated_at: '2025-12-08' },
-      items,
-      additional_items: [{ slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Policy on hemp and cannabis.' }],
-      posting_topics: [
-        { slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Policy on hemp and cannabis.' },
-        { slug: 'uncategorized', title: 'New / Uncategorized', summary: 'A temporary home for new civic agendas.' },
-      ],
-    }),
-  }));
+  const nativeTopics = [
+    { slug: 'police-conduct', title: 'Police Conduct', summary: 'Police accountability.', yes_count: 14, no_count: 2, total_count: 16, viewer_choice: null },
+    { slug: 'ai-safety', title: 'AI Safety', summary: 'Safe artificial intelligence.', yes_count: 9, no_count: 1, total_count: 10, viewer_choice: null },
+    { slug: 'hemp-cannabis', title: 'Hemp & Cannabis', summary: 'Policy on hemp and cannabis.', yes_count: 7, no_count: 3, total_count: 10, viewer_choice: null },
+    { slug: 'wars', title: 'Wars', summary: 'War powers and diplomacy.', yes_count: 5, no_count: 4, total_count: 9, viewer_choice: null },
+  ];
+  const rankedItems = [
+    ...nativeTopics,
+    ...legacyItems.map((item) => ({ slug: item.slug, title: item.title, summary: item.summary, yes_count: 0, no_count: 0, total_count: 0, viewer_choice: null })),
+  ].map((item, index) => ({ ...item, agenda_number: index + 1 }));
+  const agenda = {
+    total: rankedItems.length,
+    items: rankedItems,
+    posting_topics: [],
+  };
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/agenda-proposals')) return { ok: true, json: async () => ({ total: 0, items: [] }) } as Response;
+    if (url.includes('/importance') && init?.method === 'PUT') return { ok: true, json: async () => ({ issue_slug: 'police-conduct', yes_count: 15, no_count: 2, total_count: 17, viewer_choice: 'yes' }) } as Response;
+    return { ok: true, json: async () => agenda } as Response;
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
 };
 
-it('renders all 20 sourced public-priority issues by default', async () => {
+it('shows one unified People’s Agenda without source-ranking language', async () => {
   mockAgenda();
   render(<MemoryRouter><AgendaPage /></MemoryRouter>);
 
-  expect(await screen.findByRole('heading', { name: 'Immigration' })).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
-  expect(screen.getByRole('heading', { name: 'Hemp & Cannabis' })).toBeTruthy();
-  expect(screen.getByText(/1,146 U.S. adults/)).toBeTruthy();
-  expect(screen.getByText(/Respondents could name up to five priorities/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: /Show .* more issues/ })).toBeNull();
-  expect(screen.getByRole('link', { name: 'Open Housing & Rent issue page' }).getAttribute('href')).toBe('/issues/housing-rent');
-  expect(screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' }).getAttribute('href')).toBe('/issues/hemp-cannabis');
-  const hempCardLink = screen.getByRole('link', { name: 'Open Hemp & Cannabis issue page' });
-  expect(hempCardLink.classList.contains('absolute')).toBe(true);
-  expect(hempCardLink.classList.contains('inset-0')).toBe(true);
-  expect(screen.getByLabelText('Hemp & Cannabis actions').classList.contains('z-10')).toBe(true);
-  expect(screen.getByRole('link', { name: 'Immigration videos' }).getAttribute('href')).toBe('/issues/immigration#watch');
-  expect(screen.getByRole('link', { name: 'Immigration bills' }).getAttribute('href')).toBe('/issues/immigration#legislation');
-  const immigrationCardLink = screen.getByRole('link', { name: 'Open Immigration issue page' });
-  expect(immigrationCardLink.getAttribute('href')).toBe('/issues/immigration');
-  expect(immigrationCardLink.classList.contains('absolute')).toBe(true);
-  expect(immigrationCardLink.classList.contains('inset-0')).toBe(true);
-  const housingCardLink = screen.getByRole('link', { name: 'Open Housing & Rent issue page' });
-  expect(housingCardLink.classList.contains('absolute')).toBe(true);
-  expect(housingCardLink.classList.contains('inset-0')).toBe(true);
-  expect(screen.getByLabelText('Immigration actions').classList.contains('z-10')).toBe(true);
-  expect(screen.getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration');
-  expect(screen.queryByRole('link', { name: 'Propose an issue' })).toBeNull();
-  expect(screen.getByRole('link', { name: /View AP-NORC source/ }).getAttribute('href')).toBe('https://apnorc.org/example');
-  const sectionHeadings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
-  expect(sectionHeadings.indexOf('The top three')).toBeLessThan(sectionHeadings.indexOf('Community-added agendas'));
-  expect(sectionHeadings.indexOf('Community-added agendas')).toBeLessThan(sectionHeadings.indexOf('All priorities'));
+  expect(await screen.findByRole('heading', { name: 'What should government work on?' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'The People’s Agenda' })).toBeTruthy();
+  expect(screen.getByLabelText('Agenda rank 1').textContent).toBe('#1');
+  expect(screen.getByLabelText('14 yes responses')).toBeTruthy();
+  expect(screen.getByLabelText('2 no responses')).toBeTruthy();
+  expect(screen.getByLabelText('Agenda rank 5').textContent).toBe('#5');
+  expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy();
+  expect(screen.queryByText(/AP-NORC/i)).toBeNull();
+  expect(screen.queryByText(/survey/i)).toBeNull();
+  expect(screen.queryByText(/44%/)).toBeNull();
 });
 
-it('searches and filters agenda priorities', async () => {
+it('records a Yes response and displays the updated backend tally', async () => {
+  const fetchMock = mockAgenda();
+  render(<MemoryRouter><AgendaPage /></MemoryRouter>);
+  const policeHeading = await screen.findByRole('heading', { name: 'Police Conduct' });
+  const card = policeHeading.closest('article');
+  expect(card).toBeTruthy();
+
+  fireEvent.click(within(card as HTMLElement).getByRole('button', { name: 'Yes' }));
+
+  await waitFor(() => expect(within(card as HTMLElement).getByLabelText('15 yes responses')).toBeTruthy());
+  expect(within(card as HTMLElement).getByText('Your answer was recorded.')).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/issues/police-conduct/importance'), expect.objectContaining({ method: 'PUT', body: JSON.stringify({ choice: 'yes' }) }));
+});
+
+it('searches the complete unified topic list', async () => {
   mockAgenda();
   render(<MemoryRouter><AgendaPage /></MemoryRouter>);
-  await screen.findByRole('heading', { name: 'Immigration' });
+  await screen.findByRole('heading', { name: 'Police Conduct' });
 
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search priorities' }), { target: { value: 'Housing' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search agenda topics' }), { target: { value: 'Housing' } });
   expect(screen.getByRole('heading', { name: 'Housing & Rent' })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Immigration' })).toBeNull();
-  expect(screen.getByText('1 agenda item found')).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'Police Conduct' })).toBeNull();
+  expect(screen.getByText('1 topic found')).toBeTruthy();
 
-  fireEvent.change(screen.getByRole('searchbox', { name: 'Search priorities' }), { target: { value: 'hemp' } });
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search agenda topics' }), { target: { value: 'hemp' } });
   expect(screen.getByRole('heading', { name: 'Hemp & Cannabis' })).toBeTruthy();
-  expect(screen.getByText('1 agenda item found')).toBeTruthy();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Health & well-being' }));
-  expect(screen.getByRole('heading', { name: 'Health Care' })).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: 'Housing & Rent' })).toBeNull();
+  expect(screen.getByText('1 topic found')).toBeTruthy();
 });
-

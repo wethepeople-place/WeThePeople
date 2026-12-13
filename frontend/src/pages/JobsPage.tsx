@@ -13,7 +13,7 @@ import { useSearchParams } from 'react-router-dom';
 import {
   fetchFederalJobsDirectory,
   fetchIssueAgenda,
-  type AgendaIssue,
+  type AgendaTopic,
   type FederalJob,
   type FederalJobsDirectory,
 } from '../api/issues';
@@ -180,7 +180,7 @@ export default function JobsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedTopic = searchParams.get('topic') || '';
   const urlJobQuery = searchParams.get('q') || '';
-  const [agenda, setAgenda] = useState<AgendaIssue[]>([]);
+  const [agenda, setAgenda] = useState<AgendaTopic[]>([]);
   const [directory, setDirectory] = useState<FederalJobsDirectory | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
