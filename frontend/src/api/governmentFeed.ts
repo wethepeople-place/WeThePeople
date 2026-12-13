@@ -321,4 +321,3 @@ export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId:
   if (!response.ok) throw new Error('Comment could not be posted.');
   return response.json();
 }
-
