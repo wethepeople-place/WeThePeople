@@ -504,8 +504,8 @@ export function fetchDiscussionContinuation() {
   return apiFetch<DiscussionContinuation>('/discussions/continuation');
 }
 
-export function fetchPublicDiscussion(postId: number) {
-  return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, { cache: 'no-store' });
+export function fetchPublicDiscussion(postId: number, preview = false) {
+  return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, { cache: 'no-store', ...(preview ? { params: { reply_limit: 3, reply_order: 'recent' } } : {}) });
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {
@@ -621,8 +621,8 @@ export function suggestDiscussionIssue(videoUrl: string) {
   });
 }
 
-export function fetchVideoComments(videoId: string) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`, { cache: 'no-store' });
+export function fetchVideoComments(videoId: string, preview = false) {
+  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`, { cache: 'no-store', ...(preview ? { params: { limit: 3 } } : {}) });
 }
 
 type CommentImage = { file: File; altText?: string };
