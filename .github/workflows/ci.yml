@@ -41,6 +41,8 @@ jobs:
           tests/test_watch_slice.py
           tests/test_discuss_schema.py
           tests/test_discussions_api.py
+          tests/test_cloudflare_stream.py
+          tests/test_creator_videos_api.py
           tests/test_messages_api.py
           tests/test_discussion_demo_fixture.py
           tests/test_discuss_mobile_contract.py
@@ -69,6 +71,7 @@ jobs:
           tests/test_publish_research_batches_01_02.py
           tests/test_publish_research_batch_03.py
           tests/test_publish_research_batch_04.py
+          tests/test_publish_research_batch_05.py
           tests/test_publish_research_test_10.py
           tests/test_guide.py
           tests/test_guide_influence_tools.py
@@ -112,3 +115,4 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
+
