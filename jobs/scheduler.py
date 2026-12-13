@@ -169,6 +169,14 @@ JOB_REGISTRY: List[JobDef] = [
         description="Density-limited recall, sanctions, SEC, EPA emissions, and FARA event reconciliation",
     ),
     JobDef(
+        name="reconcile_phase5_remaining_events",
+        script="jobs/reconcile_phase5_remaining_events.py",
+        args=["--apply", "--candidate-limit", "250", "--public-limit", "1"],
+        interval_hours=24,
+        timeout_sec=1800,
+        description="Regulatory comments, state bills, anomalies, and closed influence loops",
+    ),
+    JobDef(
         # Was previously unscheduled - left the Actions table stuck at
         # 2026-02-25 for ~9 weeks until the gap was caught in the May 2
         # walkthrough audit. Wires the existing connector
