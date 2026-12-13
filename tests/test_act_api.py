@@ -260,4 +260,3 @@ def test_act_moderation_is_admin_only_transition_safe_and_audited():
     with Session() as session:
         logs = session.query(AuditLog).filter(AuditLog.action.in_(("act_circle_moderated", "act_activity_moderated"))).all()
         assert len(logs) == 2 and all(log.user_id == admin_id for log in logs)
-
