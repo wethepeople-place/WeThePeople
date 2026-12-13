@@ -19,7 +19,6 @@ from services.forecast_promise_system_events import (
 
 NOW = datetime(2026, 12, 13, 1, 0, tzinfo=timezone.utc)
 
-
 def test_police_accountability_promise_uses_police_conduct_and_repairs_existing_event(db_session):
     db_session.merge(Issue(
         slug="police-conduct",
@@ -76,6 +75,7 @@ def test_police_accountability_promise_uses_police_conduct_and_repairs_existing_
     assert result["topic_updated"] >= 1
     assert event.issue_slug == "police-conduct"
     assert json.loads(event.payload_json)["issue"]["title"] == "Police Conduct"
+
 
 
 def test_forecast_open_and_resolution_publish_distinct_durable_events(db_session):
@@ -220,4 +220,3 @@ def test_reconciler_limits_new_promise_groups_without_losing_audit_rows(db_sessi
     assert sum(row.publish_state == "published" for row in events) == 1
     assert sum(row.publish_state == "suppressed" for row in events) == 2
     assert {row.suppression_reason for row in events if row.publish_state == "suppressed"} == {"batch_density_limit"}
-
