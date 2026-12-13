@@ -5,13 +5,20 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
+import hashlib
+import json
 from typing import Any
 
 from sqlalchemy.orm import Session, joinedload
 
 from models.database import Action, Bill, BillAction, MemberVote, TrackedMember, Vote
 from models.issue_models import Issue, IssueBill
-from models.social_models import SystemEvent
+from models.social_models import (
+    GovernmentFeedBookmark,
+    GovernmentFeedComment,
+    GovernmentFeedReaction,
+    SystemEvent,
+)
 from services.issue_connections import BILL_RULES
 from services.system_events import SystemEventDraft, publish_system_events
 from utils.congress_urls import congress_bill_url
@@ -87,6 +94,87 @@ def _roll_call_identity(vote: Vote) -> str:
     chamber = (vote.chamber or "congress").strip().lower()
     session = vote.vote_session if vote.vote_session is not None else 0
     return f"{vote.congress}:{session}:{chamber}:{vote.roll_number}"
+
+
+def _event_digest(*parts: Any) -> str:
+    canonical = "|".join(str(part or "").strip().lower() for part in parts)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _bill_action_event_key(action: BillAction) -> str:
+    return f"bill-action:{_event_digest(action.bill_id, _iso(action.action_date), action.action_text)}"
+
+
+def _sponsorship_event_key(action: Action, member: TrackedMember, bill_id: str | None) -> str:
+    return f"member-action:{_event_digest(member.person_id, bill_id, action.action_type or 'Sponsored')}"
+
+
+def _member_vote_event_key(member_vote: MemberVote, vote: Vote, person: dict[str, Any]) -> str:
+    identity = person.get("person_id") or member_vote.bioguide_id or member_vote.member_name
+    return f"member-vote:{_event_digest(_roll_call_identity(vote), identity)}"
+
+
+def _stable_key_from_legacy_payload(row: SystemEvent) -> str | None:
+    try:
+        payload = json.loads(row.payload_json or "{}")
+    except (TypeError, ValueError):
+        return None
+    if row.event_key.startswith("bill-action:"):
+        return f"bill-action:{_event_digest(payload.get('bill_id'), payload.get('occurred_at'), payload.get('summary'))}"
+    if row.event_key.startswith("member-action:"):
+        person = payload.get("person") or {}
+        return f"member-action:{_event_digest(person.get('person_id'), payload.get('bill_id'), 'Sponsored')}"
+    if row.event_key.startswith("member-vote:"):
+        person = payload.get("person") or {}
+        roll_call = f"{payload.get('vote_congress')}:{payload.get('vote_session') or 0}:{str(payload.get('vote_chamber') or 'congress').lower()}:{payload.get('vote_roll_number')}"
+        return f"member-vote:{_event_digest(roll_call, person.get('person_id'))}"
+    return None
+
+
+def _move_event_engagement(db: Session, old_key: str, new_key: str) -> None:
+    for row in db.query(GovernmentFeedReaction).filter_by(event_id=old_key).all():
+        duplicate = db.query(GovernmentFeedReaction.id).filter_by(
+            user_id=row.user_id, event_id=new_key, reaction=row.reaction,
+        ).first()
+        if duplicate:
+            db.delete(row)
+        else:
+            row.event_id = new_key
+    for row in db.query(GovernmentFeedBookmark).filter_by(event_id=old_key).all():
+        duplicate = db.query(GovernmentFeedBookmark.id).filter_by(user_id=row.user_id, event_id=new_key).first()
+        if duplicate:
+            db.delete(row)
+        else:
+            row.event_id = new_key
+    db.query(GovernmentFeedComment).filter_by(event_id=old_key).update({"event_id": new_key}, synchronize_session=False)
+
+
+def migrate_legacy_government_event_ids(db: Session) -> int:
+    """Move local-row event IDs and their engagement to source-stable IDs."""
+    rows = [
+        row for row in db.query(SystemEvent).filter(SystemEvent.event_type.in_((
+            "bill_action", "bill_introduced", "bill_committee", "bill_passed_house",
+            "bill_passed_senate", "bill_passed_congress", "bill_sent_to_president",
+            "bill_enacted", "bill_vetoed", "member_sponsored", "member_vote",
+        ))).all()
+        if row.event_key.rpartition(":")[2].isdigit()
+    ]
+    migrated = 0
+    for row in rows:
+        new_key = _stable_key_from_legacy_payload(row)
+        if not new_key or new_key == row.event_key:
+            continue
+        old_key = row.event_key
+        target = db.query(SystemEvent).filter_by(event_key=new_key).first()
+        _move_event_engagement(db, old_key, new_key)
+        if target is None:
+            row.event_key = new_key
+            row.source_record_id = new_key.partition(":")[2]
+        else:
+            db.delete(row)
+        migrated += 1
+    db.flush()
+    return migrated
 
 
 def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int] | None:
@@ -170,6 +258,8 @@ def build_government_event_drafts(
 ) -> list[SystemEventDraft]:
     """Project canonical bill, sponsorship, and vote rows into event drafts."""
 
+    migrate_legacy_government_event_ids(db)
+
     targeted_votes = vote_ids is not None
     if targeted_votes and not vote_ids:
         return []
@@ -251,8 +341,9 @@ def build_government_event_drafts(
             congress_bill_url(bill.congress, bill.bill_type, bill.bill_number),
             "https://www.congress.gov/",
         )
+        event_key = _bill_action_event_key(action)
         payload = {
-            "id": f"bill-action:{action.id}",
+            "id": event_key,
             "event_type": event_type,
             "label": label,
             "headline": f"{display}: {bill.title or 'Untitled bill'}",
@@ -269,7 +360,7 @@ def build_government_event_drafts(
         }
         drafts.append(SystemEventDraft(
             event_key=payload["id"], event_type=event_type,
-            source_type="bill_action", source_record_id=str(action.id),
+            source_type="bill_action", source_record_id=event_key.partition(":")[2],
             source_label="Congress.gov", source_url=source_url,
             occurred_at=_datetime(action.action_date), payload=payload,
             publish_state=publish_state,
@@ -290,8 +381,9 @@ def build_government_event_drafts(
         )
         source_url = _https_source(candidate_source_url, "https://www.congress.gov/")
         source_label = action.source.publisher if action.source and action.source.publisher else "Congress.gov"
+        event_key = _sponsorship_event_key(action, member, bill_id)
         payload = {
-            "id": f"member-action:{action.id}",
+            "id": event_key,
             "event_type": "member_sponsored",
             "label": "Member sponsored a bill",
             "headline": f"{member.display_name} sponsored {display}",
@@ -308,7 +400,7 @@ def build_government_event_drafts(
         }
         drafts.append(SystemEventDraft(
             event_key=payload["id"], event_type="member_sponsored",
-            source_type="sponsorship_action", source_record_id=str(action.id),
+            source_type="sponsorship_action", source_record_id=event_key.partition(":")[2],
             source_label=source_label, source_url=source_url,
             occurred_at=_datetime(action.date), payload=payload,
             publish_state="published" if valid_reference else "suppressed",
@@ -351,8 +443,9 @@ def build_government_event_drafts(
         # feed receives one roll-call post instead of hundreds of duplicates.
         for member_vote, _, member in roll_call_rows:
             person = _vote_person(member_vote, member, vote.chamber)
+            event_key = _member_vote_event_key(member_vote, vote, person)
             child_payload = {
-                "id": f"member-vote:{member_vote.id}",
+                "id": event_key,
                 "event_type": "member_vote",
                 "label": f"Voted {member_vote.position}",
                 "headline": f"{person['display_name']} voted {member_vote.position} on {subject}",
@@ -380,7 +473,7 @@ def build_government_event_drafts(
             }
             drafts.append(SystemEventDraft(
                 event_key=child_payload["id"], event_type="member_vote",
-                source_type="member_vote", source_record_id=str(member_vote.id),
+                source_type="member_vote", source_record_id=event_key.partition(":")[2],
                 source_label="Official roll call", source_url=source_url,
                 occurred_at=_datetime(vote.vote_date), payload=child_payload,
                 publish_state="suppressed",
@@ -482,18 +575,20 @@ def ensure_recent_government_events(db: Session, *, candidate_limit: int = 600) 
     """Refresh only when a newest canonical source row has no ledger entry."""
 
     latest_keys: list[str] = []
-    latest_bill_action = db.query(BillAction.id).order_by(BillAction.action_date.desc(), BillAction.id.desc()).first()
+    latest_bill_action = db.query(BillAction).order_by(BillAction.action_date.desc(), BillAction.id.desc()).first()
     if latest_bill_action:
-        latest_keys.append(f"bill-action:{latest_bill_action[0]}")
+        latest_keys.append(_bill_action_event_key(latest_bill_action))
     latest_sponsorship = (
-        db.query(Action.id)
+        db.query(Action, TrackedMember)
         .join(TrackedMember, TrackedMember.person_id == Action.person_id)
         .filter(Action.action_type == "Sponsored", Action.date.isnot(None), TrackedMember.is_active == 1)
         .order_by(Action.date.desc(), Action.id.desc())
         .first()
     )
     if latest_sponsorship:
-        latest_keys.append(f"member-action:{latest_sponsorship[0]}")
+        action, member = latest_sponsorship
+        bill_id = normalize_bill_id(action.bill_congress, action.bill_type, action.bill_number) if action.bill_congress is not None and action.bill_type and action.bill_number is not None else None
+        latest_keys.append(_sponsorship_event_key(action, member, bill_id))
     latest_vote = (
         db.query(Vote)
         .filter(Vote.vote_date.isnot(None))
@@ -509,3 +604,4 @@ def ensure_recent_government_events(db: Session, *, candidate_limit: int = 600) 
     }
     if len(present) != len(latest_keys):
         backfill_government_events(db, candidate_limit=candidate_limit, backfill_status="backfilled")
+
