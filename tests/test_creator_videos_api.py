@@ -86,11 +86,13 @@ def environment(monkeypatch):
             email=f"creator-{uuid4().hex}@example.test",
             hashed_password="unused",
             display_name="Creator Alice",
+            email_verified_at=NOW,
         )
         bob = User(
             email=f"creator-{uuid4().hex}@example.test",
             hashed_password="unused",
             display_name="Creator Bob",
+            email_verified_at=NOW,
         )
         session.add_all((issue, alice, bob))
         session.commit()
@@ -192,6 +194,23 @@ def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
     assert conflict.status_code == 409
 
 
+def test_unverified_creator_and_global_capacity_fail_closed(monkeypatch):
+    app, client, Session, _, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    with Session() as session:
+        session.get(User, alice_id).email_verified_at = None
+        session.commit()
+    assert client.post("/creator/videos/uploads", json=request_body()).status_code == 403
+
+    with Session() as session:
+        session.get(User, alice_id).email_verified_at = NOW
+        session.commit()
+    monkeypatch.setenv("WTP_CREATOR_VIDEO_MAX_RESERVED_MINUTES", "1")
+    full = client.post("/creator/videos/uploads", json=request_body())
+    assert full.status_code == 503
+    assert "capacity" in full.json()["detail"].lower()
+
+
 def test_admin_moderation_is_the_only_publish_and_playback_gate(monkeypatch):
     app, client, Session, _, alice_id, bob_id, as_user = environment(monkeypatch)
     as_user(alice_id)
@@ -233,3 +252,4 @@ def test_admin_moderation_is_the_only_publish_and_playback_gate(monkeypatch):
         assert stored.reviewed_by_user_id == bob_id
         assert post.author_id == alice_id
         assert post.moderation_status == "published"
+
