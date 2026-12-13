@@ -427,4 +427,3 @@ def test_fara_reconciliation_groups_principals_and_suppresses_stale_or_terminate
 
 def test_fara_event_ids_are_valid_for_engagement():
     _validate_event_id(f"fara:{'c' * 64}")
-
