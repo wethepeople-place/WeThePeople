@@ -30,8 +30,8 @@ const rankStyle = (rank: number) => rank === 1
   : 'border-[#33425A] bg-[#142033] text-white';
 
 function IssueActions({ item }: { item: Pick<AgendaTopic, 'slug' | 'title'> }) {
-  const shared = 'min-h-9 px-2 text-[11px]';
-  return <div className="relative z-10 flex flex-wrap gap-2" aria-label={`${item.title} actions`}>
+  const shared = 'min-h-9 min-w-0 px-2 text-[11px]';
+  return <div className="relative z-10 grid w-full grid-cols-3 gap-2" aria-label={`${item.title} actions`}>
     <Link to={`/issues/${item.slug}#watch`} aria-label={`${item.title} videos`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#33425A] bg-[#101B2C] font-bold text-[#D8E2F2] transition hover:border-[#46A6FF] hover:text-white`}><PlayCircle className="h-4 w-4" aria-hidden="true" /> Videos</Link>
     <Link to={`/issues/${item.slug}#legislation`} aria-label={`${item.title} bills`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#33425A] bg-[#101B2C] font-bold text-[#D8E2F2] transition hover:border-[#46A6FF] hover:text-white`}><Landmark className="h-4 w-4" aria-hidden="true" /> Bills</Link>
     <Link to={`/act?target_type=issue&target_id=${item.slug}`} aria-label={`Act on ${item.title}`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md bg-[#F5B800] font-black text-[#111827] transition hover:bg-[#FFD34D]`}><Zap className="h-4 w-4" aria-hidden="true" /> ACT</Link>
@@ -49,10 +49,10 @@ function AgendaCard({ item, busy, notice, onAnswer }: { item: AgendaTopic; busy:
         <p className="mt-1 text-sm leading-5 text-[#AFC0D8]">{item.summary || 'Posts, videos, bills, evidence, and action connected to this topic.'}</p>
         <div className="relative z-10 mt-4"><IssueActions item={item} /></div>
       </div>
-      <div className="relative z-10 min-w-[13.5rem] md:text-right">
+      <div className="relative z-10 min-w-0 text-center md:min-w-[13.5rem] md:text-right">
         <p className="font-mono text-sm font-black"><span aria-label={`${item.yes_count || 0} yes responses`} className="text-[#22C55E]">{(item.yes_count || 0).toLocaleString()} Yes</span><span className="mx-2 text-[#52637B]">·</span><span aria-label={`${item.no_count || 0} no responses`} className="text-[#EF4444]">{(item.no_count || 0).toLocaleString()} No</span></p>
         <p className="mt-1 text-[11px] font-bold uppercase tracking-wide text-[#7F91A9]">Is this important to you?</p>
-        <div className="mt-2 flex gap-2 md:justify-end">
+        <div className="mt-2 flex justify-center gap-2 md:justify-end">
           <button type="button" disabled={busy} onClick={() => onAnswer('yes')} aria-pressed={item.viewer_choice === 'yes'} className={`min-h-10 rounded-md px-4 text-xs font-black transition disabled:opacity-60 ${item.viewer_choice === 'yes' ? 'bg-[#22C55E] text-[#07150B]' : 'border border-[#22C55E] bg-transparent text-[#4ADE80] hover:bg-[#22C55E]/10'}`}>{item.viewer_choice === 'yes' && <Check className="mr-1 inline h-4 w-4" />} Yes</button>
           <button type="button" disabled={busy} onClick={() => onAnswer('no')} aria-pressed={item.viewer_choice === 'no'} className={`min-h-10 rounded-md px-4 text-xs font-black transition disabled:opacity-60 ${item.viewer_choice === 'no' ? 'bg-[#EF4444] text-white' : 'border border-[#EF4444] bg-transparent text-[#F87171] hover:bg-[#EF4444]/10'}`}>{item.viewer_choice === 'no' && <Check className="mr-1 inline h-4 w-4" />} No</button>
         </div>
