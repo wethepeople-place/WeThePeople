@@ -1,0 +1,78 @@
+name: Sync Phase 7 public signals
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Commit the bounded reconciliation
+        required: true
+        type: boolean
+        default: false
+      candidate_limit:
+        description: Newest source records inspected per stream
+        required: false
+        default: "500"
+      public_limit:
+        description: Hard cap on new public posts per stream
+        required: false
+        default: "1"
+  schedule:
+    - cron: "37 10 * * *"
+
+concurrency:
+  group: sync-phase7-public-signals
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Reconcile bounded public signals
+        shell: bash
+        env:
+          MANUAL_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+          CANDIDATE_LIMIT: ${{ inputs.candidate_limit || '500' }}
+          PUBLIC_LIMIT: ${{ inputs.public_limit || '1' }}
+        run: |
+          set -euo pipefail
+          if [ "$MANUAL_APPLY" != "true" ]; then
+            echo "Dry run selected; no production write performed."
+            exit 0
+          fi
+          case "$CANDIDATE_LIMIT" in ''|*[!0-9]*) exit 2;; esac
+          case "$PUBLIC_LIMIT" in ''|*[!0-9]*) exit 2;; esac
+          test "$CANDIDATE_LIMIT" -ge 1 && test "$CANDIDATE_LIMIT" -le 5000
+          test "$PUBLIC_LIMIT" -ge 0 && test "$PUBLIC_LIMIT" -le 3
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=60 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<REMOTE
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "\$target_file"
+          target="\$(tr -d '\r\n' < "\$target_file")"
+          api_container="\${target%%:*}"
+          case "\$api_container" in
+            wtp-api|wtp-api-release-[a-f0-9]*) ;;
+            *) echo "Unexpected API container: \$api_container" >&2; exit 1 ;;
+          esac
+          docker inspect "\$api_container" >/dev/null
+          docker exec "\$api_container" sh -c '
+            DATABASE_URL="\${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.reconcile_phase7_public_signals --apply --candidate-limit "\$1" --public-limit "\$2"
+          ' sh "$CANDIDATE_LIMIT" "$PUBLIC_LIMIT"
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
+
