@@ -81,6 +81,7 @@ jobs:
           docker exec "\$api_container" sh -c '
             DATABASE_URL="\${WTP_DB_URL:?WTP_DB_URL is required}"
             export DATABASE_URL
+            set -e
             python -m jobs.sync_phase7_sources --apply --insider-days 180 --complaint-days 84 --institution-limit 25 --cfpb-limit 2000
             exec python -m jobs.reconcile_phase7_public_signals --apply --candidate-limit "\$1" --public-limit "\$2"
           ' sh "$CANDIDATE_LIMIT" "$PUBLIC_LIMIT"
