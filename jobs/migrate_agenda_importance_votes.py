@@ -8,19 +8,43 @@ deploy.
 
 from __future__ import annotations
 
-from sqlalchemy import inspect
+from sqlalchemy import Column, DateTime, MetaData, String, Table, delete, inspect, select
+from sqlalchemy.sql import func
 
 from models.database import engine
 from models.issue_models import AgendaImportanceVote
 
 
-def upgrade(connection) -> bool:
-    """Create the vote table and its index before the new API is activated."""
-    table = AgendaImportanceVote.__table__
-    if table.name in inspect(connection).get_table_names():
-        return False
+RESET_MARKER = "brand_new_agenda_counts_2026_12_13"
+
+
+def _marker_table(connection) -> Table:
+    metadata = MetaData()
+    table = Table(
+        "agenda_importance_migration_markers",
+        metadata,
+        Column("name", String(100), primary_key=True),
+        Column("applied_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
+    )
     table.create(bind=connection, checkfirst=True)
-    return True
+    return table
+
+
+def upgrade(connection) -> bool:
+    """Create the schema and reset pre-launch votes exactly once."""
+    table = AgendaImportanceVote.__table__
+    table_created = table.name not in inspect(connection).get_table_names()
+    table.create(bind=connection, checkfirst=True)
+
+    markers = _marker_table(connection)
+    reset_applied = connection.execute(
+        select(markers.c.name).where(markers.c.name == RESET_MARKER)
+    ).scalar_one_or_none()
+    if reset_applied is None:
+        connection.execute(delete(table))
+        connection.execute(markers.insert().values(name=RESET_MARKER))
+
+    return table_created
 
 
 def main() -> None:
@@ -31,3 +55,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
