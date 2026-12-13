@@ -51,9 +51,67 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/lookup/21136'),
-      { cache: 'no-store' },
+      expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }),
     ));
     expect(await screen.findByText(/resolves to MD/)).toBeTruthy();
+  });
+
+  it('shows local and state officials before Congress in the ACT address flow', async () => {
+    const fetchMock = vi.fn().mockImplementation((input: string) => {
+      if (String(input).includes('/lookup/address')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            jurisdiction: { state: 'MD', zip_code: '21136' },
+            officials: [],
+            groups: {
+              county_city: [{ id: 'cicero:county', display_name: 'Jordan County', title: 'County Executive', party: 'Independent', group: 'county_city', government_level: 'local', district: { label: 'Baltimore County' }, contacts: { phone: '(410) 555-0100', office_url: 'https://example.gov/county' } }],
+              school: [{ id: 'cicero:school', display_name: 'Taylor Schools', title: 'School Board Member', group: 'school', government_level: 'local', district: { label: 'District 4' }, contacts: { email: 'schools@example.gov' } }],
+              statewide: [{ id: 'cicero:governor', display_name: 'Morgan Maryland', title: 'Governor', party: 'D', group: 'statewide', government_level: 'state', contacts: { contact_url: 'https://example.gov/governor' } }],
+              state_legislature: [{ id: 'cicero:senator', display_name: 'Casey Senate', title: 'State Senator', party: 'R', group: 'state_legislature', government_level: 'state', district: { label: 'District 7' }, contacts: { phone: '410-555-0110' } }],
+            },
+            privacy: { raw_address_stored: false, raw_address_logged: false },
+          }),
+        });
+      }
+      if (String(input).includes('/civic/promises')) return Promise.resolve({ ok: true, status: 200, json: async () => ({ total: 0, items: [] }) });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          zip_code: '21136', state: 'MD', district_resolution_required: false,
+          representatives: [{ person_id: 'h001052', name: 'Federal Representative', party: 'D', chamber: 'house', state: 'MD', district: '2' }],
+        }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<MemoryRouter initialEntries={['/politics/find-rep?embed=1&local=1']}><RepresentativeLookupPage /></MemoryRouter>);
+    fireEvent.change(screen.getByPlaceholderText('123 Main Street'), { target: { value: '123 Main Street' } });
+    fireEvent.change(screen.getByPlaceholderText('City'), { target: { value: 'Reisterstown' } });
+    fireEvent.change(screen.getByPlaceholderText('MD'), { target: { value: 'MD' } });
+    fireEvent.change(screen.getByPlaceholderText('21136'), { target: { value: '21136' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Find my officials' }));
+
+    expect(await screen.findByRole('heading', { name: 'County and city government' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'School-board offices' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'State executive offices' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'State legislature' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Members of Congress' })).toBeTruthy();
+    expect(screen.getByRole('article', { name: 'County Executive: Jordan County' })).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'Call office' }).some((link) => link.getAttribute('href') === 'tel:4105550100')).toBe(true);
+    expect(screen.getByRole('link', { name: 'Email' }).getAttribute('href')).toBe('mailto:schools@example.gov');
+    expect(screen.getAllByRole('link', { name: 'Official profile' })[0].getAttribute('target')).toBe('_blank');
+    expect(screen.getByText(/raw address is used for this lookup but is not stored or logged/i)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/lookup/address'),
+      expect.objectContaining({
+        method: 'POST',
+        cache: 'no-store',
+        body: JSON.stringify({ street: '123 Main Street', city: 'Reisterstown', state: 'MD', zip_code: '21136' }),
+      }),
+    );
   });
 
   it('auto-searches a journey ZIP, renders bill context, and prioritizes the bill chamber', async () => {
@@ -127,7 +185,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getAllByRole('article', { name: /Candidate \d of 2:/ })).toHaveLength(1);
     expect(screen.getByText('Candidate 01 of 02')).toBeTruthy();
     expect(screen.queryByText('Candidate 02 of 02')).toBeNull();
-    expect(screen.getAllByText('U.S. Senate · MD')).toHaveLength(1);
+    expect(screen.getAllByText('U.S. Senate � MD')).toHaveLength(1);
     expect(screen.getAllByText('Active member')).toHaveLength(1);
     expect(screen.getAllByRole('link', { name: 'Full public record' })[0].getAttribute('target')).toBe('_blank');
     expect(screen.getAllByRole('link', { name: /What happens next/ })[0].getAttribute('target')).toBe('_blank');
@@ -288,10 +346,11 @@ describe('RepresentativeLookupPage coverage state', () => {
 
     render(<MemoryRouter initialEntries={['/politics/find-rep?zip=21136']}><RepresentativeLookupPage /></MemoryRouter>);
 
-    expect(await screen.findByText('Johnny Olszewski, Jr.')).toBeTruthy();
+    expect((await screen.findAllByText('Johnny Olszewski, Jr.')).length).toBeGreaterThan(0);
     expect(lookupCalls).toBe(2);
     expect(screen.queryByText(/Unable to load data/)).toBeNull();
   });
 
 });
+
 

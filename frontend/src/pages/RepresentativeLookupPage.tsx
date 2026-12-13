@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { MapPin, Search, Users, AlertCircle, ArrowLeft, ArrowRight, Heart, ExternalLink, FileText, Vote as VoteIcon, ChartNoAxesCombined, Landmark } from 'lucide-react';
+import { MapPin, Search, Users, AlertCircle, ArrowLeft, ArrowRight, Heart, ExternalLink, FileText, Vote as VoteIcon, ChartNoAxesCombined, Landmark, Building2, Mail, Phone, School } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { getApiBaseUrl } from '../api/client';
 import { fetchPromises, type PromiseItem } from '../api/civic';
@@ -16,7 +16,7 @@ import {
   type BillActionContext,
 } from '../lib/billActionContext';
 
-// �� Types ��
+// ?? Types ??
 
 interface Representative {
   person_id: string;
@@ -72,6 +72,37 @@ interface RepLookupResponse {
   zip: string;
   total: number;
   representatives: Representative[];
+}
+
+interface GovernmentOfficial {
+  id: string;
+  display_name: string;
+  title: string;
+  party?: string | null;
+  group: 'statewide' | 'state_legislature' | 'county_city' | 'school' | 'other';
+  government_level: 'state' | 'local' | 'other';
+  district?: {
+    type?: string | null;
+    label?: string | null;
+    city?: string | null;
+    state?: string | null;
+  };
+  contacts?: {
+    phone?: string | null;
+    email?: string | null;
+    contact_url?: string | null;
+    office_url?: string | null;
+  };
+  photo_url?: string | null;
+  source?: { name?: string; url?: string; last_updated?: string | null };
+}
+
+interface GovernmentLookupResponse {
+  officials: GovernmentOfficial[];
+  groups: Partial<Record<GovernmentOfficial['group'], GovernmentOfficial[]>>;
+  jurisdiction?: { state?: string; zip_code?: string };
+  privacy?: { raw_address_stored?: boolean; raw_address_logged?: boolean };
+  coverage?: { status?: string; notes?: string[] };
 }
 
 type LookupPayload = Record<string, any> & { representatives?: any[] };
@@ -194,7 +225,7 @@ function writeCachedLookup(zipCode: string, data: LookupPayload) {
   }
 }
 
-// �� Party tokens ��
+// ?? Party tokens ??
 // Hex pair enables opacity combinations like `${hex}20`/`${hex}33`/`${hex}10`
 const PARTY_HEX: Record<string, string> = {
   D: '#4A7FDE',
@@ -261,16 +292,56 @@ function RepresentativePortrait({ rep, size = 56, radius = '50%' }: { rep: Repre
       />}
     </div>
     {portraitUrl && <a href={sourceUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 4, color: '#9eabbc', fontSize: 9, lineHeight: 1.2, textDecoration: 'none', whiteSpace: 'nowrap' }}>
-      Public domain � GPO
+      Public domain ? GPO
     </a>}
   </div>;
 }
 
-// �� Page ��
+// ?? Page ??
+
+const GOVERNMENT_GROUPS: Array<{
+  key: GovernmentOfficial['group'];
+  eyebrow: string;
+  title: string;
+  description: string;
+}> = [
+  { key: 'county_city', eyebrow: 'Closest to home', title: 'County and city government', description: 'Mayors, councils, executives, sheriffs, prosecutors, and other local offices returned for this address.' },
+  { key: 'school', eyebrow: 'Local education', title: 'School-board offices', description: 'The officials responsible for the public-school district serving this address.' },
+  { key: 'statewide', eyebrow: 'Statewide', title: 'State executive offices', description: 'Governor, lieutenant governor, attorney general, comptroller, and other statewide offices where available.' },
+  { key: 'state_legislature', eyebrow: 'Your districts', title: 'State legislature', description: 'The state senator and lower-chamber legislators representing this exact address.' },
+];
+
+function GovernmentOfficialRow({ official }: { official: GovernmentOfficial }) {
+  const phone = official.contacts?.phone || '';
+  const email = official.contacts?.email || '';
+  const officeUrl = official.contacts?.contact_url || official.contacts?.office_url || '';
+  const districtLabel = official.district?.label || official.district?.city || official.district?.state || '';
+
+  return <article className="flex flex-col gap-4 rounded-xl border border-slate-700 bg-slate-900/70 p-4 sm:flex-row sm:items-center sm:p-5" aria-label={`${official.title}: ${official.display_name}`}>
+    <div className="flex min-w-0 flex-1 items-center gap-4">
+      <div className="relative grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-xl border border-slate-600 bg-slate-800 text-lg font-black text-slate-200">
+        {initials(official.display_name)}
+        {official.photo_url && <img src={official.photo_url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover object-top" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+      </div>
+      <div className="min-w-0">
+        <p className="text-xs font-extrabold uppercase tracking-[0.14em] text-amber-300">{official.title}</p>
+        <h3 className="mt-1 text-lg font-extrabold text-white">{official.display_name}</h3>
+        <p className="mt-1 text-sm text-slate-400">{[official.party, districtLabel].filter(Boolean).join(' � ') || 'Official office record'}</p>
+      </div>
+    </div>
+    <div className="flex flex-wrap gap-2 sm:max-w-[46%] sm:justify-end">
+      {phone && <a href={`tel:${phone.replace(/[^+\d]/g, '')}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-500 px-3 text-sm font-black text-slate-950"><Phone className="h-4 w-4" aria-hidden="true" /> Call office</a>}
+      {email && <a href={`mailto:${email}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white"><Mail className="h-4 w-4" aria-hidden="true" /> Email</a>}
+      {officeUrl && <a href={officeUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Official profile</a>}
+      {!phone && !email && !officeUrl && <span className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 px-3 text-sm font-semibold text-slate-400">Contact details pending</span>}
+    </div>
+  </article>;
+}
 
 export default function RepresentativeLookupPage() {
   const [searchParams] = useSearchParams();
   const isEmbedded = searchParams.get('embed') === '1';
+  const isLocalGovernmentFlow = isEmbedded && searchParams.get('local') === '1';
   const billContext = useMemo(() => parseBillActionContext(searchParams), [searchParams]);
   const issueSlug = billContext?.issueSlug || searchParams.get('issue')?.trim() || '';
   const journeyZip = normalizeZip(searchParams.get('zip'));
@@ -289,6 +360,11 @@ export default function RepresentativeLookupPage() {
   const [showZipEditor, setShowZipEditor] = useState(!initialZip);
   const [selectedRecordLoading, setSelectedRecordLoading] = useState(false);
   const [selectedRepresentativeId, setSelectedRepresentativeId] = useState('');
+  const [addressForm, setAddressForm] = useState({ street: '', city: '', state: '', zipCode: initialZip });
+  const [governmentData, setGovernmentData] = useState<GovernmentLookupResponse | null>(null);
+  const [governmentLoading, setGovernmentLoading] = useState(false);
+  const [governmentError, setGovernmentError] = useState<string | null>(null);
+  const [governmentSearched, setGovernmentSearched] = useState(false);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const representativeSelectorRef = useRef<HTMLElement | null>(null);
   const promiseCacheRef = useRef(new Map<string, PromiseItem[]>());
@@ -391,11 +467,11 @@ export default function RepresentativeLookupPage() {
   // saved profile ZIP as soon as AuthContext restores it.
   useEffect(() => {
     const preferredZip = journeyZip || profileZip;
-    if (!preferredZip || submittedZip) return;
+    if (isLocalGovernmentFlow || !preferredZip || submittedZip) return;
     setZip(preferredZip);
     void doSearch(preferredZip);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [journeyZip, profileZip]);
+  }, [isLocalGovernmentFlow, journeyZip, profileZip]);
 
   // In the embedded ACT flow, reuse the ZIP entered in Step 1 and load
   // representatives immediately so the user never has to enter it twice.
@@ -404,17 +480,61 @@ export default function RepresentativeLookupPage() {
     const receiveZip = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.data?.type !== 'wtp:act-zip') return;
       const sharedZip = String(event.data.zip || '').replace(/\D/g, '').slice(0, 5);
-      if (sharedZip.length === 5) void doSearch(sharedZip);
+      if (sharedZip.length !== 5) return;
+      if (isLocalGovernmentFlow) {
+        setAddressForm((current) => ({ ...current, zipCode: sharedZip }));
+      } else {
+        void doSearch(sharedZip);
+      }
     };
     window.addEventListener('message', receiveZip);
     return () => window.removeEventListener('message', receiveZip);
     // doSearch uses only component state setters and the current API base.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEmbedded]);
+  }, [isEmbedded, isLocalGovernmentFlow]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     doSearch(zip);
+  };
+
+  const handleGovernmentLookup = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const street = addressForm.street.trim();
+    const city = addressForm.city.trim();
+    const state = addressForm.state.trim().toUpperCase();
+    const zipCode = addressForm.zipCode.replace(/\D/g, '').slice(0, 5);
+    if (street.length < 3 || city.length < 2 || state.length !== 2 || zipCode.length !== 5) return;
+
+    setGovernmentLoading(true);
+    setGovernmentError(null);
+    setGovernmentSearched(true);
+    setAddressForm({ street, city, state, zipCode });
+    try {
+      const [response] = await Promise.all([
+        fetch(`${getApiBaseUrl()}/lookup/address`, {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ street, city, state, zip_code: zipCode }),
+        }),
+        doSearch(zipCode),
+      ]);
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(String(payload?.detail || `HTTP ${response.status}`));
+      }
+      const payload = await response.json() as GovernmentLookupResponse;
+      setGovernmentData(payload);
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'wtp:act-zip', zip: zipCode }, window.location.origin);
+      }
+    } catch (lookupError) {
+      setGovernmentData(null);
+      setGovernmentError(lookupError instanceof Error ? lookupError.message : 'Unable to load your local officials. Please try again.');
+    } finally {
+      setGovernmentLoading(false);
+    }
   };
 
   const isValidZip = zip.trim().replace(/\D/g, '').length >= 5;
@@ -482,6 +602,92 @@ export default function RepresentativeLookupPage() {
 
     return () => { cancelled = true; };
   }, [orderedRepIds]);
+
+  const governmentFormReady = addressForm.street.trim().length >= 3
+    && addressForm.city.trim().length >= 2
+    && addressForm.state.trim().length === 2
+    && addressForm.zipCode.replace(/\D/g, '').length === 5;
+  const officialsForGroup = (key: GovernmentOfficial['group']) => {
+    const grouped = governmentData?.groups?.[key];
+    if (Array.isArray(grouped)) return grouped;
+    return (governmentData?.officials || []).filter((official) => official.group === key);
+  };
+
+  if (isLocalGovernmentFlow) {
+    const visibleGroups = GOVERNMENT_GROUPS
+      .map((group) => ({ ...group, officials: officialsForGroup(group.key) }))
+      .filter((group) => group.officials.length > 0);
+
+    return <div ref={pageRef} className="min-h-[420px] bg-[#0b111b] px-3 py-5 text-slate-100 sm:px-6 sm:py-7">
+      <div className="mx-auto max-w-5xl">
+        <header className="rounded-2xl border border-slate-700 bg-slate-950/70 p-5 sm:p-7">
+          <div className="flex items-start gap-4">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-amber-400 text-slate-950"><Building2 className="h-6 w-6" aria-hidden="true" /></span>
+            <div>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-amber-300">Your government</p>
+              <h1 className="mt-2 text-2xl font-black tracking-tight text-white sm:text-3xl">Find every official who represents this address</h1>
+              <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-300 sm:text-base">Local decisions affect your roads, schools, police, zoning, taxes, and daily life. We show those offices first, then your state and federal representatives.</p>
+            </div>
+          </div>
+
+          <form onSubmit={handleGovernmentLookup} className="mt-6 grid gap-3 sm:grid-cols-12" aria-label="Find my local and state officials">
+            <label className="sm:col-span-5">
+              <span className="mb-1.5 block text-xs font-bold text-slate-300">Street address</span>
+              <input value={addressForm.street} onChange={(event) => setAddressForm((current) => ({ ...current, street: event.target.value }))} autoComplete="street-address" placeholder="123 Main Street" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+            </label>
+            <label className="sm:col-span-3">
+              <span className="mb-1.5 block text-xs font-bold text-slate-300">City</span>
+              <input value={addressForm.city} onChange={(event) => setAddressForm((current) => ({ ...current, city: event.target.value }))} autoComplete="address-level2" placeholder="City" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1.5 block text-xs font-bold text-slate-300">State</span>
+              <input value={addressForm.state} onChange={(event) => setAddressForm((current) => ({ ...current, state: event.target.value.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() }))} autoComplete="address-level1" placeholder="MD" maxLength={2} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base uppercase text-white outline-none focus:border-amber-300" />
+            </label>
+            <label className="sm:col-span-2">
+              <span className="mb-1.5 block text-xs font-bold text-slate-300">ZIP</span>
+              <input value={addressForm.zipCode} onChange={(event) => setAddressForm((current) => ({ ...current, zipCode: event.target.value.replace(/\D/g, '').slice(0, 5) }))} autoComplete="postal-code" inputMode="numeric" placeholder="21136" maxLength={5} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+            </label>
+            <div className="sm:col-span-12 sm:flex sm:items-center sm:justify-between sm:gap-4">
+              <p className="text-xs leading-5 text-slate-400">Your raw address is used for this lookup but is not stored or logged. A private hash allows cached results without keeping the address.</p>
+              <button type="submit" disabled={!governmentFormReady || governmentLoading} className="mt-3 inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40 sm:mt-0 sm:w-auto"><Search className="h-4 w-4" aria-hidden="true" /> {governmentLoading ? 'Finding officials.' : 'Find my officials'}</button>
+            </div>
+          </form>
+        </header>
+
+        {governmentLoading && <div role="status" className="mt-5 animate-pulse space-y-3" aria-label="Finding local and state officials"><div className="h-20 rounded-xl bg-slate-800" /><div className="h-28 rounded-xl bg-slate-800" /><div className="h-28 rounded-xl bg-slate-800" /></div>}
+
+        {!governmentLoading && governmentError && <div role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-500/10 p-4 text-sm text-red-100"><strong className="block font-black">We could not load the local offices.</strong><span className="mt-1 block">{governmentError}</span></div>}
+
+        {!governmentLoading && governmentSearched && governmentData && <>
+          <nav aria-label="Government levels" className="mt-5 flex gap-2 overflow-x-auto rounded-xl border border-slate-700 bg-slate-950/70 p-2">
+            {visibleGroups.map((group) => <a key={group.key} href={`#official-group-${group.key}`} className="whitespace-nowrap rounded-lg bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200">{group.title} � {group.officials.length}</a>)}
+            {orderedReps.length > 0 && <a href="#official-group-federal" className="whitespace-nowrap rounded-lg bg-slate-800 px-3 py-2 text-xs font-extrabold text-slate-200">Congress � {orderedReps.length}</a>}
+          </nav>
+
+          <div className="mt-5 space-y-7">
+            {visibleGroups.map((group) => <section id={`official-group-${group.key}`} key={group.key} aria-labelledby={`official-group-${group.key}-heading`} className="scroll-mt-4">
+              <div className="mb-3 flex items-start gap-3">
+                <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-800 text-amber-300">{group.key === 'school' ? <School className="h-5 w-5" aria-hidden="true" /> : <Landmark className="h-5 w-5" aria-hidden="true" />}</span>
+                <div><p className="text-[10px] font-extrabold uppercase tracking-[0.17em] text-amber-300">{group.eyebrow}</p><h2 id={`official-group-${group.key}-heading`} className="mt-1 text-xl font-black text-white">{group.title}</h2><p className="mt-1 text-sm leading-5 text-slate-400">{group.description}</p></div>
+              </div>
+              <div className="space-y-3">{group.officials.map((official) => <GovernmentOfficialRow key={official.id} official={official} />)}</div>
+            </section>)}
+
+            {orderedReps.length > 0 && <section id="official-group-federal" aria-labelledby="official-group-federal-heading" className="scroll-mt-4">
+              <div className="mb-3 flex items-start gap-3"><span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-slate-800 text-amber-300"><Users className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-[10px] font-extrabold uppercase tracking-[0.17em] text-amber-300">Federal</p><h2 id="official-group-federal-heading" className="mt-1 text-xl font-black text-white">Members of Congress</h2><p className="mt-1 text-sm leading-5 text-slate-400">Your U.S. House member and senators, with direct links to their WeThePeople records and promises.</p></div></div>
+              <div className="space-y-3">{orderedReps.map((representative) => <article key={representative.person_id} className="flex flex-col gap-4 rounded-xl border border-slate-700 bg-slate-900/70 p-4 sm:flex-row sm:items-center sm:p-5" aria-label={`${chamberLabel(representative.chamber)}: ${representative.display_name}`}>
+                <div className="flex min-w-0 flex-1 items-center gap-4"><RepresentativePortrait rep={representative} size={64} radius={12} /><div className="min-w-0"><p className="text-xs font-extrabold uppercase tracking-[0.14em] text-amber-300">U.S. {chamberLabel(representative.chamber)}{representative.district ? ` � District ${representative.district}` : ''}</p><h3 className="mt-1 text-lg font-extrabold text-white">{representative.display_name}</h3><p className="mt-1 text-sm text-slate-400">{partyLabel(representative.party)}</p></div></div>
+                <div className="flex flex-wrap gap-2 sm:justify-end"><RepresentativeActPanel personId={representative.person_id} displayName={representative.display_name} openLinksInNewTab /><Link to={`/promises?search=${encodeURIComponent(representative.display_name)}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white">Promises</Link><Link to={`/politics/people/${representative.person_id}`} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white">Profile</Link></div>
+              </article>)}</div>
+            </section>}
+          </div>
+
+          {visibleGroups.length === 0 && orderedReps.length === 0 && <div className="mt-5 rounded-xl border border-slate-700 bg-slate-900 p-5 text-sm text-slate-300">No elected officials were returned for this address. Check the address and try again.</div>}
+          <p className="mt-6 text-xs leading-5 text-slate-500">Local-office coverage varies by jurisdiction. Contact links come from Cicero and the officials' published office records.</p>
+        </>}
+      </div>
+    </div>;
+  }
 
   return (
     <div
@@ -1125,7 +1331,7 @@ function compactRecordText(value: string, maxLength = 110): string {
   if (cleaned.length <= maxLength) return cleaned;
   const shortened = cleaned.slice(0, maxLength + 1);
   const lastWordBreak = shortened.lastIndexOf(' ');
-  return `${shortened.slice(0, Math.max(lastWordBreak, Math.floor(maxLength * 0.72))).trim()}…`;
+  return `${shortened.slice(0, Math.max(lastWordBreak, Math.floor(maxLength * 0.72))).trim()}.`;
 }
 
 function humanizeRecordValue(value: string | null | undefined): string {
@@ -1201,7 +1407,7 @@ function billContextLines(bill: RepresentativeBill): string[] {
   if (bill.status) lines.push(`Status: ${compactRecordText(humanizeRecordValue(bill.status), 68)}`);
   if (bill.latest_action) {
     const action = compactRecordText(humanizeRecordValue(bill.latest_action), 105);
-    lines.push(`Latest: ${action}${bill.latest_action_date ? ` · ${shortDate(bill.latest_action_date)}` : ''}`);
+    lines.push(`Latest: ${action}${bill.latest_action_date ? ` � ${shortDate(bill.latest_action_date)}` : ''}`);
   }
   return lines.slice(0, 3);
 }
@@ -1235,9 +1441,9 @@ function ConnectedRepresentativeRecord({
     label: { fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.11em', textTransform: 'uppercase' as const, color: recordText.label },
   };
   const officeLabel = chamberLabel(rep.chamber) === 'Senate' ? 'U.S. Senate' : 'U.S. House';
-  const locationLabel = `${rep.state}${rep.district ? ` · District ${rep.district}` : ''}`;
+  const locationLabel = `${rep.state}${rep.district ? ` � District ${rep.district}` : ''}`;
   const committeeSummary = rep.committees.length
-    ? rep.committees.slice(0, 2).map((committee) => committee.committee_name).join(' · ')
+    ? rep.committees.slice(0, 2).map((committee) => committee.committee_name).join(' � ')
     : 'No committee assignments are connected to this public record yet.';
   return <article aria-label={`Candidate ${candidateIndex} of ${candidateTotal}: ${rep.display_name}`} style={{ minWidth: 0, maxWidth: '100%', borderRadius: 18, border: '1px solid #2a323e', background: '#0f1319', padding: 'clamp(12px, 4vw, 22px)', overflow: 'hidden' }}>
     <div style={{ marginBottom: 18, display: 'flex', alignItems: 'center', gap: 11, flexWrap: 'wrap' }}>
@@ -1245,7 +1451,7 @@ function ConnectedRepresentativeRecord({
         Candidate {String(candidateIndex).padStart(2, '0')} of {String(candidateTotal).padStart(2, '0')}
       </span>
       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 750, letterSpacing: '.08em', color: '#aebbd1', textTransform: 'uppercase' }}>
-        {officeLabel} · {locationLabel}
+        {officeLabel} � {locationLabel}
       </span>
       <span aria-hidden="true" style={{ height: 1, minWidth: 32, flex: 1, background: '#343d52' }} />
       <span style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 750, letterSpacing: '.07em', color: rep.is_active ? '#72f0bd' : '#ffb8c0', textTransform: 'uppercase' }}>
@@ -1271,9 +1477,9 @@ function ConnectedRepresentativeRecord({
             </p>
             <div style={{ marginTop: 9, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, fontWeight: 700, letterSpacing: '.04em', color: '#9fadc4', textTransform: 'uppercase' }}>
               <span>{rep.votes.length} recent votes</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true">�</span>
               <span>{rep.bills.length} connected bills</span>
-              <span aria-hidden="true">·</span>
+              <span aria-hidden="true">�</span>
               <span>{rep.sources.length} public sources</span>
             </div>
           </div>
@@ -1341,10 +1547,10 @@ function ConnectedRepresentativeRecord({
               const isOpposed = vote.position.toLowerCase().includes('nay') || vote.position.toLowerCase() === 'no';
               const isSupported = vote.position.toLowerCase().includes('yea') || vote.position.toLowerCase().includes('aye') || vote.position.toLowerCase() === 'yes';
               const voteTone = isOpposed
-                ? { background: '#4a2028', color: '#ffc0c7', icon: '×' }
+                ? { background: '#4a2028', color: '#ffc0c7', icon: 'x' }
                 : isSupported
-                  ? { background: '#0f4937', color: '#73f2be', icon: '✓' }
-                  : { background: '#343b4f', color: '#d5dbea', icon: '•' };
+                  ? { background: '#0f4937', color: '#73f2be', icon: '�' }
+                  : { background: '#343b4f', color: '#d5dbea', icon: '' };
               return <div key={`${vote.vote_date}-${index}`} style={{ minHeight: 310, display: 'flex', flexDirection: 'column', borderRadius: 14, border: '1px solid #39435a', background: '#20273a', padding: 18 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span style={{ display: 'inline-flex', minHeight: 34, alignItems: 'center', gap: 7, borderRadius: 7, background: voteTone.background, color: voteTone.color, padding: '0 11px', fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 850, letterSpacing: '.06em', textTransform: 'uppercase' }}>
@@ -1492,7 +1698,7 @@ function ConnectedRepresentativeRecord({
   </article>;
 }
 
-// �� Rep Card ��
+// ?? Rep Card ??
 
 function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false, selected = false, onSelect }: { rep: Representative; issueSlug?: string; billContext?: BillActionContext | null; openLinksInNewTab?: boolean; selected?: boolean; onSelect: () => void }) {
   const hex = partyHex(rep.party);
@@ -1669,4 +1875,5 @@ function RepCard({ rep, issueSlug, billContext = null, openLinksInNewTab = false
     </div>
   );
 }
+
 
