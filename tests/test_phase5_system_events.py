@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 import json
 
 from models.database import TrackedMember
-from models.finance_models import TrackedInstitution
+from models.finance_models import SECFiling, TrackedInstitution
 from models.health_models import FDARecall, TrackedCompany
 from models.social_models import SystemEvent
 from models.transportation_models import NHTSARecall, TrackedTransportationCompany
@@ -11,6 +11,7 @@ from services.phase5_system_events import (
     reconcile_phase5_recall_events,
     reconcile_phase5_sanction_events,
 )
+from services.phase5_sec_events import reconcile_phase5_sec_filing_events
 
 
 def test_recall_reconciliation_is_durable_density_limited_and_idempotent(db_session):
@@ -162,3 +163,85 @@ def test_sanctions_reconciliation_requires_source_detail_and_is_density_limited(
 
 def test_sanction_event_ids_are_valid_for_engagement():
     _validate_event_id(f"sanction:politics:phase5-member:{'f' * 64}")
+
+
+def test_sec_filing_reconciliation_groups_issuer_day_and_suppresses_noise(db_session):
+    institutions = [
+        TrackedInstitution(
+            institution_id=f"phase5-sec-{suffix}",
+            display_name=f"Phase Five {suffix.upper()} Bank",
+            sector_type="bank",
+            is_active=1,
+        )
+        for suffix in ("a", "b", "c", "d", "e")
+    ]
+    db_session.add_all(institutions)
+    db_session.flush()
+
+    filings = [
+        SECFiling(institution_id="phase5-sec-a", accession_number="0000000001-26-000001", form_type="10-K", filing_date=date(2026, 12, 12), filing_url="https://www.sec.gov/Archives/a-10k", description="Annual report", dedupe_hash="a1"),
+        SECFiling(institution_id="phase5-sec-a", accession_number="0000000001-26-000002", form_type="8-K", filing_date=date(2026, 12, 12), filing_url="https://www.sec.gov/Archives/a-8k", description="Current report", dedupe_hash="a2"),
+        SECFiling(institution_id="phase5-sec-a", accession_number="0000000001-26-000003", form_type="10-Q", filing_date=date(2026, 12, 12), filing_url="https://www.sec.gov/Archives/a-10q", description="Quarterly report", dedupe_hash="a3"),
+        SECFiling(institution_id="phase5-sec-a", accession_number="0000000001-26-000004", form_type="DEF 14A", filing_date=date(2026, 12, 12), filing_url="https://www.sec.gov/Archives/a-proxy", description="Proxy statement", dedupe_hash="a4"),
+        SECFiling(institution_id="phase5-sec-b", accession_number="0000000002-26-000001", form_type="10-Q", filing_date=date(2026, 12, 11), filing_url="https://www.sec.gov/Archives/b-10q", description="Quarterly report", dedupe_hash="b1"),
+        SECFiling(institution_id="phase5-sec-c", accession_number="0000000003-26-000001", form_type="4", filing_date=date(2026, 12, 10), filing_url="https://www.sec.gov/Archives/c-form4", description="Insider ownership filing", dedupe_hash="c1"),
+        SECFiling(institution_id="phase5-sec-d", accession_number="0000000004-26-000001", form_type="10-Q/A", filing_date=date(2026, 12, 9), filing_url="https://www.sec.gov/Archives/d-amendment", description="Amended quarterly report", dedupe_hash="d1"),
+        SECFiling(institution_id="phase5-sec-e", accession_number="0000000005-26-000001", form_type="10-K", filing_date=date(2026, 1, 1), filing_url="https://www.sec.gov/Archives/e-old", description="Old annual report", dedupe_hash="e1"),
+    ]
+    db_session.add_all(filings)
+    db_session.commit()
+
+    first = reconcile_phase5_sec_filing_events(
+        db_session,
+        candidate_limit=20,
+        public_limit=1,
+        backfill_status="backfilled",
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+
+    assert first == {"published": 1, "suppressed": 4, "existing": 0, "scanned": 5}
+    events = db_session.query(SystemEvent).filter_by(event_type="sec_filing_batch").all()
+    assert len(events) == 5
+    published = next(event for event in events if event.publish_state == "published")
+    payload = json.loads(published.payload_json)
+    assert published.source_type == "sec_edgar"
+    assert payload["sec_filing_count"] == 4
+    assert {item["form_type"] for item in payload["sec_filings"]} == {"10-K", "8-K", "10-Q", "DEF 14A"}
+    assert {event.suppression_reason for event in events if event.publish_state == "suppressed"} == {
+        "batch_density_limit",
+        "below_materiality_threshold",
+        "amendment_only",
+        "stale_source_record",
+    }
+
+    db_session.add(SECFiling(
+        institution_id="phase5-sec-a",
+        accession_number="0000000001-26-000005",
+        form_type="S-1",
+        filing_date=date(2026, 12, 12),
+        filing_url="https://www.sec.gov/Archives/a-s1",
+        description="Registration statement",
+        dedupe_hash="a5",
+    ))
+    db_session.commit()
+    second = reconcile_phase5_sec_filing_events(
+        db_session,
+        candidate_limit=20,
+        public_limit=1,
+        backfill_status="backfilled",
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+
+    assert second["existing"] == 5
+    refreshed = db_session.query(SystemEvent).filter_by(event_key=published.event_key).one()
+    assert json.loads(refreshed.payload_json)["sec_filing_count"] == 5
+    accountability = _published_system_event_query(
+        db_session, user=None, issue_slug=None, feed_type="accountability"
+    )
+    assert accountability.filter(SystemEvent.event_type == "sec_filing_batch").count() == 1
+
+
+def test_sec_filing_event_ids_are_valid_for_engagement():
+    _validate_event_id(f"sec-filings:{'a' * 64}")
