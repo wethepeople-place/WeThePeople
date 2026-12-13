@@ -175,6 +175,8 @@ def normalize_officials(data: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         seen.add(normalized["id"])
         output.append(normalized)
+    if items and not output:
+        raise CiceroUnavailableError("Cicero returned no supported state or local officials")
     return output
 
 
