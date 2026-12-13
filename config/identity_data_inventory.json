@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-11",
+  "version": "2026-12-13",
   "canonical_identity": {
     "table": "users",
     "primary_key": "id"
@@ -381,6 +381,13 @@
       ],
       "classification": "private_moderation",
       "erasure": "anonymize_reporter"
+    },
+    "system_event_source_controls": {
+      "identity_columns": [
+        "updated_by_user_id"
+      ],
+      "classification": "private_security",
+      "erasure": "retain_control_with_anonymous_administrator"
     }
   }
 }
