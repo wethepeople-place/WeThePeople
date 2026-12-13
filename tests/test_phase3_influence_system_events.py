@@ -2,6 +2,7 @@ import json
 from datetime import date, datetime, timezone
 
 from models.database import CongressionalTrade, TrackedMember
+from models.defense_models import DefenseGovernmentContract, TrackedDefenseCompany
 from models.finance_models import (
     FinanceEnforcement,
     FinanceGovernmentContract,
@@ -9,6 +10,10 @@ from models.finance_models import (
     TrackedInstitution,
 )
 from models.social_models import SystemEvent
+from models.transportation_models import (
+    TrackedTransportationCompany,
+    TransportationGovernmentContract,
+)
 from routers.government_feed import _published_system_event_query, _validate_event_id
 from services.phase3_influence_system_events import reconcile_phase3_influence_events
 
@@ -139,3 +144,105 @@ def test_phase3_event_ids_are_valid_for_engagement():
     for prefix in ("trade-batch", "lobbying", "contract", "enforcement"):
         _validate_event_id(f"{prefix}:{'f' * 64}")
 
+
+
+def test_contract_awards_are_global_and_future_records_stay_private(db_session):
+    defense = TrackedDefenseCompany(
+        company_id="phase3-defense",
+        display_name="Shared Award Company",
+        sector_type="defense",
+        is_active=1,
+    )
+    transportation = TrackedTransportationCompany(
+        company_id="phase3-transportation",
+        display_name="Shared Award Company",
+        sector_type="transportation",
+        is_active=1,
+    )
+    shared_fields = {
+        "award_id": "GLOBAL_AWARD_PHASE3",
+        "award_amount": 75_000_000,
+        "awarding_agency": "Department of the Air Force",
+        "description": "Aircraft support",
+        "start_date": date(2026, 12, 5),
+        "contract_type": "Definitive contract",
+    }
+    defense_copy = DefenseGovernmentContract(
+        company_id=defense.company_id,
+        dedupe_hash="1" * 64,
+        **shared_fields,
+    )
+    transportation_copy = TransportationGovernmentContract(
+        company_id=transportation.company_id,
+        dedupe_hash="2" * 64,
+        **shared_fields,
+    )
+    future = DefenseGovernmentContract(
+        company_id=defense.company_id,
+        award_id="FUTURE_AWARD_PHASE3",
+        award_amount=90_000_000,
+        awarding_agency="Department of Defense",
+        description="Future-dated support",
+        start_date=date(2028, 1, 1),
+        contract_type="Definitive contract",
+        dedupe_hash="3" * 64,
+    )
+    db_session.add_all([defense, transportation, defense_copy, transportation_copy, future])
+    db_session.commit()
+
+    result = reconcile_phase3_influence_events(
+        db_session,
+        candidate_limit=50,
+        public_limit=2,
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+
+    assert result["contracts"]["published"] == 1
+    events = db_session.query(SystemEvent).filter_by(
+        event_type="government_contract_award"
+    ).all()
+    assert len(events) == 2
+    shared = next(row for row in events if row.source_record_id == "GLOBAL_AWARD_PHASE3")
+    future_event = next(row for row in events if row.source_record_id == "FUTURE_AWARD_PHASE3")
+    assert shared.publish_state == "published"
+    assert json.loads(shared.payload_json)["influence_record_count"] == 1
+    assert future_event.publish_state == "suppressed"
+    assert future_event.suppression_reason == "future_source_record"
+
+    legacy_duplicate = SystemEvent(
+        event_key="contract:legacy-sector-scoped",
+        event_type="government_contract_award",
+        source_type="usaspending_award",
+        source_record_id="GLOBAL_AWARD_PHASE3",
+        source_label="USASpending.gov award",
+        source_url="https://www.usaspending.gov/",
+        publish_state="published",
+        backfill_status="live",
+        payload_json="{}",
+        importance=80,
+        occurred_at=datetime(2026, 12, 5, tzinfo=timezone.utc),
+    )
+    future_event.publish_state = "published"
+    future_event.suppression_reason = None
+    db_session.add(legacy_duplicate)
+    db_session.commit()
+
+    reconcile_phase3_influence_events(
+        db_session,
+        candidate_limit=50,
+        public_limit=2,
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+
+    assert db_session.query(SystemEvent).filter_by(
+        event_type="government_contract_award",
+        source_record_id="GLOBAL_AWARD_PHASE3",
+    ).count() == 1
+    refreshed_future = db_session.query(SystemEvent).filter_by(
+        event_type="government_contract_award",
+        source_record_id="FUTURE_AWARD_PHASE3",
+    ).one()
+    assert refreshed_future.publish_state == "suppressed"
+    assert refreshed_future.suppression_reason == "future_source_record"
