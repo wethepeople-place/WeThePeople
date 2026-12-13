@@ -48,12 +48,13 @@ def test_act_contact_production_migration_is_idempotent():
                 VALUES
                     ('andy_harris', 'H001052', TRUE),
                     ('chris_van_hollen', 'V000128', TRUE),
-                    ('angela_alsobrooks', 'A000382', TRUE)
+                    ('angela_alsobrooks', 'A000382', TRUE),
+                    ('morgan_mcgarvey', 'M001220', TRUE)
                 """
             )
         )
 
-        assert upgrade(connection) == (True, 8)
+        assert upgrade(connection) == (True, 11)
         assert connection.execute(
             sa.text(
                 """
@@ -64,4 +65,15 @@ def test_act_contact_production_migration_is_idempotent():
                 """
             )
         ).scalar_one() == 2
+        assert connection.execute(
+            sa.text(
+                """
+                SELECT contact_url
+                FROM official_office_contacts
+                WHERE person_id = 'morgan_mcgarvey'
+                  AND office_type = 'contact_form'
+                """
+            )
+        ).scalar_one() == "https://mcgarvey.house.gov/contact/email-me"
         assert upgrade(connection) == (False, 0)
+
