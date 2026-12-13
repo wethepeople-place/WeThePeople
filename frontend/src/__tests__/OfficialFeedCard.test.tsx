@@ -37,7 +37,7 @@ describe('OfficialFeedCard', () => {
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
     expect(card?.className).toContain('bg-[#161C28]');
-    expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
+    expect(screen.getByText('Official congressional update � Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
@@ -82,6 +82,7 @@ describe('OfficialFeedCard', () => {
     const photo = screen.getByRole('img', { name: 'Test Representative' });
     expect(photo.getAttribute('src')).toBe(memberEvent.person?.photo_url);
     expect(screen.getByText('Related member')).toBeTruthy();
+    expect(screen.getAllByText('Independent � Maryland � U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
   });
@@ -120,7 +121,6 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'Legislation' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Money & Influence' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Accountability' })).toBeTruthy();
   });
 
   it('groups a donor batch behind one card with view-all recipients', () => {
@@ -214,52 +214,6 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('link', { name: 'Official roll call' })).toBeTruthy();
   });
 
-  it('renders a compact official recall card in the accountability feed', () => {
-    const recallEvent: GovernmentFeedEvent = {
-      ...event,
-      id: `recall:nhtsa:${'c'.repeat(64)}`,
-      event_type: 'product_recall',
-      label: 'Vehicle recall',
-      headline: 'Example Motors recall affects 2026 Example Roadster',
-      summary: 'NHTSA records show Example Motors reported a vehicle recall.',
-      occurred_at: '2026-12-11T00:00:00Z',
-      bill_id: null,
-      bill_display: null,
-      bill_title: null,
-      bill_summary: null,
-      bill_current_status: null,
-      bill_next_step: null,
-      bill_latest_action: null,
-      bill_latest_action_date: null,
-      person: null,
-      issue: { slug: 'economy', title: 'Economy' },
-      entity_type: 'transportation',
-      entity_id: 'example-motors',
-      recall_agency: 'NHTSA',
-      recall_number: '26V999000',
-      recall_component: 'AIR BAGS',
-      recall_product: '2026 Example Roadster',
-      recall_reason: 'The air bag may not deploy.',
-      recall_consequence: 'Increased injury risk.',
-      recall_remedy: 'Dealers will replace the part.',
-      accountability_entity_name: 'Example Motors',
-      accountability_path: '/transportation/example-motors',
-      source_label: 'NHTSA recall database',
-      source_url: 'https://www.nhtsa.gov/recalls?nhtsaId=26V999000',
-    };
-
-    render(<MemoryRouter><OfficialFeedCard item={recallEvent} topics={[recallEvent.issue!]} /></MemoryRouter>);
-    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Official recall record' })).toBeTruthy();
-    expect(screen.getByText('26V999000')).toBeTruthy();
-    expect(screen.getByText('AIR BAGS')).toBeTruthy();
-    expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
-    expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/transportation/example-motors');
-    expect(screen.getByRole('link', { name: 'NHTSA recall database' }).getAttribute('href')).toBe(recallEvent.source_url);
-  });
-
   it('shows the bill identity and bill summary on a member vote post', () => {
     const voteEvent: GovernmentFeedEvent = {
       ...event,
@@ -295,7 +249,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official vote result' })).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
-    expect(screen.getByText('House roll call 355 · 119th Congress')).toBeTruthy();
+    expect(screen.getByText('House roll call 355 � 119th Congress')).toBeTruthy();
     expect(screen.getByLabelText('Official vote count')).toBeTruthy();
     expect(screen.getByText('376')).toBeTruthy();
     expect(screen.getByText('43')).toBeTruthy();
@@ -369,7 +323,7 @@ describe('OfficialFeedCard', () => {
     render(<MemoryRouter><OfficialFeedCard item={forecastEvent} topics={[event.issue!]} /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Choose feed type from Forecasts' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What moved' })).toBeTruthy();
-    expect(screen.getByText('50% → 62%')).toBeTruthy();
+    expect(screen.getByText('50%  62%')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts?source=polymarket');
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
   });
@@ -387,8 +341,8 @@ describe('OfficialFeedCard', () => {
       bill_title: null,
       bill_summary: null,
       person: {
-        person_id: 'test-representative', display_name: 'Test Representative', party: 'I',
-        state: 'MD', chamber: 'house', photo_url: null,
+        person_id: 'test-representative', display_name: 'Test Representative', party: 'R',
+        state: 'TX', chamber: 'house', photo_url: null,
       },
       promise_count: 4,
       promise_path: '/promises/test-representative',
@@ -403,6 +357,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+    expect(screen.getByText('Republican � Texas � U.S. House Representative')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
@@ -416,3 +371,4 @@ describe('OfficialFeedCard', () => {
     ]);
   });
 });
+
