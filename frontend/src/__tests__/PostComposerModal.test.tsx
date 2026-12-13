@@ -146,3 +146,45 @@ it('creates a public proposed agenda from an uncategorized post', async () => {
   }));
   expect(onPublished).toHaveBeenCalledWith(902, 'post', 'ai-in-schools');
 });
+
+it('opens a focused agenda form and submits the proposal without the general post controls', async () => {
+  const onPublished = vi.fn();
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 903, moderation_status: 'published', message: 'Posted' });
+  vi.mocked(createAgendaProposal).mockResolvedValueOnce({
+    id: 13,
+    slug: 'public-transit-access',
+    title: 'Public Transit Access',
+    summary: 'Make reliable public transit available to more communities.',
+    status: 'proposed',
+    support_count: 1,
+    viewer_supports: true,
+    author: { id: 1, display_name: 'Community member' },
+    source_post: { id: 903, body: 'Make reliable public transit available to more communities.', created_at: '2026-12-13T00:00:00Z' },
+    approved_issue_slug: null,
+    duplicate_of_id: null,
+    review_note: null,
+    created_at: '2026-12-13T00:00:00Z',
+    updated_at: '2026-12-13T00:00:00Z',
+  });
+
+  render(<MemoryRouter><PostComposerModal open initialAction="agenda" onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
+
+  expect(screen.getByRole('heading', { name: 'Add an agenda' })).toBeTruthy();
+  expect(screen.queryByLabelText('Post type')).toBeNull();
+  expect(screen.queryByRole('combobox', { name: /Civic issue/ })).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: /Agenda name/ }), { target: { value: 'Public Transit Access' } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Why this should be on the agenda/ }), { target: { value: 'Make reliable public transit available to more communities.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Submit agenda' }));
+
+  await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({
+    body: 'Make reliable public transit available to more communities.',
+    issue_slug: 'uncategorized',
+  }));
+  expect(createAgendaProposal).toHaveBeenCalledWith({
+    title: 'Public Transit Access',
+    summary: 'Make reliable public transit available to more communities.',
+    source_post_id: 903,
+  });
+  expect(onPublished).toHaveBeenCalledWith(903, 'post', 'public-transit-access');
+});
+
