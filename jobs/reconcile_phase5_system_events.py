@@ -7,7 +7,10 @@ import json
 
 from models.database import SessionLocal, engine
 from models.social_models import SystemEvent
-from services.phase5_system_events import reconcile_phase5_recall_events
+from services.phase5_system_events import (
+    reconcile_phase5_recall_events,
+    reconcile_phase5_sanction_events,
+)
 
 
 def main() -> None:
@@ -27,14 +30,20 @@ def main() -> None:
     SystemEvent.__table__.create(bind=engine, checkfirst=True)
     db = SessionLocal()
     try:
-        result = reconcile_phase5_recall_events(
+        recalls = reconcile_phase5_recall_events(
             db,
             candidate_limit=args.candidate_limit,
             public_limit=args.public_limit,
             backfill_status=args.backfill_status,
         )
+        sanctions = reconcile_phase5_sanction_events(
+            db,
+            candidate_limit=min(args.candidate_limit, 500),
+            public_limit=args.public_limit,
+            backfill_status=args.backfill_status,
+        )
         db.commit()
-        print(json.dumps(result, sort_keys=True))
+        print(json.dumps({"recalls": recalls, "sanctions": sanctions}, sort_keys=True))
     except Exception:
         db.rollback()
         raise

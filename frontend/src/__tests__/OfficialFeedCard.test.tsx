@@ -261,6 +261,55 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('link', { name: 'NHTSA recall database' }).getAttribute('href')).toBe(recallEvent.source_url);
   });
 
+  it('renders a source-detailed sanctions card with representative actions', () => {
+    const sanctionEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `sanction:politics:phase5-member:${'f'.repeat(64)}`,
+      event_type: 'sanctions_match',
+      label: 'SDN',
+      headline: 'Phase Five Member appears on an official sanctions list',
+      summary: 'The Treasury record identifies the member on an official sanctions list.',
+      occurred_at: '2026-12-13T00:00:00Z',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      bill_current_status: null,
+      bill_next_step: null,
+      bill_latest_action: null,
+      bill_latest_action_date: null,
+      person: {
+        person_id: 'phase5-member',
+        display_name: 'Phase Five Member',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+      issue: { slug: 'government-reform', title: 'Government Reform' },
+      entity_type: 'politics',
+      entity_id: 'phase5-member',
+      sanction_authority: 'U.S. Treasury OFAC',
+      sanction_status: 'SDN',
+      sanction_programs: 'GLOMAG',
+      sanction_record_name: 'PHASE FIVE MEMBER',
+      sanction_checked_at: '2026-12-13T00:00:00Z',
+      accountability_entity_name: 'Phase Five Member',
+      accountability_path: null,
+      source_label: 'U.S. Treasury OFAC record',
+      source_url: 'https://sanctionssearch.ofac.treas.gov/Details.aspx?id=12345',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={sanctionEvent} topics={[sanctionEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Official sanctions record' })).toBeTruthy();
+    expect(screen.getByText('GLOMAG')).toBeTruthy();
+    expect(screen.getByText('PHASE FIVE MEMBER')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Contact office' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to follow' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'U.S. Treasury OFAC record' })).toBeTruthy();
+  });
+
   it('shows the bill identity and bill summary on a member vote post', () => {
     const voteEvent: GovernmentFeedEvent = {
       ...event,
