@@ -277,6 +277,24 @@ def test_community_forecast_rejects_ambiguous_dates_and_records_rejection():
     assert client.post("/forecasts/community", json=body).status_code == 422
 
 
+def test_feed_card_forecast_endpoint_restores_and_changes_prediction():
+    app, client, Session = _environment(); user_ids = _seed(Session)
+    _as_user(app, Session, user_ids[0])
+    market = client.put("/forecasts/bills/hr42-119", json={"option_key": "yes"}).json()
+
+    restored = client.get(f"/forecasts/market/{market['id']}")
+    assert restored.status_code == 200
+    assert restored.headers["cache-control"] == "private, no-store"
+    assert restored.json()["current_user_choice"] == "yes"
+
+    changed = client.put(f"/forecasts/market/{market['id']}", json={"option_key": "no"})
+    assert changed.status_code == 200
+    assert changed.json()["current_user_choice"] == "no"
+
+    _as_user(app, Session, user_ids[1])
+    assert client.get(f"/forecasts/market/{market['id']}").json()["current_user_choice"] is None
+
+
 def test_election_forecast_accepts_only_signed_official_contest():
     app, client, Session = _environment(); user_ids = _seed(Session); _as_user(app, Session, user_ids[0])
     token = sign_election_contest({
