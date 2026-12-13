@@ -149,6 +149,53 @@ def test_duplicate_legacy_events_consolidate_before_stable_key_flush(db_session)
         db_session.commit()
 
 
+def test_legacy_migration_reuses_global_stable_key_with_drifted_event_type(db_session):
+    occurred_at = datetime(2026, 12, 3, tzinfo=timezone.utc)
+    payload = {
+        "id": "legacy-drifted-type",
+        "event_type": "bill_introduced",
+        "label": "Bill introduced",
+        "headline": "H.R. 9878: Drifted Type Test Act",
+        "summary": "Introduced in House",
+        "occurred_at": occurred_at.isoformat(),
+        "bill_id": "hr9878-999",
+        "issue": {"slug": "legislation", "title": "Legislation"},
+    }
+    legacy = publish_system_event(db_session, SystemEventDraft(
+        event_key="bill-action:700003",
+        event_type="bill_introduced",
+        source_type="bill_action",
+        source_record_id="700003",
+        source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/999th-congress/house-bill/9878",
+        occurred_at=occurred_at,
+        payload=payload,
+    ))
+    stable_key = _stable_key_from_legacy_payload(legacy)
+    assert stable_key is not None
+    stable = publish_system_event(db_session, SystemEventDraft(
+        event_key=stable_key,
+        event_type="external_record",
+        source_type="bill_action",
+        source_record_id=stable_key.partition(":")[2],
+        source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/999th-congress/house-bill/9878",
+        occurred_at=occurred_at,
+        payload=payload,
+    ))
+    db_session.commit()
+
+    try:
+        assert migrate_legacy_government_event_ids(db_session) == 1
+        db_session.commit()
+        assert db_session.query(SystemEvent).filter_by(event_key="bill-action:700003").count() == 0
+        assert db_session.query(SystemEvent).filter_by(event_key=stable_key).one().id == stable.id
+    finally:
+        db_session.query(SystemEvent).filter(
+            SystemEvent.event_key.in_([stable_key, "bill-action:700003"])
+        ).delete(synchronize_session=False)
+        db_session.commit()
+
 def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_session):
     occurred_at = datetime(2031, 1, 1, tzinfo=timezone.utc)
     rows = [
