@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BadgeCheck,
   BarChart3,
+  BrainCircuit,
   BriefcaseBusiness,
   Building2,
   FileText,
@@ -22,6 +23,7 @@ import {
 import { Link, useLocation } from 'react-router-dom';
 
 import { POLITICS_LINKS, type NavLink } from './SectorHeader';
+import { openChatAgent } from './chatAgentBus';
 
 const ICONS = {
   Sectors: Layers3,
@@ -117,6 +119,16 @@ export default function FeedDesktopSidebar({
               </Link>
             );
           })}
+          <button
+            type="button"
+            onClick={openChatAgent}
+            aria-label="Open AI BRAIN"
+            title="AI BRAIN"
+            className="group flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium leading-none text-[#94A3B8] transition-colors hover:bg-white/[.05] hover:text-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2"
+          >
+            <BrainCircuit className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>AI BRAIN</span>
+          </button>
         </nav>
       </div>
     </aside>
