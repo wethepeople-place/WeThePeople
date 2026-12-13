@@ -206,4 +206,3 @@ def reconcile_phase5_fara_events(
             backfill_status=backfill_status,
         ))
     return counts
-
