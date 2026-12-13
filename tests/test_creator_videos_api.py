@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -253,3 +255,24 @@ def test_admin_moderation_is_the_only_publish_and_playback_gate(monkeypatch):
         assert post.author_id == alice_id
         assert post.moderation_status == "published"
 
+
+def test_standalone_discussion_migration_registers_creator_video_mapper():
+    script = """
+import models.auth_models  # noqa: F401
+import models.issue_models  # noqa: F401
+from models.database import Base, SessionLocal, engine
+from models.social_models import DiscussionVideoLink  # noqa: F401
+from jobs.migrate_facebook_share_video_links import upgrade
+
+Base.metadata.create_all(bind=engine)
+with SessionLocal() as session:
+    assert upgrade(session) == (0, [])
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "WTP_DB_URL": "sqlite://", "DISABLE_STARTUP_FETCH": "1"},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
