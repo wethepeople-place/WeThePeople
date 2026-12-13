@@ -46,6 +46,7 @@ it('shows one unified People’s Agenda without source-ranking language', async 
   render(<MemoryRouter><AgendaPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'What should government work on?' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Add an agenda' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'The People’s Agenda' })).toBeTruthy();
   expect(screen.getByLabelText('Agenda rank 1').textContent).toBe('#1');
   expect(screen.getByLabelText('14 yes responses')).toBeTruthy();
