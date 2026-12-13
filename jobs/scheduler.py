@@ -158,7 +158,7 @@ JOB_REGISTRY: List[JobDef] = [
         args=["--apply", "--candidate-limit", "500", "--public-limit", "3"],
         interval_hours=24,
         timeout_sec=300,
-        description="Density-limited recall and sanctions accountability event reconciliation",
+        description="Density-limited recall, sanctions, and SEC accountability event reconciliation",
     ),
     JobDef(
         # Was previously unscheduled — left the Actions table stuck at
