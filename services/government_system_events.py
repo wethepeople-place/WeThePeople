@@ -131,48 +131,88 @@ def _stable_key_from_legacy_payload(row: SystemEvent) -> str | None:
     return None
 
 
+def _move_event_engagement_group(db: Session, old_keys: list[str], new_key: str) -> None:
+    """Consolidate engagement from duplicate legacy events without unique-key races."""
+    old_keys = list(dict.fromkeys(key for key in old_keys if key != new_key))
+    if not old_keys:
+        return
+    event_ids = [new_key, *old_keys]
+
+    reactions = (
+        db.query(GovernmentFeedReaction)
+        .filter(GovernmentFeedReaction.event_id.in_(event_ids))
+        .order_by(GovernmentFeedReaction.id.asc())
+        .all()
+    )
+    seen_reactions: set[tuple[int, str]] = set()
+    for row in sorted(reactions, key=lambda item: (item.event_id != new_key, item.id)):
+        identity = (row.user_id, row.reaction)
+        if identity in seen_reactions:
+            db.delete(row)
+            continue
+        seen_reactions.add(identity)
+        row.event_id = new_key
+
+    bookmarks = (
+        db.query(GovernmentFeedBookmark)
+        .filter(GovernmentFeedBookmark.event_id.in_(event_ids))
+        .order_by(GovernmentFeedBookmark.id.asc())
+        .all()
+    )
+    seen_bookmarks: set[int] = set()
+    for row in sorted(bookmarks, key=lambda item: (item.event_id != new_key, item.id)):
+        if row.user_id in seen_bookmarks:
+            db.delete(row)
+            continue
+        seen_bookmarks.add(row.user_id)
+        row.event_id = new_key
+
+    (
+        db.query(GovernmentFeedComment)
+        .filter(GovernmentFeedComment.event_id.in_(old_keys))
+        .update({"event_id": new_key}, synchronize_session=False)
+    )
+
+
 def _move_event_engagement(db: Session, old_key: str, new_key: str) -> None:
-    for row in db.query(GovernmentFeedReaction).filter_by(event_id=old_key).all():
-        duplicate = db.query(GovernmentFeedReaction.id).filter_by(
-            user_id=row.user_id, event_id=new_key, reaction=row.reaction,
-        ).first()
-        if duplicate:
-            db.delete(row)
-        else:
-            row.event_id = new_key
-    for row in db.query(GovernmentFeedBookmark).filter_by(event_id=old_key).all():
-        duplicate = db.query(GovernmentFeedBookmark.id).filter_by(user_id=row.user_id, event_id=new_key).first()
-        if duplicate:
-            db.delete(row)
-        else:
-            row.event_id = new_key
-    db.query(GovernmentFeedComment).filter_by(event_id=old_key).update({"event_id": new_key}, synchronize_session=False)
+    _move_event_engagement_group(db, [old_key], new_key)
 
 
 def migrate_legacy_government_event_ids(db: Session) -> int:
     """Move local-row event IDs and their engagement to source-stable IDs."""
-    rows = [
-        row for row in db.query(SystemEvent).filter(SystemEvent.event_type.in_((
+    relevant_rows = db.query(SystemEvent).filter(SystemEvent.event_type.in_((
             "bill_action", "bill_introduced", "bill_committee", "bill_passed_house",
             "bill_passed_senate", "bill_passed_congress", "bill_sent_to_president",
             "bill_enacted", "bill_vetoed", "member_sponsored", "member_vote",
         ))).all()
-        if row.event_key.rpartition(":")[2].isdigit()
-    ]
-    migrated = 0
-    for row in rows:
-        new_key = _stable_key_from_legacy_payload(row)
-        if not new_key or new_key == row.event_key:
+    stable_by_key = {
+        row.event_key: row
+        for row in relevant_rows
+        if not row.event_key.rpartition(":")[2].isdigit()
+    }
+    legacy_groups: dict[str, list[SystemEvent]] = defaultdict(list)
+    for row in relevant_rows:
+        if not row.event_key.rpartition(":")[2].isdigit():
             continue
-        old_key = row.event_key
-        target = db.query(SystemEvent).filter_by(event_key=new_key).first()
-        _move_event_engagement(db, old_key, new_key)
+        new_key = _stable_key_from_legacy_payload(row)
+        if new_key and new_key != row.event_key:
+            legacy_groups[new_key].append(row)
+
+    migrated = 0
+    for new_key, rows in legacy_groups.items():
+        _move_event_engagement_group(db, [row.event_key for row in rows], new_key)
+        target = stable_by_key.get(new_key)
         if target is None:
-            row.event_key = new_key
-            row.source_record_id = new_key.partition(":")[2]
+            target = rows[0]
+            stable_by_key[new_key] = target
+            duplicate_rows = rows[1:]
+            target.event_key = new_key
+            target.source_record_id = new_key.partition(":")[2]
         else:
+            duplicate_rows = rows
+        for row in duplicate_rows:
             db.delete(row)
-        migrated += 1
+        migrated += len(rows)
     db.flush()
     return migrated
 
