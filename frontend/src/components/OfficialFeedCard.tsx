@@ -60,7 +60,7 @@ function representativeRole(value?: string | null) {
 function representativeIdentity(person: { party?: string | null; state?: string | null; chamber?: string | null }) {
   return [fullPartyName(person.party), fullStateName(person.state), representativeRole(person.chamber)]
     .filter(Boolean)
-    .join(' · ');
+    .join(' � ');
 }
 
 function postedDate(value: string) {
@@ -73,7 +73,9 @@ function postedDate(value: string) {
 function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
-  if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return <DollarSign className="h-5 w-5" />;
+  if (item.event_type === 'political_donation' || item.event_type === 'donation_batch' || item.event_type === 'lobbying_filing' || item.event_type === 'government_contract_award') return <DollarSign className="h-5 w-5" />;
+  if (item.event_type === 'congressional_trade_batch') return <FileText className="h-5 w-5" />;
+  if (item.event_type === 'enforcement_action') return <ShieldAlert className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
@@ -83,7 +85,8 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function voteLabelClass(item: GovernmentFeedEvent) {
-  if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
+  if (['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award'].includes(item.event_type)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
+  if (item.event_type === 'enforcement_action') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('forecast_')) return 'border-sky-400/45 bg-sky-400/15 text-sky-200';
   if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
@@ -156,7 +159,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -236,8 +239,62 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
+function InfluenceDetails({ item }: { item: GovernmentFeedEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!['congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type)) return null;
+  const records = item.influence_records || [];
+  const visible = expanded ? records : records.slice(0, 3);
+  const formattedAmount = typeof item.influence_amount === 'number'
+    ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(item.influence_amount)
+    : null;
+  const heading = item.event_type === 'congressional_trade_batch' ? 'Congressional trade disclosure'
+    : item.event_type === 'lobbying_filing' ? 'Lobbying disclosure'
+      : item.event_type === 'government_contract_award' ? 'Federal contract award'
+        : 'Official enforcement action';
+  const recordTitle = (record: (typeof records)[number], index: number) => record.asset || record.title || record.description || record.award_id || record.client || `Record ${index + 1}`;
+  const recordMeta = (record: (typeof records)[number]) => [
+    record.ticker,
+    record.transaction_type,
+    record.amount_range,
+    record.registrant,
+    record.agency,
+    record.contract_type,
+    record.enforcement_type,
+    typeof record.amount === 'number' ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.amount) : null,
+    typeof record.penalty_amount === 'number' ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.penalty_amount)} penalty` : null,
+  ].filter(Boolean).join(' � ');
+  return <section className={`mt-4 rounded-lg border p-4 sm:p-5 ${item.event_type === 'enforcement_action' ? 'border-rose-400/30 bg-rose-400/[0.07]' : 'border-emerald-400/30 bg-emerald-400/[0.07]'}`} aria-labelledby={`influence-details-${item.id}`}>
+    <h3 id={`influence-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{heading}</h3>
+    <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+      {[
+        { label: 'Amount', value: formattedAmount },
+        { label: 'Period', value: item.influence_period },
+        { label: 'Records', value: item.influence_record_count ? String(item.influence_record_count) : null },
+        { label: 'Agency', value: item.influence_agency },
+        { label: 'Type', value: item.influence_type },
+      ].filter((entry) => entry.value).slice(0, 3).map((entry) => <div key={entry.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{entry.label}</dt>
+        <dd className="mt-1 text-sm font-bold text-[#E2E8F0] sm:text-base">{entry.value}</dd>
+      </div>)}
+    </dl>
+    {visible.length > 0 && <ul className="mt-4 grid gap-2 border-t border-white/10 pt-3" aria-label={`${heading} records`}>
+      {visible.map((record, index) => <li key={`${record.source_url || record.award_id || recordTitle(record, index)}-${index}`} className="rounded-lg bg-[#0D131F]/70 px-3 py-3 text-sm">
+        {record.source_url ? <a href={record.source_url} target="_blank" rel="noreferrer" className="font-bold text-[#E2E8F0] hover:underline">{recordTitle(record, index)}</a> : <strong className="text-[#E2E8F0]">{recordTitle(record, index)}</strong>}
+        {recordMeta(record) && <span className="mt-1 block text-xs leading-5 text-[#94A3B8]">{recordMeta(record)}</span>}
+        {(record.issues || record.specific_issues) && <span className="mt-1 block text-xs leading-5 text-[#CBD5E1]">{record.specific_issues || record.issues}</span>}
+      </li>)}
+    </ul>}
+    {records.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300/25 bg-[#0D131F] px-3 text-sm font-bold text-emerald-100 outline-none transition hover:border-emerald-300/50 focus-visible:ring-2 focus-visible:ring-emerald-300">
+      <Users aria-hidden="true" className="h-4 w-4" />
+      {expanded ? 'Show fewer records' : `View all ${records.length} records`}
+      <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+    </button>}
+    {item.influence_disclaimer && <p className="mt-3 text-xs leading-5 text-[#94A3B8]">{item.influence_disclaimer}</p>}
+  </section>;
+}
+
 function probability(value: number | undefined) {
-  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '-';
 }
 
 function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -250,7 +307,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
-          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+          {movement ? `${probability(option.probability_before)}  ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
         </dd>
       </div>)}
     </dl>}
@@ -451,7 +508,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -499,13 +556,26 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const [busy, setBusy] = useState('');
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
-  const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
+  const isMoneyEvent = ['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type);
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
   const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch';
+  const sourceDescriptor = item.event_type === 'congressional_trade_batch' ? 'Official STOCK Act disclosure'
+    : item.event_type === 'lobbying_filing' ? 'Senate LDA filing'
+      : item.event_type === 'government_contract_award' ? 'USASpending.gov award'
+        : item.event_type === 'enforcement_action' ? `${item.influence_agency || 'Official'} enforcement record`
+          : isMoneyEvent ? 'Federal Election Commission filing'
+            : isForecastEvent ? 'Forecast update'
+              : isPromiseEvent ? 'Promise tracker'
+                : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record`
+                  : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure'
+                    : item.event_type === 'emissions_report' ? 'EPA greenhouse gas report'
+                      : item.event_type === 'fara_registration_batch' ? 'DOJ FARA disclosure'
+                        : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record`
+                          : 'Official congressional update';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = item.promise_path || item.forecast_path || item.accountability_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
+  const sharePath = item.promise_path || item.forecast_path || item.accountability_path || item.influence_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person ? representativeIdentity(item.person) : '';
   const currentTopic = item.issue || legislationTopic;
@@ -566,8 +636,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure' : item.event_type === 'emissions_report' ? 'EPA greenhouse gas report' : item.event_type === 'fara_registration_batch' ? 'DOJ FARA disclosure' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
+          <p className="text-[11px] text-[#94A3B8]">{sourceDescriptor} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -576,6 +646,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
       <MoneyDetails item={item} />
+      <InfluenceDetails item={item} />
       <ForecastDetails item={item} />
       <PromiseDetails item={item} />
       <RecallDetails item={item} />
@@ -613,6 +684,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
         {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span>View promise</span></Link>}
         {item.accountability_path && <Link to={item.accountability_path} aria-label="View company record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-rose-400/40 text-rose-200`}><ShieldAlert className="h-4 w-4 shrink-0" /><span>View company</span></Link>}
+        {item.influence_path && <Link to={item.influence_path} aria-label="View organization" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-emerald-400/40 text-emerald-200`}><Landmark className="h-4 w-4 shrink-0" /><span>View organization</span></Link>}
         {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" aria-label={item.source_label} className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><ExternalLink className="h-4 w-4 shrink-0" /><span className="sm:hidden">{compactSourceLabel}</span><span className="hidden sm:inline">{item.source_label}</span></a>
       </div>
@@ -622,3 +694,4 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
