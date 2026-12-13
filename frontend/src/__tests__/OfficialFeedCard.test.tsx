@@ -641,7 +641,10 @@ describe('OfficialFeedCard', () => {
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
     expect(screen.getByText('Promise 4')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View promise record' }).getAttribute('href')).toBe('/promises/test-representative');
+    const promiseLink = screen.getByRole('link', { name: 'View promise record' });
+    expect(promiseLink.getAttribute('href')).toBe('/promises/test-representative');
+    expect(promiseLink.parentElement?.className).toContain('grid-cols-3');
+    expect(Array.from(promiseLink.querySelectorAll('span')).some((span) => span.textContent === 'Promise' && span.className.includes('sm:hidden'))).toBe(true);
   });
 
   it('limits official cards to one after each three organic cards', () => {
