@@ -101,6 +101,27 @@ def test_signed_out_agenda_loads_all_24_native_topics():
     assert all(item["viewer_choice"] is None for item in result["items"])
 
 
+def test_community_agendas_lead_the_zero_vote_starting_order():
+    db = _session()
+    fixture = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
+    topics = [*fixture["items"], *ADDITIONAL_AGENDA_TOPICS]
+    db.add_all(
+        Issue(slug=topic["slug"], title=topic["title"], summary=topic["summary"])
+        for topic in topics
+    )
+    db.commit()
+
+    result = list_issue_agenda(db=db, viewer=None)
+
+    assert [item["slug"] for item in result["items"][:4]] == [
+        "police-conduct",
+        "ai-safety",
+        "hemp-cannabis",
+        "wars",
+    ]
+    assert all(item["yes_count"] == 0 and item["no_count"] == 0 for item in result["items"])
+
+
 def test_seed_topic_receives_an_importance_response_and_joins_unified_ranking():
     db = _session()
     first, *_ = _seed(db)
