@@ -1,0 +1,54 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { describe, expect, it } from 'vitest';
+
+import FeedTopicPicker from '../components/FeedTopicPicker';
+
+const topics = [
+  { slug: 'wars', title: 'Wars' },
+  { slug: 'immigration', title: 'Immigration' },
+  { slug: 'the-economy', title: 'The Economy' },
+  { slug: 'health-care-reform', title: 'Health Care Reform' },
+  { slug: 'cost-of-living', title: 'Cost of Living' },
+];
+
+function Location() {
+  const location = useLocation();
+  return <output aria-label="Current location">{location.pathname}{location.search}</output>;
+}
+
+function renderPicker() {
+  return render(<MemoryRouter initialEntries={['/videos?issue=wars']}>
+    <FeedTopicPicker currentTopic={topics[0]} topics={topics} />
+    <Location />
+  </MemoryRouter>);
+}
+
+describe('FeedTopicPicker', () => {
+  it('filters the topic list from the search field and opens the selected topic', () => {
+    renderPicker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose feed topic from Wars' }));
+    const search = screen.getByRole('searchbox', { name: 'Search topics' });
+    expect(document.activeElement).toBe(search);
+
+    fireEvent.change(search, { target: { value: 'health' } });
+    expect(screen.getByRole('option', { name: 'Health Care Reform' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Immigration' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('option', { name: 'Health Care Reform' }));
+    expect(screen.getByRole('status', { name: 'Current location' }).textContent).toBe('/videos?issue=health-care-reform');
+  });
+
+  it('shows a clear empty state without hiding the main feed choices', () => {
+    renderPicker();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose feed topic from Wars' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search topics' }), { target: { value: 'not a real topic' } });
+
+    expect(screen.getByText('No topics found')).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Watch only Wars' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
+  });
+});
+
