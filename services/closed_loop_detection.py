@@ -354,6 +354,11 @@ def _summarize_loop_page(loops: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
+def _tracked_entity_id_column(tracked_model: Any, source_column: Any) -> Any:
+    """Map a sector source ID onto the tracked-entity table being queried."""
+    return getattr(tracked_model, source_column.key)
+
+
 def _spawn_background_refresh(
     cache_key: str,
     entity_type: Optional[str],
@@ -750,8 +755,9 @@ def find_closed_loops(
 
         # Get company display names - batched if > 100
         def _query_names(eid_batch, _tracked_model=tracked_model, _ecol=ecol):
+            tracked_id_column = _tracked_entity_id_column(_tracked_model, _ecol)
             return db.query(_tracked_model).filter(
-                _ecol.in_(eid_batch)
+                tracked_id_column.in_(eid_batch)
             ).all()
 
         if len(eids) > 100:
