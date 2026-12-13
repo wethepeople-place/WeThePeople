@@ -47,6 +47,7 @@ class DiscussionPost(Base):
     attachments = relationship("DiscussionAttachment", back_populates="post", cascade="all, delete-orphan")
     video_link = relationship("DiscussionVideoLink", back_populates="post", cascade="all, delete-orphan", uselist=False)
     image = relationship("DiscussionImage", back_populates="post", cascade="all, delete-orphan", uselist=False)
+    creator_video = relationship("CreatorVideoUpload", back_populates="discussion_post", uselist=False)
 
 
 class DiscussionVideoLink(Base):
@@ -363,6 +364,7 @@ class DiscussionBlock(Base):
     blocker_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     blocked_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
 
 
 
