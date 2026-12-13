@@ -86,29 +86,30 @@ jobs:
           import time
           import urllib.request
 
-          expected_titles = {
-              "Finding bipartisan solutions to improve rural health care",
-              "Pass a bipartisan Farm Bill this year",
-              "Reinstating the Remain in Mexico policy",
-              "Backing small business and cutting red tape",
-              "Protecting Social Security and Medicare for Iowa seniors",
+          expected = {
+              "maria_elvira_salazar": "Backing small business and cutting red tape",
+              "mariannette_miller_meeks": "Protecting Social Security and Medicare for Iowa seniors",
+              "marsha_blackburn": "Finding bipartisan solutions to improve rural health care",
+              "michael_f_bennet": "Pass a bipartisan Farm Bill this year",
+              "monica_de_la_cruz": "Reinstating the Remain in Mexico policy",
           }
-          last_titles = set()
+          missing = dict(expected)
           for _ in range(12):
-              with urllib.request.urlopen(
-                  "https://api.wethepeople.place/civic/promises?limit=200&sort=newest",
-                  timeout=30,
-              ) as response:
-                  payload = json.load(response)
-              last_titles = {item.get("title") for item in payload.get("items", [])}
-              if expected_titles <= last_titles:
-                  print(f"Verified {len(expected_titles)} cleaned promises in the public API")
+              missing = {}
+              for person_id, title in expected.items():
+                  with urllib.request.urlopen(
+                      f"https://api.wethepeople.place/civic/promises/candidates/{person_id}",
+                      timeout=30,
+                  ) as response:
+                      payload = json.load(response)
+                  titles = {item.get("title") for item in payload.get("items", [])}
+                  if title not in titles:
+                      missing[person_id] = title
+              if not missing:
+                  print(f"Verified {len(expected)} Batch 04 candidate pages in the public API")
                   break
               time.sleep(5)
           else:
-              raise AssertionError(
-                  "Public API did not expose the cleaned batch; missing="
-                  f"{sorted(expected_titles - last_titles)}"
-              )
+              raise AssertionError(f"Public API did not expose Batch 04 records: {missing}")
           PY
 
