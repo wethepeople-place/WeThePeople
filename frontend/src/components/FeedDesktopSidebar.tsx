@@ -85,8 +85,8 @@ export default function FeedDesktopSidebar({
       data-testid="sector-desktop-sidebar"
       data-sector={sector}
     >
-      <div className="sticky top-[60px] max-h-[calc(100vh-68px)] overflow-y-auto pr-0.5 [scrollbar-width:thin]">
-        <div className="mb-1.5 px-2.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#64748B]">
+      <div className="sticky top-[56px] max-h-[calc(100vh-60px)] overflow-y-auto pr-0.5 [scrollbar-width:thin]">
+        <div className="mb-1 px-2 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#64748B]">
           {label}
         </div>
         <nav className="space-y-0.5" aria-label={`${label} menu`}>
@@ -105,14 +105,14 @@ export default function FeedDesktopSidebar({
                 key={item.label}
                 to={to}
                 aria-current={active ? 'page' : undefined}
-                className={`group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[12.5px] leading-none no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+                className={`group flex h-8 items-center gap-2 rounded-md px-2 text-xs leading-none no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                   active
                     ? 'font-bold'
                     : 'font-medium text-[#94A3B8] hover:bg-white/[.05] hover:text-[#F1F5F9]'
                 }`}
                 style={active ? { backgroundColor: `${accent}26`, color: accent } : undefined}
               >
-                <Icon className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
+                <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{item.label}</span>
               </Link>
             );
