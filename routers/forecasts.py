@@ -416,6 +416,29 @@ def open_forecasts(response: Response, market_type: Literal["bill", "election", 
     return {"items": [_market_payload(market, db, user) for market in markets], "privacy_threshold": MIN_PUBLIC_RESPONSES}
 
 
+@router.get("/market/{market_id}")
+def forecast_market(market_id: int, response: Response, user: User | None = Depends(get_optional_user),
+                    db: Session = Depends(get_db)):
+    """Return one published native forecast, including the viewer's saved choice."""
+    _protect_private_forecast_response(response)
+    market = db.get(ForecastMarket, market_id)
+    if market is None or market.status not in {"open", "locked", "resolved", "void"}:
+        raise HTTPException(status_code=404, detail="Forecast not found")
+    return _market_payload(market, db, user)
+
+
+@router.put("/market/{market_id}")
+def predict_forecast_market(market_id: int, body: PredictionWrite, response: Response,
+                            user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Save a prediction from a feed card without exposing private subject identifiers."""
+    _protect_private_forecast_response(response)
+    market = db.get(ForecastMarket, market_id)
+    if market is None or market.status != "open":
+        raise HTTPException(status_code=404, detail="Forecast not found")
+    _save_prediction(market, body.option_key, user, db)
+    return _market_payload(market, db, user)
+
+
 @router.get("/community/similar")
 def similar_community_forecasts(question: str = Query(min_length=8, max_length=500),
                                 db: Session = Depends(get_db)):
