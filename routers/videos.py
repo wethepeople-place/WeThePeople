@@ -318,7 +318,9 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
         "issue": {"slug": issue.slug, "title": issue.title},
         "bills": [],
         "discussion_post_id": post.id,
-        "discussion_count": 1 + reply_count,
+        # The community post is the video card itself, not a comment on it.
+        # Only its published replies belong in the card's Comments count.
+        "discussion_count": reply_count,
         "like_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="like").count(),
         "dislike_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="disagree").count(),
         "liked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="like").first()),
