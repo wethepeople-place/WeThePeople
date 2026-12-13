@@ -140,6 +140,82 @@ def test_normalizes_officials_from_geocoded_candidate_envelope():
     assert officials[0]["district"]["type"] == "LOCAL_EXEC"
 
 
+def test_preserves_county_judicial_and_special_district_officials():
+    payload = {
+        "response": {
+            "errors": [],
+            "results": {
+                "officials": [
+                    {
+                        "sk": 21,
+                        "first_name": "County",
+                        "last_name": "Official",
+                        "title": "County Council Member",
+                        "district_type": "COUNTY",
+                        "district_id": "baltimore",
+                        "district_label": "Baltimore County",
+                        "state": "MD",
+                    },
+                    {
+                        "sk": 22,
+                        "first_name": "Justice",
+                        "last_name": "Official",
+                        "title": "Circuit Court Judge",
+                        "district": {
+                            "district_type__name_short": "JUDICIAL",
+                            "label": "Third Judicial Circuit",
+                        },
+                        "state": "MD",
+                    },
+                    {
+                        "sk": 23,
+                        "first_name": "Special",
+                        "last_name": "Official",
+                        "title": "Soil Conservation Supervisor",
+                        "district_type": "CONSERVATION",
+                        "district_name": "County Conservation District",
+                        "state": "MD",
+                    },
+                ]
+            },
+        }
+    }
+
+    officials = cicero.normalize_officials(payload)
+
+    assert [official["group"] for official in officials] == ["county_city", "judicial", "other"]
+    assert officials[0]["district"]["id"] == "baltimore"
+    assert officials[0]["district"]["label"] == "Baltimore County"
+    assert officials[2]["district"]["label"] == "County Conservation District"
+
+
+def test_lookup_requests_all_official_types_in_one_credit(monkeypatch):
+    monkeypatch.setenv("WTP_CICERO_LOOKUP_ENABLED", "1")
+    monkeypatch.setenv("CICERO_API_KEY", "test-key")
+    captured = {}
+
+    class Response:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"response": {"errors": [], "results": {"officials": []}}}
+
+    def fake_get(url, params, timeout):
+        captured.update({"url": url, "params": params, "timeout": timeout})
+        return Response()
+
+    monkeypatch.setattr(cicero.requests, "get", fake_get)
+
+    assert cicero.lookup_officials(
+        street="123 Main Street", city="Reisterstown", state="MD", zip_code="21136"
+    ) == []
+    assert "district_type" not in captured["params"]
+    assert captured["params"]["max"] == "200"
+
+
 def test_rejects_nonempty_provider_data_when_no_supported_official_can_be_normalized():
     payload = {
         "response": {

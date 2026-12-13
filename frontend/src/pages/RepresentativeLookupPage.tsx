@@ -79,7 +79,7 @@ interface GovernmentOfficial {
   display_name: string;
   title: string;
   party?: string | null;
-  group: 'statewide' | 'state_legislature' | 'county_city' | 'school' | 'other';
+  group: 'statewide' | 'state_legislature' | 'county_city' | 'school' | 'judicial' | 'other';
   government_level: 'state' | 'local' | 'other';
   district?: {
     type?: string | null;
@@ -458,10 +458,12 @@ const GOVERNMENT_GROUPS: Array<{
   title: string;
   description: string;
 }> = [
-  { key: 'county_city', eyebrow: 'Closest to home', title: 'County and city government', description: 'Mayors, councils, executives, sheriffs, prosecutors, and other local offices returned for this address.' },
-  { key: 'school', eyebrow: 'Local education', title: 'School-board offices', description: 'The officials responsible for the public-school district serving this address.' },
+  { key: 'county_city', eyebrow: 'Closest to home', title: 'County and city government', description: 'County executives, councils, mayors, sheriffs, prosecutors, and other local offices representing this address.' },
+  { key: 'school', eyebrow: 'Local education', title: 'School-board offices', description: 'The elected or appointed officials responsible for the public-school district serving this address.' },
+  { key: 'judicial', eyebrow: 'Courts and justice', title: 'Judicial offices', description: 'Judges and other justice-system officials returned for this address.' },
   { key: 'statewide', eyebrow: 'Statewide', title: 'State executive offices', description: 'Governor, lieutenant governor, attorney general, comptroller, and other statewide offices where available.' },
   { key: 'state_legislature', eyebrow: 'Your districts', title: 'State legislature', description: 'The state senator and lower-chamber legislators representing this exact address.' },
+  { key: 'other', eyebrow: 'Additional districts', title: 'Other elected offices', description: 'Special-district and additional public offices returned for this address.' },
 ];
 
 function GovernmentOfficialRow({ official }: { official: GovernmentOfficial }) {

@@ -70,6 +70,8 @@ describe('RepresentativeLookupPage coverage state', () => {
               school: [{ id: 'cicero:school', display_name: 'Taylor Schools', title: 'School Board Member', group: 'school', government_level: 'local', district: { label: 'District 4' }, contacts: { email: 'schools@example.gov' } }],
               statewide: [{ id: 'cicero:governor', display_name: 'Morgan Maryland', title: 'Governor', party: 'D', group: 'statewide', government_level: 'state', contacts: { contact_url: 'https://example.gov/governor' } }],
               state_legislature: [{ id: 'cicero:senator', display_name: 'Casey Senate', title: 'State Senator', party: 'R', group: 'state_legislature', government_level: 'state', district: { label: 'District 7' }, contacts: { phone: '410-555-0110' } }],
+              judicial: [{ id: 'cicero:judge', display_name: 'Jamie Justice', title: 'Circuit Court Judge', group: 'judicial', government_level: 'local', district: { label: 'Third Judicial Circuit' }, contacts: { office_url: 'https://example.gov/court' } }],
+              other: [{ id: 'cicero:special', display_name: 'Robin District', title: 'Conservation Supervisor', group: 'other', government_level: 'local', district: { label: 'Conservation District' }, contacts: {} }],
             },
             privacy: { raw_address_stored: false, raw_address_logged: false },
           }),
@@ -98,7 +100,12 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getByRole('heading', { name: 'School-board offices' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'State executive offices' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'State legislature' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Judicial offices' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Other elected offices' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Members of Congress' })).toBeTruthy();
+    const countyHeading = screen.getByRole('heading', { name: 'County and city government' });
+    const stateHeading = screen.getByRole('heading', { name: 'State executive offices' });
+    expect(Boolean(countyHeading.compareDocumentPosition(stateHeading) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByRole('article', { name: 'County Executive: Jordan County' })).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'Call office' }).some((link) => link.getAttribute('href') === 'tel:4105550100')).toBe(true);
     expect(screen.getByRole('link', { name: 'Email' }).getAttribute('href')).toBe('mailto:schools@example.gov');

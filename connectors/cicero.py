@@ -19,13 +19,10 @@ from utils.secrets import get_secret
 
 logger = logging.getLogger(__name__)
 CICERO_API_BASE = "https://app.cicerodata.com/v3.1"
-SUPPORTED_DISTRICT_TYPES = {
-    "STATE_EXEC",
-    "STATE_UPPER",
-    "STATE_LOWER",
-    "LOCAL_EXEC",
-    "LOCAL",
-    "SCHOOL",
+NATIONAL_DISTRICT_TYPES = {
+    "NATIONAL_EXEC",
+    "NATIONAL_UPPER",
+    "NATIONAL_LOWER",
 }
 
 
@@ -92,8 +89,10 @@ def _normalize_official(item: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(district, dict):
         district = item.get("district")
     district = district if isinstance(district, dict) else {}
-    district_type = _district_type(district)
-    if district_type not in SUPPORTED_DISTRICT_TYPES:
+    # Cicero can return the district type either in a nested abbreviated
+    # district object or as flat fields on the official/office object.
+    district_type = _district_type(district) or _district_type(item) or _district_type(office)
+    if not district_type or district_type in NATIONAL_DISTRICT_TYPES:
         return None
 
     chamber = office.get("chamber") if isinstance(office.get("chamber"), dict) else {}
@@ -104,16 +103,20 @@ def _normalize_official(item: dict[str, Any]) -> dict[str, Any] | None:
         provider_id = "|".join(filter(None, (_display_name(item), _text(office.get("title")), _text(district.get("label")))))
 
     is_state = district_type.startswith("STATE_")
-    is_local = district_type.startswith("LOCAL") or district_type == "SCHOOL"
+    is_local = not is_state
     if district_type == "STATE_EXEC":
         group = "statewide"
     elif district_type in {"STATE_UPPER", "STATE_LOWER"}:
         group = "state_legislature"
     elif district_type == "SCHOOL":
         group = "school"
-    elif is_local:
+    elif district_type == "JUDICIAL":
+        group = "judicial"
+    elif district_type in {"LOCAL_EXEC", "LOCAL", "COUNTY"}:
         group = "county_city"
     else:
+        # Preserve every additional local or special-district official instead
+        # of silently dropping a provider-supported district type.
         group = "other"
 
     return {
@@ -125,9 +128,14 @@ def _normalize_official(item: dict[str, Any]) -> dict[str, Any] | None:
         "government_level": "state" if is_state else "local" if is_local else "other",
         "district": {
             "type": district_type,
-            "id": _text(district.get("district_id")),
-            "label": _text(district.get("label")) or _text(district.get("name")),
-            "city": _text(district.get("city")),
+            "id": _text(district.get("district_id")) or _text(item.get("district_id")),
+            "label": (
+                _text(district.get("label"))
+                or _text(district.get("name"))
+                or _text(item.get("district_label"))
+                or _text(item.get("district_name"))
+            ),
+            "city": _text(district.get("city")) or _text(item.get("city")),
             "state": _text(district.get("state")) or _text(item.get("state")),
         },
         "contacts": {
@@ -194,7 +202,6 @@ def lookup_officials(*, street: str, city: str, state: str, zip_code: str) -> li
         "search_country": "US",
         "format": "json",
         "order": "district_type",
-        "district_type": sorted(SUPPORTED_DISTRICT_TYPES),
         "max": "200",
         "key": key,
     }
