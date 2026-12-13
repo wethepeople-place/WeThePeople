@@ -22,7 +22,8 @@ export type GovernmentFeedEvent = {
     | 'promise_created'
     | 'promise_evidence_added'
     | 'promise_status_changed'
-    | 'product_recall';
+    | 'product_recall'
+    | 'sanctions_match';
   label: string;
   headline: string;
   summary: string;
@@ -121,6 +122,11 @@ export type GovernmentFeedEvent = {
   recall_reason?: string | null;
   recall_consequence?: string | null;
   recall_remedy?: string | null;
+  sanction_authority?: string | null;
+  sanction_status?: string | null;
+  sanction_programs?: string | null;
+  sanction_record_name?: string | null;
+  sanction_checked_at?: string | null;
   accountability_entity_name?: string | null;
   accountability_path?: string | null;
   entity_type?: string | null;
@@ -315,3 +321,4 @@ export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId:
   if (!response.ok) throw new Error('Comment could not be posted.');
   return response.json();
 }
+
