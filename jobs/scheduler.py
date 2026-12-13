@@ -153,6 +153,14 @@ JOB_REGISTRY: List[JobDef] = [
         description="Density-limited forecast and promise system-event reconciliation",
     ),
     JobDef(
+        name="reconcile_phase5_events",
+        script="jobs/reconcile_phase5_system_events.py",
+        args=["--apply", "--candidate-limit", "500", "--public-limit", "3"],
+        interval_hours=24,
+        timeout_sec=300,
+        description="Density-limited recall and accountability system-event reconciliation",
+    ),
+    JobDef(
         # Was previously unscheduled — left the Actions table stuck at
         # 2026-02-25 for ~9 weeks until the gap was caught in the May 2
         # walkthrough audit. Wires the existing connector

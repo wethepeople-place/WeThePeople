@@ -85,6 +85,7 @@ class GovernmentFeedEvent(BaseModel):
         "promise_created",
         "promise_evidence_added",
         "promise_status_changed",
+        "product_recall",
     ]
     label: str
     headline: str
@@ -142,6 +143,17 @@ class GovernmentFeedEvent(BaseModel):
     promise_evidence_title: str | None = None
     promise_evidence_status: str | None = None
     promise_path: str | None = None
+    recall_agency: str | None = None
+    recall_number: str | None = None
+    recall_classification: str | None = None
+    recall_status: str | None = None
+    recall_component: str | None = None
+    recall_product: str | None = None
+    recall_reason: str | None = None
+    recall_consequence: str | None = None
+    recall_remedy: str | None = None
+    accountability_entity_name: str | None = None
+    accountability_path: str | None = None
     entity_type: str | None = None
     entity_id: str | None = None
     person: FeedPerson | None = None
@@ -294,7 +306,8 @@ def _validate_event_id(event_id: str) -> None:
     numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and value.isdigit()
     donation_event = prefix in {"donation", "donation-batch"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     roll_call_event = prefix == "roll-call" and re.fullmatch(r"\d+:\d+:(?:house|senate|congress):\d+", value) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event):
+    recall_event = prefix == "recall" and re.fullmatch(r"(?:fda|nhtsa):[0-9a-f]{64}", value) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -429,7 +442,7 @@ def _published_system_event_query(
     *,
     user: User | None,
     issue_slug: str | None,
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises"],
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"],
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
     if feed_type == "votes":
@@ -439,6 +452,7 @@ def _published_system_event_query(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
+            "product_recall",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type == "donation_batch")
@@ -446,6 +460,8 @@ def _published_system_event_query(
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
+    elif feed_type == "accountability":
+        query = query.filter(SystemEvent.event_type == "product_recall")
     elif feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
 
@@ -458,7 +474,7 @@ def _published_system_event_query(
 def list_admin_system_events(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"] = Query("all"),
     event_type: str | None = Query(None, min_length=1, max_length=80),
     source_type: str | None = Query(None, min_length=1, max_length=80),
     publish_state: Literal["pending", "published", "suppressed"] | None = Query(None),
@@ -477,6 +493,7 @@ def list_admin_system_events(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
+            "product_recall",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type.in_(("political_donation", "donation_batch")))
@@ -484,6 +501,8 @@ def list_admin_system_events(
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
+    elif feed_type == "accountability":
+        query = query.filter(SystemEvent.event_type == "product_recall")
     if event_type:
         query = query.filter(SystemEvent.event_type == event_type)
     if source_type:
@@ -560,7 +579,7 @@ def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"] = Query("all"),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):

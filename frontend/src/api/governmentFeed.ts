@@ -21,7 +21,8 @@ export type GovernmentFeedEvent = {
     | 'forecast_movement'
     | 'promise_created'
     | 'promise_evidence_added'
-    | 'promise_status_changed';
+    | 'promise_status_changed'
+    | 'product_recall';
   label: string;
   headline: string;
   summary: string;
@@ -111,6 +112,17 @@ export type GovernmentFeedEvent = {
   promise_evidence_title?: string | null;
   promise_evidence_status?: string | null;
   promise_path?: string | null;
+  recall_agency?: string | null;
+  recall_number?: string | null;
+  recall_classification?: string | null;
+  recall_status?: string | null;
+  recall_component?: string | null;
+  recall_product?: string | null;
+  recall_reason?: string | null;
+  recall_consequence?: string | null;
+  recall_remedy?: string | null;
+  accountability_entity_name?: string | null;
+  accountability_path?: string | null;
   entity_type?: string | null;
   entity_id?: string | null;
   person: {
@@ -132,7 +144,7 @@ export type GovernmentFeedEvent = {
   saved?: boolean;
 };
 
-export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises';
+export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'accountability';
 
 export type GovernmentFeedComment = {
   id: number;

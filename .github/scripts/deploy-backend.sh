@@ -412,6 +412,7 @@ PY
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.backfill_government_system_events
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python jobs/seed_promises.py
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.reconcile_phase4_system_events --apply --candidate-limit 1000 --public-limit 2 --backfill-status backfilled
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.reconcile_phase5_system_events --apply --candidate-limit 500 --public-limit 2 --backfill-status backfilled
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python jobs/rebuild_search_index.py
 
   docker network inspect "$api_network" > /dev/null 2>&1 || docker network create "$api_network" > /dev/null
