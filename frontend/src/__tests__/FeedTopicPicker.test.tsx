@@ -51,4 +51,3 @@ describe('FeedTopicPicker', () => {
     expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
   });
 });
-
