@@ -411,6 +411,7 @@ PY
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_forecasts
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_government_directory
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_system_event_source_controls
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.backfill_government_system_events
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python jobs/seed_promises.py
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.reconcile_phase4_system_events --apply --candidate-limit 1000 --public-limit 2 --backfill-status backfilled
