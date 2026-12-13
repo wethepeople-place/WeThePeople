@@ -10,6 +10,7 @@ import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
 import FeedCommentPreview from '../components/FeedCommentPreview';
 import FeedTopicPicker from '../components/FeedTopicPicker';
+import MobileTopicSearch from '../components/MobileTopicSearch';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
 import PostOptionsMenu from '../components/PostOptionsMenu';
@@ -675,6 +676,7 @@ export default function WatchVideoPage() {
   return <>
     <FeedPageFrame>
         <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
+        <MobileTopicSearch topics={topics} />
         {mixedItems.map((entry) => entry.kind === 'government'
           ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} />
           : entry.kind === 'post'
