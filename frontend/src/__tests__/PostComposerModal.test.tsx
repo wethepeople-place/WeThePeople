@@ -14,6 +14,11 @@ vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
   ],
 }) }));
 vi.mock('../api/civic', () => ({ createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
+async function selectIssue(title = 'Immigration') {
+  fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
+  fireEvent.click(await screen.findByRole('option', { name: title }));
+}
+
 
 it('shows the video link field as soon as the composer opens', () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
@@ -21,15 +26,25 @@ it('shows the video link field as soon as the composer opens', () => {
   expect(screen.getByRole('textbox', { name: /Video link/ })).toBeTruthy();
 });
 
-it('keeps Publish disabled until the required civic issue is explicitly confirmed', async () => {
+it('enables Publish as soon as the required civic issue is selected', async () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'A sourced community update.' } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
-  expect(screen.getByRole('button', { name: 'Confirm issue first' }).hasAttribute('disabled')).toBe(true);
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);
+  await selectIssue();
+  expect(screen.queryByRole('checkbox', { name: /I confirm this post belongs/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('searches the topic list without opening the native mobile select menu', async () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
+  const search = await screen.findByRole('searchbox', { name: 'Search civic issues' });
+  fireEvent.change(search, { target: { value: 'hemp' } });
+  expect(screen.queryByRole('option', { name: 'Immigration' })).toBeNull();
+  fireEvent.click(screen.getByRole('option', { name: 'Hemp & Cannabis' }));
+  expect(screen.getByRole('combobox', { name: /Civic issue/ }).textContent).toContain('Hemp & Cannabis');
+  expect(screen.queryByRole('searchbox', { name: 'Search civic issues' })).toBeNull();
 });
 
 
@@ -38,9 +53,7 @@ it('identifies a published video so the feed can open it directly', async () => 
   vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 687, moderation_status: 'published', message: 'Posted' });
   render(<MemoryRouter><PostComposerModal open initialAction="video" onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
   fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: 'https://www.youtube.com/watch?v=gbIKDIUkFZ4' } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video', undefined));
 });
@@ -51,9 +64,7 @@ it('publishes an X status link as a civic post, including iPhone share parameter
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
   const url = 'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46';
   fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', link_url: url }));
   expect(onPublished).toHaveBeenCalledWith(688, 'post', undefined);
@@ -65,9 +76,7 @@ it('uses the server classification for a TikTok short link that resolves to a ph
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
   const url = 'https://www.tiktok.com/t/ZPFRAeKku/';
   fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'Immigration' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'immigration' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under Immigration/ }));
+  await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
   await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', video_url: url }));
@@ -79,10 +88,8 @@ it('offers a temporary uncategorized agenda for genuinely new civic topics', asy
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'This introduces a new civic agenda.' } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'New / Uncategorized' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'uncategorized' } });
+  await selectIssue('New / Uncategorized');
   expect(screen.getByText(/introduces a civic agenda that is not listed yet/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under New \/ Uncategorized/ }));
   expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
 });
 
@@ -131,12 +138,10 @@ it('creates a public proposed agenda from an uncategorized post', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Text' }));
   fireEvent.change(screen.getByRole('textbox', { name: /Commentary/ }), { target: { value: 'A new topic.' } });
-  await waitFor(() => expect(screen.getByRole('option', { name: 'New / Uncategorized' })).toBeTruthy());
-  fireEvent.change(screen.getByRole('combobox', { name: /Civic issue/ }), { target: { value: 'uncategorized' } });
+  await selectIssue('New / Uncategorized');
   fireEvent.click(screen.getByRole('checkbox', { name: /create a proposed agenda/ }));
   fireEvent.change(screen.getByRole('textbox', { name: /Proposed agenda name/ }), { target: { value: 'AI in Schools' } });
   fireEvent.change(screen.getByRole('textbox', { name: /Why this deserves/ }), { target: { value: 'How schools should use and regulate artificial intelligence.' } });
-  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this post belongs under New \/ Uncategorized/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Publish & propose agenda' }));
 
   await waitFor(() => expect(createAgendaProposal).toHaveBeenCalledWith({
