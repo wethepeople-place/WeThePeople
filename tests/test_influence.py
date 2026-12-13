@@ -143,3 +143,16 @@ def test_closed_loop_page_totals_do_not_repeat_money_for_each_bill():
     assert summary["unique_bills"] == 3
     assert summary["total_lobbying_spend"] == 1_200_000
     assert summary["total_donations"] == 459_200.85
+
+
+def test_closed_loop_company_lookup_uses_the_tracked_entity_table():
+    from models.finance_models import FinanceLobbyingRecord, TrackedInstitution
+    from services.closed_loop_detection import _tracked_entity_id_column
+
+    column = _tracked_entity_id_column(
+        TrackedInstitution,
+        FinanceLobbyingRecord.institution_id,
+    )
+
+    assert column.table.name == TrackedInstitution.__tablename__
+    assert column.key == "institution_id"
