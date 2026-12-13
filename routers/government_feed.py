@@ -14,11 +14,11 @@ import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
-from models.auth_models import User, UserWatchlistItem
+from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
@@ -54,6 +54,15 @@ class FeedPerson(BaseModel):
     photo_url: str | None = None
 
 
+class FeedMoneyRecipient(FeedPerson):
+    amount: float
+    candidate_id: str | None = None
+
+
+class FeedVoteMember(FeedPerson):
+    position: str
+
+
 class GovernmentFeedEvent(BaseModel):
     id: str
     event_type: Literal[
@@ -68,6 +77,8 @@ class GovernmentFeedEvent(BaseModel):
         "member_sponsored",
         "member_vote",
         "political_donation",
+        "roll_call_vote",
+        "donation_batch",
     ]
     label: str
     headline: str
@@ -93,11 +104,14 @@ class GovernmentFeedEvent(BaseModel):
     vote_nay_count: int | None = None
     vote_present_count: int | None = None
     vote_not_voting_count: int | None = None
+    vote_members: list[FeedVoteMember] = Field(default_factory=list)
     money_amount: float | None = None
     money_entity_name: str | None = None
     money_recipient_name: str | None = None
     money_committee_name: str | None = None
     money_cycle: str | None = None
+    money_recipient_count: int | None = None
+    money_recipients: list[FeedMoneyRecipient] = Field(default_factory=list)
     entity_type: str | None = None
     entity_id: str | None = None
     person: FeedPerson | None = None
@@ -248,8 +262,9 @@ def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]
 def _validate_event_id(event_id: str) -> None:
     prefix, separator, value = event_id.partition(":")
     numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and value.isdigit()
-    donation_event = prefix == "donation" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    if separator != ":" or not (numeric_event or donation_event):
+    donation_event = prefix in {"donation", "donation-batch"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    roll_call_event = prefix == "roll-call" and re.fullmatch(r"\d+:\d+:(?:house|senate|congress):\d+", value) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -262,28 +277,6 @@ def _person(member: TrackedMember) -> FeedPerson:
         chamber=member.chamber,
         photo_url=member.photo_url,
     )
-
-
-def _preferred_person_ids(db: Session, user: User | None) -> set[str]:
-    if user is None:
-        return set()
-    watched = {
-        value
-        for value, in db.query(UserWatchlistItem.entity_id).filter(
-            UserWatchlistItem.user_id == user.id,
-            UserWatchlistItem.entity_type == "politician",
-        )
-    }
-    state = user.verified_state or user.home_state
-    if state:
-        watched.update(
-            value
-            for value, in db.query(TrackedMember.person_id).filter(
-                TrackedMember.is_active == 1,
-                TrackedMember.state == state,
-            )
-        )
-    return watched
 
 
 def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
@@ -391,25 +384,13 @@ def _published_system_event_query(
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
     if feed_type == "votes":
-        query = query.filter(SystemEvent.event_type == "member_vote")
+        query = query.filter(SystemEvent.event_type == "roll_call_vote")
     elif feed_type == "legislation":
-        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
+        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "roll_call_vote", "political_donation", "donation_batch")))
     elif feed_type == "money":
-        query = query.filter(SystemEvent.event_type == "political_donation")
-
-    preferred_ids = _preferred_person_ids(db, user)
-    if feed_type == "votes":
-        if not preferred_ids:
-            return query.filter(False)
-        query = query.filter(SystemEvent.person_id.in_(tuple(preferred_ids)))
+        query = query.filter(SystemEvent.event_type == "donation_batch")
     elif feed_type == "all":
-        if preferred_ids:
-            query = query.filter(or_(
-                SystemEvent.event_type != "member_vote",
-                SystemEvent.person_id.in_(tuple(preferred_ids)),
-            ))
-        else:
-            query = query.filter(SystemEvent.event_type != "member_vote")
+        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
 
     if issue_slug and issue_slug != LEGISLATION_ISSUE.slug:
         query = query.filter(SystemEvent.issue_slug == issue_slug)
@@ -433,11 +414,11 @@ def list_admin_system_events(
 
     query = db.query(SystemEvent)
     if feed_type == "votes":
-        query = query.filter(SystemEvent.event_type == "member_vote")
+        query = query.filter(SystemEvent.event_type.in_(("member_vote", "roll_call_vote")))
     elif feed_type == "legislation":
-        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
+        query = query.filter(SystemEvent.event_type.notin_(("member_vote", "roll_call_vote", "political_donation", "donation_batch")))
     elif feed_type == "money":
-        query = query.filter(SystemEvent.event_type == "political_donation")
+        query = query.filter(SystemEvent.event_type.in_(("political_donation", "donation_batch")))
     if event_type:
         query = query.filter(SystemEvent.event_type == event_type)
     if source_type:
@@ -631,7 +612,3 @@ def create_government_feed_comment(
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
     }
-
-
-
-

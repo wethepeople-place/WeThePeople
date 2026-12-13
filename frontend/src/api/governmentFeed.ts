@@ -13,7 +13,9 @@ export type GovernmentFeedEvent = {
     | 'bill_vetoed'
     | 'member_sponsored'
     | 'member_vote'
-    | 'political_donation';
+    | 'political_donation'
+    | 'roll_call_vote'
+    | 'donation_batch';
   label: string;
   headline: string;
   summary: string;
@@ -38,11 +40,31 @@ export type GovernmentFeedEvent = {
   vote_nay_count?: number | null;
   vote_present_count?: number | null;
   vote_not_voting_count?: number | null;
+  vote_members?: Array<{
+    person_id: string;
+    display_name: string;
+    party: string | null;
+    state: string | null;
+    chamber: string | null;
+    photo_url: string | null;
+    position: string;
+  }>;
   money_amount?: number | null;
   money_entity_name?: string | null;
   money_recipient_name?: string | null;
   money_committee_name?: string | null;
   money_cycle?: string | null;
+  money_recipient_count?: number | null;
+  money_recipients?: Array<{
+    person_id: string;
+    display_name: string;
+    party: string | null;
+    state: string | null;
+    chamber: string | null;
+    photo_url: string | null;
+    amount: number;
+    candidate_id?: string | null;
+  }>;
   entity_type?: string | null;
   entity_id?: string | null;
   person: {
@@ -235,7 +257,3 @@ export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId:
   if (!response.ok) throw new Error('Comment could not be posted.');
   return response.json();
 }
-
-
-
-

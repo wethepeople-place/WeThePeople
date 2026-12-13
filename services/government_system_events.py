@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from typing import Any
@@ -64,9 +65,28 @@ def _person(member: TrackedMember) -> dict[str, Any]:
     }
 
 
+def _vote_person(member_vote: MemberVote, member: TrackedMember | None, chamber: str | None) -> dict[str, Any]:
+    if member is not None:
+        return _person(member)
+    return {
+        "person_id": member_vote.person_id or member_vote.bioguide_id or f"roll-call-member-{member_vote.id}",
+        "display_name": member_vote.member_name or "Unmatched representative",
+        "party": member_vote.party,
+        "state": member_vote.state,
+        "chamber": chamber,
+        "photo_url": None,
+    }
+
+
 def _https_source(candidate: str | None, fallback: str) -> str:
     value = (candidate or "").strip()
     return value if value.startswith("https://") else fallback
+
+
+def _roll_call_identity(vote: Vote) -> str:
+    chamber = (vote.chamber or "congress").strip().lower()
+    session = vote.vote_session if vote.vote_session is not None else 0
+    return f"{vote.congress}:{session}:{chamber}:{vote.roll_number}"
 
 
 def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int] | None:
@@ -170,18 +190,31 @@ def build_government_event_drafts(
         .limit(candidate_limit)
         .all()
     )
-    vote_query = (
+    if targeted_votes:
+        selected_vote_ids = set(vote_ids or ())
+    else:
+        # Preserve the old bounded member-row window, then complete every roll
+        # call represented in it so a grouped card never omits representatives.
+        seed_vote_ids = (
+            db.query(MemberVote.vote_id)
+            .join(Vote, Vote.id == MemberVote.vote_id)
+            .filter(Vote.vote_date.isnot(None))
+            .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
+            .limit(candidate_limit)
+            .all()
+        )
+        selected_vote_ids = {vote_id for vote_id, in seed_vote_ids}
+    vote_rows = (
         db.query(MemberVote, Vote, TrackedMember)
         .join(Vote, Vote.id == MemberVote.vote_id)
-        .join(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
-        .filter(Vote.vote_date.isnot(None), TrackedMember.is_active == 1)
-        .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
-    )
-    if targeted_votes:
-        vote_query = vote_query.filter(Vote.id.in_(tuple(vote_ids)))
-    else:
-        vote_query = vote_query.limit(candidate_limit)
-    vote_rows = vote_query.all()
+        .outerjoin(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
+        .filter(
+            Vote.vote_date.isnot(None),
+            Vote.id.in_(tuple(selected_vote_ids)),
+        )
+        .order_by(Vote.vote_date.desc(), Vote.id.desc(), MemberVote.id.asc())
+        .all()
+    ) if selected_vote_ids else []
 
     bill_ids = {bill.bill_id for _, bill in bill_rows}
     sponsorship_bill_ids: dict[int, str] = {}
@@ -197,8 +230,8 @@ def build_government_event_drafts(
         if reference:
             congress, bill_type, number = reference
             bill_id = normalize_bill_id(congress, bill_type, number)
-            vote_bill_ids[member_vote.id] = bill_id
-            vote_displays[member_vote.id] = _bill_display(bill_type, number)
+            vote_bill_ids[vote.id] = bill_id
+            vote_displays[vote.id] = _bill_display(bill_type, number)
             bill_ids.add(bill_id)
 
     known_bills = {
@@ -284,30 +317,91 @@ def build_government_event_drafts(
             issue_slug=issue["slug"], bill_id=bill_id, person_id=member.person_id,
         ))
 
+    grouped_vote_rows: dict[int, list[tuple[MemberVote, Vote, TrackedMember | None]]] = defaultdict(list)
     for member_vote, vote, member in vote_rows:
+        grouped_vote_rows[vote.id].append((member_vote, vote, member))
+
+    for vote_id, roll_call_rows in grouped_vote_rows.items():
+        vote = roll_call_rows[0][1]
         legislative = any(
             term in (vote.question or "").lower()
             for term in ("passage", "agreeing", "concurrence", "override")
         )
-        bill_id = vote_bill_ids.get(member_vote.id)
-        display = vote_displays.get(member_vote.id)
+        bill_id = vote_bill_ids.get(vote_id)
+        display = vote_displays.get(vote_id)
         bill = known_bills.get(bill_id) if bill_id else None
         issue = issues.get(bill_id, LEGISLATION_ISSUE)
-        subject = display or "a congressional vote"
+        subject = display or (vote.question or "a congressional question")
         result = f" Result: {vote.result}." if vote.result else ""
         source_url = _https_source(vote.source_url, "https://www.congress.gov/roll-call-votes")
-        payload = {
-            "id": f"member-vote:{member_vote.id}",
-            "event_type": "member_vote",
-            "label": f"Voted {member_vote.position}",
-            "headline": f"{member.display_name} voted {member_vote.position} on {subject}",
+        unique_positions: dict[str, dict] = {}
+        for member_vote, _, member in roll_call_rows:
+            person = _vote_person(member_vote, member, vote.chamber)
+            identity = person.get("person_id") or member_vote.bioguide_id or str(member_vote.id)
+            unique_positions[identity] = {
+                **person,
+                "position": member_vote.position,
+            }
+        member_positions = sorted(
+            unique_positions.values(),
+            key=lambda entry: (entry["display_name"] or "").lower(),
+        )
+
+        # Individual member rows remain durable and auditable, but the public
+        # feed receives one roll-call post instead of hundreds of duplicates.
+        for member_vote, _, member in roll_call_rows:
+            person = _vote_person(member_vote, member, vote.chamber)
+            child_payload = {
+                "id": f"member-vote:{member_vote.id}",
+                "event_type": "member_vote",
+                "label": f"Voted {member_vote.position}",
+                "headline": f"{person['display_name']} voted {member_vote.position} on {subject}",
+                "summary": f"{vote.question or 'Recorded vote.'}{result}",
+                "occurred_at": _iso(vote.vote_date),
+                "importance": 52,
+                "bill_id": bill_id,
+                "bill_display": display,
+                "bill_title": bill.title if bill else None,
+                "vote_position": member_vote.position,
+                "vote_question": vote.question,
+                "vote_result": vote.result,
+                "vote_chamber": vote.chamber,
+                "vote_congress": vote.congress,
+                "vote_session": vote.vote_session,
+                "vote_roll_number": vote.roll_number,
+                "vote_yea_count": vote.yea_count,
+                "vote_nay_count": vote.nay_count,
+                "vote_present_count": vote.present_count,
+                "vote_not_voting_count": vote.not_voting_count,
+                "person": person,
+                "issue": issue,
+                "source_label": "Official roll call",
+                "source_url": source_url,
+            }
+            drafts.append(SystemEventDraft(
+                event_key=child_payload["id"], event_type="member_vote",
+                source_type="member_vote", source_record_id=str(member_vote.id),
+                source_label="Official roll call", source_url=source_url,
+                occurred_at=_datetime(vote.vote_date), payload=child_payload,
+                publish_state="suppressed",
+                suppression_reason="grouped_roll_call" if legislative else "non_legislative_roll_call",
+                backfill_status=backfill_status, importance=52,
+                issue_slug=issue["slug"], bill_id=bill_id, person_id=member_vote.person_id,
+            ))
+
+        identity = _roll_call_identity(vote)
+        chamber = (vote.chamber or "Congress").capitalize()
+        aggregate_payload = {
+            "id": f"roll-call:{identity}",
+            "event_type": "roll_call_vote",
+            "label": f"{chamber} roll call",
+            "headline": f"{chamber} roll call on {subject}: {vote.result or 'result recorded'}",
             "summary": f"{vote.question or 'Recorded vote.'}{result}",
             "occurred_at": _iso(vote.vote_date),
-            "importance": 52,
+            "importance": 58,
             "bill_id": bill_id,
             "bill_display": display,
             "bill_title": bill.title if bill else None,
-            "vote_position": member_vote.position,
             "vote_question": vote.question,
             "vote_result": vote.result,
             "vote_chamber": vote.chamber,
@@ -318,20 +412,21 @@ def build_government_event_drafts(
             "vote_nay_count": vote.nay_count,
             "vote_present_count": vote.present_count,
             "vote_not_voting_count": vote.not_voting_count,
-            "person": _person(member),
+            "vote_members": member_positions,
+            "person": None,
             "issue": issue,
             "source_label": "Official roll call",
             "source_url": source_url,
         }
         drafts.append(SystemEventDraft(
-            event_key=payload["id"], event_type="member_vote",
-            source_type="member_vote", source_record_id=str(member_vote.id),
+            event_key=aggregate_payload["id"], event_type="roll_call_vote",
+            source_type="roll_call_vote", source_record_id=identity,
             source_label="Official roll call", source_url=source_url,
-            occurred_at=_datetime(vote.vote_date), payload=payload,
+            occurred_at=_datetime(vote.vote_date), payload=aggregate_payload,
             publish_state="published" if legislative else "suppressed",
             suppression_reason=None if legislative else "non_legislative_roll_call",
-            backfill_status=backfill_status, importance=52,
-            issue_slug=issue["slug"], bill_id=bill_id, person_id=member.person_id,
+            backfill_status=backfill_status, importance=58,
+            issue_slug=issue["slug"], bill_id=bill_id,
         ))
 
     return drafts
@@ -366,7 +461,7 @@ def refresh_vote_system_events(
     backfill_status: str = "live",
     commit: bool = True,
 ) -> GovernmentBackfillResult:
-    """Publish or refresh every tracked-member event for specific roll calls."""
+    """Refresh durable member rows and one public event per roll call."""
 
     drafts = build_government_event_drafts(
         db,
@@ -399,16 +494,14 @@ def ensure_recent_government_events(db: Session, *, candidate_limit: int = 600) 
     )
     if latest_sponsorship:
         latest_keys.append(f"member-action:{latest_sponsorship[0]}")
-    latest_member_vote = (
-        db.query(MemberVote.id)
-        .join(Vote, Vote.id == MemberVote.vote_id)
-        .join(TrackedMember, TrackedMember.person_id == MemberVote.person_id)
-        .filter(Vote.vote_date.isnot(None), TrackedMember.is_active == 1)
-        .order_by(Vote.vote_date.desc(), MemberVote.id.desc())
+    latest_vote = (
+        db.query(Vote)
+        .filter(Vote.vote_date.isnot(None))
+        .order_by(Vote.vote_date.desc(), Vote.id.desc())
         .first()
     )
-    if latest_member_vote:
-        latest_keys.append(f"member-vote:{latest_member_vote[0]}")
+    if latest_vote:
+        latest_keys.append(f"roll-call:{_roll_call_identity(latest_vote)}")
     if not latest_keys:
         return
     present = {

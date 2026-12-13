@@ -37,7 +37,7 @@ describe('OfficialFeedCard', () => {
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
     expect(card?.className).toContain('bg-[#161C28]');
-    expect(screen.getByText('Official congressional update � Dec 10, 2026')).toBeTruthy();
+    expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
@@ -120,14 +120,14 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'Money & Influence' })).toBeTruthy();
   });
 
-  it('renders a source-backed donation card with money and influence context', () => {
+  it('groups a donor batch behind one card with view-all recipients', () => {
     const donationEvent: GovernmentFeedEvent = {
       ...event,
-      id: `donation:${'a'.repeat(64)}`,
-      event_type: 'political_donation',
-      label: 'PAC donation',
-      headline: 'Example Defense PAC reported $25,000 to Test Representative',
-      summary: 'Federal Election Commission records show a $25,000 disbursement. This does not by itself prove influence.',
+      id: `donation-batch:${'a'.repeat(64)}`,
+      event_type: 'donation_batch',
+      label: 'PAC contribution report',
+      headline: 'Example Defense PAC reported $25,000 across 4 recipients',
+      summary: 'Federal Election Commission records show $25,000 across four tracked recipients.',
       bill_id: null,
       bill_display: null,
       bill_title: null,
@@ -138,19 +138,18 @@ describe('OfficialFeedCard', () => {
       bill_latest_action_date: null,
       money_amount: 25000,
       money_entity_name: 'Example Defense PAC',
-      money_recipient_name: 'Test Representative',
+      money_recipient_count: 4,
+      money_recipients: [
+        { person_id: 'rep-one', display_name: 'Representative One', party: 'D', state: 'MD', chamber: 'house', photo_url: null, amount: 10000 },
+        { person_id: 'rep-two', display_name: 'Representative Two', party: 'R', state: 'VA', chamber: 'house', photo_url: null, amount: 5000 },
+        { person_id: 'rep-three', display_name: 'Representative Three', party: 'I', state: 'ME', chamber: 'senate', photo_url: null, amount: 5000 },
+        { person_id: 'rep-four', display_name: 'Representative Four', party: 'R', state: 'OH', chamber: 'senate', photo_url: null, amount: 5000 },
+      ],
       money_committee_name: 'Example Defense PAC',
       money_cycle: '2026',
       entity_type: 'defense',
       entity_id: 'example-defense',
-      person: {
-        person_id: 'test-representative',
-        display_name: 'Test Representative',
-        party: 'I',
-        state: 'MD',
-        chamber: 'house',
-        photo_url: null,
-      },
+      person: null,
       issue: { slug: 'wars', title: 'Wars' },
       source_label: 'FEC filing',
       source_url: 'https://www.fec.gov/data/disbursements/?committee_id=C00999999',
@@ -158,12 +157,58 @@ describe('OfficialFeedCard', () => {
 
     render(<MemoryRouter><OfficialFeedCard item={donationEvent} topics={[donationEvent.issue!]} /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Choose feed type from Money & Influence' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'FEC donation record' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'FEC contribution report' })).toBeTruthy();
     expect(screen.getByText('$25,000')).toBeTruthy();
-    expect(screen.getByText('Test Representative')).toBeTruthy();
+    expect(screen.getByText('Representative One')).toBeTruthy();
+    expect(screen.queryByText('Representative Four')).toBeNull();
     expect(screen.getByText(/does not by itself prove influence or wrongdoing/i)).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'What the filing shows' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'What the filing shows' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 recipients' }));
+    expect(screen.getByText('Representative Four')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show fewer recipients' }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('link', { name: 'FEC filing' }).getAttribute('href')).toBe(donationEvent.source_url);
+  });
+
+  it('renders one roll-call card with every representative behind view all votes', () => {
+    const rollCallEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'roll-call:119:2:house:355',
+      event_type: 'roll_call_vote',
+      label: 'House roll call',
+      headline: 'House roll call on H.R. 2041: Passed',
+      source_label: 'Official roll call',
+      person: null,
+      vote_question: 'On Passage',
+      vote_result: 'Passed',
+      vote_chamber: 'house',
+      vote_congress: 119,
+      vote_session: 2,
+      vote_roll_number: 355,
+      vote_yea_count: 217,
+      vote_nay_count: 210,
+      vote_present_count: 0,
+      vote_not_voting_count: 8,
+      vote_members: [
+        { person_id: 'vote-one', display_name: 'Vote One', party: 'D', state: 'MD', chamber: 'house', photo_url: null, position: 'Yea' },
+        { person_id: 'vote-two', display_name: 'Vote Two', party: 'R', state: 'VA', chamber: 'house', photo_url: null, position: 'Nay' },
+        { person_id: 'vote-three', display_name: 'Vote Three', party: 'I', state: 'ME', chamber: 'house', photo_url: null, position: 'Present' },
+        { person_id: 'vote-four', display_name: 'Vote Four', party: 'R', state: 'OH', chamber: 'house', photo_url: null, position: 'Not Voting' },
+      ],
+      bill_summary: null,
+      bill_current_status: null,
+      bill_next_step: null,
+      bill_latest_action: null,
+      bill_latest_action_date: null,
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={rollCallEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Votes' })).toBeTruthy();
+    expect(screen.getByText('Vote One')).toBeTruthy();
+    expect(screen.queryByText('Vote Four')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 votes' }));
+    expect(screen.getByText('Vote Four')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show fewer votes' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'Official roll call' })).toBeTruthy();
   });
 
   it('shows the bill identity and bill summary on a member vote post', () => {
@@ -201,7 +246,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official vote result' })).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
-    expect(screen.getByText('House roll call 355 � 119th Congress')).toBeTruthy();
+    expect(screen.getByText('House roll call 355 · 119th Congress')).toBeTruthy();
     expect(screen.getByLabelText('Official vote count')).toBeTruthy();
     expect(screen.getByText('376')).toBeTruthy();
     expect(screen.getByText('43')).toBeTruthy();
@@ -254,9 +299,3 @@ describe('OfficialFeedCard', () => {
     ]);
   });
 });
-
-
-
-
-
-
