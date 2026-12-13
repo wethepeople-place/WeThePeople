@@ -492,6 +492,8 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
     video_id: Optional[str] = None
     if host == "youtu.be":
         video_id = parts[0] if len(parts) == 1 else None
+        if video_id and YOUTUBE_ID.fullmatch(video_id):
+            return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
     elif host in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
         if parsed.path == "/watch":
             video_id = parse_qs(parsed.query).get("v", [None])[0]
