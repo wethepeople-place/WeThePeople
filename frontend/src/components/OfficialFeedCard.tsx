@@ -1,8 +1,9 @@
-import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, ShieldAlert, UserRound, Users, Vote, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, UserRound, Users, Vote, Zap } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { GovernmentFeedEvent } from '../api/governmentFeed';
+import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
 import FeedActionBar from './FeedActionBar';
 import FeedCommentPreview from './FeedCommentPreview';
@@ -23,6 +24,45 @@ const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' 
 
 const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
 
+const PARTY_NAMES: Record<string, string> = {
+  D: 'Democratic',
+  DEM: 'Democratic',
+  DEMOCRAT: 'Democratic',
+  DEMOCRATIC: 'Democratic',
+  R: 'Republican',
+  REP: 'Republican',
+  REPUBLICAN: 'Republican',
+  I: 'Independent',
+  IND: 'Independent',
+  INDEPENDENT: 'Independent',
+  L: 'Libertarian',
+  LIB: 'Libertarian',
+  LIBERTARIAN: 'Libertarian',
+};
+
+function fullPartyName(value?: string | null) {
+  const party = value?.trim();
+  return party ? PARTY_NAMES[party.toUpperCase()] || party : null;
+}
+
+function fullStateName(value?: string | null) {
+  const state = value?.trim();
+  return state ? US_STATE_NAMES[state.toUpperCase()] || state : null;
+}
+
+function representativeRole(value?: string | null) {
+  const chamber = value?.trim().toLowerCase();
+  if (chamber === 'house') return 'U.S. House Representative';
+  if (chamber === 'senate') return 'U.S. Senator';
+  return value?.trim() || null;
+}
+
+function representativeIdentity(person: { party?: string | null; state?: string | null; chamber?: string | null }) {
+  return [fullPartyName(person.party), fullStateName(person.state), representativeRole(person.chamber)]
+    .filter(Boolean)
+    .join(' � ');
+}
+
 function postedDate(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime())
@@ -36,7 +76,6 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return <DollarSign className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
-  if (item.event_type === 'product_recall') return <ShieldAlert className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
@@ -45,7 +84,6 @@ function voteLabelClass(item: GovernmentFeedEvent) {
   if (item.event_type.startsWith('forecast_')) return 'border-sky-400/45 bg-sky-400/15 text-sky-200';
   if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
-  if (item.event_type === 'product_recall') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
@@ -85,7 +123,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
       <figcaption className="flex min-w-0 flex-col justify-end p-4 sm:p-5">
         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F8C21A]">Related member</span>
         <strong className="mt-2 text-lg leading-6 text-white sm:text-xl">{item.person.display_name}</strong>
-        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} · {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
+        <span className="mt-1 text-sm text-[#CBD5E1]">{representativeIdentity(item.person)}</span>
       </figcaption>
     </figure>;
   }
@@ -113,7 +151,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -132,7 +170,6 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'donation_batch') return null;
   if (item.event_type.startsWith('forecast_') || item.event_type.startsWith('promise_')) return null;
-  if (item.event_type === 'product_recall') return null;
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
@@ -178,7 +215,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
         {visibleRecipients.map((recipient) => <li key={`${recipient.person_id}-${recipient.amount}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
           <span className="min-w-0">
             <Link to={`/politics/people/${encodeURIComponent(recipient.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{recipient.display_name}</Link>
-            <span className="ml-2 text-xs text-[#94A3B8]">{[recipient.party, recipient.state].filter(Boolean).join(' · ')}</span>
+            <span className="ml-2 text-xs text-[#94A3B8]">{representativeIdentity(recipient)}</span>
           </span>
           <strong className="shrink-0 text-emerald-200">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(recipient.amount)}</strong>
         </li>)}
@@ -194,7 +231,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function probability(value: number | undefined) {
-  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '-';
 }
 
 function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -207,7 +244,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
-          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+          {movement ? `${probability(option.probability_before)}  ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
         </dd>
       </div>)}
     </dl>}
@@ -247,30 +284,6 @@ function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
-function RecallDetails({ item }: { item: GovernmentFeedEvent }) {
-  if (item.event_type !== 'product_recall') return null;
-  const facts = [
-    { label: 'Agency', value: item.recall_agency },
-    { label: item.recall_agency === 'NHTSA' ? 'Campaign' : 'Recall number', value: item.recall_number },
-    { label: 'Classification', value: item.recall_classification },
-    { label: 'Status', value: item.recall_status },
-    { label: 'Component', value: item.recall_component },
-  ].filter((fact) => fact.value);
-  return <section className="mt-4 rounded-lg border border-rose-400/30 bg-rose-400/[0.07] p-4 sm:p-5" aria-labelledby={`recall-details-${item.id}`}>
-    <h3 id={`recall-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">Official recall record</h3>
-    {facts.length > 0 && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-      {facts.map((fact) => <div key={fact.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
-        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{fact.label}</dt>
-        <dd className="mt-1 text-sm font-bold text-[#FDE7EA] sm:text-base">{fact.value}</dd>
-      </div>)}
-    </dl>}
-    {item.recall_product && <p className="mt-3 text-sm leading-6 text-[#E2E8F0]"><span className="font-bold text-rose-200">Affected product:</span> {item.recall_product}</p>}
-    {item.recall_reason && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-rose-200">What happened:</span> {item.recall_reason}</p>}
-    {item.recall_consequence && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-rose-200">Risk:</span> {item.recall_consequence}</p>}
-    {item.recall_remedy && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-emerald-200">Remedy:</span> {item.recall_remedy}</p>}
-  </section>;
-}
-
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return null;
@@ -296,7 +309,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -312,7 +325,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
         {visibleMembers.map((member) => <li key={`${member.person_id}-${member.position}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
           <span className="min-w-0">
             <Link to={`/politics/people/${encodeURIComponent(member.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{member.display_name}</Link>
-            <span className="ml-2 text-xs text-[#94A3B8]">{[member.party, member.state].filter(Boolean).join(' · ')}</span>
+            <span className="ml-2 text-xs text-[#94A3B8]">{representativeIdentity(member)}</span>
           </span>
           <strong className={`shrink-0 rounded-full border px-2.5 py-1 text-xs ${/^(yea|yes|aye)$/i.test(member.position) ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-200' : /^(nay|no)$/i.test(member.position) ? 'border-rose-400/35 bg-rose-400/10 text-rose-200' : 'border-slate-400/35 bg-slate-400/10 text-slate-200'}`}>{member.position}</strong>
         </li>)}
@@ -347,14 +360,11 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
-  const isAccountabilityEvent = item.event_type === 'product_recall';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = item.promise_path || item.forecast_path || item.accountability_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
+  const sharePath = item.promise_path || item.forecast_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
-  const personMeta = item.person
-    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
-    : '';
+  const personMeta = item.person ? representativeIdentity(item.person) : '';
   const currentTopic = item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
     issueSlug: currentTopic.slug,
@@ -364,11 +374,11 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   } : null;
   const representativeActivityContext = item.person && !billContext ? {
     id: item.id,
-    label: isPromiseEvent ? 'Promise tracker update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : isAccountabilityEvent ? 'Accountability update' : 'Official update',
+    label: isPromiseEvent ? 'Promise tracker update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : 'Official update',
     title: item.headline,
     path: item.promise_path || item.forecast_path || personPath,
   } : null;
-  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : isAccountabilityEvent ? 'accountability' : 'legislation';
+  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : 'legislation';
   const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
     item.bill_summary?.trim()
     || item.bill_current_status
@@ -413,8 +423,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : 'Official congressional update'} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -425,7 +435,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <MoneyDetails item={item} />
       <ForecastDetails item={item} />
       <PromiseDetails item={item} />
-      <RecallDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button
@@ -455,7 +464,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
         {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
         {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span>View promise</span></Link>}
-        {item.accountability_path && <Link to={item.accountability_path} aria-label="View company record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-rose-400/40 text-rose-200`}><ShieldAlert className="h-4 w-4 shrink-0" /><span>View company</span></Link>}
         {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" aria-label={item.source_label} className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><ExternalLink className="h-4 w-4 shrink-0" /><span className="sm:hidden">{compactSourceLabel}</span><span className="hidden sm:inline">{item.source_label}</span></a>
       </div>
@@ -465,3 +473,4 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
