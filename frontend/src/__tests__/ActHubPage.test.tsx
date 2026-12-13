@@ -15,7 +15,8 @@ describe('ActHubPage', () => {
     expect(screen.getByText("If their agenda doesn\u2019t align with yours, vote them out.")).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Run for Office' }).getAttribute('href')).toBe('/run-for-office')
     expect(screen.getByRole('img', { name: /Texas Lieutenant Governor Dan Patrick/ }).getAttribute('src')).toBe('/images/act-dan-patrick-thc-june-2025.png')
-    expect(screen.getByTitle('Step 1: Contact my representatives').getAttribute('src')).toBe('/politics/find-rep?embed=1')
+    expect(screen.getByTitle('Step 1: Contact my representatives').getAttribute('src')).toBe('/politics/find-rep?embed=1&local=1')
+    expect(screen.getByRole('heading', { name: 'Find everyone who represents me' })).toBeTruthy()
     expect(screen.getByTitle('Step 2: See my next election').getAttribute('src')).toBe('/elections?embed=1')
     expect(screen.getByRole('link', { name: /Next: see my next election/ }).getAttribute('href')).toBe('#act-option-vote')
     expect(screen.queryByRole('navigation', { name: 'Your two-step action path' })).toBeNull()
@@ -41,4 +42,5 @@ describe('ActHubPage', () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
   })
 })
+
 
