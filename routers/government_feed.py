@@ -340,6 +340,25 @@ def _hydrate_published_events(
 ) -> list[dict[str, Any]]:
     items = [_system_event_payload(row) for row in rows]
 
+    # Cross-phase representative-action contract: person_id on the durable
+    # event is sufficient to expose Follow and Contact office on its card.
+    # Publishers should still include the person snapshot, but future phases
+    # cannot accidentally omit the actions just because that payload field is
+    # missing or predates the shared card invariant.
+    missing_person_ids = {
+        row.person_id
+        for row, item in zip(rows, items)
+        if row.person_id and not item.get("person")
+    }
+    if missing_person_ids:
+        members = {
+            member.person_id: _person(member).model_dump()
+            for member in db.query(TrackedMember).filter(TrackedMember.person_id.in_(missing_person_ids)).all()
+        }
+        for row, item in zip(rows, items):
+            if row.person_id and not item.get("person") and row.person_id in members:
+                item["person"] = members[row.person_id]
+
     # Durable events intentionally keep their public IDs, even when an older
     # payload predates richer vote-card fields. Hydrate vote facts in one
     # canonical batch so old posts immediately gain the same official context

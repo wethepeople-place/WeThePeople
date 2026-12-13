@@ -334,6 +334,12 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     billNumber: item.bill_display,
     billTitle: item.bill_title || '',
   } : null;
+  const representativeActivityContext = item.person && !billContext ? {
+    id: item.id,
+    label: isPromiseEvent ? 'Promise tracker update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : 'Official update',
+    title: item.headline,
+    path: item.promise_path || item.forecast_path || personPath,
+  } : null;
   const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : 'legislation';
   const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
     item.bill_summary?.trim()
@@ -360,7 +366,19 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         </div>
         <div data-official-card-top-actions className="col-start-2 row-start-1 flex shrink-0 flex-col items-end gap-2">
           <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
-          {item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
+          {/* Cross-phase invariant: every representative-specific system card exposes both actions. */}
+          {item.person ? <>
+            <FollowButton entityType="person" entityId={item.person.person_id} entityName={item.person.display_name} compact />
+            <RepresentativeActPanel
+              personId={item.person.person_id}
+              displayName={item.person.display_name}
+              issueSlug={currentTopic.slug}
+              billContext={billContext}
+              activityContext={representativeActivityContext}
+              buttonLabel="Contact office"
+              buttonVariant="compact"
+            />
+          </> : item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         </div>
       </div>
 
@@ -371,16 +389,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
           <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
-        {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
-          <RepresentativeActPanel
-            personId={item.person.person_id}
-            displayName={item.person.display_name}
-            issueSlug={currentTopic.slug}
-            billContext={billContext}
-            buttonLabel="Contact office"
-            buttonVariant="compact"
-          />
-        </div>}
       </div>
 
       <FeedCommentPreview kind="official" id={item.id} count={item.comment_count || 0} onComments={() => onComments?.()} />

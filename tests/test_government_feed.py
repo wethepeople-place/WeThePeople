@@ -86,6 +86,49 @@ def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_ses
         db_session.commit()
 
 
+def test_person_id_alone_hydrates_representative_actions_contract(db_session):
+    member = TrackedMember(
+        person_id="future_phase_representative",
+        bioguide_id="F999998",
+        display_name="Future Phase Representative",
+        chamber="house",
+        state="MD",
+        party="I",
+    )
+    db_session.add(member)
+    db_session.flush()
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key="future-phase:representative-actions-test",
+        event_type="promise_evidence_added",
+        source_type="future_phase_test",
+        source_record_id="representative-actions-test",
+        source_label="Official source",
+        source_url="https://example.gov/future-phase",
+        occurred_at=datetime(2031, 1, 2, tzinfo=timezone.utc),
+        person_id=member.person_id,
+        payload={
+            "label": "Representative update",
+            "headline": "Future phase representative update",
+            "summary": "Official source-backed update.",
+        },
+    ))
+
+    try:
+        hydrated = _hydrate_published_events(db_session, [row], None)[0]
+        assert hydrated["person"] == {
+            "person_id": member.person_id,
+            "display_name": member.display_name,
+            "party": member.party,
+            "state": member.state,
+            "chamber": member.chamber,
+            "photo_url": member.photo_url,
+        }
+    finally:
+        db_session.delete(row)
+        db_session.delete(member)
+        db_session.commit()
+
+
 def test_bill_lifecycle_context_handles_concurrent_resolution_after_house_vote():
     status, next_step = bill_lifecycle_context("passed_house", "hconres")
 

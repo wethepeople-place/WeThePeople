@@ -11,16 +11,30 @@ type Props = {
   displayName: string;
   issueSlug?: string;
   billContext?: BillActionContext | null;
+  activityContext?: {
+    id: string;
+    label: string;
+    title: string;
+    path?: string | null;
+  } | null;
   openLinksInNewTab?: boolean;
   buttonVariant?: 'card' | 'compact';
   buttonLabel?: string;
 };
 
 function receiptKey(personId: string, kind: 'call' | 'message', billId = '') {
-  return `rep-${personId}-${kind}${billId ? `-${billId}` : ''}`;
+  const value = `rep-${personId}-${kind}${billId ? `-${billId}` : ''}`;
+  if (value.length <= 100) return value;
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  const suffix = (hash >>> 0).toString(16).padStart(8, '0');
+  return `${value.slice(0, 91)}-${suffix}`;
 }
 
-export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', billContext = null, openLinksInNewTab = false, buttonVariant = 'card', buttonLabel = 'ACT: contact office' }: Props) {
+export default function RepresentativeActPanel({ personId, displayName, issueSlug = '', billContext = null, activityContext = null, openLinksInNewTab = false, buttonVariant = 'card', buttonLabel = 'ACT: contact office' }: Props) {
   const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<RepresentativeActOptions | null>(null);
@@ -29,7 +43,12 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
   const [notice, setNotice] = useState('');
   const [message, setMessage] = useState('');
 
-  const contextLabel = useMemo(() => billContext ? billContextLabel(billContext) : issueSlug ? issueSlug.replaceAll('-', ' ') : 'this civic issue', [billContext, issueSlug]);
+  const contextLabel = useMemo(
+    () => billContext
+      ? billContextLabel(billContext)
+      : activityContext?.title?.trim() || (issueSlug ? issueSlug.replaceAll('-', ' ') : 'this civic issue'),
+    [activityContext, billContext, issueSlug],
+  );
   const officialActions = useMemo(
     () => options?.contacts.filter((item) => item.contact_url && (item.office_type === 'contact_form' || item.office_type === 'meeting_request')) ?? [],
     [options],
@@ -43,11 +62,13 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
         setOptions(result);
         setMessage(billContext
           ? `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. This bill appeared in the ${billContext.issueSlug.replaceAll('-', ' ')} issue guide. I am asking your office to review this legislation and explain what action you will take.\n\nThank you.`
-          : `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. I am asking your office to review the evidence and explain what action you will take.\n\nThank you.`);
+          : activityContext
+            ? `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. This ${activityContext.label.toLowerCase()} appeared in the ${issueSlug.replaceAll('-', ' ') || 'civic'} issue guide. I am asking your office to review it and explain what action you will take.\n\nThank you.`
+            : `Hello ${result.representative.display_name},\n\nI am a constituent writing about ${contextLabel}. I am asking your office to review the evidence and explain what action you will take.\n\nThank you.`);
       })
       .catch((reason) => setError(reason instanceof Error ? reason.message : 'Official contact options could not load.'))
       .finally(() => setLoading(false));
-  }, [billContext, contextLabel, open, options, personId]);
+  }, [activityContext, billContext, contextLabel, issueSlug, open, options, personId]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +81,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
     setNotice('');
     try {
       await saveActReceipt({
-        idempotency_key: receiptKey(personId, kind, billContext?.billId), action_kind: kind,
+        idempotency_key: receiptKey(personId, kind, billContext?.billId || activityContext?.id), action_kind: kind,
         target_type: 'representative', target_id: personId, representative_id: personId,
         status, allow_aggregate: false,
       });
@@ -92,6 +113,7 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
         <div data-testid="representative-contact-scroll" className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-5 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 md:px-7 md:pb-7">
         {billContext && <section aria-label="Bill contact context" className="mt-5 rounded-2xl border border-sky-300/20 bg-sky-300/10 p-4"><p className="text-xs font-bold uppercase tracking-widest text-sky-200">Contacting this office about</p><p className="mt-1 font-semibold leading-6 text-white">{billContextLabel(billContext)}</p><p className="mt-1 text-xs leading-5 text-slate-300">From the {billContext.issueSlug.replaceAll('-', ' ')} issue guide · Bill ID {billContext.billId}</p><div className="mt-2 flex flex-wrap gap-4 text-xs font-bold"><Link className="text-sky-200 underline" to={`/politics/bill/${encodeURIComponent(billContext.billId)}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View bill</Link><Link className="text-sky-200 underline" to={`/issues/${encodeURIComponent(billContext.issueSlug)}#legislation`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View issue guide</Link></div></section>}
         {loading && <p className="mt-6 text-slate-300">Loading verified public office information…</p>}
+        {!billContext && activityContext && <section aria-label="Representative action context" className="mt-5 rounded-2xl border border-sky-300/20 bg-sky-300/10 p-4"><p className="text-xs font-bold uppercase tracking-widest text-sky-200">Contacting this office about</p><p className="mt-1 text-xs font-bold uppercase tracking-wider text-slate-400">{activityContext.label}</p><p className="mt-1 font-semibold leading-6 text-white">{activityContext.title}</p><div className="mt-2 flex flex-wrap gap-4 text-xs font-bold">{activityContext.path && <Link className="text-sky-200 underline" to={activityContext.path} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View update</Link>}<Link className="text-sky-200 underline" to={`/issues/${encodeURIComponent(issueSlug || 'legislation')}`} target={openLinksInNewTab ? '_blank' : undefined} rel={openLinksInNewTab ? 'noreferrer' : undefined}>View issue guide</Link></div></section>}
         {error && <p role="alert" className="mt-5 rounded-xl border border-rose-400/30 bg-rose-400/10 p-3 text-rose-200">{error}</p>}
         {options && <div className="mt-6 space-y-6">
           {officialActions.length > 0 && <section>
