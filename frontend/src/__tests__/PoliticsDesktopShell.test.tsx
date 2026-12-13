@@ -17,6 +17,7 @@ describe('PoliticsDesktopShell', () => {
     '/agenda',
     '/forecasts',
     '/promises/candidate-1',
+    '/messages',
     '/influence/closed-loops',
   ])('uses the shared sidebar on %s', (pathname) => {
     expect(usesPoliticsDesktopSidebar(pathname)).toBe(true);
@@ -50,12 +51,13 @@ describe('PoliticsDesktopShell', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByTestId('sector-desktop-shell').className).toContain('xl:grid-cols-[220px_minmax(0,1fr)]');
+    expect(screen.getByTestId('sector-desktop-shell').className).toContain('xl:grid-cols-[184px_minmax(0,1fr)]');
     const sidebar = screen.getByRole('complementary', { name: 'Politics navigation' });
     expect(sidebar.className).toContain('z-20');
     expect(sidebar.className).toContain('bg-[#0D131F]');
     expect(screen.getByRole('navigation', { name: 'Politics menu' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/');
+    expect(screen.getByRole('link', { name: 'Messages' }).getAttribute('href')).toBe('/messages');
     expect(screen.getByRole('link', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
@@ -70,6 +72,18 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByRole('complementary', { name: 'Finance navigation' })).toBeTruthy();
     expect(screen.getByRole('navigation', { name: 'Finance menu' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Institutions' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('keeps the compact Politics menu visible on Messages and marks it active', () => {
+    render(
+      <MemoryRouter initialEntries={['/messages']}>
+        <PoliticsDesktopShell><main>Messages</main></PoliticsDesktopShell>
+      </MemoryRouter>,
+    );
+
+    const sidebar = screen.getByRole('complementary', { name: 'Politics navigation' });
+    expect(sidebar.className).toContain('py-2');
+    expect(screen.getByRole('link', { name: 'Messages' }).getAttribute('aria-current')).toBe('page');
   });
 
 
