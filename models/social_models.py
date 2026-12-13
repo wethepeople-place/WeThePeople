@@ -366,6 +366,6 @@ class DiscussionBlock(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
-
-
-
+# Standalone deployment and maintenance jobs often import only social models.
+# Register the reverse creator-video mapper so those jobs can configure the ORM.
+from models.creator_video_models import CreatorVideoUpload as CreatorVideoUpload  # noqa: E402,F401
