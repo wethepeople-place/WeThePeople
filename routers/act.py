@@ -493,4 +493,3 @@ def moderate_activity(activity_id: int, body: ModerationDecision, request: Reque
     if row is None:
         raise HTTPException(status_code=404, detail="Activity not found")
     return _moderate(row, body, ACTIVITY_TRANSITIONS, "activity", request, admin, db)
-
