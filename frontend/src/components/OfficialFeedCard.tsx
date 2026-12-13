@@ -383,6 +383,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         </div>}
       </div>
 
+      <FeedCommentPreview kind="official" id={item.id} count={item.comment_count || 0} onComments={() => onComments?.()} />
+
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
       <MoneyDetails item={item} />
       <ForecastDetails item={item} />
@@ -422,7 +424,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3">
         <FeedActionBar contentType="official update" likeCount={item.like_count || 0} dislikeCount={item.dislike_count || 0} commentCount={item.comment_count || 0} liked={Boolean(item.liked)} disliked={Boolean(item.disliked)} saved={Boolean(item.saved)} likeBusy={busy === 'like'} dislikeBusy={busy === 'disagree'} saveBusy={busy === 'save'} onLike={() => void run('like', () => onReaction?.('like', !item.liked))} onDislike={() => void run('disagree', () => onReaction?.('disagree', !item.disliked))} onComments={() => onComments?.()} onSave={() => void run('save', () => onSave?.(!item.saved))} shareUrl={shareUrl} shareTitle={item.headline} shareText={item.summary} />
       </div>
-      <FeedCommentPreview kind="official" id={item.id} count={item.comment_count || 0} onComments={() => onComments?.()} />
     </div>
   </article>;
 }
