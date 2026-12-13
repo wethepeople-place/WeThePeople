@@ -7,6 +7,9 @@ on:
     paths:
       - "services/phase7_public_signal_events.py"
       - "jobs/reconcile_phase7_public_signals.py"
+      - "jobs/sync_phase7_sources.py"
+      - "connectors/cfpb_complaints.py"
+      - "connectors/scotus_opinions.py"
       - ".github/workflows/sync-phase7-public-signals.yml"
   workflow_dispatch:
     inputs:
@@ -33,7 +36,7 @@ concurrency:
 jobs:
   reconcile:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     environment: production
     steps:
       - name: Set up SSH agent
@@ -48,7 +51,7 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Reconcile bounded public signals
+      - name: Import sources and reconcile bounded public signals
         shell: bash
         env:
           MANUAL_APPLY: ${{ github.event_name != 'workflow_dispatch' || inputs.apply }}
@@ -78,6 +81,7 @@ jobs:
           docker exec "\$api_container" sh -c '
             DATABASE_URL="\${WTP_DB_URL:?WTP_DB_URL is required}"
             export DATABASE_URL
+            python -m jobs.sync_phase7_sources --apply --insider-days 180 --complaint-days 84 --institution-limit 25 --cfpb-limit 2000
             exec python -m jobs.reconcile_phase7_public_signals --apply --candidate-limit "\$1" --public-limit "\$2"
           ' sh "$CANDIDATE_LIMIT" "$PUBLIC_LIMIT"
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
