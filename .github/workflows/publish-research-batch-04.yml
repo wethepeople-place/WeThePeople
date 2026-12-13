@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   publish:
-    name: Publish 490 promises and 99 milestones
+    name: Publish 482 promises and 99 milestones
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
