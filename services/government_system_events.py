@@ -185,11 +185,6 @@ def migrate_legacy_government_event_ids(db: Session) -> int:
             "bill_passed_senate", "bill_passed_congress", "bill_sent_to_president",
             "bill_enacted", "bill_vetoed", "member_sponsored", "member_vote",
         ))).all()
-    stable_by_key = {
-        row.event_key: row
-        for row in relevant_rows
-        if not row.event_key.rpartition(":")[2].isdigit()
-    }
     legacy_groups: dict[str, list[SystemEvent]] = defaultdict(list)
     for row in relevant_rows:
         if not row.event_key.rpartition(":")[2].isdigit():
@@ -197,6 +192,16 @@ def migrate_legacy_government_event_ids(db: Session) -> int:
         new_key = _stable_key_from_legacy_payload(row)
         if new_key and new_key != row.event_key:
             legacy_groups[new_key].append(row)
+
+    # Event keys are globally unique. Reuse any existing stable target even if
+    # an older row carries an unexpected event_type, otherwise SQLite can see
+    # the target only when the legacy UPDATE flushes and reject the migration.
+    stable_by_key = {
+        row.event_key: row
+        for row in db.query(SystemEvent)
+        .filter(SystemEvent.event_key.in_(tuple(legacy_groups)))
+        .all()
+    }
 
     migrated = 0
     for new_key, rows in legacy_groups.items():
