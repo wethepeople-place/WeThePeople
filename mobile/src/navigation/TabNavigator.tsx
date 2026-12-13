@@ -1,8 +1,9 @@
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import { UI_COLORS } from '../constants/colors';
 
 import HomeScreen from '../screens/HomeScreen';
@@ -39,7 +40,7 @@ import TelecomCompaniesScreen from '../screens/TelecomCompaniesScreen';
 import EducationDashboardScreen from '../screens/EducationDashboardScreen';
 import EducationCompaniesScreen from '../screens/EducationCompaniesScreen';
 
-// Generic sector company detail — one component, 7 sectors
+// Generic sector company detail - one component, 7 sectors
 import SectorCompanyScreen from '../screens/SectorCompanyScreen';
 // Committees
 import CommitteesScreen from '../screens/CommitteesScreen';
@@ -60,6 +61,7 @@ import DiscussFeedScreen from '../screens/DiscussFeedScreen';
 import DiscussDetailScreen from '../screens/DiscussDetailScreen';
 import MessagesScreen from '../screens/MessagesScreen';
 import MessageThreadScreen from '../screens/MessageThreadScreen';
+import CreatorVideoUploadScreen from '../screens/CreatorVideoUploadScreen';
 
 // Wave A (civic + cross-sector trackers + detail views)
 import BadgesScreen from '../screens/BadgesScreen';
@@ -82,7 +84,7 @@ import LoginScreen from '../screens/LoginScreen';
 import SignupScreen from '../screens/SignupScreen';
 import AccountScreen from '../screens/AccountScreen';
 
-// Wave C rest — civic + influence + data + state
+// Wave C rest - civic + influence + data + state
 import CivicVerifyScreen from '../screens/CivicVerifyScreen';
 import InfluenceExplorerScreen from '../screens/InfluenceExplorerScreen';
 import InfluenceMapScreen from '../screens/InfluenceMapScreen';
@@ -101,6 +103,7 @@ const FinanceStack = createNativeStackNavigator();
 const HealthStack = createNativeStackNavigator();
 const TechnologyStack = createNativeStackNavigator();
 const DiscussStack = createNativeStackNavigator();
+const CREATOR_VIDEO_UPLOADS_ENABLED = Constants.expoConfig?.extra?.creatorVideoUploadsEnabled === true;
 
 const stackScreenOptions = {
   headerStyle: {
@@ -451,17 +454,28 @@ function DiscussStackScreen() {
       component={DiscussFeedScreen}
       options={({ navigation }) => ({
         title: 'Discuss',
-        headerRight: () => <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open private messages"
-          onPress={() => navigation.navigate('Messages')}
-          style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Ionicons name="mail-outline" size={22} color={UI_COLORS.ACCENT} />
-        </Pressable>,
+        headerRight: () => <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          {CREATOR_VIDEO_UPLOADS_ENABLED && <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Upload creator video"
+            onPress={() => navigation.navigate('CreatorVideoUpload')}
+            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Ionicons name="add-circle-outline" size={24} color={UI_COLORS.ACCENT} />
+          </Pressable>}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open private messages"
+            onPress={() => navigation.navigate('Messages')}
+            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Ionicons name="mail-outline" size={22} color={UI_COLORS.ACCENT} />
+          </Pressable>
+        </View>,
       })}
     />
     <DiscussStack.Screen name="DiscussDetail" component={DiscussDetailScreen} options={{ title: 'Discussion' }} />
+    <DiscussStack.Screen name="CreatorVideoUpload" component={CreatorVideoUploadScreen} options={{ title: 'Upload video' }} />
     <DiscussStack.Screen name="Messages" component={MessagesScreen} options={{ title: 'Messages' }} />
     <DiscussStack.Screen name="MessageThread" component={MessageThreadScreen} options={{ title: 'Conversation' }} />
     <DiscussStack.Screen name="Login" component={LoginScreen} options={{ title: 'Sign in' }} />
@@ -696,3 +710,4 @@ export default function TabNavigator() {
     </Tab.Navigator>
   );
 }
+
