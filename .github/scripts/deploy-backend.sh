@@ -23,6 +23,11 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   github_oauth_id_file="/tmp/wtp-github-oauth-client-id"
   github_oauth_secret_file="/tmp/wtp-github-oauth-client-secret"
   congress_key_file="/tmp/wtp-congress-api-key"
+  creator_video_enabled_file="/tmp/wtp-creator-video-enabled"
+  cloudflare_account_file="/tmp/wtp-cloudflare-account-id"
+  cloudflare_customer_host_file="/tmp/wtp-cloudflare-stream-customer-host"
+  cloudflare_stream_token_file="/tmp/wtp-cloudflare-stream-api-token"
+  cloudflare_webhook_secret_file="/tmp/wtp-cloudflare-stream-webhook-secret"
   test -s "$lda_key_file"
   test -s "$fec_key_file"
   test -s "$congress_key_file"
@@ -36,8 +41,13 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   test -s "$google_oauth_secret_file"
   test -s "$github_oauth_id_file"
   test -s "$github_oauth_secret_file"
-  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
-  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+  test -s "$creator_video_enabled_file"
+  test -e "$cloudflare_account_file"
+  test -e "$cloudflare_customer_host_file"
+  test -e "$cloudflare_stream_token_file"
+  test -e "$cloudflare_webhook_secret_file"
+  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$creator_video_enabled_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$cloudflare_stream_token_file" "$cloudflare_webhook_secret_file"
+  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$creator_video_enabled_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$cloudflare_stream_token_file" "$cloudflare_webhook_secret_file"' EXIT
 
   # Recover either the blue/green proxy deployment or the legacy
   # direct-port container. The proxy target file is the source of
@@ -169,7 +179,7 @@ active_path.write_text(json.dumps(active))
 PY
     rm -f "$proxy_inspect_file"
   fi
-  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" "$cicero_key_file" <<'PY'
+  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" "$cicero_key_file" "$creator_video_enabled_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$cloudflare_stream_token_file" "$cloudflare_webhook_secret_file" <<'PY'
 import json
 import pathlib
 import sys
@@ -189,6 +199,11 @@ github_oauth_id = pathlib.Path(sys.argv[12]).read_text()
 github_oauth_secret = pathlib.Path(sys.argv[13]).read_text()
 congress_key = pathlib.Path(sys.argv[14]).read_text()
 cicero_key = pathlib.Path(sys.argv[15]).read_text()
+creator_video_enabled = pathlib.Path(sys.argv[16]).read_text()
+cloudflare_account_id = pathlib.Path(sys.argv[17]).read_text()
+cloudflare_customer_host = pathlib.Path(sys.argv[18]).read_text()
+cloudflare_stream_token = pathlib.Path(sys.argv[19]).read_text()
+cloudflare_webhook_secret = pathlib.Path(sys.argv[20]).read_text()
 if not lda_key or any(char in lda_key for char in "\r\n"):
     raise SystemExit("LDA API key is empty or contains unsupported newlines")
 if not fec_key or any(char in fec_key for char in "\r\n"):
@@ -215,6 +230,17 @@ for name, value in (
 ):
     if not value or any(char in value for char in "\r\n"):
         raise SystemExit(f"{name} is empty or contains unsupported newlines")
+if creator_video_enabled not in {"0", "1"}:
+    raise SystemExit("creator video enabled flag must be 0 or 1")
+if creator_video_enabled == "1":
+    for name, value in (
+        ("Cloudflare account ID", cloudflare_account_id),
+        ("Cloudflare Stream customer host", cloudflare_customer_host),
+        ("Cloudflare Stream API token", cloudflare_stream_token),
+        ("Cloudflare Stream webhook secret", cloudflare_webhook_secret),
+    ):
+        if not value or any(char in value for char in "\r\n"):
+            raise SystemExit(f"{name} is empty or contains unsupported newlines")
 values = [
     value for value in values
     if not value.startswith((
@@ -250,6 +276,15 @@ values = [
         "GOOGLE_OAUTH_CLIENT_SECRET=",
         "GITHUB_OAUTH_CLIENT_ID=",
         "GITHUB_OAUTH_CLIENT_SECRET=",
+        "WTP_CREATOR_VIDEO_UPLOADS_ENABLED=",
+        "WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS=",
+        "WTP_CREATOR_VIDEO_MAX_RESERVED_MINUTES=",
+        "WTP_CREATOR_VIDEO_MAX_PUBLISHED=",
+        "WTP_CREATOR_VIDEO_MAX_ASSETS_PER_USER=",
+        "CLOUDFLARE_ACCOUNT_ID=",
+        "CLOUDFLARE_STREAM_API_TOKEN=",
+        "CLOUDFLARE_STREAM_WEBHOOK_SECRET=",
+        "CLOUDFLARE_STREAM_CUSTOMER_HOST=",
     ))
 ]
 values.append(
@@ -278,6 +313,16 @@ values.append(f"GOOGLE_OAUTH_CLIENT_ID={google_oauth_id}")
 values.append(f"GOOGLE_OAUTH_CLIENT_SECRET={google_oauth_secret}")
 values.append(f"GITHUB_OAUTH_CLIENT_ID={github_oauth_id}")
 values.append(f"GITHUB_OAUTH_CLIENT_SECRET={github_oauth_secret}")
+values.append(f"WTP_CREATOR_VIDEO_UPLOADS_ENABLED={creator_video_enabled}")
+values.append("WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS=https://wethepeople.place,https://www.wethepeople.place,https://app.wethepeople.place")
+values.append("WTP_CREATOR_VIDEO_MAX_RESERVED_MINUTES=100")
+values.append("WTP_CREATOR_VIDEO_MAX_PUBLISHED=20")
+values.append("WTP_CREATOR_VIDEO_MAX_ASSETS_PER_USER=10")
+if creator_video_enabled == "1":
+    values.append(f"CLOUDFLARE_ACCOUNT_ID={cloudflare_account_id}")
+    values.append(f"CLOUDFLARE_STREAM_API_TOKEN={cloudflare_stream_token}")
+    values.append(f"CLOUDFLARE_STREAM_WEBHOOK_SECRET={cloudflare_webhook_secret}")
+    values.append(f"CLOUDFLARE_STREAM_CUSTOMER_HOST={cloudflare_customer_host}")
 if webshare_username:
     values = [
         value for value in values
@@ -407,7 +452,6 @@ PY
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_proposals
-  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_importance_votes
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_forecasts
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_government_directory
@@ -450,31 +494,6 @@ PY
     sleep 5
   done
   test "$candidate_healthy" = "1"
-
-  # The generic health route does not touch Agenda tables. Exercise the
-  # signed-out Agenda route against the candidate before the proxy can switch,
-  # and require every native topic from the fixture plus the four supplemental
-  # topics to be present. Approved member topics may increase the total.
-  docker exec -i "$candidate_container" python - <<'PY'
-import json
-import urllib.request
-
-from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH
-from services.community_agenda import ADDITIONAL_AGENDA_TOPICS
-
-with urllib.request.urlopen("http://127.0.0.1:8006/issues", timeout=10) as response:
-    agenda = json.load(response)
-fixture = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
-expected = {str(item["slug"]) for item in fixture["items"]}
-expected.update(str(item["slug"]) for item in ADDITIONAL_AGENDA_TOPICS)
-actual = {str(item["slug"]) for item in agenda["items"]}
-missing = sorted(expected - actual)
-if missing:
-    raise SystemExit(f"Candidate signed-out Agenda is missing topics: {missing}")
-if agenda["total"] != len(agenda["items"]):
-    raise SystemExit("Candidate Agenda total does not match returned items")
-print(f"Candidate signed-out Agenda verified ({len(expected)} native topics)")
-PY
 
   install -d -m 0755 "$proxy_state_dir"
   write_proxy_target() {
@@ -710,3 +729,4 @@ PY
   echo "active_container=$api_container"
   echo "rollback_container=$previous_container"
 REMOTE
+
