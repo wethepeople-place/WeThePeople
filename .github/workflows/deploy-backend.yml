@@ -197,6 +197,11 @@ jobs:
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           GITHUB_OAUTH_CLIENT_ID: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_SECRET }}
+          WTP_CREATOR_VIDEO_UPLOADS_ENABLED: ${{ vars.WTP_CREATOR_VIDEO_UPLOADS_ENABLED || '0' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_STREAM_CUSTOMER_HOST: ${{ vars.CLOUDFLARE_STREAM_CUSTOMER_HOST }}
+          CLOUDFLARE_STREAM_API_TOKEN: ${{ secrets.CLOUDFLARE_STREAM_API_TOKEN }}
+          CLOUDFLARE_STREAM_WEBHOOK_SECRET: ${{ secrets.CLOUDFLARE_STREAM_WEBHOOK_SECRET }}
         run: |
           set -euo pipefail
           test -n "$LDA_API_KEY"
@@ -210,6 +215,16 @@ jobs:
           test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
           test -n "$GITHUB_OAUTH_CLIENT_ID"
           test -n "$GITHUB_OAUTH_CLIENT_SECRET"
+          case "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" in
+            0|1) ;;
+            *) echo "WTP_CREATOR_VIDEO_UPLOADS_ENABLED must be 0 or 1" >&2; exit 1 ;;
+          esac
+          if [ "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" = "1" ]; then
+            test -n "$CLOUDFLARE_ACCOUNT_ID"
+            test -n "$CLOUDFLARE_STREAM_CUSTOMER_HOST"
+            test -n "$CLOUDFLARE_STREAM_API_TOKEN"
+            test -n "$CLOUDFLARE_STREAM_WEBHOOK_SECRET"
+          fi
           if { [ -n "$WEBSHARE_PROXY_USERNAME" ] && [ -z "$WEBSHARE_PROXY_PASSWORD" ]; } || { [ -z "$WEBSHARE_PROXY_USERNAME" ] && [ -n "$WEBSHARE_PROXY_PASSWORD" ]; }; then
             echo "Both Webshare proxy credentials must be configured together" >&2
             exit 1
@@ -227,8 +242,13 @@ jobs:
           google_oauth_secret_file="$(mktemp)"
           github_oauth_id_file="$(mktemp)"
           github_oauth_secret_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+          creator_video_enabled_file="$(mktemp)"
+          cloudflare_account_file="$(mktemp)"
+          cloudflare_customer_host_file="$(mktemp)"
+          cloudflare_stream_token_file="$(mktemp)"
+          cloudflare_webhook_secret_file="$(mktemp)"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$creator_video_enabled_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$cloudflare_stream_token_file" "$cloudflare_webhook_secret_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$creator_video_enabled_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$cloudflare_stream_token_file" "$cloudflare_webhook_secret_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
           printf '%s' "$CONGRESS_API_KEY" > "$congress_key_file"
@@ -242,6 +262,11 @@ jobs:
           printf '%s' "$GOOGLE_OAUTH_CLIENT_SECRET" > "$google_oauth_secret_file"
           printf '%s' "$GITHUB_OAUTH_CLIENT_ID" > "$github_oauth_id_file"
           printf '%s' "$GITHUB_OAUTH_CLIENT_SECRET" > "$github_oauth_secret_file"
+          printf '%s' "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" > "$creator_video_enabled_file"
+          printf '%s' "$CLOUDFLARE_ACCOUNT_ID" > "$cloudflare_account_file"
+          printf '%s' "$CLOUDFLARE_STREAM_CUSTOMER_HOST" > "$cloudflare_customer_host_file"
+          printf '%s' "$CLOUDFLARE_STREAM_API_TOKEN" > "$cloudflare_stream_token_file"
+          printf '%s' "$CLOUDFLARE_STREAM_WEBHOOK_SECRET" > "$cloudflare_webhook_secret_file"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
@@ -255,6 +280,11 @@ jobs:
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-secret"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-id"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$creator_video_enabled_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-creator-video-enabled"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_account_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-account-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_customer_host_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-customer-host"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_stream_token_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-api-token"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_webhook_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-webhook-secret"
 
       - name: Fast-forward production and restart services
         shell: bash
@@ -275,5 +305,6 @@ jobs:
     if: needs.deploy.outputs.market_job_changed == 'true'
     uses: ./.github/workflows/sync-stock-fundamentals.yml
     secrets: inherit
+
 
 
