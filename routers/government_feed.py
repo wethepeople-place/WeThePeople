@@ -703,4 +703,3 @@ def create_government_feed_comment(
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
     }
-
