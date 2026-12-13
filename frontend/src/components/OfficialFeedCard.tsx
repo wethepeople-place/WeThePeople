@@ -2,6 +2,7 @@ import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, Fi
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
+import { fetchForecastById, setForecastById } from '../api/civic';
 import type { GovernmentFeedEvent } from '../api/governmentFeed';
 import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
@@ -306,12 +307,63 @@ function probability(value: number | undefined) {
 }
 
 function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
+  const [currentChoice, setCurrentChoice] = useState<string | null>(null);
+  const [savingChoice, setSavingChoice] = useState('');
+  const [forecastNotice, setForecastNotice] = useState('');
+
+  useEffect(() => {
+    if (item.event_type !== 'forecast_opened' || !item.forecast_market_id) return;
+    let active = true;
+    fetchForecastById(item.forecast_market_id)
+      .then((market) => { if (active) setCurrentChoice(market.current_user_choice); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [item.event_type, item.forecast_market_id]);
+
   if (!item.event_type.startsWith('forecast_')) return null;
   const movement = item.event_type === 'forecast_movement';
+  const interactive = item.event_type === 'forecast_opened' && Boolean(item.forecast_market_id) && item.forecast_status === 'open';
+
+  async function choose(optionKey: string) {
+    if (!item.forecast_market_id) return;
+    setSavingChoice(optionKey);
+    setForecastNotice('');
+    try {
+      const market = await setForecastById(item.forecast_market_id, optionKey);
+      setCurrentChoice(market.current_user_choice);
+      setForecastNotice('Prediction saved. You can change it until this forecast closes.');
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : '';
+      setForecastNotice(/401|not authenticated|authentication required/i.test(message)
+        ? 'Sign in to save your prediction.'
+        : (message || 'Prediction could not be saved.'));
+    } finally {
+      setSavingChoice('');
+    }
+  }
+
   return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`forecast-details-${item.id}`}>
     <h3 id={`forecast-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{movement ? 'What moved' : item.event_type === 'forecast_resolved' ? 'Forecast result' : 'Civic forecast'}</h3>
     {item.forecast_question && item.forecast_question !== item.headline && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.forecast_question}</p>}
-    {item.forecast_options && item.forecast_options.length > 0 && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+    {interactive && item.forecast_options && item.forecast_options.length > 0 && <div role="group" aria-label={`Predict: ${item.forecast_question || item.headline}`} aria-busy={Boolean(savingChoice)} className="mt-3 grid gap-2 sm:grid-cols-2">
+      {item.forecast_options.map((option, index) => {
+        const optionKey = option.key || option.label || `option-${index + 1}`;
+        const label = option.label || option.key || `Option ${index + 1}`;
+        const selected = currentChoice === optionKey;
+        const yes = /^(yes|yea|aye)$/i.test(optionKey) || /^(yes|yea|aye)$/i.test(label);
+        const no = /^(no|nay)$/i.test(optionKey) || /^(no|nay)$/i.test(label);
+        const tone = yes
+          ? selected ? 'border-emerald-300 bg-emerald-500 text-white shadow-[0_0_0_2px_rgba(52,211,153,.22)]' : 'border-emerald-400/55 bg-emerald-400/10 text-emerald-100 hover:border-emerald-300 hover:bg-emerald-400/20'
+          : no
+            ? selected ? 'border-rose-300 bg-rose-500 text-white shadow-[0_0_0_2px_rgba(251,113,133,.22)]' : 'border-rose-400/55 bg-rose-400/10 text-rose-100 hover:border-rose-300 hover:bg-rose-400/20'
+            : selected ? 'border-sky-300 bg-sky-500 text-white' : 'border-white/10 bg-[#0D131F]/80 text-sky-100 hover:border-sky-300/50';
+        return <button key={`${optionKey}-${index}`} type="button" aria-label={`Predict ${label}`} aria-pressed={selected} disabled={Boolean(savingChoice)} onClick={() => choose(optionKey)} className={`min-h-[72px] rounded-lg border px-3 py-3 text-left outline-none transition disabled:cursor-wait disabled:opacity-70 focus-visible:ring-2 focus-visible:ring-sky-300 ${tone}`}>
+          <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${selected ? 'text-white' : yes ? 'text-emerald-200' : no ? 'text-rose-200' : 'text-[#94A3B8]'}`}>{label}</span>
+          <span className="mt-1 block text-sm font-bold sm:text-base">{selected ? 'Your prediction' : 'Choose this answer'}</span>
+        </button>;
+      })}
+    </div>}
+    {item.forecast_options && item.forecast_options.length > 0 && !interactive && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
@@ -319,6 +371,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
         </dd>
       </div>)}
     </dl>}
+    {forecastNotice && <p role="status" className="mt-3 text-xs font-semibold text-[#DDE2F4]">{forecastNotice} {forecastNotice.startsWith('Sign in') && <Link className="text-sky-200 underline" to={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>Sign in</Link>}</p>}
     {item.forecast_closes_at && <p className="mt-3 text-xs text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Predictions close:</span> {postedDate(item.forecast_closes_at)}</p>}
     <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]">Civic forecasts use changeable predictions only. No money, purchases, prizes, payouts, or transferable points.</p>
   </section>;
