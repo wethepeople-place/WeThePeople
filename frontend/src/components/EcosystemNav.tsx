@@ -26,10 +26,11 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
-import { Mail, Search, Sparkles, SquarePen } from 'lucide-react';
+import { BrainCircuit, Mail, Search, Sparkles, SquarePen } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { openGlobalSearch } from './searchBus';
+import { openChatAgent } from './chatAgentBus';
 import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 import { getMessageSummary } from '../api/messages';
 
@@ -234,6 +235,15 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             <Search className="h-4 w-4" aria-hidden="true" />
             <span className="hidden text-xs font-semibold sm:inline">Search</span>
             <kbd className="hidden rounded border border-white/10 bg-black/20 px-1.5 py-0.5 text-[9px] text-white/35 lg:inline">Ctrl K</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={openChatAgent}
+            aria-label="Open AI BRAIN"
+            title="AI BRAIN"
+            className="hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
+          >
+            <BrainCircuit className="h-4 w-4" aria-hidden="true" />
           </button>
           {isAuthenticated && (
             <Link

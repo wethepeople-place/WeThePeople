@@ -22,7 +22,7 @@ beforeEach(() => {
   getMessageSummaryMock.mockReset();
 });
 
-it('shows the global quiz, search, and desktop post actions', () => {
+it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
 
   expect(screen.queryByRole('link', { name: 'Civic Hub' })).toBeNull();
@@ -31,6 +31,7 @@ it('shows the global quiz, search, and desktop post actions', () => {
   expect(quizLink.className).toContain('bg-white/[.04]');
   expect(quizLink.className).not.toContain('bg-[#F5B800]');
   expect(screen.getByRole('button', { name: 'Search WeThePeople' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Open AI BRAIN' })).toBeTruthy();
   const postLink = screen.getByRole('link', { name: 'Create a civic post' });
   expect(postLink.getAttribute('href')).toBe('/videos?compose=1');
   expect(postLink.className).toContain('lg:inline-flex');
@@ -49,6 +50,7 @@ it('places desktop Messages between Search and the profile menu with the shared 
   render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
 
   const search = screen.getByRole('button', { name: 'Search WeThePeople' });
+  const aiBrain = screen.getByRole('button', { name: 'Open AI BRAIN' });
   const messages = await screen.findByRole('link', { name: 'Messages, 3 unread' });
   const profileShell = screen.getByTestId('user-menu').parentElement;
   const actions = search.parentElement;
@@ -57,7 +59,8 @@ it('places desktop Messages between Search and the profile menu with the shared 
   expect(messages.getAttribute('href')).toBe('/messages');
   expect(messages.className).toContain('md:inline-flex');
   expect(screen.getByTestId('user-menu').getAttribute('data-message-count')).toBe('3');
-  expect(children.indexOf(search)).toBeLessThan(children.indexOf(messages));
+  expect(children.indexOf(search)).toBeLessThan(children.indexOf(aiBrain));
+  expect(children.indexOf(aiBrain)).toBeLessThan(children.indexOf(messages));
   expect(profileShell).not.toBeNull();
   expect(children.indexOf(messages)).toBeLessThan(children.indexOf(profileShell as Element));
 });
