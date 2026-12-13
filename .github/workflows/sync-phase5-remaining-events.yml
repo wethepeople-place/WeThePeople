@@ -1,0 +1,46 @@
+name: Sync remaining Phase 5 events
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_limit:
+        description: Maximum candidate records per stream
+        required: false
+        default: "250"
+      public_limit:
+        description: Maximum new public posts per stream
+        required: false
+        default: "1"
+
+concurrency:
+  group: sync-phase5-remaining-events
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 30
+    steps:
+      - name: Resolve active API container
+        id: api
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$(cat /run/wtp-api-proxy/target)"
+          port="${target##*:}"
+          case "$port" in
+            8000) container="wethepeople-api-blue" ;;
+            8001) container="wethepeople-api-green" ;;
+            *) echo "Unexpected API target: $target" >&2; exit 1 ;;
+          esac
+          echo "container=$container" >> "$GITHUB_OUTPUT"
+      - name: Reconcile controlled Phase 5 posts
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec "${{ steps.api.outputs.container }}" python -m jobs.reconcile_phase5_remaining_events \
+            --apply \
+            --candidate-limit "${{ inputs.candidate_limit || '250' }}" \
+            --public-limit "${{ inputs.public_limit || '1' }}" \
+            --backfill-status live
+
