@@ -58,6 +58,7 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByRole('navigation', { name: 'Politics menu' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/');
     expect(screen.getByRole('link', { name: 'Messages' }).getAttribute('href')).toBe('/messages');
+    expect(screen.getByRole('button', { name: 'Open AI BRAIN' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
