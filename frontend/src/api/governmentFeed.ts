@@ -23,7 +23,8 @@ export type GovernmentFeedEvent = {
     | 'promise_evidence_added'
     | 'promise_status_changed'
     | 'product_recall'
-    | 'sanctions_match';
+    | 'sanctions_match'
+    | 'sec_filing_batch';
   label: string;
   headline: string;
   summary: string;
@@ -127,6 +128,15 @@ export type GovernmentFeedEvent = {
   sanction_programs?: string | null;
   sanction_record_name?: string | null;
   sanction_checked_at?: string | null;
+  sec_filing_date?: string | null;
+  sec_filing_count?: number | null;
+  sec_form_types?: string[];
+  sec_filings?: Array<{
+    accession_number: string;
+    form_type: string;
+    description?: string | null;
+    filing_url: string;
+  }>;
   accountability_entity_name?: string | null;
   accountability_path?: string | null;
   entity_type?: string | null;

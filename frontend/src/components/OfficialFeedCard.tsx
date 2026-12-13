@@ -77,6 +77,7 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
+  if (item.event_type === 'sec_filing_batch') return <FileText className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
@@ -86,6 +87,7 @@ function voteLabelClass(item: GovernmentFeedEvent) {
   if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
+  if (item.event_type === 'sec_filing_batch') return 'border-amber-400/45 bg-amber-400/15 text-amber-100';
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
@@ -172,7 +174,7 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'donation_batch') return null;
   if (item.event_type.startsWith('forecast_') || item.event_type.startsWith('promise_')) return null;
-  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return null;
+  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch') return null;
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
@@ -332,6 +334,51 @@ function SanctionDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
+function SecFilingDetails({ item }: { item: GovernmentFeedEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  if (item.event_type !== 'sec_filing_batch') return null;
+  const filings = item.sec_filings || [];
+  const visibleFilings = expanded ? filings : filings.slice(0, 3);
+  const forms = item.sec_form_types || [];
+  return <section className="mt-4 rounded-lg border border-amber-400/30 bg-amber-400/[0.07] p-4 sm:p-5" aria-labelledby={`sec-details-${item.id}`}>
+    <h3 id={`sec-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">SEC EDGAR disclosure</h3>
+    <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Filed</dt>
+        <dd className="mt-1 text-sm font-bold text-amber-100 sm:text-base">{item.sec_filing_date ? postedDate(item.sec_filing_date) : 'Date unavailable'}</dd>
+      </div>
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Filings</dt>
+        <dd className="mt-1 text-sm font-bold text-amber-100 sm:text-base">{item.sec_filing_count || filings.length}</dd>
+      </div>
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Forms</dt>
+        <dd className="mt-1 text-sm font-bold text-amber-100 sm:text-base">{forms.join(', ') || 'SEC filing'}</dd>
+      </div>
+    </dl>
+    {filings.length > 0 && <div className="mt-4 border-t border-white/10 pt-3">
+      <ul className="grid gap-2" aria-label="SEC filings">
+        {visibleFilings.map((filing) => <li key={filing.accession_number} className="rounded-lg bg-[#0D131F]/70 px-3 py-3 text-sm">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <strong className="text-amber-100">Form {filing.form_type}</strong>
+              <p className="mt-1 break-all text-xs text-[#94A3B8]">{filing.accession_number}</p>
+            </div>
+            <a href={filing.filing_url} target="_blank" rel="noreferrer" className="inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-amber-300/25 px-2.5 text-xs font-bold text-amber-100 hover:border-amber-300/50"><ExternalLink className="h-3.5 w-3.5" />View</a>
+          </div>
+          {filing.description && <p className="mt-2 leading-5 text-[#DDE2F4]">{filing.description}</p>}
+        </li>)}
+      </ul>
+      {filings.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300/25 bg-[#0D131F] px-3 text-sm font-bold text-amber-100 outline-none transition hover:border-amber-300/50 focus-visible:ring-2 focus-visible:ring-amber-300">
+        <FileText aria-hidden="true" className="h-4 w-4" />
+        {expanded ? 'Show fewer filings' : `View all ${filings.length} filings`}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+      </button>}
+    </div>}
+    <p className="mt-3 text-xs leading-5 text-[#94A3B8]">These are public company disclosures. A filing does not by itself establish wrongdoing.</p>
+  </section>;
+}
+
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return null;
@@ -408,7 +455,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
-  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match';
+  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = item.promise_path || item.forecast_path || item.accountability_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
@@ -473,7 +520,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -486,6 +533,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <PromiseDetails item={item} />
       <RecallDetails item={item} />
       <SanctionDetails item={item} />
+      <SecFilingDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button
