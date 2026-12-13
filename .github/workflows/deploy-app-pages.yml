@@ -34,6 +34,7 @@ jobs:
       - name: Build app for wethepeople.place
         env:
           VITE_API_BASE_URL: https://api.wethepeople.place
+          VITE_ENABLE_CREATOR_VIDEO_UPLOADS: ${{ vars.VITE_ENABLE_CREATOR_VIDEO_UPLOADS || 'false' }}
         run: npm run build
       - name: Verify generated GitHub Pages SPA fallback
         run: test -f dist/404.html && ! grep -q 'rel="canonical"' dist/404.html

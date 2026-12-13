@@ -1,0 +1,69 @@
+name: PoliticsGram launch performance gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Explicit HTTPS API origin to test (production or approved candidate)
+        required: true
+        type: string
+      confirmation:
+        description: Type RUN-POLITICSGRAM-LAUNCH-GATE to authorize the read-only 20-user test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: politicsgram-launch-performance-${{ inputs.base_url }}
+  cancel-in-progress: false
+
+jobs:
+  strict-read-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Validate operator confirmation and target
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$CONFIRMATION" = "RUN-POLITICSGRAM-LAUNCH-GATE"
+          case "$BASE_URL" in
+            https://*) ;;
+            *) echo "base_url must use HTTPS" >&2; exit 1 ;;
+          esac
+
+      - name: Prepare evidence directory
+        run: mkdir -p perf-results
+
+      - name: Pull pinned k6 image
+        run: docker pull grafana/k6:1.0.0
+
+      - name: Run strict read-only launch gate
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+        run: |
+          set -o pipefail
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e BASE_URL="$BASE_URL" \
+            grafana/k6:1.0.0 run \
+            --summary-export=/workspace/perf-results/launch-gate-summary.json \
+            tests/load/launch-gate.js 2>&1 | tee perf-results/launch-gate.log
+
+      - name: Preserve exact evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: politicsgram-launch-performance-gate
+          path: perf-results/
+          if-no-files-found: error
+          retention-days: 30
+

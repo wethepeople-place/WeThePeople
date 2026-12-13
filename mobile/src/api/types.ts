@@ -1,5 +1,5 @@
 /**
- * API Contract Types — matches backend exactly
+ * API Contract Types - matches backend exactly
  */
 
 export interface PeopleResponse {
@@ -137,7 +137,7 @@ export interface RecentAction {
   bill_number: string | null;
 }
 
-// ── Finance Sector Types ──
+// �� Finance Sector Types ��
 
 export interface FinanceDashboardStats {
   total_institutions: number;
@@ -249,7 +249,7 @@ export interface ComplaintSummary {
   timely_response_pct: number | null;
 }
 
-// ── News Types ──
+// �� News Types ��
 
 export interface NewsArticle {
   title: string;
@@ -263,7 +263,7 @@ export interface NewsResponse {
   articles: NewsArticle[];
 }
 
-// ── Health Sector Types ──
+// �� Health Sector Types ��
 
 export interface HealthDashboardStats {
   total_companies: number;
@@ -387,7 +387,7 @@ export interface PaymentSummary {
   by_specialty: Record<string, number>;
 }
 
-// ── Technology Sector Types ──
+// �� Technology Sector Types ��
 
 export interface TechDashboardStats {
   total_companies: number;
@@ -496,7 +496,7 @@ export interface ContractTrendsResponse {
   trends: ContractTrendYear[];
 }
 
-// ── Lobbying Types ──
+// �� Lobbying Types ��
 
 export interface LobbyingFiling {
   id: number;
@@ -525,7 +525,7 @@ export interface LobbyingSummary {
   top_firms: Record<string, { income: number; filings: number }>;
 }
 
-// ── Enforcement Types ──
+// �� Enforcement Types ��
 
 export interface EnforcementAction {
   id: number;
@@ -546,7 +546,7 @@ export interface EnforcementResponse {
   actions: EnforcementAction[];
 }
 
-// ── Comparison Types ──
+// �� Comparison Types ��
 
 export interface TechComparisonItem {
   company_id: string;
@@ -569,7 +569,7 @@ export interface TechComparisonResponse {
   companies: TechComparisonItem[];
 }
 
-// ── Bill Detail ──────────────────────────────────────────────
+// �� Bill Detail ����������������������������������������������
 export interface BillSponsor {
   bioguide_id: string;
   role: string | null;
@@ -606,11 +606,11 @@ export interface BillDetail {
   source_urls?: string[];
   sponsors?: BillSponsor[];
   timeline?: BillTimelineAction[];
-  // Legacy field — may still appear on older endpoints
+  // Legacy field - may still appear on older endpoints
   sponsor_person_id?: string | null;
 }
 
-// ── Committees ─────────────────────────────────────────────────
+// �� Committees �������������������������������������������������
 
 export interface CommitteeSummary {
   id?: number;
@@ -649,7 +649,7 @@ export interface CommitteesListResponse {
   committees: CommitteeSummary[];
 }
 
-// ── Sector-agnostic company/contracts (Energy / Transport / Defense / Chemicals / Agriculture) ──
+// �� Sector-agnostic company/contracts (Energy / Transport / Defense / Chemicals / Agriculture) ��
 
 export interface SectorCompany {
   company_id: string;
@@ -674,7 +674,7 @@ export interface SectorCompanyDetail extends SectorCompany {
   [key: string]: any;
 }
 
-// ── Search / Legislation / State / Trades / Influence / Activity ──
+// �� Search / Legislation / State / Trades / Influence / Activity ��
 
 export interface SearchBillItem {
   bill_id: string;
@@ -820,6 +820,14 @@ export interface DiscussionAttachment {
   source?: { url: string; publisher: string; retrieved_at: string } | null;
 }
 
+export interface DiscussionNativeVideo {
+  upload_id: string;
+  playback_api_url: string;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+}
+
 export interface DiscussionPost {
   id: number;
   author: DiscussionAuthor;
@@ -829,6 +837,7 @@ export interface DiscussionPost {
   created_at: string;
   updated_at: string;
   attachments: DiscussionAttachment[];
+  native_video?: DiscussionNativeVideo | null;
 }
 
 export interface DiscussionReply {
@@ -854,3 +863,4 @@ export interface DiscussionDetailResponse extends DiscussionPost {
   reply_offset: number;
   reply_total: number;
 }
+
