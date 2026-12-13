@@ -14,7 +14,7 @@ describe('ActHubPage', () => {
     expect(screen.getByText('Change who gets to decide.').className).toContain('text-[#F2B84B]')
     expect(screen.getByText("If their agenda doesn\u2019t align with yours, vote them out.")).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Run for Office' }).getAttribute('href')).toBe('/run-for-office')
-    expect(screen.getByRole('img', { name: /Texas Lieutenant Governor Dan Patrick/ }).getAttribute('src')).toBe('/images/act-dan-patrick-thc-june-2025.png')
+    expect(screen.getByRole('img', { name: /Cartoon of a pompous politician/ }).getAttribute('src')).toBe('/images/act-politician-cartoon.png')
     expect(screen.getByTitle('Step 1: Contact my representatives').getAttribute('src')).toBe('/politics/find-rep?embed=1&local=1')
     expect(screen.getByRole('heading', { name: 'Find everyone who represents me' })).toBeTruthy()
     expect(screen.getByTitle('Step 2: See my next election').getAttribute('src')).toBe('/elections?embed=1')
