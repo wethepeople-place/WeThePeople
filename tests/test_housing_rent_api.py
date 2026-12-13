@@ -130,9 +130,14 @@ def test_issue_agenda_returns_one_native_member_ranked_topic_list():
     payload = response.json()
     assert payload["total"] == 24
     assert payload["items"][0]["agenda_number"] == 1
-    assert payload["items"][0]["slug"] == "immigration"
+    assert [item["slug"] for item in payload["items"][:4]] == [
+        "police-conduct",
+        "ai-safety",
+        "hemp-cannabis",
+        "wars",
+    ]
     housing = next(item for item in payload["items"] if item["slug"] == "housing-rent")
-    assert housing["agenda_number"] == 6
+    assert housing["agenda_number"] == 10
     assert housing["yes_count"] == 0
     assert housing["no_count"] == 0
     assert {"Police Conduct", "AI Safety", "Hemp & Cannabis", "Wars"} <= {
