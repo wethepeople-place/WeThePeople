@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, Info, Landmark, PlayCircle, Search, X, Zap } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { ArrowRight, Check, ChevronDown, Info, Landmark, PlayCircle, Plus, Search, X, Zap } from 'lucide-react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { fetchAgendaProposals, type AgendaProposal } from '../api/civic';
 import { fetchIssueAgenda, updateAgendaImportance, type AgendaTopic, type IssueAgenda } from '../api/issues';
 import AgendaPreferenceQuiz from '../components/AgendaPreferenceQuiz';
+import PostComposerModal from '../components/PostComposerModal';
 
 type AgendaFilter = 'all' | 'economy' | 'health' | 'governance';
 type ImportanceChoice = 'yes' | 'no';
@@ -64,6 +65,8 @@ function AgendaCard({ item, busy, notice, onAnswer }: { item: AgendaTopic; busy:
 }
 
 export default function AgendaPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [agenda, setAgenda] = useState<IssueAgenda | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -73,9 +76,11 @@ export default function AgendaPage() {
   const [proposals, setProposals] = useState<AgendaProposal[]>([]);
   const [responseBusy, setResponseBusy] = useState<string | null>(null);
   const [responseNotices, setResponseNotices] = useState<Record<string, string>>({});
+  const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === 'agenda');
 
   useEffect(() => { let active = true; fetchIssueAgenda().then((value) => active && setAgenda(value)).catch(() => active && setError('The People’s Agenda is temporarily unavailable.')); return () => { active = false; }; }, []);
   useEffect(() => { let active = true; fetchAgendaProposals('proposed').then((value) => active && setProposals(value.items)).catch(() => active && setProposals([])); return () => { active = false; }; }, []);
+  useEffect(() => { if (new URLSearchParams(location.search).get('compose') === 'agenda') setComposerOpen(true); }, [location.search]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const matchingTopics = useMemo(() => (agenda?.items || []).filter((item) => (selectedTopic === 'all' || item.slug === selectedTopic) && (activeFilter === 'all' || categoryFor(item) === activeFilter) && (!normalizedQuery || `${item.title} ${item.summary || ''}`.toLowerCase().includes(normalizedQuery))), [agenda, activeFilter, normalizedQuery, selectedTopic]);
@@ -101,12 +106,18 @@ export default function AgendaPage() {
     } finally { setResponseBusy(null); }
   };
 
-  return <main id="main-content" className="min-h-screen bg-[#070C12] pb-32 text-white md:pb-20">
+  const closeComposer = () => {
+    setComposerOpen(false);
+    if (new URLSearchParams(location.search).get('compose') === 'agenda') navigate('/agenda', { replace: true });
+  };
+
+  return <><main id="main-content" className="min-h-screen bg-[#070C12] pb-32 text-white md:pb-20">
     <section className="border-b border-[#1E2B3E] bg-[#0B111A] px-4 py-8 sm:px-6"><div className="mx-auto max-w-6xl"><p className="font-mono text-xs font-black uppercase tracking-[.18em] text-[#F5B800]">We the people / The People’s Agenda</p><h1 className="mt-2 font-display text-4xl font-black tracking-tight sm:text-5xl">What should government work on?</h1><p className="mt-3 max-w-3xl text-base font-semibold leading-7 text-[#D6E1EF]">Real priorities, ranked by the people who use WeThePeople.</p><p className="mt-2 max-w-3xl text-sm leading-6 text-[#AFC0D8]">Every signed-in member can answer Yes or No for each topic. Topics with the most Yes responses rise to the top.</p>{agenda && <div className="mt-6"><AgendaPreferenceQuiz items={quizItems} /></div>}</div></section>
 
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
       {error && <p role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4 text-sm text-amber-100">{error}</p>}
       <section aria-labelledby="peoples-agenda">
+        <div className="mb-3 flex justify-end"><button type="button" onClick={() => setComposerOpen(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-4 text-sm font-black text-[#111827] transition hover:bg-[#FFD34D]"><Plus className="h-4 w-4" aria-hidden="true" />Add an agenda</button></div>
         <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#223047] pb-3"><div><p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#F5B800]">Unified ranking</p><h2 id="peoples-agenda" className="mt-1 font-display text-2xl font-black sm:text-3xl">The People’s Agenda</h2><p className="mt-2 max-w-3xl text-sm text-[#93A4BB]">All topics are ranked together by Yes responses. New approved topics join this same list.</p></div><span className="font-mono text-xs font-bold text-[#8EA0B8]">{topicCount} topics · #1–#{topicCount}</span></div>
 
         <div className="mt-4 rounded-lg border border-[#293A55] bg-[#111C2D] p-4">
@@ -122,5 +133,5 @@ export default function AgendaPage() {
 
       {agenda && <section aria-labelledby="ranking-title" className="mt-10 rounded-lg border border-[#293A55] bg-[#111C2D] p-5"><button type="button" onClick={() => setRankingOpen((value) => !value)} aria-expanded={rankingOpen} className="flex w-full items-center justify-between gap-4 text-left"><span><span className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#55B2FF]">Transparent rules</span><span id="ranking-title" className="mt-1 block font-display text-xl font-black">How ranking works</span></span><ChevronDown className={`h-5 w-5 transition ${rankingOpen ? 'rotate-180' : ''}`} /></button>{rankingOpen && <div className="mt-4 border-t border-[#293A55] pt-4 text-sm leading-6 text-[#AFC0D8]"><p><Info className="mr-2 inline h-4 w-4" />Each signed-in member gets one Yes or No response per topic and may change it at any time.</p><p className="mt-3">Topics are ranked by total Yes responses, highest first. No responses remain visible for context but do not increase rank.</p><p className="mt-3">New approved topics join this same list and move as member responses change.</p></div>}</section>}
     </div>
-  </main>;
+  </main>{composerOpen && <PostComposerModal open initialAction="agenda" onClose={closeComposer} onPublished={(_, __, proposalSlug) => { setComposerOpen(false); if (proposalSlug) navigate(`/agenda/proposals/${encodeURIComponent(proposalSlug)}`); }} />}</>;
 }
