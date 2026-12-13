@@ -1,0 +1,57 @@
+name: Controlled system-event backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Commit this bounded backfill
+        required: true
+        type: boolean
+        default: false
+      candidate_limit:
+        description: Newest candidates inspected per stream (max 1000)
+        required: false
+        default: "250"
+      max_public_per_type:
+        description: Hard cap on new public posts per event type
+        required: false
+        default: "1"
+      max_public_total:
+        description: Hard cap on all new public posts in this run
+        required: false
+        default: "12"
+
+concurrency:
+  group: controlled-system-event-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 45
+    steps:
+      - name: Resolve active API container
+        id: api
+        shell: bash
+        run: |
+          set -euo pipefail
+          target="$(cat /run/wtp-api-proxy/target)"
+          port="${target##*:}"
+          case "$port" in
+            8000) container="wethepeople-api-blue" ;;
+            8001) container="wethepeople-api-green" ;;
+            *) echo "Unexpected API target: $target" >&2; exit 1 ;;
+          esac
+          echo "container=$container" >> "$GITHUB_OUTPUT"
+      - name: Run bounded backfill
+        shell: bash
+        run: |
+          set -euo pipefail
+          apply_flag=""
+          if [ "${{ inputs.apply }}" = "true" ]; then apply_flag="--apply"; fi
+          docker exec "${{ steps.api.outputs.container }}" python -m jobs.controlled_system_event_backfill \
+            $apply_flag \
+            --candidate-limit "${{ inputs.candidate_limit || '250' }}" \
+            --max-public-per-type "${{ inputs.max_public_per_type || '1' }}" \
+            --max-public-total "${{ inputs.max_public_total || '12' }}"
+
