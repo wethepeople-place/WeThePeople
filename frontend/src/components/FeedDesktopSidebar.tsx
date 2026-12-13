@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BadgeCheck,
   BarChart3,
+  BrainCircuit,
   BriefcaseBusiness,
   Building2,
   FileText,
@@ -22,6 +23,7 @@ import {
 import { Link, useLocation } from 'react-router-dom';
 
 import { POLITICS_LINKS, type NavLink } from './SectorHeader';
+import { openChatAgent } from './chatAgentBus';
 
 const ICONS = {
   Sectors: Layers3,
@@ -40,6 +42,7 @@ const ICONS = {
   'Influence Loops': Network,
   Forecasts: BarChart3,
   Promises: BadgeCheck,
+  'AI BRAIN': BrainCircuit,
   Messages: Mail,
   Institutions: Building2,
   Companies: Building2,
@@ -62,9 +65,11 @@ export default function FeedDesktopSidebar({
   accent = '#F5B800',
 }: FeedDesktopSidebarProps) {
   const { pathname } = useLocation();
-  const sidebarLinks = links.some((item) => item.to === '/messages')
-    ? links
-    : [...links, { label: 'Messages', to: '/messages' }];
+  const sidebarItems: Array<NavLink | { label: 'AI BRAIN'; action: () => void }> = [
+    ...links.filter((item) => item.to !== '/messages'),
+    { label: 'AI BRAIN', action: openChatAgent },
+    links.find((item) => item.to === '/messages') ?? { label: 'Messages', to: '/messages' },
+  ];
   const dashboardPath = links.find((item) => item.label === 'Dashboard')?.to;
   const entityLink = links.find((item) => item.label === 'Institutions' || item.label === 'Companies');
   const matchesNamedSection = links.some((item) =>
@@ -90,8 +95,22 @@ export default function FeedDesktopSidebar({
           {label}
         </div>
         <nav className="space-y-0.5" aria-label={`${label} menu`}>
-          {sidebarLinks.map((item) => {
+          {sidebarItems.map((item) => {
             const Icon = ICONS[item.label as keyof typeof ICONS] ?? LayoutList;
+            if ('action' in item) {
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={item.action}
+                  aria-label="Open AI BRAIN"
+                  className="group flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium leading-none text-[#94A3B8] transition-colors hover:bg-white/[.05] hover:text-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2"
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            }
             const to = item.label === 'Feed' ? '/' : item.to;
             const active = item === entityLink && entityDetailActive
               ? true
