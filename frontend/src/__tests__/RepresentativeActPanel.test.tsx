@@ -80,7 +80,7 @@ describe('RepresentativeActPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ACT: contact office' }))
 
     expect(await screen.findByLabelText('Bill contact context')).toBeTruthy()
-    expect(screen.getByText('H.R. 1158 - Unaccompanied Children Protection and Accountability Act')).toBeTruthy()
+    expect(screen.getByText('H.R. 1158 — Unaccompanied Children Protection and Accountability Act')).toBeTruthy()
     expect(screen.getByText(/From the immigration issue guide/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr1158-119')
     expect(screen.getByRole('link', { name: 'View issue guide' }).getAttribute('href')).toBe('/issues/immigration#legislation')
@@ -111,5 +111,4 @@ describe('RepresentativeActPanel', () => {
     expect(screen.getByDisplayValue(/I am a constituent writing about New evidence added for: Building an economy that works for families/)).toBeTruthy()
   })
 })
-
 
