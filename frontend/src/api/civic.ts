@@ -319,6 +319,14 @@ export function fetchOpenForecasts(marketType?: 'bill' | 'election' | 'community
   });
 }
 
+export function fetchForecastById(marketId: number) {
+  return apiFetch<ForecastMarket>(`/forecasts/market/${marketId}`);
+}
+
+export function setForecastById(marketId: number, optionKey: string) {
+  return apiFetch<ForecastMarket>(`/forecasts/market/${marketId}`, { method: 'PUT', body: { option_key: optionKey } });
+}
+
 export interface ExternalForecastMarket {
   id: number; provider_market_id: string; question: string;
   outcomes: Array<{ key: string; label: string; probability: number; responses: number | null; share: number | null }>;
