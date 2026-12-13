@@ -310,6 +310,54 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('link', { name: 'U.S. Treasury OFAC record' })).toBeTruthy();
   });
 
+  it('groups an issuer day of material SEC filings behind one accountability card', () => {
+    const secEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `sec-filings:${'a'.repeat(64)}`,
+      event_type: 'sec_filing_batch',
+      label: '4 SEC filings',
+      headline: 'Example Bank filed 10-K, 8-K, 10-Q and 1 more with the SEC',
+      summary: 'SEC EDGAR records show Example Bank filed public disclosures.',
+      occurred_at: '2026-12-12T00:00:00Z',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      bill_current_status: null,
+      bill_next_step: null,
+      bill_latest_action: null,
+      bill_latest_action_date: null,
+      person: null,
+      issue: { slug: 'economy', title: 'Economy' },
+      entity_type: 'finance',
+      entity_id: 'example-bank',
+      sec_filing_date: '2026-12-12',
+      sec_filing_count: 4,
+      sec_form_types: ['10-K', '8-K', '10-Q', 'DEF 14A'],
+      sec_filings: [
+        { accession_number: '0001-26-000001', form_type: '10-K', description: 'Annual report', filing_url: 'https://www.sec.gov/Archives/10-k' },
+        { accession_number: '0001-26-000002', form_type: '8-K', description: 'Current report', filing_url: 'https://www.sec.gov/Archives/8-k' },
+        { accession_number: '0001-26-000003', form_type: '10-Q', description: 'Quarterly report', filing_url: 'https://www.sec.gov/Archives/10-q' },
+        { accession_number: '0001-26-000004', form_type: 'DEF 14A', description: 'Proxy statement', filing_url: 'https://www.sec.gov/Archives/proxy' },
+      ],
+      accountability_entity_name: 'Example Bank',
+      accountability_path: '/finance/example-bank',
+      source_label: 'SEC EDGAR filings',
+      source_url: 'https://www.sec.gov/Archives/10-k',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={secEvent} topics={[secEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'SEC EDGAR disclosure' })).toBeTruthy();
+    expect(screen.getByText('Annual report')).toBeTruthy();
+    expect(screen.queryByText('Proxy statement')).toBeNull();
+    expect(screen.getByText(/does not by itself establish wrongdoing/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/finance/example-bank');
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 filings' }));
+    expect(screen.getByText('Proxy statement')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show fewer filings' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('shows the bill identity and bill summary on a member vote post', () => {
     const voteEvent: GovernmentFeedEvent = {
       ...event,
