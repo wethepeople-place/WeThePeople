@@ -90,6 +90,10 @@ class GovernmentFeedEvent(BaseModel):
         "sec_filing_batch",
         "emissions_report",
         "fara_registration_batch",
+        "congressional_trade_batch",
+        "lobbying_filing",
+        "government_contract_award",
+        "enforcement_action",
     ]
     label: str
     headline: str
@@ -181,6 +185,15 @@ class GovernmentFeedEvent(BaseModel):
     fara_foreign_principals: list[dict[str, Any]] = Field(default_factory=list)
     fara_country_count: int | None = None
     fara_agent_count: int | None = None
+    influence_entity_name: str | None = None
+    influence_path: str | None = None
+    influence_amount: float | None = None
+    influence_period: str | None = None
+    influence_record_count: int | None = None
+    influence_records: list[dict[str, Any]] = Field(default_factory=list)
+    influence_type: str | None = None
+    influence_agency: str | None = None
+    influence_disclaimer: str | None = None
     accountability_entity_name: str | None = None
     accountability_path: str | None = None
     entity_type: str | None = None
@@ -340,7 +353,8 @@ def _validate_event_id(event_id: str) -> None:
     sec_event = prefix == "sec-filings" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     emissions_event = prefix == "emissions" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     fara_event = prefix == "fara" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event):
+    phase3_event = prefix in {"trade-batch", "lobbying", "contract", "enforcement"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -486,9 +500,13 @@ def _published_system_event_query(
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
+            "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
         )))
     elif feed_type == "money":
-        query = query.filter(SystemEvent.event_type == "donation_batch")
+        query = query.filter(SystemEvent.event_type.in_((
+            "donation_batch", "congressional_trade_batch", "lobbying_filing",
+            "government_contract_award", "enforcement_action",
+        )))
     elif feed_type == "forecasts":
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
@@ -527,9 +545,13 @@ def list_admin_system_events(
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
+            "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
         )))
     elif feed_type == "money":
-        query = query.filter(SystemEvent.event_type.in_(("political_donation", "donation_batch")))
+        query = query.filter(SystemEvent.event_type.in_((
+            "political_donation", "donation_batch", "congressional_trade_batch",
+            "lobbying_filing", "government_contract_award", "enforcement_action",
+        )))
     elif feed_type == "forecasts":
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
@@ -729,3 +751,4 @@ def create_government_feed_comment(
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
     }
+
