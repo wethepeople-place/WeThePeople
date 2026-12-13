@@ -203,6 +203,18 @@ def representative_actions(person_id: str, db: Session = Depends(get_db)):
     contacts = db.query(OfficialOfficeContact).filter_by(person_id=person_id, verification_status="verified").order_by(
         OfficialOfficeContact.office_type.asc(), OfficialOfficeContact.label.asc()
     ).all()
+    if member.chamber == "house":
+        official_directory = {
+            "label": "Official House member page",
+            "url": f"https://clerk.house.gov/Members/{member.bioguide_id}",
+            "publisher": "Office of the Clerk, U.S. House of Representatives",
+        }
+    else:
+        official_directory = {
+            "label": "Official Senate directory",
+            "url": "https://www.senate.gov/senators/senators-contact.htm",
+            "publisher": "U.S. Senate",
+        }
     return {
         "representative": {
             "person_id": member.person_id,
@@ -215,6 +227,7 @@ def representative_actions(person_id: str, db: Session = Depends(get_db)):
         "fallback": {
             "label": "U.S. Capitol Switchboard",
             "phone": "202-224-3121",
+            "official_directory": official_directory,
             "source": {"publisher": "U.S. Senate", "url": "https://www.senate.gov/senators/senators-contact.htm"},
         },
         "message_policy": {

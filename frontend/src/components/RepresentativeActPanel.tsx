@@ -140,6 +140,19 @@ export default function RepresentativeActPanel({ personId, displayName, issueSlu
             </div>
             <p className="mt-2 text-xs leading-5 text-slate-500">Official office pages open in a new tab. WeThePeople never submits a form for you.</p>
           </section>}
+          {officialActions.length === 0 && <section>
+            <h3 className="font-bold">Contact the office online</h3>
+            <a
+              href={options.fallback.official_directory.url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 flex min-h-20 items-center justify-between gap-3 rounded-2xl border border-sky-300/30 bg-sky-300/10 p-4 font-bold text-sky-100 outline-none transition hover:bg-sky-300/15 focus-visible:ring-4 focus-visible:ring-sky-300/30"
+            >
+              <span className="flex items-center gap-3"><ExternalLink className="h-5 w-5" />{options.fallback.official_directory.label}</span>
+              <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </a>
+            <p className="mt-2 text-xs leading-5 text-slate-500">Verified directory from {options.fallback.official_directory.publisher}.</p>
+          </section>}
           <section><h3 className="font-bold">Call a public office</h3><div className="mt-3 grid gap-3 sm:grid-cols-2">
             {options.contacts.filter((item) => item.phone).map((item) => <a key={item.id} href={`tel:${item.phone}`} onClick={() => { if (isAuthenticated) void record('call', 'opened'); }} className="rounded-2xl border border-white/10 bg-white/[.035] p-4 outline-none focus-visible:ring-4 focus-visible:ring-slate-400/20"><span className="flex items-center gap-2 font-bold"><Phone className="h-4 w-4" />{item.label}</span><span className="mt-2 block text-lg text-slate-200">{item.phone}</span><span className="mt-1 block text-xs text-slate-500">Verified from {item.source.publisher}</span></a>)}
             <a href={`tel:${options.fallback.phone}`} onClick={() => { if (isAuthenticated) void record('call', 'opened'); }} className="rounded-2xl border border-white/10 bg-white/[.035] p-4 outline-none focus-visible:ring-4 focus-visible:ring-slate-400/20"><span className="flex items-center gap-2 font-bold"><Phone className="h-4 w-4" />{options.fallback.label}</span><span className="mt-2 block text-lg text-slate-200">{options.fallback.phone}</span><span className="mt-1 block text-xs text-slate-500">Official switchboard · ask for the office</span></a>

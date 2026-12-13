@@ -16,6 +16,33 @@ depends_on = None
 
 CONTACTS = (
     {
+        "bioguide_id": "M001220",
+        "office_type": "washington",
+        "label": "Washington, D.C. office",
+        "phone": "202-225-5401",
+        "contact_url": None,
+        "source_url": "https://mcgarvey.house.gov/contact/offices",
+        "source_publisher": "Office of Congressman Morgan McGarvey",
+    },
+    {
+        "bioguide_id": "M001220",
+        "office_type": "district",
+        "label": "Louisville office",
+        "phone": "502-582-5129",
+        "contact_url": None,
+        "source_url": "https://mcgarvey.house.gov/contact/offices",
+        "source_publisher": "Office of Congressman Morgan McGarvey",
+    },
+    {
+        "bioguide_id": "M001220",
+        "office_type": "contact_form",
+        "label": "Official contact form",
+        "phone": None,
+        "contact_url": "https://mcgarvey.house.gov/contact/email-me",
+        "source_url": "https://mcgarvey.house.gov/contact/email-me",
+        "source_publisher": "Office of Congressman Morgan McGarvey",
+    },
+    {
         "bioguide_id": "H001052",
         "office_type": "washington",
         "label": "Washington, D.C. office",
