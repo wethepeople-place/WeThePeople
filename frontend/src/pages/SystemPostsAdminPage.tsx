@@ -35,7 +35,7 @@ function publicFeedFor(eventType: string) {
   if (['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(eventType)) return 'money';
   if (eventType.startsWith('forecast_')) return 'forecasts';
   if (eventType.startsWith('promise_')) return 'promises';
-  if (eventType === 'product_recall' || eventType === 'sanctions_match' || eventType === 'sec_filing_batch' || eventType === 'emissions_report' || eventType === 'fara_registration_batch') return 'accountability';
+  if (eventType === 'product_recall' || eventType === 'sanctions_match' || eventType === 'sec_filing_batch' || eventType === 'emissions_report' || eventType === 'fara_registration_batch' || eventType === 'regulatory_comment' || eventType === 'state_bill_update' || eventType === 'anomaly_detected' || eventType === 'closed_influence_loop') return 'accountability';
   return 'legislation';
 }
 

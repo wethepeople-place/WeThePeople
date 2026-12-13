@@ -30,7 +30,11 @@ export type GovernmentFeedEvent = {
     | 'congressional_trade_batch'
     | 'lobbying_filing'
     | 'government_contract_award'
-    | 'enforcement_action';
+    | 'enforcement_action'
+    | 'regulatory_comment'
+    | 'state_bill_update'
+    | 'anomaly_detected'
+    | 'closed_influence_loop';
   label: string;
   headline: string;
   summary: string;
@@ -199,6 +203,11 @@ export type GovernmentFeedEvent = {
     penalty_amount?: number | null;
     enforcement_type?: string | null;
     case_date?: string | null;
+    bill_id?: string | null;
+    identifier?: string | null;
+    sponsor?: string | null;
+    docket_id?: string | null;
+    document_id?: string | null;
     source_url?: string | null;
   }>;
   influence_type?: string | null;
