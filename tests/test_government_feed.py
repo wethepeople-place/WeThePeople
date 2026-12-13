@@ -37,6 +37,55 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
     assert classify_bill_action(clerical, bill) is None
 
 
+def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_session):
+    occurred_at = datetime(2031, 1, 1, tzinfo=timezone.utc)
+    rows = [
+        SystemEventDraft(
+            event_key="forecast-opened:phase4-filter-test",
+            event_type="forecast_opened",
+            source_type="forecast_market",
+            source_record_id="phase4-filter-forecast",
+            source_label="Official forecast source",
+            source_url="https://example.gov/forecast",
+            occurred_at=occurred_at,
+            payload={"label": "Forecast opened", "headline": "Forecast filter test", "summary": "Open forecast."},
+        ),
+        SystemEventDraft(
+            event_key="promise-batch:phase4-filter-test",
+            event_type="promise_created",
+            source_type="representative_promise_batch",
+            source_record_id="phase4-filter-promise",
+            source_label="Official promise source",
+            source_url="https://example.gov/promise",
+            occurred_at=occurred_at,
+            payload={"label": "New representative promise", "headline": "Promise filter test", "summary": "New promise."},
+        ),
+    ]
+    for draft in rows:
+        publish_system_event(db_session, draft)
+    db_session.commit()
+
+    try:
+        forecasts = client.get("/feed/government", params={"feed_type": "forecasts", "limit": 24})
+        promises = client.get("/feed/government", params={"feed_type": "promises", "limit": 24})
+        legislation = client.get("/feed/government", params={"feed_type": "legislation", "limit": 24})
+        assert forecasts.status_code == promises.status_code == legislation.status_code == 200
+        forecast_items = forecasts.json()["items"]
+        promise_items = promises.json()["items"]
+        assert "forecast-opened:phase4-filter-test" in {item["id"] for item in forecast_items}
+        assert "promise-batch:phase4-filter-test" in {item["id"] for item in promise_items}
+        assert all(item["event_type"].startswith("forecast_") for item in forecast_items)
+        assert all(item["event_type"].startswith("promise_") for item in promise_items)
+        legislation_ids = {item["id"] for item in legislation.json()["items"]}
+        assert "forecast-opened:phase4-filter-test" not in legislation_ids
+        assert "promise-batch:phase4-filter-test" not in legislation_ids
+    finally:
+        db_session.query(SystemEvent).filter(SystemEvent.event_key.in_([draft.event_key for draft in rows])).delete(
+            synchronize_session=False
+        )
+        db_session.commit()
+
+
 def test_bill_lifecycle_context_handles_concurrent_resolution_after_house_vote():
     status, next_step = bill_lifecycle_context("passed_house", "hconres")
 

@@ -34,11 +34,16 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return <DollarSign className="h-5 w-5" />;
+  if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
+  if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
 function voteLabelClass(item: GovernmentFeedEvent) {
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
+  if (item.event_type.startsWith('forecast_')) return 'border-sky-400/45 bg-sky-400/15 text-sky-200';
+  if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
+  if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
@@ -124,6 +129,7 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'donation_batch') return null;
+  if (item.event_type.startsWith('forecast_') || item.event_type.startsWith('promise_')) return null;
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
@@ -181,6 +187,60 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
       </button>}
     </div>}
     <p className="mt-3 text-xs leading-5 text-[#94A3B8]">A disclosed political contribution is public-record context; it does not by itself prove influence or wrongdoing.</p>
+  </section>;
+}
+
+function probability(value: number | undefined) {
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
+}
+
+function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
+  if (!item.event_type.startsWith('forecast_')) return null;
+  const movement = item.event_type === 'forecast_movement';
+  return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`forecast-details-${item.id}`}>
+    <h3 id={`forecast-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{movement ? 'What moved' : item.event_type === 'forecast_resolved' ? 'Forecast result' : 'Civic forecast'}</h3>
+    {item.forecast_question && item.forecast_question !== item.headline && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.forecast_question}</p>}
+    {item.forecast_options && item.forecast_options.length > 0 && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
+        <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
+          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+        </dd>
+      </div>)}
+    </dl>}
+    {item.forecast_closes_at && <p className="mt-3 text-xs text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Predictions close:</span> {postedDate(item.forecast_closes_at)}</p>}
+    <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]">Civic forecasts use changeable predictions only. No money, purchases, prizes, payouts, or transferable points.</p>
+  </section>;
+}
+
+const promiseStatusLabel: Record<string, string> = {
+  pending: 'Pending',
+  in_progress: 'In progress',
+  partially_fulfilled: 'Partially fulfilled',
+  fulfilled: 'Kept',
+  broken: 'Broken',
+};
+
+function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!item.event_type.startsWith('promise_')) return null;
+  const promises = item.promise_items || [];
+  const visible = expanded ? promises : promises.slice(0, 3);
+  return <section className="mt-4 rounded-lg border border-violet-400/30 bg-violet-400/[0.07] p-4 sm:p-5" aria-labelledby={`promise-details-${item.id}`}>
+    <h3 id={`promise-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">Promise tracker update</h3>
+    {item.promise_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-violet-200">Status:</span> {promiseStatusLabel[item.promise_status] || item.promise_status.replaceAll('_', ' ')}</p>}
+    {item.promise_evidence_title && <p className="mt-3 rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3 text-sm font-semibold text-[#E2E8F0]">{item.promise_evidence_title}</p>}
+    {visible.length > 0 && <ul className="mt-3 grid gap-2" aria-label="Documented representative promises">
+      {visible.map((promise) => <li key={promise.id} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <Link to={promise.path} className="text-sm font-bold text-[#E2E8F0] hover:underline sm:text-base">{promise.title}</Link>
+        {promise.status && <span className="mt-1 block text-xs font-semibold text-violet-200">{promiseStatusLabel[promise.status] || promise.status.replaceAll('_', ' ')}</span>}
+      </li>)}
+    </ul>}
+    {promises.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-violet-300/25 bg-[#0D131F] px-3 text-sm font-bold text-violet-100 outline-none transition hover:border-violet-300/50 focus-visible:ring-2 focus-visible:ring-violet-300">
+      <Users aria-hidden="true" className="h-4 w-4" />
+      {expanded ? 'Show fewer promises' : `View all ${promises.length} promises`}
+      <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+    </button>}
   </section>;
 }
 
@@ -258,9 +318,11 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
   const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
+  const isForecastEvent = item.event_type.startsWith('forecast_');
+  const isPromiseEvent = item.event_type.startsWith('promise_');
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = billPath || personPath || (isMoneyEvent ? '/?feed=money' : '/');
+  const sharePath = item.promise_path || item.forecast_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person
     ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
@@ -272,7 +334,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     billNumber: item.bill_display,
     billTitle: item.bill_title || '',
   } : null;
-  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : 'legislation';
+  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : 'legislation';
   const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
     item.bill_summary?.trim()
     || item.bill_current_status
@@ -305,8 +367,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || 'United States Congress'}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
         {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
@@ -323,6 +385,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
       <MoneyDetails item={item} />
+      <ForecastDetails item={item} />
+      <PromiseDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button
@@ -350,6 +414,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${isVoteEvent ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
+        {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
+        {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span>View promise</span></Link>}
         {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" aria-label={item.source_label} className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><ExternalLink className="h-4 w-4 shrink-0" /><span className="sm:hidden">{compactSourceLabel}</span><span className="hidden sm:inline">{item.source_label}</span></a>
       </div>

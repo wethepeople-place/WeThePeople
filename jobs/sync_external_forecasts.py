@@ -12,6 +12,10 @@ from sqlalchemy.orm import Session
 
 from models.database import SessionLocal
 from models.forecast_models import ExternalForecastAudit, ExternalForecastMarket, ForecastMarket
+from services.forecast_promise_system_events import (
+    publish_external_forecast_movement,
+    publish_external_forecast_opened,
+)
 
 API_URL = "https://gamma-api.polymarket.com/events"
 USER_AGENT = "WeThePeople-ForecastBot/1.0 (+https://wethepeople.place)"
@@ -139,6 +143,10 @@ def run(db: Session, *, transport=requests, now: datetime | None = None) -> dict
             if action:
                 db.add(ExternalForecastAudit(external_market_id=row.id, action=action, score=score, reasons_json=reasons,
                                              observed_json={"prices": prices, "volume": row.volume, "liquidity": row.liquidity}))
+            if status == "published" and old_status != "published":
+                publish_external_forecast_opened(db, row)
+            if status == "published" and old_status == "published" and price_changed:
+                publish_external_forecast_movement(db, row, old_prices, prices, observed_at=now)
             counts["observed"] += 1; counts[status] += 1
     stale_before = now - timedelta(hours=24)
     for row in db.query(ExternalForecastMarket).filter(ExternalForecastMarket.provider == "polymarket",

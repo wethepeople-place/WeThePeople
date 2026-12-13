@@ -26,6 +26,7 @@ from models.forecast_models import (
 from models.issue_models import IssueBill
 from services.audit import log_from_request
 from services.forecast_tokens import verify_election_contest
+from services.forecast_promise_system_events import publish_forecast_opened, publish_forecast_resolved
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.social_link_classifier import ISSUE_TERMS
@@ -370,6 +371,8 @@ def _bill_market(bill: Bill, db: Session) -> ForecastMarket:
     )
     db.add(market)
     try:
+        db.flush()
+        publish_forecast_opened(db, market)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -509,6 +512,8 @@ def review_community_forecast(market_id: int, body: CommunityForecastReview, req
     market.reviewed_by_user_id = admin.id
     market.reviewed_at = datetime.now(timezone.utc)
     market.review_reason = body.reason.strip()
+    if market.status == "open":
+        publish_forecast_opened(db, market)
     log_from_request(db, request, action=f"community_forecast_{body.decision}", user_id=admin.id,
                      resource="forecast_market", resource_id=str(market.id),
                      details={"reason": market.review_reason, "creator_user_id": market.created_by_user_id})
@@ -615,6 +620,8 @@ def predict_election(body: ElectionPredictionWrite, response: Response,
         )
         db.add(market)
         try:
+            db.flush()
+            publish_forecast_opened(db, market)
             db.commit()
         except IntegrityError:
             db.rollback()
@@ -740,6 +747,7 @@ def review_resolution(proposal_id: int, body: ResolutionReview, request: Request
         market.resolution_reason = proposal.reason
         market.resolved_by_user_id = admin.id
         market.resolved_at = proposal.reviewed_at
+        publish_forecast_resolved(db, market)
     log_from_request(db, request, action=f"forecast_resolution_{body.decision}", user_id=admin.id,
                      resource="forecast_resolution_proposal", resource_id=str(proposal.id),
                      details={"review_reason": body.reason})

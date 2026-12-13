@@ -293,6 +293,72 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('Voted Nay').className).toContain('bg-rose-400/15');
   });
 
+  it('renders material forecast movement as one source-backed forecast card', () => {
+    const forecastEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'forecast-move:test',
+      event_type: 'forecast_movement',
+      label: 'Material forecast movement',
+      headline: 'Yes rose 12 percentage points',
+      summary: 'The market-implied probability changed materially.',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: null,
+      forecast_provider: 'polymarket',
+      forecast_question: 'Will Congress pass the test bill?',
+      forecast_options: [
+        { label: 'Yes', probability_before: 0.5, probability_after: 0.62, change: 0.12 },
+        { label: 'No', probability_before: 0.5, probability_after: 0.38, change: -0.12 },
+      ],
+      forecast_path: '/forecasts?source=polymarket',
+      source_label: 'Polymarket',
+      source_url: 'https://polymarket.com/event/test',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={forecastEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Forecasts' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'What moved' })).toBeTruthy();
+    expect(screen.getByText('50% → 62%')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts?source=polymarket');
+    expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
+  });
+
+  it('groups representative promises behind one expandable card', () => {
+    const promiseEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'promise-batch:test',
+      event_type: 'promise_created',
+      label: 'New representative promises',
+      headline: 'Test Representative added 4 documented promises',
+      summary: 'Source-backed public commitments.',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: {
+        person_id: 'test-representative', display_name: 'Test Representative', party: 'I',
+        state: 'MD', chamber: 'house', photo_url: null,
+      },
+      promise_count: 4,
+      promise_path: '/promises/test-representative',
+      promise_items: [1, 2, 3, 4].map((id) => ({
+        id, title: `Promise ${id}`, status: 'pending', path: `/promises/test-representative/${id}`,
+      })),
+      source_label: 'Official campaign source',
+      source_url: 'https://example.gov/promises',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={promiseEvent} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
+    expect(screen.getByText('Promise 1')).toBeTruthy();
+    expect(screen.queryByText('Promise 4')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
+    expect(screen.getByText('Promise 4')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View promise record' }).getAttribute('href')).toBe('/promises/test-representative');
+  });
+
   it('limits official cards to one after each three organic cards', () => {
     expect(interleaveOfficialUpdates(['a', 'b', 'c', 'd', 'e', 'f'], ['g1', 'g2'])).toEqual([
       'a', 'b', 'c', 'g1', 'd', 'e', 'f', 'g2',

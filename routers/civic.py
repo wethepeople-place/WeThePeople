@@ -34,6 +34,11 @@ from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.audit import log_from_request
 from services.promise_verdict import assess_promise_actions, summarize_promise_action_verdicts
+from services.forecast_promise_system_events import (
+    publish_promise_evidence,
+    publish_promise_group,
+    publish_promise_status_changed,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -713,6 +718,8 @@ def create_promise(body: PromiseCreate, request: Request, user: User = Depends(r
         created_by=user.id,
     )
     db.add(p)
+    db.flush()
+    publish_promise_group(db, p)
     db.commit()
     db.refresh(p)
     _check_badge_progress(db, user.id, "promise")
@@ -743,9 +750,11 @@ def update_promise_status(
     valid = {"pending", "in_progress", "partially_fulfilled", "fulfilled", "broken", "retired"}
     if new_status not in valid:
         raise HTTPException(status_code=400, detail=f"Invalid status. Must be one of: {valid}")
+    previous_status = p.status
     p.status = new_status
     if new_status == "retired" and retire_reason:
         p.retire_reason = retire_reason
+    publish_promise_status_changed(db, p, previous_status)
     db.commit()
     log_from_request(
         db,
@@ -778,6 +787,8 @@ def add_milestone(
         evidence_url=body.evidence_url,
     )
     db.add(m)
+    db.flush()
+    publish_promise_evidence(db, p, m)
     db.commit()
     # Recalculate progress
     milestones = db.query(Milestone).filter(Milestone.promise_id == promise_id).all()
