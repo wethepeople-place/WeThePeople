@@ -31,8 +31,13 @@ jobs:
           set -euo pipefail
           ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
           set -Eeuo pipefail
+          proxy_target_file="/run/wtp-api-proxy/target"
           api_container="wtp-api"
+          if [[ -s "$proxy_target_file" ]]; then
+            api_container="$(tr -d '\r\n' < "$proxy_target_file")"
+          fi
           docker inspect "$api_container" >/dev/null
+          echo "Using active API container: $api_container"
 
           run_job() {
             docker exec "$api_container" sh -c '
@@ -68,3 +73,4 @@ jobs:
           PY
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
           REMOTE
+
