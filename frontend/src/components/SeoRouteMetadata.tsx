@@ -20,7 +20,7 @@ const EXACT_METADATA: Record<string, Metadata> = {
   '/politics/committees': { title: 'Congressional Committees | WeThePeople', description: 'Explore congressional committees, memberships, jurisdiction, legislation, and influence.' },
   '/politics/activity': { title: 'Government Activity | WeThePeople', description: 'Follow recent legislative activity, votes, public records, and official actions.' },
   '/politics/trades': { title: 'Congressional Trades | WeThePeople', description: 'Review congressional financial disclosures and trace reported stock trades to public officials.' },
-  '/politics/find-rep': { title: 'Find Your Representatives | WeThePeople', description: 'Use your ZIP code to find your House representative and U.S. senators.' },
+  '/politics/find-rep': { title: 'Find Your Representatives | WeThePeople', description: 'Find the local, school-board, state, and federal officials who represent your address.' },
   '/politics/states': { title: 'Politics by State | WeThePeople', description: 'Explore state-level representatives, legislation, elections, and public records.' },
   '/jobs': { title: 'Federal Jobs | WeThePeople', description: 'Search current federal jobs and connect public-service opportunities to the issues you care about.' },
   '/act': { title: 'Take Civic Action | WeThePeople', description: 'Contact representatives, follow legislation, prepare to vote, and choose a specific civic action.' },
