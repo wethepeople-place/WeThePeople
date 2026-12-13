@@ -82,6 +82,7 @@ describe('OfficialFeedCard', () => {
     const photo = screen.getByRole('img', { name: 'Test Representative' });
     expect(photo.getAttribute('src')).toBe(memberEvent.person?.photo_url);
     expect(screen.getByText('Related member')).toBeTruthy();
+    expect(screen.getAllByText('Independent · Maryland · U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
   });
@@ -387,8 +388,8 @@ describe('OfficialFeedCard', () => {
       bill_title: null,
       bill_summary: null,
       person: {
-        person_id: 'test-representative', display_name: 'Test Representative', party: 'I',
-        state: 'MD', chamber: 'house', photo_url: null,
+        person_id: 'test-representative', display_name: 'Test Representative', party: 'R',
+        state: 'TX', chamber: 'house', photo_url: null,
       },
       promise_count: 4,
       promise_path: '/promises/test-representative',
@@ -403,6 +404,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+    expect(screen.getByText('Republican · Texas · U.S. House Representative')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
