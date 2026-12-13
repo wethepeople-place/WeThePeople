@@ -276,6 +276,7 @@ export type AdminSystemEvent = {
   suppression_reason: string | null;
   backfill_status: SystemEventBackfillStatus;
   published_at: string | null;
+  first_seen_at: string;
   last_seen_at: string;
   updated_at: string;
 };
