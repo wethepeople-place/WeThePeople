@@ -48,13 +48,6 @@
       "classification": "private_action_history",
       "erasure": "delete"
     },
-    "agenda_importance_votes": {
-      "identity_columns": [
-        "user_id"
-      ],
-      "classification": "private_ballot",
-      "erasure": "delete"
-    },
     "forecast_markets": {
       "identity_columns": [
         "created_by_user_id",
@@ -188,6 +181,14 @@
       ],
       "classification": "public_content",
       "erasure": "retain_with_anonymous_author_and_label"
+    },
+    "creator_video_uploads": {
+      "identity_columns": [
+        "user_id",
+        "reviewed_by_user_id"
+      ],
+      "classification": "private_media_lifecycle",
+      "erasure": "delete_unpublished_media_retain_anonymized_published_record"
     },
     "discussion_reactions": {
       "identity_columns": [
@@ -376,3 +377,4 @@
     }
   }
 }
+
