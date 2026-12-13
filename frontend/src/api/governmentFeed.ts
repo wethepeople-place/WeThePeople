@@ -34,7 +34,11 @@ export type GovernmentFeedEvent = {
     | 'regulatory_comment'
     | 'state_bill_update'
     | 'anomaly_detected'
-    | 'closed_influence_loop';
+    | 'closed_influence_loop'
+    | 'major_insider_trade'
+    | 'health_safety_alert'
+    | 'consumer_complaint_spike'
+    | 'major_court_event';
   label: string;
   headline: string;
   summary: string;
@@ -276,12 +280,29 @@ export type AdminSystemEvent = {
   updated_at: string;
 };
 
+export type AdminSystemEventSource = {
+  source_type: string;
+  source_label: string;
+  total: number;
+  published: number;
+  suppressed: number;
+  pending: number;
+  failed: number;
+  last_seen_at: string | null;
+  hours_since_seen: number | null;
+  health: 'healthy' | 'delayed' | 'stale' | 'attention' | 'paused';
+  is_paused: boolean;
+  daily_publish_cap: number | null;
+  control_updated_at: string | null;
+};
+
 export type AdminSystemEventPage = {
   items: AdminSystemEvent[];
   total: number;
   next_offset: number | null;
   has_more: boolean;
   backfill: Record<SystemEventBackfillStatus | 'total', number>;
+  sources: AdminSystemEventSource[];
 };
 
 export function interleaveOfficialUpdates<T, G>(organic: T[], official: G[], spacing = 3): Array<T | G> {
@@ -363,7 +384,27 @@ export async function fetchAdminSystemEvents(
       pending: Number(payload.backfill?.pending || 0),
       failed: Number(payload.backfill?.failed || 0),
     },
+    sources: Array.isArray(payload.sources) ? payload.sources : [],
   };
+}
+
+export async function updateAdminSystemEventSource(
+  fetcher: FeedFetcher,
+  sourceType: string,
+  settings: { is_paused: boolean; daily_publish_cap: number | null },
+): Promise<AdminSystemEventSource> {
+  const response = await fetcher(
+    `${getApiBaseUrl()}/feed/government/admin/sources/${encodeURIComponent(sourceType)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    },
+  );
+  if (!response.ok) {
+    throw new Error(response.status === 403 ? 'Administrator access is required.' : 'Source controls could not be saved.');
+  }
+  return response.json() as Promise<AdminSystemEventSource>;
 }
 
 export async function setGovernmentFeedReaction(
