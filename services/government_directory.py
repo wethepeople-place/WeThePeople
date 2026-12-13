@@ -25,7 +25,7 @@ from utils.secrets import get_secret
 
 
 PROVIDER = "cicero"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _paid_lookup_lock = threading.Lock()
 
 
@@ -102,7 +102,7 @@ def _safe_districts(address: str) -> dict[str, Any]:
 
 
 def _group_officials(officials: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
-    groups = {"statewide": [], "state_legislature": [], "county_city": [], "school": [], "other": []}
+    groups = {"county_city": [], "school": [], "judicial": [], "statewide": [], "state_legislature": [], "other": []}
     for official in officials:
         groups.setdefault(str(official.get("group") or "other"), []).append(official)
     return groups
