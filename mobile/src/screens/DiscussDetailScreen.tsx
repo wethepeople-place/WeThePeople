@@ -7,6 +7,7 @@ import type { DiscussionDetailResponse } from '../api/types';
 import { UI_COLORS } from '../constants/colors';
 import { useAuth } from '../contexts/AuthContext';
 import { openExternalUrl } from '../utils/openExternal';
+import NativeCreatorVideo from '../components/NativeCreatorVideo';
 
 export default function DiscussDetailScreen() {
   const navigation = useNavigation<any>();
@@ -53,12 +54,13 @@ export default function DiscussDetailScreen() {
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.card}><Text style={styles.author}>{thread.author.display_name}</Text><Text style={styles.post}>{thread.body}</Text>
+        {thread.native_video ? <NativeCreatorVideo video={thread.native_video} /> : null}
         <View style={styles.actions}>{source ? <Pressable accessibilityRole="link" style={styles.secondary} onPress={() => openExternalUrl(source.url, 'discussion evidence')}><Text style={styles.secondaryText}>View evidence</Text></Pressable> : null}<Pressable accessibilityRole="button" style={styles.secondary} onPress={report}><Text style={styles.secondaryText}>Report</Text></Pressable>{thread.author.id && thread.author.id !== user?.id ? <Pressable accessibilityRole="button" style={styles.secondary} onPress={block}><Text style={styles.secondaryText}>Block author</Text></Pressable> : null}</View>
       </View>
       <Text style={styles.section}>{thread.reply_total} {thread.reply_total === 1 ? 'reply' : 'replies'}</Text>
       {!thread.replies.length ? <Text style={styles.muted}>No replies yet. Start with evidence and explain the tradeoff.</Text> : thread.replies.map((replyItem) => <View key={replyItem.id} style={styles.reply}><Text style={styles.replyAuthor}>{replyItem.author.display_name}</Text><Text style={styles.replyBody}>{replyItem.body}</Text></View>)}
     </ScrollView>
-    <View style={styles.composer}><TextInput accessibilityLabel="Write a reply" placeholder={isAuthenticated ? 'Add an evidence-minded reply…' : 'Sign in to reply'} placeholderTextColor={UI_COLORS.TEXT_MUTED} style={styles.input} value={body} onChangeText={setBody} editable={isAuthenticated && !sending} multiline maxLength={10000} /><Pressable accessibilityRole="button" accessibilityState={{ disabled: sending || (isAuthenticated && !body.trim()) }} style={styles.primary} disabled={sending || (isAuthenticated && !body.trim())} onPress={reply}><Text style={styles.primaryText}>{isAuthenticated ? (sending ? 'Sending…' : 'Reply') : 'Sign in'}</Text></Pressable></View>
+    <View style={styles.composer}><TextInput accessibilityLabel="Write a reply" placeholder={isAuthenticated ? 'Add an evidence-minded reply.' : 'Sign in to reply'} placeholderTextColor={UI_COLORS.TEXT_MUTED} style={styles.input} value={body} onChangeText={setBody} editable={isAuthenticated && !sending} multiline maxLength={10000} /><Pressable accessibilityRole="button" accessibilityState={{ disabled: sending || (isAuthenticated && !body.trim()) }} style={styles.primary} disabled={sending || (isAuthenticated && !body.trim())} onPress={reply}><Text style={styles.primaryText}>{isAuthenticated ? (sending ? 'Sending.' : 'Reply') : 'Sign in'}</Text></Pressable></View>
   </KeyboardAvoidingView>;
 }
 
@@ -71,3 +73,4 @@ const styles = StyleSheet.create({
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, padding: 12, borderTopWidth: 1, borderTopColor: UI_COLORS.BORDER, backgroundColor: UI_COLORS.CARD_BG }, input: { flex: 1, minHeight: 44, maxHeight: 120, borderWidth: 1, borderColor: UI_COLORS.BORDER_LIGHT, borderRadius: 12, color: UI_COLORS.TEXT_PRIMARY, padding: 12 },
   primary: { backgroundColor: UI_COLORS.ACCENT, borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16 }, primaryText: { color: UI_COLORS.PRIMARY_BG, fontWeight: '800' },
 });
+
