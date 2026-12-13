@@ -487,6 +487,7 @@ function GovernmentOfficialRow({ official }: { official: GovernmentOfficial }) {
     <div className="flex flex-wrap gap-2 sm:max-w-[46%] sm:justify-end">
       {phone && <a href={`tel:${phone.replace(/[^+\d]/g, '')}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-emerald-500 px-3 text-sm font-black text-slate-950"><Phone className="h-4 w-4" aria-hidden="true" /> Call office</a>}
       {email && <a href={`mailto:${email}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white"><Mail className="h-4 w-4" aria-hidden="true" /> Email</a>}
+      <Link to={`/politics/officials/${encodeURIComponent(official.id)}`} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-400/60 bg-amber-400/10 px-3 text-sm font-bold text-amber-200"><Users className="h-4 w-4" aria-hidden="true" /> View profile</Link>
       {officeUrl && <a href={officeUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-600 bg-slate-800 px-3 text-sm font-bold text-white"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Official profile</a>}
       {!phone && !email && !officeUrl && <span className="inline-flex min-h-11 items-center rounded-lg border border-slate-700 px-3 text-sm font-semibold text-slate-400">Contact details pending</span>}
     </div>
