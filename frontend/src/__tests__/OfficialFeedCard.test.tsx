@@ -37,7 +37,7 @@ describe('OfficialFeedCard', () => {
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
     expect(card?.className).toContain('bg-[#161C28]');
-    expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
+    expect(screen.getByText('Official congressional update � Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
@@ -82,7 +82,7 @@ describe('OfficialFeedCard', () => {
     const photo = screen.getByRole('img', { name: 'Test Representative' });
     expect(photo.getAttribute('src')).toBe(memberEvent.person?.photo_url);
     expect(screen.getByText('Related member')).toBeTruthy();
-    expect(screen.getAllByText('Independent · Maryland · U.S. House Representative').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Independent � Maryland � U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
   });
@@ -403,6 +403,52 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Show fewer facilities' }).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('groups DOJ FARA principals behind one disclosure card', () => {
+    const faraEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `fara:${'c'.repeat(64)}`,
+      event_type: 'fara_registration_batch',
+      label: 'FARA registration',
+      headline: 'Example Public Affairs registered to represent 4 foreign principals under FARA',
+      summary: 'DOJ FARA records list a public disclosure registration.',
+      occurred_at: '2026-12-12T00:00:00Z',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: null,
+      issue: { slug: 'government-reform', title: 'Government Reform' },
+      fara_registration_number: '7001',
+      fara_registration_date: '2026-12-12',
+      fara_registrant_name: 'Example Public Affairs',
+      fara_foreign_principal_count: 4,
+      fara_country_count: 2,
+      fara_agent_count: 3,
+      fara_foreign_principals: [1, 2, 3, 4].map((id) => ({
+        name: `Foreign Principal ${id}`,
+        country: id < 3 ? 'Exampleland' : 'Test Republic',
+        status: 'Active',
+        registration_date: '12/12/2026',
+      })),
+      accountability_entity_name: 'Example Public Affairs',
+      accountability_path: null,
+      source_label: 'DOJ FARA records',
+      source_url: 'https://efile.fara.gov/ords/f?p=171:130:0',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={faraEvent} topics={[faraEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'DOJ FARA disclosure' })).toBeTruthy();
+    expect(screen.getByText('7001')).toBeTruthy();
+    expect(screen.getByText('Foreign Principal 1')).toBeTruthy();
+    expect(screen.queryByText('Foreign Principal 4')).toBeNull();
+    expect(screen.getByText(/does not by itself establish illegal conduct or wrongdoing/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 principals' }));
+    expect(screen.getByText('Foreign Principal 4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show fewer principals' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('link', { name: 'DOJ FARA records' }).getAttribute('href')).toBe(faraEvent.source_url);
+  });
+
   it('shows the bill identity and bill summary on a member vote post', () => {
     const voteEvent: GovernmentFeedEvent = {
       ...event,
@@ -438,7 +484,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official vote result' })).toBeTruthy();
     expect(screen.getByText('On Passage')).toBeTruthy();
-    expect(screen.getByText('House roll call 355 · 119th Congress')).toBeTruthy();
+    expect(screen.getByText('House roll call 355 � 119th Congress')).toBeTruthy();
     expect(screen.getByLabelText('Official vote count')).toBeTruthy();
     expect(screen.getByText('376')).toBeTruthy();
     expect(screen.getByText('43')).toBeTruthy();
@@ -512,7 +558,7 @@ describe('OfficialFeedCard', () => {
     render(<MemoryRouter><OfficialFeedCard item={forecastEvent} topics={[event.issue!]} /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Choose feed type from Forecasts' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What moved' })).toBeTruthy();
-    expect(screen.getByText('50% → 62%')).toBeTruthy();
+    expect(screen.getByText('50%  62%')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts?source=polymarket');
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
   });
@@ -546,7 +592,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
-    expect(screen.getByText('Republican · Texas · U.S. House Representative')).toBeTruthy();
+    expect(screen.getByText('Republican � Texas � U.S. House Representative')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
@@ -560,3 +606,4 @@ describe('OfficialFeedCard', () => {
     ]);
   });
 });
+
