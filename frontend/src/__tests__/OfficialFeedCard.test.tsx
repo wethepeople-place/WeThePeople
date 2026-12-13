@@ -358,6 +358,51 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Show fewer filings' }).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('groups EPA facilities behind one material emissions card', () => {
+    const emissionsEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `emissions:${'b'.repeat(64)}`,
+      event_type: 'emissions_report',
+      label: 'EPA emissions report',
+      headline: "Example Energy's reported greenhouse gas emissions increased 25.0% in 2023",
+      summary: 'EPA records show a material year-over-year change.',
+      occurred_at: '2026-12-13T00:00:00Z',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: null,
+      issue: { slug: 'climate-environment', title: 'Climate & Environment' },
+      entity_type: 'energy',
+      entity_id: 'example-energy',
+      emission_reporting_year: 2023,
+      emission_total_co2e: 2_500_000,
+      emission_previous_year: 2022,
+      emission_previous_total_co2e: 2_000_000,
+      emission_yoy_change: 500_000,
+      emission_yoy_change_pct: 0.25,
+      emission_direction: 'increased',
+      emission_facility_count: 4,
+      emission_facilities: [1, 2, 3, 4].map((id) => ({ facility_id: String(id), facility_name: `Facility ${id}`, state: 'TX', total_co2e: 625_000, source_url: `https://ghgdata.epa.gov/facility/${id}` })),
+      accountability_entity_name: 'Example Energy',
+      accountability_path: '/energy/example-energy',
+      source_label: 'EPA GHGRP record',
+      source_url: 'https://ghgdata.epa.gov/facility/1',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={emissionsEvent} topics={[emissionsEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: 'EPA greenhouse gas report' })).toBeTruthy();
+    expect(screen.getByText('2,500,000 tCO2e')).toBeTruthy();
+    expect(screen.getByText('increased 25.0%')).toBeTruthy();
+    expect(screen.getByText('Facility 1')).toBeTruthy();
+    expect(screen.queryByText('Facility 4')).toBeNull();
+    expect(screen.getByText(/not ownership-adjusted/i)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/energy/example-energy');
+    fireEvent.click(screen.getByRole('button', { name: 'View all 4 facilities' }));
+    expect(screen.getByText('Facility 4')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Show fewer facilities' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('shows the bill identity and bill summary on a member vote post', () => {
     const voteEvent: GovernmentFeedEvent = {
       ...event,

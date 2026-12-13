@@ -3,6 +3,7 @@ import json
 
 from models.database import TrackedMember
 from models.finance_models import SECFiling, TrackedInstitution
+from models.energy_models import EnergyEmission, TrackedEnergyCompany
 from models.health_models import FDARecall, TrackedCompany
 from models.social_models import SystemEvent
 from models.transportation_models import NHTSARecall, TrackedTransportationCompany
@@ -12,6 +13,7 @@ from services.phase5_system_events import (
     reconcile_phase5_sanction_events,
 )
 from services.phase5_sec_events import reconcile_phase5_sec_filing_events
+from services.phase5_emission_events import reconcile_phase5_emission_events
 
 
 def test_recall_reconciliation_is_durable_density_limited_and_idempotent(db_session):
@@ -245,3 +247,52 @@ def test_sec_filing_reconciliation_groups_issuer_day_and_suppresses_noise(db_ses
 
 def test_sec_filing_event_ids_are_valid_for_engagement():
     _validate_event_id(f"sec-filings:{'a' * 64}")
+
+
+def test_emissions_reconciliation_groups_facilities_and_limits_feed_density(db_session):
+    companies = [
+        TrackedEnergyCompany(company_id=f"phase5-energy-{suffix}", display_name=f"Phase Five Energy {suffix.upper()}", sector_type="energy", is_active=1)
+        for suffix in ("a", "b")
+    ]
+    db_session.add_all(companies)
+    db_session.flush()
+    rows = []
+    for company_index, company in enumerate(companies):
+        for year, base in ((2022, 250_000), (2023, 450_000)):
+            for facility_index in range(4):
+                rows.append(EnergyEmission(
+                    company_id=company.company_id,
+                    facility_name=f"Facility {company_index}-{facility_index}",
+                    facility_id_epa=f"{company_index}{facility_index}",
+                    facility_state="TX",
+                    reporting_year=year,
+                    total_emissions=base + facility_index * 10_000,
+                    emission_type="Total GHG",
+                    source_url=f"https://ghgdata.epa.gov/facility/{company_index}{facility_index}",
+                    dedupe_hash=f"{company_index}-{facility_index}-{year}",
+                ))
+    db_session.add_all(rows)
+    db_session.commit()
+
+    first = reconcile_phase5_emission_events(db_session, candidate_limit=20, public_limit=1, backfill_status="backfilled")
+    db_session.commit()
+    second = reconcile_phase5_emission_events(db_session, candidate_limit=20, public_limit=1, backfill_status="backfilled")
+
+    assert first == {"published": 1, "suppressed": 1, "existing": 0, "scanned": 2}
+    assert second["existing"] == 2
+    events = db_session.query(SystemEvent).filter_by(event_type="emissions_report").all()
+    assert len(events) == 2
+    published = next(event for event in events if event.publish_state == "published")
+    payload = json.loads(published.payload_json)
+    assert payload["emission_facility_count"] == 4
+    assert len(payload["emission_facilities"]) == 4
+    assert payload["emission_reporting_year"] == 2023
+    assert payload["emission_previous_year"] == 2022
+    assert "not ownership-adjusted" in payload["summary"]
+    assert next(event for event in events if event.publish_state == "suppressed").suppression_reason == "batch_density_limit"
+    accountability = _published_system_event_query(db_session, user=None, issue_slug=None, feed_type="accountability")
+    assert accountability.filter(SystemEvent.event_type == "emissions_report").count() == 1
+
+
+def test_emissions_event_ids_are_valid_for_engagement():
+    _validate_event_id(f"emissions:{'b' * 64}")

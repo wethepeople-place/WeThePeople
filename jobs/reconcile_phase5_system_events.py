@@ -12,6 +12,7 @@ from services.phase5_system_events import (
     reconcile_phase5_sanction_events,
 )
 from services.phase5_sec_events import reconcile_phase5_sec_filing_events
+from services.phase5_emission_events import reconcile_phase5_emission_events
 
 
 def main() -> None:
@@ -49,8 +50,14 @@ def main() -> None:
             public_limit=args.public_limit,
             backfill_status=args.backfill_status,
         )
+        emissions = reconcile_phase5_emission_events(
+            db,
+            candidate_limit=args.candidate_limit,
+            public_limit=min(args.public_limit, 2),
+            backfill_status=args.backfill_status,
+        )
         db.commit()
-        print(json.dumps({"recalls": recalls, "sanctions": sanctions, "sec_filings": sec_filings}, sort_keys=True))
+        print(json.dumps({"recalls": recalls, "sanctions": sanctions, "sec_filings": sec_filings, "emissions": emissions}, sort_keys=True))
     except Exception:
         db.rollback()
         raise

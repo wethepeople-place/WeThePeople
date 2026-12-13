@@ -6,7 +6,7 @@ Pulls facility-level emissions from EPA Envirofacts API and stores
 them in the energy_emissions table.
 
 Usage:
-    python jobs/sync_emissions.py [--company-id COMPANY_ID]
+    python -m jobs.sync_emissions [--company-id COMPANY_ID ...] [--company-limit N]
 """
 
 import os
@@ -123,20 +123,26 @@ def _post_filter_facilities(
     return kept
 
 
-def sync_company_emissions(db_session, company: TrackedEnergyCompany) -> int:
+def sync_company_emissions(
+    db_session,
+    company: TrackedEnergyCompany,
+    *,
+    facility_rows: int = 5000,
+    emission_rows: int = 1000,
+) -> int:
     """Sync emissions for a single company. Returns count of new records inserted."""
     company_id = company.company_id
     display_name = company.display_name
     search_name = _epa_search_name(display_name)
 
     log.info(f"[{company_id}] Searching EPA GHGRP for '{search_name}'...")
-    facilities = search_facilities_by_parent(search_name, rows=200)
+    facilities = search_facilities_by_parent(search_name, rows=facility_rows)
     facilities = _post_filter_facilities(facilities, search_name, display_name)
 
     if not facilities:
         # Try with full display name
         log.info(f"[{company_id}] No results for '{search_name}', trying '{display_name}'...")
-        facilities = search_facilities_by_parent(display_name, rows=200)
+        facilities = search_facilities_by_parent(display_name, rows=facility_rows)
         facilities = _post_filter_facilities(facilities, display_name, display_name)
 
     if not facilities:
@@ -151,7 +157,7 @@ def sync_company_emissions(db_session, company: TrackedEnergyCompany) -> int:
         if not fac_id:
             continue
 
-        emissions = get_facility_total_emissions(int(fac_id), rows=200)
+        emissions = get_facility_total_emissions(int(fac_id), rows=emission_rows)
         if not emissions:
             continue
 
@@ -202,30 +208,48 @@ def sync_company_emissions(db_session, company: TrackedEnergyCompany) -> int:
 
 def main():
     parser = argparse.ArgumentParser(description="Sync EPA GHGRP emissions data")
-    parser.add_argument("--company-id", type=str, help="Sync only this company ID")
+    parser.add_argument("--company-id", action="append", help="Sync only this company ID (repeatable)")
+    parser.add_argument("--company-limit", type=int, default=None, help="Limit active companies after sorting")
+    parser.add_argument("--facility-rows", type=int, default=5000, help="Maximum EPA facility/year rows per company")
+    parser.add_argument("--emission-rows", type=int, default=1000, help="Maximum EPA detail rows per facility")
     args = parser.parse_args()
+
+    if args.company_limit is not None and not 1 <= args.company_limit <= 100:
+        raise SystemExit("--company-limit must be between 1 and 100")
+    if not 100 <= args.facility_rows <= 10000:
+        raise SystemExit("--facility-rows must be between 100 and 10000")
+    if not 100 <= args.emission_rows <= 5000:
+        raise SystemExit("--emission-rows must be between 100 and 5000")
 
     db = Session()
     try:
         if args.company_id:
-            company = db.query(TrackedEnergyCompany).filter_by(
-                company_id=args.company_id, is_active=1
-            ).first()
-            if not company:
-                log.error(f"Company not found: {args.company_id}")
-                return
-            companies = [company]
+            requested = list(dict.fromkeys(args.company_id))
+            companies = db.query(TrackedEnergyCompany).filter(
+                TrackedEnergyCompany.company_id.in_(requested),
+                TrackedEnergyCompany.is_active == 1,
+            ).order_by(TrackedEnergyCompany.display_name).all()
+            found = {company.company_id for company in companies}
+            missing = [company_id for company_id in requested if company_id not in found]
+            if missing:
+                raise SystemExit(f"Active company not found: {', '.join(missing)}")
         else:
-            companies = db.query(TrackedEnergyCompany).filter_by(is_active=1).order_by(
+            query = db.query(TrackedEnergyCompany).filter_by(is_active=1).order_by(
                 TrackedEnergyCompany.display_name
-            ).all()
+            )
+            companies = query.limit(args.company_limit).all() if args.company_limit else query.all()
 
         log.info(f"Syncing emissions for {len(companies)} energy companies...")
         total_new = 0
         for i, company in enumerate(companies, 1):
             log.info(f"[{i}/{len(companies)}] {company.display_name}")
             try:
-                count = sync_company_emissions(db, company)
+                count = sync_company_emissions(
+                    db,
+                    company,
+                    facility_rows=args.facility_rows,
+                    emission_rows=args.emission_rows,
+                )
                 total_new += count
             except Exception as e:
                 log.error(f"[{company.company_id}] Error: {e}")
