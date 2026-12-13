@@ -4,6 +4,7 @@ import json
 from models.database import TrackedMember
 from models.finance_models import SECFiling, TrackedInstitution
 from models.energy_models import EnergyEmission, TrackedEnergyCompany
+from models.fara_models import FARAForeignPrincipal, FARARegistrant, FARAShortForm
 from models.health_models import FDARecall, TrackedCompany
 from models.social_models import SystemEvent
 from models.transportation_models import NHTSARecall, TrackedTransportationCompany
@@ -14,6 +15,7 @@ from services.phase5_system_events import (
 )
 from services.phase5_sec_events import reconcile_phase5_sec_filing_events
 from services.phase5_emission_events import reconcile_phase5_emission_events
+from services.phase5_fara_events import reconcile_phase5_fara_events
 
 
 def test_recall_reconciliation_is_durable_density_limited_and_idempotent(db_session):
@@ -296,3 +298,133 @@ def test_emissions_reconciliation_groups_facilities_and_limits_feed_density(db_s
 
 def test_emissions_event_ids_are_valid_for_engagement():
     _validate_event_id(f"emissions:{'b' * 64}")
+
+
+def test_fara_reconciliation_groups_principals_and_suppresses_stale_or_terminated_rows(db_session):
+    registrants = [
+        FARARegistrant(
+            registration_number="7001",
+            registrant_name="Phase Five Public Affairs",
+            registration_date="12/12/2026",
+            status="Active",
+            dedupe_hash="fara-registrant-7001",
+        ),
+        FARARegistrant(
+            registration_number="7002",
+            registrant_name="Phase Five Global Counsel",
+            registration_date="12/11/2026",
+            status="Active",
+            dedupe_hash="fara-registrant-7002",
+        ),
+        FARARegistrant(
+            registration_number="7003",
+            registrant_name="Phase Five Old Counsel",
+            registration_date="01/01/2024",
+            status="Active",
+            dedupe_hash="fara-registrant-7003",
+        ),
+        FARARegistrant(
+            registration_number="7004",
+            registrant_name="Phase Five Former Counsel",
+            registration_date="12/10/2026",
+            termination_date="12/12/2026",
+            status="Terminated",
+            dedupe_hash="fara-registrant-7004",
+        ),
+    ]
+    principals = []
+    for index in range(4):
+        principals.append(FARAForeignPrincipal(
+            registration_number="7001",
+            registrant_name="Phase Five Public Affairs",
+            foreign_principal_name=f"Foreign Principal {index + 1}",
+            country="Exampleland" if index < 2 else "Test Republic",
+            principal_registration_date="12/12/2026",
+            status="Active",
+            dedupe_hash=f"fara-principal-7001-{index}",
+        ))
+    principals.extend([
+        FARAForeignPrincipal(
+            registration_number="7002",
+            registrant_name="Phase Five Global Counsel",
+            foreign_principal_name="Density Limited Principal",
+            country="Exampleland",
+            principal_registration_date="12/11/2026",
+            status="Active",
+            dedupe_hash="fara-principal-7002",
+        ),
+        FARAForeignPrincipal(
+            registration_number="7003",
+            registrant_name="Phase Five Old Counsel",
+            foreign_principal_name="Stale Principal",
+            country="Exampleland",
+            principal_registration_date="01/01/2024",
+            status="Active",
+            dedupe_hash="fara-principal-7003",
+        ),
+        FARAForeignPrincipal(
+            registration_number="7004",
+            registrant_name="Phase Five Former Counsel",
+            foreign_principal_name="Terminated Principal",
+            country="Exampleland",
+            principal_registration_date="12/10/2026",
+            status="Active",
+            dedupe_hash="fara-principal-7004",
+        ),
+    ])
+    agents = [
+        FARAShortForm(
+            registration_number="7001",
+            registrant_name="Phase Five Public Affairs",
+            agent_name=f"Registered Agent {index + 1}",
+            short_form_date="12/12/2026",
+            status="Active",
+            dedupe_hash=f"fara-agent-7001-{index}",
+        )
+        for index in range(2)
+    ]
+    db_session.add_all([*registrants, *principals, *agents])
+    db_session.commit()
+
+    first = reconcile_phase5_fara_events(
+        db_session,
+        candidate_limit=20,
+        public_limit=1,
+        backfill_status="backfilled",
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+    db_session.commit()
+    second = reconcile_phase5_fara_events(
+        db_session,
+        candidate_limit=20,
+        public_limit=1,
+        backfill_status="backfilled",
+        as_of=datetime(2026, 12, 13, tzinfo=timezone.utc),
+    )
+
+    assert first == {"published": 1, "suppressed": 3, "existing": 0, "scanned": 4}
+    assert second["existing"] == 4
+    events = db_session.query(SystemEvent).filter_by(event_type="fara_registration_batch").all()
+    assert len(events) == 4
+    published = next(event for event in events if event.publish_state == "published")
+    payload = json.loads(published.payload_json)
+    assert published.source_type == "doj_fara"
+    assert payload["fara_registration_number"] == "7001"
+    assert payload["fara_foreign_principal_count"] == 4
+    assert payload["fara_country_count"] == 2
+    assert payload["fara_agent_count"] == 2
+    assert "does not by itself establish wrongdoing" in payload["summary"]
+    assert {event.suppression_reason for event in events if event.publish_state == "suppressed"} == {
+        "batch_density_limit",
+        "stale_source_record",
+        "terminated_registrant",
+    }
+    accountability = _published_system_event_query(
+        db_session, user=None, issue_slug=None, feed_type="accountability"
+    )
+    assert accountability.filter(SystemEvent.event_type == "fara_registration_batch").count() == 1
+
+
+def test_fara_event_ids_are_valid_for_engagement():
+    _validate_event_id(f"fara:{'c' * 64}")
+
