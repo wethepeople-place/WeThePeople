@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, inspect
 
 from models.auth_models import User
 from models.social_models import SystemEvent, SystemEventSourceControl
-from jobs.migrate_system_event_source_controls import upgrade
+from jobs.migrate_system_event_source_controls import seed_default_controls, upgrade
 from services.jwt_auth import create_access_token
 from services.system_events import (
     DEFAULT_SOURCE_DAILY_PUBLISH_CAP,
@@ -186,3 +186,48 @@ def test_new_sources_receive_a_safe_default_cap(db_session):
         db_session.query(SystemEvent).filter_by(source_type=source_type).delete()
         db_session.query(SystemEventSourceControl).filter_by(source_type=source_type).delete()
         db_session.commit()
+
+
+def test_runtime_migration_seeds_existing_sources_without_overwriting_controls():
+    database = create_engine("sqlite://")
+    SystemEvent.__table__.create(bind=database)
+
+    with database.begin() as connection:
+        assert upgrade(connection) is True
+        connection.execute(
+            SystemEvent.__table__.insert().values(
+                event_key="phase8-existing-source:first",
+                event_type="phase8_control_test",
+                source_type="phase8_existing_source",
+                source_record_id="first",
+                source_label="Existing Phase 8 Source",
+                source_url="https://example.test/existing-source/first",
+                publish_state="published",
+                backfill_status="live",
+                payload_json="{}",
+                occurred_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
+            )
+        )
+
+        assert seed_default_controls(connection) == 1
+        assert seed_default_controls(connection) == 0
+        control_table = SystemEventSourceControl.__table__
+        cap = connection.execute(
+            control_table.select().where(
+                control_table.c.source_type == "phase8_existing_source"
+            )
+        ).mappings().one()["daily_publish_cap"]
+        assert cap == DEFAULT_SOURCE_DAILY_PUBLISH_CAP
+
+        connection.execute(
+            control_table.update()
+            .where(control_table.c.source_type == "phase8_existing_source")
+            .values(daily_publish_cap=None)
+        )
+        assert seed_default_controls(connection) == 0
+        preserved_cap = connection.execute(
+            control_table.select().where(
+                control_table.c.source_type == "phase8_existing_source"
+            )
+        ).mappings().one()["daily_publish_cap"]
+        assert preserved_cap is None
