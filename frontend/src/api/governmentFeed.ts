@@ -15,7 +15,13 @@ export type GovernmentFeedEvent = {
     | 'member_vote'
     | 'political_donation'
     | 'roll_call_vote'
-    | 'donation_batch';
+    | 'donation_batch'
+    | 'forecast_opened'
+    | 'forecast_resolved'
+    | 'forecast_movement'
+    | 'promise_created'
+    | 'promise_evidence_added'
+    | 'promise_status_changed';
   label: string;
   headline: string;
   summary: string;
@@ -65,6 +71,46 @@ export type GovernmentFeedEvent = {
     amount: number;
     candidate_id?: string | null;
   }>;
+  forecast_market_id?: number | null;
+  forecast_external_id?: number | null;
+  forecast_market_type?: string | null;
+  forecast_provider?: string | null;
+  forecast_status?: string | null;
+  forecast_question?: string | null;
+  forecast_options?: Array<{
+    key?: string;
+    label?: string;
+    probability?: number;
+    probability_before?: number;
+    probability_after?: number;
+    change?: number;
+  }>;
+  forecast_closes_at?: string | null;
+  forecast_resolves_at?: string | null;
+  forecast_resolved_option?: string | null;
+  forecast_resolution_criteria?: string | null;
+  forecast_resolution_reason?: string | null;
+  forecast_path?: string | null;
+  promise_id?: number | null;
+  promise_person_id?: string | null;
+  promise_title?: string | null;
+  promise_count?: number | null;
+  promise_items?: Array<{
+    id: number;
+    title: string;
+    description?: string | null;
+    status?: string | null;
+    category?: string | null;
+    source_url?: string | null;
+    promise_date?: string | null;
+    path: string;
+  }>;
+  promise_status?: string | null;
+  promise_previous_status?: string | null;
+  promise_progress?: number | null;
+  promise_evidence_title?: string | null;
+  promise_evidence_status?: string | null;
+  promise_path?: string | null;
   entity_type?: string | null;
   entity_id?: string | null;
   person: {
@@ -86,7 +132,7 @@ export type GovernmentFeedEvent = {
   saved?: boolean;
 };
 
-export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money';
+export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises';
 
 export type GovernmentFeedComment = {
   id: number;
