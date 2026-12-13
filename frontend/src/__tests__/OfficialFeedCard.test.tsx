@@ -120,6 +120,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'Legislation' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Money & Influence' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Accountability' })).toBeTruthy();
   });
 
   it('groups a donor batch behind one card with view-all recipients', () => {
@@ -211,6 +212,52 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('Vote Four')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Show fewer votes' }).getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('link', { name: 'Official roll call' })).toBeTruthy();
+  });
+
+  it('renders a compact official recall card in the accountability feed', () => {
+    const recallEvent: GovernmentFeedEvent = {
+      ...event,
+      id: `recall:nhtsa:${'c'.repeat(64)}`,
+      event_type: 'product_recall',
+      label: 'Vehicle recall',
+      headline: 'Example Motors recall affects 2026 Example Roadster',
+      summary: 'NHTSA records show Example Motors reported a vehicle recall.',
+      occurred_at: '2026-12-11T00:00:00Z',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      bill_current_status: null,
+      bill_next_step: null,
+      bill_latest_action: null,
+      bill_latest_action_date: null,
+      person: null,
+      issue: { slug: 'economy', title: 'Economy' },
+      entity_type: 'transportation',
+      entity_id: 'example-motors',
+      recall_agency: 'NHTSA',
+      recall_number: '26V999000',
+      recall_component: 'AIR BAGS',
+      recall_product: '2026 Example Roadster',
+      recall_reason: 'The air bag may not deploy.',
+      recall_consequence: 'Increased injury risk.',
+      recall_remedy: 'Dealers will replace the part.',
+      accountability_entity_name: 'Example Motors',
+      accountability_path: '/transportation/example-motors',
+      source_label: 'NHTSA recall database',
+      source_url: 'https://www.nhtsa.gov/recalls?nhtsaId=26V999000',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={recallEvent} topics={[recallEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Official recall record' })).toBeTruthy();
+    expect(screen.getByText('26V999000')).toBeTruthy();
+    expect(screen.getByText('AIR BAGS')).toBeTruthy();
+    expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
+    expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/transportation/example-motors');
+    expect(screen.getByRole('link', { name: 'NHTSA recall database' }).getAttribute('href')).toBe(recallEvent.source_url);
   });
 
   it('shows the bill identity and bill summary on a member vote post', () => {
