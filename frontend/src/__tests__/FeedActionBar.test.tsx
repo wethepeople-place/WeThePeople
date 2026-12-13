@@ -23,7 +23,7 @@ describe('FeedActionBar', () => {
     expect(comments.textContent).toContain('Comments');
     expect(comments.getAttribute('aria-pressed')).toBe('true');
     expect(comments.className).toContain('bg-[#F5B800]');
-    expect(comments.className).toContain('text-[#080E1A]');
+    expect(comments.className).toContain('!text-[#080E1A]');
     expect(within(bar).getByRole('button', { name: 'Save post' }).textContent).toContain('Save');
     expect(within(bar).getByRole('button', { name: 'Share this post' }).textContent).toContain('Share');
   });
