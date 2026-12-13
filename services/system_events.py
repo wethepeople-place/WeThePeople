@@ -15,6 +15,7 @@ from models.social_models import SystemEvent, SystemEventSourceControl
 
 PUBLISH_STATES = {"pending", "published", "suppressed"}
 BACKFILL_STATES = {"live", "backfilled", "pending", "failed"}
+DEFAULT_SOURCE_DAILY_PUBLISH_CAP = 10
 
 
 @dataclass(frozen=True)
@@ -105,15 +106,29 @@ def _apply_source_controls(
 ) -> list[SystemEventDraft]:
     """Apply administrator guardrails only to newly publishable events."""
 
-    source_types = tuple({draft.source_type for draft in drafts})
+    source_labels: dict[str, str] = {}
+    for draft in drafts:
+        source_labels.setdefault(draft.source_type, draft.source_label)
+    source_types = tuple(source_labels)
     controls = {
         row.source_type: row
         for row in db.query(SystemEventSourceControl)
         .filter(SystemEventSourceControl.source_type.in_(source_types))
         .all()
     }
-    if not controls:
-        return drafts
+
+    # New sources are safe by default.  The row is created in the same
+    # transaction as the import, so the first batch cannot flood the public
+    # feed before an administrator has a chance to configure it.
+    for source_type in sorted(set(source_types) - set(controls)):
+        control = SystemEventSourceControl(
+            source_type=source_type,
+            source_label=source_labels[source_type],
+            daily_publish_cap=DEFAULT_SOURCE_DAILY_PUBLISH_CAP,
+        )
+        db.add(control)
+        controls[source_type] = control
+    db.flush()
 
     event_keys = tuple(draft.event_key for draft in drafts)
     existing_states = dict(

@@ -4,9 +4,14 @@ from sqlalchemy import create_engine, inspect
 
 from models.auth_models import User
 from models.social_models import SystemEvent, SystemEventSourceControl
-from jobs.migrate_system_event_source_controls import upgrade
+from jobs.migrate_system_event_source_controls import seed_default_controls, upgrade
 from services.jwt_auth import create_access_token
-from services.system_events import SystemEventDraft, publish_system_event
+from services.system_events import (
+    DEFAULT_SOURCE_DAILY_PUBLISH_CAP,
+    SystemEventDraft,
+    publish_system_event,
+    publish_system_events,
+)
 
 
 SOURCE_TYPE = "phase8_control_test"
@@ -120,3 +125,109 @@ def test_runtime_migration_is_idempotent_for_existing_databases():
         assert upgrade(connection) is True
         assert upgrade(connection) is False
         assert "system_event_source_controls" in inspect(connection).get_table_names()
+
+
+def test_new_sources_receive_a_safe_default_cap(db_session):
+    source_type = "phase8_auto_control_test"
+    drafts = [
+        SystemEventDraft(
+            event_key=f"phase8-auto-control:{index}",
+            event_type="phase8_control_test",
+            source_type=source_type,
+            source_record_id=str(index),
+            source_label="Phase 8 Auto-Control Test",
+            source_url=f"https://example.test/auto-control/{index}",
+            occurred_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
+            payload={
+                "label": "Phase 8 auto-control test",
+                "headline": f"Auto-control test {index}",
+                "summary": "Verifies safe defaults for newly discovered sources.",
+            },
+        )
+        for index in range(DEFAULT_SOURCE_DAILY_PUBLISH_CAP + 1)
+    ]
+
+    try:
+        rows = publish_system_events(db_session, drafts)
+        db_session.commit()
+
+        assert sum(row.publish_state == "published" for row in rows) == DEFAULT_SOURCE_DAILY_PUBLISH_CAP
+        capped = [row for row in rows if row.publish_state == "suppressed"]
+        assert len(capped) == 1
+        assert capped[0].suppression_reason == "daily_source_cap"
+
+        control = db_session.get(SystemEventSourceControl, source_type)
+        assert control is not None
+        assert control.is_paused is False
+        assert control.daily_publish_cap == DEFAULT_SOURCE_DAILY_PUBLISH_CAP
+
+        # An explicit unlimited administrator setting remains authoritative.
+        control.daily_publish_cap = None
+        unlimited = publish_system_event(
+            db_session,
+            SystemEventDraft(
+                event_key="phase8-auto-control:unlimited",
+                event_type="phase8_control_test",
+                source_type=source_type,
+                source_record_id="unlimited",
+                source_label="Phase 8 Auto-Control Test",
+                source_url="https://example.test/auto-control/unlimited",
+                occurred_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
+                payload={
+                    "label": "Phase 8 auto-control test",
+                    "headline": "Explicit unlimited control",
+                    "summary": "Administrator overrides remain authoritative.",
+                },
+            ),
+        )
+        db_session.commit()
+        assert unlimited.publish_state == "published"
+    finally:
+        db_session.query(SystemEvent).filter_by(source_type=source_type).delete()
+        db_session.query(SystemEventSourceControl).filter_by(source_type=source_type).delete()
+        db_session.commit()
+
+
+def test_runtime_migration_seeds_existing_sources_without_overwriting_controls():
+    database = create_engine("sqlite://")
+    SystemEvent.__table__.create(bind=database)
+
+    with database.begin() as connection:
+        assert upgrade(connection) is True
+        connection.execute(
+            SystemEvent.__table__.insert().values(
+                event_key="phase8-existing-source:first",
+                event_type="phase8_control_test",
+                source_type="phase8_existing_source",
+                source_record_id="first",
+                source_label="Existing Phase 8 Source",
+                source_url="https://example.test/existing-source/first",
+                publish_state="published",
+                backfill_status="live",
+                payload_json="{}",
+                occurred_at=datetime(2026, 12, 13, tzinfo=timezone.utc),
+            )
+        )
+
+        assert seed_default_controls(connection) == 1
+        assert seed_default_controls(connection) == 0
+        control_table = SystemEventSourceControl.__table__
+        cap = connection.execute(
+            control_table.select().where(
+                control_table.c.source_type == "phase8_existing_source"
+            )
+        ).mappings().one()["daily_publish_cap"]
+        assert cap == DEFAULT_SOURCE_DAILY_PUBLISH_CAP
+
+        connection.execute(
+            control_table.update()
+            .where(control_table.c.source_type == "phase8_existing_source")
+            .values(daily_publish_cap=None)
+        )
+        assert seed_default_controls(connection) == 0
+        preserved_cap = connection.execute(
+            control_table.select().where(
+                control_table.c.source_type == "phase8_existing_source"
+            )
+        ).mappings().one()["daily_publish_cap"]
+        assert preserved_cap is None
