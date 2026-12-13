@@ -3,8 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 from models.civic_models import Milestone, Promise
 from models.forecast_models import ExternalForecastMarket, ForecastMarket
+from models.issue_models import Issue
 from models.social_models import SystemEvent
 from services.forecast_promise_system_events import (
+    audit_promise_event_topics,
     publish_external_forecast_movement,
     publish_forecast_opened,
     publish_forecast_resolved,
@@ -16,6 +18,64 @@ from services.forecast_promise_system_events import (
 
 
 NOW = datetime(2026, 12, 13, 1, 0, tzinfo=timezone.utc)
+
+
+def test_police_accountability_promise_uses_police_conduct_and_repairs_existing_event(db_session):
+    db_session.merge(Issue(
+        slug="police-conduct",
+        title="Police Conduct",
+        summary="Police accountability and oversight.",
+    ))
+    db_session.merge(Issue(
+        slug="crime-violence",
+        title="Crime & Violence",
+        summary="Crime, violence, and public safety.",
+    ))
+    promise = Promise(
+        person_id="police-topic-test-representative",
+        person_name="Police Topic Test Representative",
+        title="Police accountability reform",
+        description="Reform policing and improve accountability.",
+        source_url="https://example.gov/police-accountability",
+        promise_date=NOW,
+        category="criminal_justice",
+        status="pending",
+        created_at=NOW,
+    )
+    db_session.add(promise)
+    db_session.flush()
+    milestone = Milestone(
+        promise_id=promise.id,
+        title="Federal ban on no-knock warrants",
+        description="New evidence for the police reform commitment.",
+        evidence_url="https://example.gov/no-knock-warrants",
+        created_at=NOW + timedelta(minutes=1),
+    )
+    db_session.add(milestone)
+    db_session.flush()
+
+    publish_promise_evidence(db_session, promise, milestone)
+    event = db_session.query(SystemEvent).filter_by(
+        event_type="promise_evidence_added",
+        person_id=promise.person_id,
+    ).one()
+    assert event.issue_slug == "police-conduct"
+    assert json.loads(event.payload_json)["issue"] == {
+        "slug": "police-conduct",
+        "title": "Police Conduct",
+    }
+
+    payload = json.loads(event.payload_json)
+    payload["issue"] = {"slug": "legislation", "title": "Legislation"}
+    event.issue_slug = "legislation"
+    event.payload_json = json.dumps(payload)
+    db_session.flush()
+
+    result = audit_promise_event_topics(db_session)
+    db_session.commit()
+    assert result["topic_updated"] >= 1
+    assert event.issue_slug == "police-conduct"
+    assert json.loads(event.payload_json)["issue"]["title"] == "Police Conduct"
 
 
 def test_forecast_open_and_resolution_publish_distinct_durable_events(db_session):
@@ -160,3 +220,4 @@ def test_reconciler_limits_new_promise_groups_without_losing_audit_rows(db_sessi
     assert sum(row.publish_state == "published" for row in events) == 1
     assert sum(row.publish_state == "suppressed" for row in events) == 2
     assert {row.suppression_reason for row in events if row.publish_state == "suppressed"} == {"batch_density_limit"}
+
