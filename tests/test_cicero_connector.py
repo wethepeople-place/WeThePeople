@@ -104,3 +104,63 @@ def test_normalizes_real_abbreviated_official_shape_with_top_level_district():
     assert officials[0]["district"]["id"] == "30"
     assert officials[0]["district"]["state"] == "MD"
 
+def test_normalizes_officials_from_geocoded_candidate_envelope():
+    payload = {
+        "response": {
+            "errors": [],
+            "results": {
+                "candidates": [
+                    {
+                        "score": 100,
+                        "officials": [
+                            {
+                                "sk": 13,
+                                "first_name": "Casey",
+                                "last_name": "Morgan",
+                                "title": "County Executive",
+                                "district": {
+                                    "district_id": "anne-arundel",
+                                    "district_type__name_short": "LOCAL_EXEC",
+                                    "label": "Anne Arundel County",
+                                },
+                                "office": {"title": "County Executive"},
+                            }
+                        ],
+                    }
+                ]
+            },
+        }
+    }
+
+    officials = cicero.normalize_officials(payload)
+
+    assert len(officials) == 1
+    assert officials[0]["display_name"] == "Casey Morgan"
+    assert officials[0]["group"] == "county_city"
+    assert officials[0]["district"]["type"] == "LOCAL_EXEC"
+
+
+def test_rejects_nonempty_provider_data_when_no_supported_official_can_be_normalized():
+    payload = {
+        "response": {
+            "errors": [],
+            "results": {
+                "officials": [
+                    {
+                        "sk": 14,
+                        "first_name": "Federal",
+                        "last_name": "Only",
+                        "district": {"district_type__name_short": "NATIONAL_LOWER"},
+                    }
+                ]
+            },
+        }
+    }
+
+    try:
+        cicero.normalize_officials(payload)
+    except cicero.CiceroUnavailableError:
+        pass
+    else:
+        raise AssertionError("unsupported nonempty Cicero data must not be cached as a successful empty lookup")
+

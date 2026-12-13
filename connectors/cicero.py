@@ -158,6 +158,13 @@ def normalize_officials(data: dict[str, Any]) -> list[dict[str, Any]]:
         raise CiceroUnavailableError("Cicero rejected the lookup")
     results = response.get("results") if isinstance(response.get("results"), dict) else {}
     items = results.get("officials") if isinstance(results.get("officials"), list) else []
+    if not items and isinstance(results.get("candidates"), list):
+        items = [
+            official
+            for candidate in results["candidates"]
+            if isinstance(candidate, dict) and isinstance(candidate.get("officials"), list)
+            for official in candidate["officials"]
+        ]
     output: list[dict[str, Any]] = []
     seen: set[str] = set()
     for item in items:
@@ -168,6 +175,8 @@ def normalize_officials(data: dict[str, Any]) -> list[dict[str, Any]]:
             continue
         seen.add(normalized["id"])
         output.append(normalized)
+    if items and not output:
+        raise CiceroUnavailableError("Cicero returned no supported state or local officials")
     return output
 
 
@@ -185,6 +194,7 @@ def lookup_officials(*, street: str, city: str, state: str, zip_code: str) -> li
         "search_country": "US",
         "format": "json",
         "order": "district_type",
+        "district_type": sorted(SUPPORTED_DISTRICT_TYPES),
         "max": "200",
         "key": key,
     }
