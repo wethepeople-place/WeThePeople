@@ -5,7 +5,12 @@ from models.database import Action, Bill, BillAction, MemberVote, SourceDocument
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from routers.government_feed import _feed_bill_summary, _hydrate_published_events, classify_bill_action
-from services.government_system_events import backfill_government_events, refresh_vote_system_events
+from services.government_system_events import (
+    _bill_action_event_key,
+    _member_vote_event_key,
+    backfill_government_events,
+    refresh_vote_system_events,
+)
 from services.jwt_auth import create_access_token
 from services.system_events import SystemEventDraft, publish_system_event
 from utils.bill_lifecycle import bill_lifecycle_context
@@ -35,6 +40,60 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
 
     assert classify_bill_action(introduced, bill) == ("bill_introduced", "Bill introduced", 55)
     assert classify_bill_action(clerical, bill) is None
+
+
+def test_legacy_bill_event_identity_moves_engagement_to_stable_source_key(db_session):
+    user = User(
+        email="stable-event-migration@example.test", hashed_password="not-used",
+        display_name="Stable Event Migration",
+    )
+    bill = Bill(
+        bill_id="hr9876-999", congress=999, bill_type="hr", bill_number=9876,
+        title="Stable Identity Test Act", status_bucket="introduced",
+    )
+    action = BillAction(
+        bill_id=bill.bill_id, action_date=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        action_text="Introduced in House", action_code="Intro-H", dedupe_hash="stable-identity-action",
+    )
+    db_session.add_all([user, bill, action])
+    db_session.flush()
+    old_key = f"bill-action:{action.id}"
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=old_key, event_type="bill_introduced", source_type="bill_action",
+        source_record_id=str(action.id), source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/999th-congress/house-bill/9876",
+        occurred_at=action.action_date,
+        payload={
+            "id": old_key, "event_type": "bill_introduced", "label": "Bill introduced",
+            "headline": "H.R. 9876: Stable Identity Test Act", "summary": action.action_text,
+            "occurred_at": action.action_date.isoformat(), "bill_id": bill.bill_id,
+            "issue": {"slug": "legislation", "title": "Legislation"},
+        },
+    ))
+    db_session.add_all([
+        GovernmentFeedReaction(user_id=user.id, event_id=old_key, reaction="like"),
+        GovernmentFeedBookmark(user_id=user.id, event_id=old_key),
+        GovernmentFeedComment(event_id=old_key, author_id=user.id, body="Keep this on the same bill."),
+    ])
+    db_session.commit()
+
+    try:
+        stable_key = _bill_action_event_key(action)
+        backfill_government_events(db_session, candidate_limit=50)
+        assert db_session.query(SystemEvent).filter_by(event_key=old_key).count() == 0
+        assert db_session.query(SystemEvent).filter_by(event_key=stable_key).count() == 1
+        assert db_session.query(GovernmentFeedReaction).filter_by(event_id=stable_key).count() == 1
+        assert db_session.query(GovernmentFeedBookmark).filter_by(event_id=stable_key).count() == 1
+        assert db_session.query(GovernmentFeedComment).filter_by(event_id=stable_key).count() == 1
+    finally:
+        db_session.query(GovernmentFeedComment).filter_by(author_id=user.id).delete()
+        db_session.query(GovernmentFeedBookmark).filter_by(user_id=user.id).delete()
+        db_session.query(GovernmentFeedReaction).filter_by(user_id=user.id).delete()
+        db_session.query(SystemEvent).filter(SystemEvent.bill_id == bill.bill_id).delete(synchronize_session=False)
+        db_session.delete(action)
+        db_session.delete(bill)
+        db_session.delete(user)
+        db_session.commit()
 
 
 def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_session):
@@ -227,7 +286,8 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
 
     try:
         result = backfill_government_events(db_session, candidate_limit=100)
-        child = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        child_key = _member_vote_event_key(member_vote, vote, {"person_id": member.person_id})
+        child = db_session.query(SystemEvent).filter_by(event_key=child_key).one()
         event = db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").one()
         hydrated = _hydrate_published_events(db_session, [event], None)[0]
         assert result.published >= 1
@@ -253,7 +313,7 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
             "position": "Yea",
         }]
     finally:
-        db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.query(SystemEvent).filter_by(event_key=child_key).delete()
         db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").delete()
         db_session.delete(member_vote)
         db_session.delete(vote)
@@ -326,7 +386,8 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
 
     try:
         result = refresh_vote_system_events(db_session, {vote.id})
-        child = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        child_key = _member_vote_event_key(member_vote, vote, {"person_id": member.person_id})
+        child = db_session.query(SystemEvent).filter_by(event_key=child_key).one()
         event = db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").one()
         hydrated = _hydrate_published_events(db_session, [event], None)[0]
 
@@ -340,7 +401,7 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         assert hydrated["bill_summary"] == bill.summary_text
         assert hydrated["issue"] == {"slug": issue.slug, "title": issue.title}
     finally:
-        db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.query(SystemEvent).filter_by(event_key=child_key).delete()
         db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").delete()
         db_session.delete(member_vote)
         db_session.delete(vote)
@@ -376,10 +437,11 @@ def test_topic_classifier_does_not_treat_every_armed_forces_bill_as_war(db_sessi
 
     try:
         backfill_government_events(db_session, candidate_limit=100)
-        event = db_session.query(SystemEvent).filter_by(event_key=f"bill-action:{action.id}").one()
+        event_key = _bill_action_event_key(action)
+        event = db_session.query(SystemEvent).filter_by(event_key=event_key).one()
         assert event.issue_slug == "legislation"
     finally:
-        db_session.query(SystemEvent).filter_by(event_key=f"bill-action:{action.id}").delete()
+        db_session.query(SystemEvent).filter_by(event_key=event_key).delete()
         db_session.delete(action)
         db_session.delete(bill)
         db_session.delete(issue)
@@ -456,7 +518,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
         assert all(item["issue"] == {"slug": issue.slug, "title": issue.title} for item in payload["items"])
         assert all(item["bill_summary"] == bill.summary_text for item in payload["items"])
         assert all(item["source_url"].startswith("https://") for item in payload["items"])
-        event_id = f"bill-action:{milestone.id}"
+        event_id = _bill_action_event_key(milestone)
         assert db_session.query(SystemEvent).filter_by(event_key=event_id).count() == 1
 
         db_session.add_all([
@@ -581,5 +643,6 @@ def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(clien
     finally:
         db_session.delete(row)
         db_session.commit()
+
 
 

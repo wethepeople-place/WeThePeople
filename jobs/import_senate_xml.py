@@ -29,8 +29,8 @@ from jobs.sync_senate_votes import build_senator_map, match_senator, normalize_p
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("import_senate_xml")
 
-DEFAULT_MAX_VOTES = 200
-HARD_MAX_VOTES = 500
+DEFAULT_MAX_VOTES = 500
+HARD_MAX_VOTES = 1000
 DEFAULT_MAX_SECONDS = 20 * 60
 HARD_MAX_SECONDS = 30 * 60
 
@@ -341,4 +341,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 

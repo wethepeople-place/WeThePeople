@@ -27,31 +27,52 @@ concurrency:
 
 jobs:
   backfill:
-    runs-on: [self-hosted, Linux, X64]
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
     steps:
-      - name: Resolve active API container
-        id: api
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
         shell: bash
         run: |
           set -euo pipefail
-          target="$(cat /run/wtp-api-proxy/target)"
-          port="${target##*:}"
-          case "$port" in
-            8000) container="wethepeople-api-blue" ;;
-            8001) container="wethepeople-api-green" ;;
-            *) echo "Unexpected API target: $target" >&2; exit 1 ;;
-          esac
-          echo "container=$container" >> "$GITHUB_OUTPUT"
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
       - name: Run bounded backfill
         shell: bash
         run: |
           set -euo pipefail
-          apply_flag=""
-          if [ "${{ inputs.apply }}" = "true" ]; then apply_flag="--apply"; fi
-          docker exec "${{ steps.api.outputs.container }}" python -m jobs.controlled_system_event_backfill \
-            $apply_flag \
-            --candidate-limit "${{ inputs.candidate_limit || '250' }}" \
-            --max-public-per-type "${{ inputs.max_public_per_type || '1' }}" \
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          case "$api_container" in
+            wtp-api|wtp-api-release-[a-f0-9]*) ;;
+            *) echo "Unexpected API container: $api_container" >&2; exit 1 ;;
+          esac
+          docker inspect "$api_container" >/dev/null
+
+          args=(
+            --candidate-limit "${{ inputs.candidate_limit || '250' }}"
+            --max-public-per-type "${{ inputs.max_public_per_type || '1' }}"
             --max-public-total "${{ inputs.max_public_total || '12' }}"
+          )
+          if [ "${{ inputs.apply }}" = "true" ]; then
+            args=(--apply "${args[@]}")
+          fi
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.controlled_system_event_backfill "$@"
+          ' sh "${args[@]}"
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
 
