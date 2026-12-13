@@ -82,6 +82,8 @@ describe('OfficialFeedCard', () => {
     const photo = screen.getByRole('img', { name: 'Test Representative' });
     expect(photo.getAttribute('src')).toBe(memberEvent.person?.photo_url);
     expect(screen.getByText('Related member')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
   });
 
   it('falls back to the issue visual when a member photo cannot load', () => {
@@ -352,6 +354,8 @@ describe('OfficialFeedCard', () => {
 
     render(<MemoryRouter><OfficialFeedCard item={promiseEvent} topics={[event.issue!]} /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));

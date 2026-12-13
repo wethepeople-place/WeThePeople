@@ -67,5 +67,29 @@ describe('RepresentativeActPanel', () => {
     expect(screen.getByRole('link', { name: 'View issue guide' }).getAttribute('href')).toBe('/issues/immigration#legislation')
     expect(screen.getByDisplayValue(/I am a constituent writing about H.R. 1158/)).toBeTruthy()
   })
+
+  it('preserves the exact system-event context for representative cards without a bill', async () => {
+    render(<MemoryRouter><RepresentativeActPanel
+      personId="rep-example"
+      displayName="Representative Example"
+      issueSlug="the-economy"
+      activityContext={{
+        id: 'promise-evidence:test',
+        label: 'Promise tracker update',
+        title: 'New evidence added for: Building an economy that works for families',
+        path: '/promises/rep-example/42',
+      }}
+      buttonLabel="Contact office"
+      buttonVariant="compact"
+    /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Contact office' }))
+
+    expect(await screen.findByLabelText('Representative action context')).toBeTruthy()
+    expect(screen.getByText('Promise tracker update')).toBeTruthy()
+    expect(screen.getByText('New evidence added for: Building an economy that works for families')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'View update' }).getAttribute('href')).toBe('/promises/rep-example/42')
+    expect(screen.getByRole('link', { name: 'View issue guide' }).getAttribute('href')).toBe('/issues/the-economy')
+    expect(screen.getByDisplayValue(/I am a constituent writing about New evidence added for: Building an economy that works for families/)).toBeTruthy()
+  })
 })
 
