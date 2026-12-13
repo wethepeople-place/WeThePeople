@@ -3,6 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { GovernmentFeedEvent } from '../api/governmentFeed';
+import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
 import FeedActionBar from './FeedActionBar';
 import FeedCommentPreview from './FeedCommentPreview';
@@ -22,6 +23,45 @@ type Props = {
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
 
 const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+
+const PARTY_NAMES: Record<string, string> = {
+  D: 'Democratic',
+  DEM: 'Democratic',
+  DEMOCRAT: 'Democratic',
+  DEMOCRATIC: 'Democratic',
+  R: 'Republican',
+  REP: 'Republican',
+  REPUBLICAN: 'Republican',
+  I: 'Independent',
+  IND: 'Independent',
+  INDEPENDENT: 'Independent',
+  L: 'Libertarian',
+  LIB: 'Libertarian',
+  LIBERTARIAN: 'Libertarian',
+};
+
+function fullPartyName(value?: string | null) {
+  const party = value?.trim();
+  return party ? PARTY_NAMES[party.toUpperCase()] || party : null;
+}
+
+function fullStateName(value?: string | null) {
+  const state = value?.trim();
+  return state ? US_STATE_NAMES[state.toUpperCase()] || state : null;
+}
+
+function representativeRole(value?: string | null) {
+  const chamber = value?.trim().toLowerCase();
+  if (chamber === 'house') return 'U.S. House Representative';
+  if (chamber === 'senate') return 'U.S. Senator';
+  return value?.trim() || null;
+}
+
+function representativeIdentity(person: { party?: string | null; state?: string | null; chamber?: string | null }) {
+  return [fullPartyName(person.party), fullStateName(person.state), representativeRole(person.chamber)]
+    .filter(Boolean)
+    .join(' � ');
+}
 
 function postedDate(value: string) {
   const parsed = new Date(value);
@@ -83,7 +123,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
       <figcaption className="flex min-w-0 flex-col justify-end p-4 sm:p-5">
         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F8C21A]">Related member</span>
         <strong className="mt-2 text-lg leading-6 text-white sm:text-xl">{item.person.display_name}</strong>
-        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} · {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
+        <span className="mt-1 text-sm text-[#CBD5E1]">{representativeIdentity(item.person)}</span>
       </figcaption>
     </figure>;
   }
@@ -111,7 +151,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -175,7 +215,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
         {visibleRecipients.map((recipient) => <li key={`${recipient.person_id}-${recipient.amount}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
           <span className="min-w-0">
             <Link to={`/politics/people/${encodeURIComponent(recipient.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{recipient.display_name}</Link>
-            <span className="ml-2 text-xs text-[#94A3B8]">{[recipient.party, recipient.state].filter(Boolean).join(' · ')}</span>
+            <span className="ml-2 text-xs text-[#94A3B8]">{representativeIdentity(recipient)}</span>
           </span>
           <strong className="shrink-0 text-emerald-200">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(recipient.amount)}</strong>
         </li>)}
@@ -191,7 +231,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function probability(value: number | undefined) {
-  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '-';
 }
 
 function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -204,7 +244,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
-          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+          {movement ? `${probability(option.probability_before)}  ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
         </dd>
       </div>)}
     </dl>}
@@ -269,7 +309,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -285,7 +325,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
         {visibleMembers.map((member) => <li key={`${member.person_id}-${member.position}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
           <span className="min-w-0">
             <Link to={`/politics/people/${encodeURIComponent(member.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{member.display_name}</Link>
-            <span className="ml-2 text-xs text-[#94A3B8]">{[member.party, member.state].filter(Boolean).join(' · ')}</span>
+            <span className="ml-2 text-xs text-[#94A3B8]">{representativeIdentity(member)}</span>
           </span>
           <strong className={`shrink-0 rounded-full border px-2.5 py-1 text-xs ${/^(yea|yes|aye)$/i.test(member.position) ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-200' : /^(nay|no)$/i.test(member.position) ? 'border-rose-400/35 bg-rose-400/10 text-rose-200' : 'border-slate-400/35 bg-slate-400/10 text-slate-200'}`}>{member.position}</strong>
         </li>)}
@@ -324,9 +364,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = item.promise_path || item.forecast_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
-  const personMeta = item.person
-    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
-    : '';
+  const personMeta = item.person ? representativeIdentity(item.person) : '';
   const currentTopic = item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
     issueSlug: currentTopic.slug,
@@ -386,7 +424,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : 'Official congressional update'} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -435,3 +473,4 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
