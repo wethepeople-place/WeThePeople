@@ -96,7 +96,7 @@ def _text(value: Any, limit: int = 700) -> str | None:
     cleaned = " ".join(str(value or "").split())
     if not cleaned:
         return None
-    return cleaned if len(cleaned) <= limit else f"{cleaned[: limit - 1].rstrip()}."
+    return cleaned if len(cleaned) <= limit else f"{cleaned[: limit - 1].rstrip()}…"
 
 
 def _json_object(value: Any) -> dict[str, Any]:
@@ -462,4 +462,3 @@ def reconcile_phase5_sanction_events(
         )
         existing.add(key)
     return counts
-
