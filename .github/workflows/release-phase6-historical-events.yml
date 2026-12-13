@@ -1,0 +1,78 @@
+name: Release Phase 6 Historical Events
+
+on:
+  schedule:
+    - cron: "17 14 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: phase6-historical-release-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Release bounded historical batch
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          test -n "$api_container"
+          docker inspect "$api_container" >/dev/null
+
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.release_phase6_historical_events \
+              --apply \
+              --total-limit 3 \
+              --per-type-limit 1 \
+              --daily-limit 3 \
+              --min-importance 60 \
+              --max-age-days 730
+          '
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+          from datetime import datetime, timedelta, timezone
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          db = SessionLocal()
+          try:
+              since = datetime.now(timezone.utc) - timedelta(hours=24)
+              rows = db.execute(text("""
+                  SELECT event_key, event_type, released_at
+                  FROM system_event_backfill_releases
+                  WHERE released_at >= :since
+                  ORDER BY released_at DESC, event_key
+              """), {"since": since}).mappings().all()
+              payload = [dict(row) for row in rows]
+              print(json.dumps({"released_last_24h": len(payload), "events": payload}, default=str, sort_keys=True))
+              if len(payload) > 3:
+                  raise SystemExit("Phase 6 daily release cap was exceeded")
+          finally:
+              db.close()
+          PY
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
