@@ -89,6 +89,7 @@ class GovernmentFeedEvent(BaseModel):
         "sanctions_match",
         "sec_filing_batch",
         "emissions_report",
+        "fara_registration_batch",
     ]
     label: str
     headline: str
@@ -173,6 +174,13 @@ class GovernmentFeedEvent(BaseModel):
     emission_direction: str | None = None
     emission_facility_count: int | None = None
     emission_facilities: list[dict[str, Any]] = Field(default_factory=list)
+    fara_registration_number: str | None = None
+    fara_registration_date: str | None = None
+    fara_registrant_name: str | None = None
+    fara_foreign_principal_count: int | None = None
+    fara_foreign_principals: list[dict[str, Any]] = Field(default_factory=list)
+    fara_country_count: int | None = None
+    fara_agent_count: int | None = None
     accountability_entity_name: str | None = None
     accountability_path: str | None = None
     entity_type: str | None = None
@@ -331,7 +339,8 @@ def _validate_event_id(event_id: str) -> None:
     sanction_event = prefix == "sanction" and re.fullmatch(r"[a-z0-9_-]+:[a-zA-Z0-9_-]+:[0-9a-f]{64}", value) is not None
     sec_event = prefix == "sec-filings" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     emissions_event = prefix == "emissions" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event):
+    fara_event = prefix == "fara" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -476,7 +485,7 @@ def _published_system_event_query(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
-            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report",
+            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type == "donation_batch")
@@ -485,7 +494,7 @@ def _published_system_event_query(
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
     elif feed_type == "accountability":
-        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report")))
+        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch")))
     elif feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
 
@@ -517,7 +526,7 @@ def list_admin_system_events(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
-            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report",
+            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type.in_(("political_donation", "donation_batch")))
@@ -526,7 +535,7 @@ def list_admin_system_events(
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
     elif feed_type == "accountability":
-        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report")))
+        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch")))
     if event_type:
         query = query.filter(SystemEvent.event_type == event_type)
     if source_type:
@@ -720,3 +729,4 @@ def create_government_feed_comment(
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
     }
+
