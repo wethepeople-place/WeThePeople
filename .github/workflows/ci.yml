@@ -38,6 +38,8 @@ jobs:
           tests/test_housing_rent_fetch_adapters.py
           tests/test_housing_rent_api.py
           tests/test_agenda_priorities_fixture.py
+          tests/test_agenda_importance_votes.py
+          tests/test_agenda_importance_migration.py
           tests/test_watch_slice.py
           tests/test_discuss_schema.py
           tests/test_discussions_api.py
@@ -94,6 +96,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Verify Agenda release behavior
+        run: npm test -- --run src/__tests__/AgendaPage.test.tsx
       - name: Run inherited frontend tests (known failures)
         continue-on-error: true
         run: npm test -- --run

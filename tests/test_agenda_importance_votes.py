@@ -1,14 +1,18 @@
+import json
+
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH
 from models.auth_models import User
 from models.database import Base
 from models.issue_models import AgendaImportanceVote, Issue
 from routers.issues import (
     AgendaImportanceUpdate,
     _ranked_agenda_topics,
+    list_issue_agenda,
     update_agenda_importance,
 )
 from services.community_agenda import ADDITIONAL_AGENDA_TOPICS
@@ -75,6 +79,26 @@ def test_member_changes_answer_without_creating_a_second_vote():
         "total_count": 1,
         "viewer_choice": "no",
     }
+
+
+def test_signed_out_agenda_loads_all_24_native_topics():
+    db = _session()
+    fixture = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
+    topics = [*fixture["items"], *ADDITIONAL_AGENDA_TOPICS]
+    db.add_all(
+        Issue(slug=topic["slug"], title=topic["title"], summary=topic["summary"])
+        for topic in topics
+    )
+    db.commit()
+
+    result = list_issue_agenda(db=db, viewer=None)
+
+    assert result["total"] == 24
+    assert len(result["items"]) == 24
+    assert {item["slug"] for item in result["items"]} == {
+        topic["slug"] for topic in topics
+    }
+    assert all(item["viewer_choice"] is None for item in result["items"])
 
 
 def test_seed_topic_receives_an_importance_response_and_joins_unified_ranking():

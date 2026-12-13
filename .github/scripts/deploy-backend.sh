@@ -407,6 +407,7 @@ PY
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_proposals
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_agenda_importance_votes
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_promise_evidence_reviews
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_forecasts
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_government_directory
@@ -449,6 +450,31 @@ PY
     sleep 5
   done
   test "$candidate_healthy" = "1"
+
+  # The generic health route does not touch Agenda tables. Exercise the
+  # signed-out Agenda route against the candidate before the proxy can switch,
+  # and require every native topic from the fixture plus the four supplemental
+  # topics to be present. Approved member topics may increase the total.
+  docker exec -i "$candidate_container" python - <<'PY'
+import json
+import urllib.request
+
+from jobs.load_agenda_priorities import AGENDA_FIXTURE_PATH
+from services.community_agenda import ADDITIONAL_AGENDA_TOPICS
+
+with urllib.request.urlopen("http://127.0.0.1:8006/issues", timeout=10) as response:
+    agenda = json.load(response)
+fixture = json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8"))
+expected = {str(item["slug"]) for item in fixture["items"]}
+expected.update(str(item["slug"]) for item in ADDITIONAL_AGENDA_TOPICS)
+actual = {str(item["slug"]) for item in agenda["items"]}
+missing = sorted(expected - actual)
+if missing:
+    raise SystemExit(f"Candidate signed-out Agenda is missing topics: {missing}")
+if agenda["total"] != len(agenda["items"]):
+    raise SystemExit("Candidate Agenda total does not match returned items")
+print(f"Candidate signed-out Agenda verified ({len(expected)} native topics)")
+PY
 
   install -d -m 0755 "$proxy_state_dir"
   write_proxy_target() {
