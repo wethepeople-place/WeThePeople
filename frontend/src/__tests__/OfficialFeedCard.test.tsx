@@ -1,9 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { interleaveOfficialUpdates, type GovernmentFeedEvent } from '../api/governmentFeed';
 import OfficialFeedCard from '../components/OfficialFeedCard';
+
+const forecastApi = vi.hoisted(() => ({
+  fetchForecastById: vi.fn(),
+  setForecastById: vi.fn(),
+}));
+
+vi.mock('../api/civic', () => forecastApi);
 
 vi.mock('../contexts/AuthContext', () => ({
   useAuth: () => ({ isAuthenticated: false }),
@@ -561,6 +568,43 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText('50% → 62%')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts?source=polymarket');
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
+  });
+
+  it('saves interactive Yes and No feed-card predictions with clear colors', async () => {
+    forecastApi.fetchForecastById.mockResolvedValue({ current_user_choice: null });
+    forecastApi.setForecastById.mockResolvedValue({ current_user_choice: 'yes' });
+    const forecastEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'forecast-opened:test',
+      event_type: 'forecast_opened',
+      label: 'Forecast opened',
+      headline: 'Will the test event happen?',
+      summary: 'A civic forecast is open.',
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: null,
+      forecast_market_id: 42,
+      forecast_market_type: 'community',
+      forecast_status: 'open',
+      forecast_question: 'Will the test event happen?',
+      forecast_options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }],
+      forecast_path: '/forecasts',
+      source_label: 'Civic Forecasts',
+      source_url: 'https://example.gov/test',
+    };
+
+    render(<MemoryRouter><OfficialFeedCard item={forecastEvent} topics={[event.issue!]} /></MemoryRouter>);
+    const yes = screen.getByRole('button', { name: 'Predict Yes' });
+    const no = screen.getByRole('button', { name: 'Predict No' });
+    expect(yes.className).toContain('border-emerald-400');
+    expect(no.className).toContain('border-rose-400');
+    fireEvent.click(yes);
+    await waitFor(() => expect(forecastApi.setForecastById).toHaveBeenCalledWith(42, 'yes'));
+    await waitFor(() => expect(screen.getByText('Your prediction')).toBeTruthy());
+    expect(screen.getByRole('button', { name: 'Predict Yes' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByText(/Prediction saved/)).toBeTruthy();
   });
 
   it('groups representative promises behind one expandable card', () => {
