@@ -34,7 +34,6 @@ PHASE4_EVENT_TYPES = {
     "promise_status_changed",
 }
 
-
 # Promise imports use a broader research taxonomy than the public Agenda. Keep
 # that internal taxonomy, but translate it before publishing a feed card.
 PROMISE_CATEGORY_ISSUE_ALIASES = {
@@ -98,7 +97,6 @@ def _issue(db: Session, slug: str | None) -> dict[str, str]:
         if row is not None:
             return {"slug": row.slug, "title": row.title}
     return {"slug": "legislation", "title": "Legislation"}
-
 
 def _promise_issue(db: Session, promise: Promise, *context: str | None) -> dict[str, str]:
     """Resolve an imported promise taxonomy value to a public Agenda topic."""
@@ -167,7 +165,11 @@ def audit_promise_event_topics(db: Session) -> dict[str, int]:
                 if isinstance(item, dict) and item.get("id") is not None
             ]
             if promise_ids:
-                promises = db.query(Promise).filter(Promise.id.in_(tuple(promise_ids))).all()
+                found = {
+                    promise.id: promise
+                    for promise in db.query(Promise).filter(Promise.id.in_(tuple(promise_ids))).all()
+                }
+                promises = [found[promise_id] for promise_id in promise_ids if promise_id in found]
             issue = _promise_group_issue(db, promises) if promises else None
         else:
             promise_id = payload.get("promise_id")
@@ -310,7 +312,7 @@ def publish_forecast_resolved(
     version = _digest(status, market.resolved_option, market.resolution_source_url, market.resolution_reason, length=12)
     source_url = market.resolution_source_url or market.source_url
     label = "Forecast resolved" if status == "resolved" else "Forecast voided"
-    headline = f"{market.question} - {outcome}" if outcome else f"{market.question} - {label}"
+    headline = f"{market.question} — {outcome}" if outcome else f"{market.question} — {label}"
     draft = SystemEventDraft(
         event_key=f"forecast-result:{identity}:{version}",
         event_type="forecast_resolved",
@@ -425,7 +427,7 @@ def publish_external_forecast_movement(
         payload={
             "label": "Material forecast movement",
             "headline": f"{label} {direction} {points:.0f} percentage points",
-            "summary": f"The market-implied probability for "{market.question}" changed materially since the previous observation.",
+            "summary": f"The market-implied probability for “{market.question}” changed materially since the previous observation.",
             "issue": issue,
             "forecast_external_id": market.id,
             "forecast_provider": market.provider,
@@ -737,4 +739,3 @@ def publish_promise_status_changed(
         },
     )
     publish_system_event(db, draft)
-
