@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -9,12 +9,22 @@ type Props = { currentTopic: FeedTopic; topics: FeedTopic[] };
 export default function FeedTopicPicker({ currentTopic, topics }: Props) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const choices = topics.filter((topic) => topic.slug !== currentTopic.slug);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filteredChoices = normalizedQuery
+    ? choices.filter((topic) => topic.title.toLocaleLowerCase().includes(normalizedQuery))
+    : choices;
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setQuery('');
+      return;
+    }
+    search.current?.focus();
     const closeOutside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -51,27 +61,41 @@ export default function FeedTopicPicker({ currentTopic, topics }: Props) {
     </button>
 
     {open && <div
-      role="listbox"
-      aria-label="Feed topics"
-      className="absolute left-0 top-full z-[60] mt-1 max-h-80 w-[min(19rem,calc(100vw-2rem))] overflow-y-auto rounded-lg border border-[#334155] bg-[#080E1A] p-1.5 text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl"
+      className="absolute left-0 top-full z-[60] mt-1 w-[min(19rem,calc(100vw-2rem))] overflow-hidden rounded-lg border border-[#334155] bg-[#080E1A] text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl"
     >
-      <button type="button" role="option" aria-selected={false} onClick={() => choose(currentTopic.slug)} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">
-        Watch only {currentTopic.title}
-      </button>
-      <button type="button" role="option" aria-selected={false} onClick={() => choose('')} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">
-        All topics
-      </button>
-      {choices.length > 0 && <div className="mx-2 mt-1 border-t border-[#263042] px-1 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#64748B]">Other topics</div>}
-      {choices.map((topic) => <button
-        key={topic.slug}
-        type="button"
-        role="option"
-        aria-selected={false}
-        onClick={() => choose(topic.slug)}
-        className="flex min-h-10 w-full items-center rounded-md px-3 text-left hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none"
-      >
-        {topic.title}
-      </button>)}
+      <label className="relative m-2 block">
+        <span className="sr-only">Search topics</span>
+        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" aria-hidden="true" />
+        <input
+          ref={search}
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search topics"
+          autoComplete="off"
+          className="min-h-10 w-full rounded-md border border-[#334155] bg-[#111827] py-2 pl-9 pr-3 text-sm text-white outline-none placeholder:text-[#94A3B8] focus:border-[#F5B800] focus:ring-1 focus:ring-[#F5B800]"
+        />
+      </label>
+      <div role="listbox" aria-label="Feed topics" className="max-h-72 overflow-y-auto p-1.5 pt-0">
+        <button type="button" role="option" aria-selected={false} onClick={() => choose(currentTopic.slug)} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">
+          Watch only {currentTopic.title}
+        </button>
+        <button type="button" role="option" aria-selected={false} onClick={() => choose('')} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">
+          All topics
+        </button>
+        {choices.length > 0 && <div className="mx-2 mt-1 border-t border-[#263042] px-1 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.08em] text-[#64748B]">Other topics</div>}
+        {filteredChoices.map((topic) => <button
+          key={topic.slug}
+          type="button"
+          role="option"
+          aria-selected={false}
+          onClick={() => choose(topic.slug)}
+          className="flex min-h-10 w-full items-center rounded-md px-3 text-left hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none"
+        >
+          {topic.title}
+        </button>)}
+        {normalizedQuery && filteredChoices.length === 0 && <p className="px-3 py-4 text-center text-sm text-[#94A3B8]">No topics found</p>}
+      </div>
     </div>}
   </div>;
 }
