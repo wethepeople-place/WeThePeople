@@ -125,7 +125,10 @@ describe('RepresentativeLookupPage coverage state', () => {
           representatives: [
             { person_id: 'a000382', name: 'Angela D. Alsobrooks', party: 'D', chamber: 'senate', state: 'MD', district: null },
             { person_id: 'v000128', name: 'Chris Van Hollen', party: 'D', chamber: 'senate', state: 'MD', district: null },
-            { person_id: 'h001052', name: 'House Representative', party: 'R', chamber: 'house', state: 'MD', district: '2' },
+            {
+              person_id: 'h001052', name: 'House Representative', party: 'R', chamber: 'house', state: 'MD', district: '2',
+              votes: [{ question: 'On Passage', bill_title: 'Unaccompanied Children Protection and Accountability Act', vote_date: '2026-11-20', result: 'Passed', position: 'Yea', related_bill: 'H.R. 1158', source_url: 'https://www.congress.gov/vote/test', source_name: 'Congress.gov' }],
+            },
           ],
         }),
       });
@@ -141,9 +144,23 @@ describe('RepresentativeLookupPage coverage state', () => {
     ));
     expect(screen.getByText(/Using ZIP/).textContent).toContain('21136');
     expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
-    await waitFor(() => expect(screen.getByRole('button', { name: /Rep 1 House Representative/ }).getAttribute('aria-pressed')).toBe('true'));
+    const cards = await screen.findAllByRole('article', { name: /about H\.R\. 1158/ });
+    expect(cards).toHaveLength(3);
+    expect(cards[0].textContent).toContain('House Representative');
+    expect(cards[0].textContent).toContain('U.S. House · MD District 2');
+    expect(cards[0].textContent).toContain('Recorded position on H.R. 1158');
+    expect(cards[0].textContent).toContain('Yea');
+    expect(screen.getAllByRole('button', { name: 'ACT: contact office' })).toHaveLength(3);
+    expect(screen.getAllByRole('link', { name: 'Full profile' })).toHaveLength(3);
+    expect(screen.queryByRole('navigation', { name: 'Representative action steps' })).toBeNull();
+    expect(screen.queryByText('What they did-and what comes next')).toBeNull();
+    expect(screen.queryByText('Money & oversight')).toBeNull();
+    expect(screen.queryByText('Next-election outlook')).toBeNull();
     expect(screen.getAllByText('Angela D. Alsobrooks').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Chris Van Hollen').length).toBeGreaterThan(0);
+    const stateDataLink = screen.getByRole('link', { name: 'State data' });
+    expect(Boolean(cards[2].compareDocumentPosition(stateDataLink) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/civic/promises'))).toHaveLength(0);
   });
 
   it('shows senators and requests an address when a ZIP crosses House districts', async () => {

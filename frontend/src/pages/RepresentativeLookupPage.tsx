@@ -297,6 +297,159 @@ function RepresentativePortrait({ rep, size = 56, radius = '50%' }: { rep: Repre
   </div>;
 }
 
+
+function normalizedBillReference(value: string | null | undefined): string {
+  return (value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function voteForSelectedBill(rep: Representative, context: BillActionContext) {
+  const billKeys = [context.billId.split('-')[0], context.billNumber]
+    .map(normalizedBillReference)
+    .filter(Boolean);
+  const titleKey = normalizedBillReference(context.billTitle);
+
+  return rep.votes.find((vote) => {
+    const references = [vote.related_bill, vote.bill_title, vote.question]
+      .map(normalizedBillReference)
+      .filter(Boolean);
+    return references.some((reference) => billKeys.some((key) => reference.includes(key) || key.includes(reference)))
+      || Boolean(titleKey && references.some((reference) => reference.includes(titleKey) || titleKey.includes(reference)));
+  }) || null;
+}
+
+function BillContactRepresentativeCard({
+  rep,
+  billContext,
+  issueSlug,
+  openLinksInNewTab = false,
+}: {
+  rep: Representative;
+  billContext: BillActionContext;
+  issueSlug?: string;
+  openLinksInNewTab?: boolean;
+}) {
+  const vote = voteForSelectedBill(rep, billContext);
+  const position = vote?.position?.trim() || '';
+  const normalizedPosition = position.toLowerCase();
+  const positionColor = /^(yea|yes|aye|for|support)/.test(normalizedPosition)
+    ? '#72f0bd'
+    : /^(nay|no|against|oppose)/.test(normalizedPosition)
+      ? '#ff9ca8'
+      : '#f4cf3f';
+  const office = chamberLabel(rep.chamber) === 'Senate'
+    ? 'U.S. Senate · ' + rep.state
+    : 'U.S. House · ' + rep.state + (rep.district ? ' District ' + rep.district : '');
+  const profileTarget = openLinksInNewTab ? '_blank' : undefined;
+  const profileRel = openLinksInNewTab ? 'noreferrer' : undefined;
+
+  return <article
+    aria-label={'Contact ' + rep.display_name + ' about ' + billContext.billNumber}
+    style={{
+      display: 'flex',
+      minWidth: 0,
+      flexDirection: 'column',
+      gap: 16,
+      borderRadius: 14,
+      border: '1px solid #343d52',
+      background: '#171d2d',
+      padding: 18,
+    }}
+  >
+    <div style={{ display: 'flex', minWidth: 0, alignItems: 'center', gap: 14 }}>
+      <RepresentativePortrait rep={rep} size={64} radius={12} />
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <h3 style={{ fontFamily: "'Inter', sans-serif", fontSize: 18, fontWeight: 800, lineHeight: 1.25, color: '#f5f7fb' }}>
+          {rep.display_name}
+        </h3>
+        <p style={{ marginTop: 4, fontSize: 13, fontWeight: 700, color: partyToken(rep.party) }}>
+          {partyLabel(rep.party)}
+        </p>
+        <p style={{ marginTop: 3, fontSize: 13, lineHeight: 1.45, color: '#b7c2d7' }}>{office}</p>
+      </div>
+    </div>
+
+    <div style={{ minHeight: 78, borderRadius: 11, border: '1px solid #30394d', background: '#232b40', padding: '12px 14px' }}>
+      {vote ? <>
+        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: '#aebbd1' }}>
+          Recorded position on {billContext.billNumber}
+        </p>
+        <strong style={{ display: 'block', marginTop: 7, fontSize: 18, color: positionColor }}>
+          {position || 'Position recorded'}
+        </strong>
+        {vote.vote_date && <span style={{ display: 'block', marginTop: 4, fontSize: 12, color: '#9eabbc' }}>{vote.vote_date}</span>}
+      </> : <>
+        <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 10, fontWeight: 800, letterSpacing: '.08em', textTransform: 'uppercase', color: '#aebbd1' }}>
+          {billContext.billNumber}
+        </p>
+        <p style={{ marginTop: 7, fontSize: 14, lineHeight: 1.5, color: '#d5dce7' }}>
+          No recorded vote on this bill yet.
+        </p>
+      </>}
+    </div>
+
+    <div style={{ marginTop: 'auto', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
+      <RepresentativeActPanel
+        personId={rep.person_id}
+        displayName={rep.display_name}
+        issueSlug={issueSlug}
+        billContext={billContext}
+        openLinksInNewTab={openLinksInNewTab}
+        buttonVariant="compact"
+      />
+      {rep.profile_available === false && rep.official_url ? <a
+        href={rep.official_url}
+        target="_blank"
+        rel="noreferrer"
+        style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', gap: 6, borderRadius: 12, border: '1px solid #52617a', padding: '8px 14px', color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}
+      >
+        Official profile <ExternalLink size={13} />
+      </a> : <Link
+        to={'/politics/people/' + rep.person_id}
+        target={profileTarget}
+        rel={profileRel}
+        style={{ display: 'inline-flex', minHeight: 40, alignItems: 'center', gap: 6, borderRadius: 12, border: '1px solid #52617a', padding: '8px 14px', color: '#f4cf3f', fontSize: 13, fontWeight: 800, textDecoration: 'none' }}
+      >
+        Full profile <ExternalLink size={13} />
+      </Link>}
+    </div>
+  </article>;
+}
+
+function StateLegislatureLink({ state }: { state?: string | null }) {
+  if (!state) return null;
+  return <div
+    style={{
+      marginTop: 18,
+      marginBottom: 16,
+      borderRadius: 12,
+      border: '1px solid var(--color-border)',
+      background: 'var(--color-surface)',
+      padding: 16,
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+      flexWrap: 'wrap',
+    }}
+  >
+    <div>
+      <p style={{ fontFamily: "'Inter', sans-serif", fontSize: 14, fontWeight: 600, color: 'var(--color-text-1)' }}>
+        Explore {state} state legislature
+      </p>
+      <p style={{ marginTop: 2, fontFamily: "'Inter', sans-serif", fontSize: 12, color: 'var(--color-text-3)' }}>
+        Browse state-level legislators and bills
+      </p>
+    </div>
+    <Link
+      to={'/politics/states/' + state.toLowerCase()}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--color-accent-dim)', border: '1px solid var(--color-border)', color: 'var(--color-accent-text)', fontFamily: "'Inter', sans-serif", fontSize: 12, fontWeight: 600, padding: '8px 14px', textDecoration: 'none' }}
+    >
+      <MapPin size={14} />
+      State data
+    </Link>
+  </div>;
+}
+
 // ?? Page ??
 
 const GOVERNMENT_GROUPS: Array<{
@@ -572,7 +725,7 @@ export default function RepresentativeLookupPage() {
   };
 
   useEffect(() => {
-    if (!orderedRepIds) return;
+    if (billContext || !orderedRepIds) return;
     const personIds = orderedRepIds.split(',');
     const missingPersonIds = personIds.filter((personId) => !promiseCacheRef.current.has(personId));
     if (!missingPersonIds.length) return;
@@ -601,7 +754,7 @@ export default function RepresentativeLookupPage() {
       });
 
     return () => { cancelled = true; };
-  }, [orderedRepIds]);
+  }, [billContext, orderedRepIds]);
 
   const governmentFormReady = addressForm.street.trim().length >= 3
     && addressForm.city.trim().length >= 2
@@ -1049,67 +1202,32 @@ export default function RepresentativeLookupPage() {
               </div>
             )}
 
-            {/* State legislature link */}
-            {orderedReps.length > 0 && orderedReps[0].state && (
-              <div
-                style={{
-                  marginBottom: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--color-border)',
-                  background: 'var(--color-surface)',
-                  padding: 16,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <p
-                    style={{
-                      fontFamily: "'Inter', sans-serif",
-                      fontSize: 14,
-                      fontWeight: 600,
-                      color: 'var(--color-text-1)',
-                    }}
-                  >
-                    Explore {orderedReps[0].state} state legislature
+            {billContext ? <>
+              <section aria-labelledby="bill-contact-representatives-heading" style={{ marginTop: 22 }}>
+                <div style={{ marginBottom: 14 }}>
+                  <p style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, fontWeight: 800, letterSpacing: '.14em', textTransform: 'uppercase', color: '#f4cf3f' }}>
+                    Federal bill action
                   </p>
-                  <p
-                    style={{
-                      marginTop: 2,
-                      fontFamily: "'Inter', sans-serif",
-                      fontSize: 12,
-                      color: 'var(--color-text-3)',
-                    }}
-                  >
-                    Browse state-level legislators and bills
+                  <h2 id="bill-contact-representatives-heading" style={{ marginTop: 6, fontFamily: "'Inter', sans-serif", fontSize: 24, fontWeight: 800, color: '#f4f7fb' }}>
+                    Contact your federal representatives
+                  </h2>
+                  <p style={{ marginTop: 7, maxWidth: 720, fontSize: 14, lineHeight: 1.6, color: '#b9c2cf' }}>
+                    Choose an office below. Full voting, finance, forecast, and promise records remain available from each representative's profile.
                   </p>
                 </div>
-                <Link
-                  to={`/politics/states/${orderedReps[0].state.toLowerCase()}`}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    borderRadius: 10,
-                    background: 'var(--color-accent-dim)',
-                    border: '1px solid var(--color-border)',
-                    color: 'var(--color-accent-text)',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    padding: '8px 14px',
-                    textDecoration: 'none',
-                  }}
-                >
-                  <MapPin size={14} />
-                  State data
-                </Link>
-              </div>
-            )}
-
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 270px), 1fr))', gap: 14, alignItems: 'stretch' }}>
+                  {orderedReps.map((representative) => <BillContactRepresentativeCard
+                    key={'bill-contact-' + representative.person_id}
+                    rep={representative}
+                    billContext={billContext}
+                    issueSlug={issueSlug}
+                    openLinksInNewTab={isEmbedded}
+                  />)}
+                </div>
+              </section>
+              <StateLegislatureLink state={orderedReps[0]?.state} />
+            </> : <>
+              <StateLegislatureLink state={orderedReps[0]?.state} />
             <nav aria-label="Representative action steps" className="mb-4 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.025] px-3 py-3 sm:overflow-x-auto sm:px-4">
               <ol className="grid grid-cols-1 gap-2 sm:min-w-[620px] sm:grid-cols-[1fr_auto_1fr_auto_1fr] sm:items-center sm:gap-3">
                 <li className="flex min-w-0 items-center gap-3">
@@ -1240,6 +1358,7 @@ export default function RepresentativeLookupPage() {
                 Record assembled {new Date(generatedAt).toLocaleString()}
               </p>}
             </section>
+            </>}
           </motion.div>
         )}
 
