@@ -32,7 +32,7 @@ import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
 import PoliticsDesktopShell from "./components/PoliticsDesktopShell";
 
-// ?? Lazy-loaded pages ??
+// �� Lazy-loaded pages ��
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const SearchPage = React.lazy(() => import("./pages/SearchPage"));
@@ -505,6 +505,5 @@ const App: React.FC = () => (
 );
 
 export default App;
-
 
 
