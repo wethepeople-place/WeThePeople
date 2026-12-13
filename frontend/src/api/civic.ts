@@ -658,7 +658,11 @@ export interface RepresentativeActOptions {
     source: { publisher: string; url: string }; verification_status: 'verified';
     retrieved_at: string; verified_at: string;
   }>;
-  fallback: { label: string; phone: string; source: { publisher: string; url: string } };
+  fallback: {
+    label: string; phone: string;
+    official_directory: { label: string; url: string; publisher: string };
+    source: { publisher: string; url: string };
+  };
   message_policy: { auto_send: false; delivery_claimed: false; instructions: string };
 }
 
@@ -844,6 +848,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 
