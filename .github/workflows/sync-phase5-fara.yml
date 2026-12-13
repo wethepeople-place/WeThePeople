@@ -1,0 +1,72 @@
+name: Sync Phase 5 DOJ FARA
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: phase5-fara-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Import DOJ records and publish controlled pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          test -n "$api_container"
+          docker inspect "$api_container" >/dev/null
+
+          run_job() {
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m "$@"
+            ' sh "$@"
+          }
+
+          run_job jobs.sync_fara_data
+          run_job jobs.reconcile_phase5_system_events \
+            --apply --candidate-limit 500 --public-limit 2 --backfill-status backfilled
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          db = SessionLocal()
+          try:
+              registrants = int(db.execute(text("SELECT COUNT(*) FROM fara_registrants")).scalar() or 0)
+              principals = int(db.execute(text("SELECT COUNT(*) FROM fara_foreign_principals")).scalar() or 0)
+              events = int(db.execute(text("SELECT COUNT(*) FROM system_events WHERE event_type = 'fara_registration_batch'")).scalar() or 0)
+              published = int(db.execute(text("SELECT COUNT(*) FROM system_events WHERE event_type = 'fara_registration_batch' AND publish_state = 'published'")).scalar() or 0)
+              print(json.dumps({"registrants": registrants, "principals": principals, "events": events, "published": published}, sort_keys=True))
+              if registrants <= 0 or principals <= 0 or events <= 0:
+                  raise SystemExit("DOJ FARA import or ledger reconciliation remained empty")
+          finally:
+              db.close()
+          PY
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
+
