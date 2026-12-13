@@ -14,13 +14,13 @@ import {
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
 
-export type ComposerAction = 'photo' | 'video' | 'link' | '';
+export type ComposerAction = 'photo' | 'video' | 'link' | 'agenda' | '';
 type Mode = 'text' | 'video-link' | 'video-upload' | 'image';
 export type PublishedPostKind = 'post' | 'video';
 type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number, kind: PublishedPostKind, proposalSlug?: string) => void; initialAction?: ComposerAction };
 
 const NATIVE_VIDEO_UPLOADS_ENABLED = import.meta.env.VITE_ENABLE_CREATOR_VIDEO_UPLOADS === 'true';
-const modeFromAction = (action: ComposerAction): Mode => action === 'photo' ? 'image' : action === 'video' && NATIVE_VIDEO_UPLOADS_ENABLED ? 'video-upload' : 'video-link';
+const modeFromAction = (action: ComposerAction): Mode => action === 'agenda' ? 'text' : action === 'photo' ? 'image' : action === 'video' && NATIVE_VIDEO_UPLOADS_ENABLED ? 'video-upload' : 'video-link';
 
 function isXLink(value: string) {
   try {
@@ -57,7 +57,9 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   useEffect(() => {
     if (!open) return;
     setMode(modeFromAction(initialAction));
-    setIssueConfirmed(false);
+    setIssueSlug(initialAction === 'agenda' ? 'uncategorized' : '');
+    setIssueConfirmed(initialAction === 'agenda');
+    setProposeNewAgenda(initialAction === 'agenda');
     fetchIssueAgenda().then((result) => {
       const topics = [...(result.items || []), ...(result.posting_topics || [])];
       setIssues(topics.filter((topic, index) => topics.findIndex((item) => item.slug === topic.slug) === index));
@@ -98,15 +100,17 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     setVideoFile(file); setVideoPreview(URL.createObjectURL(file)); setError('');
   };
 
+  const agendaFlow = initialAction === 'agenda';
   const selectedIssue = issues.find((issue) => issue.slug === issueSlug);
   const canPublish = useMemo(() => {
     if (!issueSlug || !issueConfirmed || submitting) return false;
+    if (agendaFlow) return agendaTitle.trim().length >= 3 && agendaSummary.trim().length >= 20;
     if (issueSlug === 'uncategorized' && proposeNewAgenda && (agendaTitle.trim().length < 3 || agendaSummary.trim().length < 20)) return false;
     if (mode === 'text') return Boolean(body.trim());
     if (mode === 'video-link') return Boolean(videoUrl.trim());
     if (mode === 'video-upload') return Boolean(videoFile && rightsConfirmed);
     return Boolean(image);
-  }, [agendaSummary, agendaTitle, body, image, issueConfirmed, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
+  }, [agendaFlow, agendaSummary, agendaTitle, body, image, issueConfirmed, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
 
   const publish = async (event: FormEvent) => {
     event.preventDefault();
@@ -138,10 +142,11 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         setSubmitting(false);
         return;
       }
+      const postBody = agendaFlow ? agendaSummary.trim() : body.trim();
       const xPost = mode === 'video-link' && isXLink(videoUrl.trim());
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
-        : await createDiscussion({ body: body.trim(), issue_slug: issueSlug, ...(mode === 'video-link' ? xPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
+        : await createDiscussion({ body: postBody, issue_slug: issueSlug, ...(mode === 'video-link' ? xPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
       const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
         ? await createAgendaProposal({ title: agendaTitle.trim(), summary: agendaSummary.trim(), source_post_id: result.id })
         : null;
@@ -171,16 +176,16 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     <section role="dialog" aria-modal="true" aria-labelledby="feed-composer-title" className="max-h-[calc(100dvh-0.5rem)] w-full max-w-2xl min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-xl border border-[#263042] bg-[#0D131F] text-[#F1F5F9] shadow-2xl sm:max-h-[94dvh] sm:rounded-xl">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#263042] bg-[#0D131F] px-3 py-2 sm:px-5 sm:py-3">
         <button type="button" onClick={resetAndClose} aria-label="Close composer" className="grid h-11 w-11 place-content-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><X className="h-5 w-5" /></button>
-        <h2 id="feed-composer-title" className="text-base font-bold sm:text-lg">Create a civic post</h2>
+        <h2 id="feed-composer-title" className="text-base font-bold sm:text-lg">{agendaFlow ? 'Add an agenda' : 'Create a civic post'}</h2>
         <span className="h-11 w-11" aria-hidden="true" />
       </header>
 
-      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]" to={`/login?next=${encodeURIComponent('/videos?compose=1')}`}>Sign in</Link></div> : uploadComplete ? <div className="p-8 text-center"><div className="mx-auto grid h-14 w-14 place-content-center rounded-full bg-emerald-500/15 text-2xl text-emerald-300">�</div><h3 className="mt-4 text-xl font-bold">Video submitted</h3><p className="mt-2 text-sm leading-6 text-[#CBD5E1]">PoliticsGram received the video and placed it in moderation. It will not appear publicly until the review gate passes.</p><button type="button" onClick={resetAndClose} className="mt-6 min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Done</button></div> : <form onSubmit={publish} className="min-w-0 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
-        <div className="grid min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#263042] bg-[#161C28] p-1.5 sm:grid-cols-4 sm:gap-2 sm:p-2" aria-label="Post type">
+      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]" to={`/login?next=${encodeURIComponent(agendaFlow ? '/agenda?compose=agenda' : '/videos?compose=1')}`}>Sign in</Link></div> : uploadComplete ? <div className="p-8 text-center"><div className="mx-auto grid h-14 w-14 place-content-center rounded-full bg-emerald-500/15 text-2xl text-emerald-300">�</div><h3 className="mt-4 text-xl font-bold">Video submitted</h3><p className="mt-2 text-sm leading-6 text-[#CBD5E1]">PoliticsGram received the video and placed it in moderation. It will not appear publicly until the review gate passes.</p><button type="button" onClick={resetAndClose} className="mt-6 min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Done</button></div> : <form onSubmit={publish} className="min-w-0 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
+        {!agendaFlow && <div className="grid min-w-0 grid-cols-2 gap-1.5 rounded-xl border border-[#263042] bg-[#161C28] p-1.5 sm:grid-cols-4 sm:gap-2 sm:p-2" aria-label="Post type">
           {modes.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { setMode(id); setError(''); }} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:min-h-11 sm:flex-row sm:gap-2 sm:px-2 sm:py-0 sm:text-sm ${mode === id ? 'bg-[#242D3F] text-[#F5B800]' : 'text-[#DDE2F4] hover:bg-[#1D2433]'}`}><Icon className="h-4 w-4 shrink-0" /><span className="leading-tight">{label}</span></button>)}
-        </div>
+        </div>}
 
-        {(mode === 'text' || mode === 'image' || mode === 'video-upload') && <label className="mt-5 block text-sm font-bold">Commentary {mode !== 'text' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={mode === 'video-upload' ? 5000 : 10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
+        {(mode === 'text' || mode === 'image' || mode === 'video-upload') && !agendaFlow && <label className="mt-5 block text-sm font-bold">Commentary {mode !== 'text' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={mode === 'video-upload' ? 5000 : 10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
         {mode === 'video-link' && <><label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label><label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label></>}
 
@@ -199,7 +204,12 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           {(submitting || uploadStage) && <div className="mt-4" aria-live="polite"><div className="flex justify-between text-xs font-bold"><span>{uploadStage || 'Preparing upload'}</span><span>{uploadProgress}%</span></div><div className="mt-2 h-2 overflow-hidden rounded-full bg-[#080E1A]"><div className="h-full bg-[#F5B800] transition-[width]" style={{ width: `${uploadProgress}%` }} /></div></div>}
         </div>}
 
-        <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
+        {agendaFlow ? <fieldset className="mt-1 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-4">
+          <legend className="px-1 text-sm font-bold text-[#F5B800]">Propose a new topic</legend>
+          <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People’s Agenda. It will appear publicly for community support while it awaits review.</p>
+          <label className="mt-4 block font-bold text-[#F1F5F9]">Agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
+          <label className="mt-4 block font-bold text-[#F1F5F9]">Why this should be on the agenda<textarea required minLength={20} maxLength={1000} rows={5} value={agendaSummary} onChange={(event) => setAgendaSummary(event.target.value)} placeholder="Briefly explain the issue and why people should be able to vote on it." className={`${fieldClass} resize-y`} /></label>
+        </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
           <div className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3"><legend className="text-sm font-bold">Civic issue (Required)</legend><span className="text-[11px] font-bold text-[#F5B800]">Choose and confirm</span></div>
           <select aria-label="Civic issue" required value={issueSlug} onChange={(event) => { const next = event.target.value; setIssueSlug(next); setIssueConfirmed(false); if (next !== 'uncategorized') setProposeNewAgenda(false); }} className={`${fieldClass} min-h-12`}><option value="">Choose the issue this belongs to</option>{issues.map((issue) => <option key={issue.slug} value={issue.slug}>{issue.title}</option>)}</select>
           {issueSlug === 'uncategorized' && <div className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">
@@ -212,10 +222,10 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
             </div>}
           </div>}
           {issueSlug && <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-5 text-[#DDE2F4]"><input type="checkbox" checked={issueConfirmed} onChange={(event) => setIssueConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>I confirm this post belongs under <strong className="text-white">{selectedIssue?.title || issueSlug}</strong>.</span></label>}
-        </fieldset>
+        </fieldset>}
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
-        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{!issueConfirmed && issueSlug ? 'Confirm issue first' : proposeNewAgenda ? 'Publish & propose agenda' : mode === 'video-upload' ? 'Upload & submit' : 'Publish'}</button></div>
+        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{agendaFlow ? 'Submit agenda' : !issueConfirmed && issueSlug ? 'Confirm issue first' : proposeNewAgenda ? 'Publish & propose agenda' : mode === 'video-upload' ? 'Upload & submit' : 'Publish'}</button></div>
       </form>}
     </section>
   </div>;
