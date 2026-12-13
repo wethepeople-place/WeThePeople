@@ -75,7 +75,8 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch' || item.event_type === 'lobbying_filing' || item.event_type === 'government_contract_award') return <DollarSign className="h-5 w-5" />;
   if (item.event_type === 'congressional_trade_batch') return <FileText className="h-5 w-5" />;
-  if (item.event_type === 'enforcement_action') return <ShieldAlert className="h-5 w-5" />;
+  if (item.event_type === 'enforcement_action' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop') return <ShieldAlert className="h-5 w-5" />;
+  if (item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update') return <FileText className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
@@ -86,7 +87,7 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
 
 function voteLabelClass(item: GovernmentFeedEvent) {
   if (['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award'].includes(item.event_type)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
-  if (item.event_type === 'enforcement_action') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
+  if (item.event_type === 'enforcement_action' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('forecast_')) return 'border-sky-400/45 bg-sky-400/15 text-sky-200';
   if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
@@ -241,7 +242,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
 
 function InfluenceDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
-  if (!['congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type)) return null;
+  if (!['congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action', 'regulatory_comment', 'state_bill_update', 'anomaly_detected', 'closed_influence_loop'].includes(item.event_type)) return null;
   const records = item.influence_records || [];
   const visible = expanded ? records : records.slice(0, 3);
   const formattedAmount = typeof item.influence_amount === 'number'
@@ -250,7 +251,11 @@ function InfluenceDetails({ item }: { item: GovernmentFeedEvent }) {
   const heading = item.event_type === 'congressional_trade_batch' ? 'Congressional trade disclosure'
     : item.event_type === 'lobbying_filing' ? 'Lobbying disclosure'
       : item.event_type === 'government_contract_award' ? 'Federal contract award'
-        : 'Official enforcement action';
+        : item.event_type === 'enforcement_action' ? 'Official enforcement action'
+          : item.event_type === 'regulatory_comment' ? 'Federal regulatory comment'
+            : item.event_type === 'state_bill_update' ? 'State legislation record'
+              : item.event_type === 'anomaly_detected' ? 'Evidence pattern for review'
+                : 'Closed influence loop';
   const recordTitle = (record: (typeof records)[number], index: number) => record.asset || record.title || record.description || record.award_id || record.client || `Record ${index + 1}`;
   const recordMeta = (record: (typeof records)[number]) => [
     record.ticker,
@@ -260,10 +265,13 @@ function InfluenceDetails({ item }: { item: GovernmentFeedEvent }) {
     record.agency,
     record.contract_type,
     record.enforcement_type,
+    record.identifier,
+    record.sponsor,
+    record.docket_id,
     typeof record.amount === 'number' ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.amount) : null,
     typeof record.penalty_amount === 'number' ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.penalty_amount)} penalty` : null,
   ].filter(Boolean).join(' � ');
-  return <section className={`mt-4 rounded-lg border p-4 sm:p-5 ${item.event_type === 'enforcement_action' ? 'border-rose-400/30 bg-rose-400/[0.07]' : 'border-emerald-400/30 bg-emerald-400/[0.07]'}`} aria-labelledby={`influence-details-${item.id}`}>
+  return <section className={`mt-4 rounded-lg border p-4 sm:p-5 ${['enforcement_action', 'anomaly_detected', 'closed_influence_loop'].includes(item.event_type) ? 'border-rose-400/30 bg-rose-400/[0.07]' : 'border-emerald-400/30 bg-emerald-400/[0.07]'}`} aria-labelledby={`influence-details-${item.id}`}>
     <h3 id={`influence-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{heading}</h3>
     <dl className="mt-3 grid gap-3 sm:grid-cols-3">
       {[
@@ -559,7 +567,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = ['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type);
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
-  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch';
+  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch' || item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop';
   const sourceDescriptor = item.event_type === 'congressional_trade_batch' ? 'Official STOCK Act disclosure'
     : item.event_type === 'lobbying_filing' ? 'Senate LDA filing'
       : item.event_type === 'government_contract_award' ? 'USASpending.gov award'
@@ -571,8 +579,12 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
                   : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure'
                     : item.event_type === 'emissions_report' ? 'EPA greenhouse gas report'
                       : item.event_type === 'fara_registration_batch' ? 'DOJ FARA disclosure'
-                        : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record`
-                          : 'Official congressional update';
+                        : item.event_type === 'regulatory_comment' ? 'Regulations.gov comment'
+                          : item.event_type === 'state_bill_update' ? 'OpenStates bill record'
+                            : item.event_type === 'anomaly_detected' ? 'Evidence review'
+                              : item.event_type === 'closed_influence_loop' ? 'Source-linked influence analysis'
+                                : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record`
+                                  : 'Official congressional update';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = item.promise_path || item.forecast_path || item.accountability_path || item.influence_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
