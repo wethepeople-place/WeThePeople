@@ -13,7 +13,7 @@ describe('RepresentativeActPanel', () => {
       json: async () => ({
         representative: { person_id: 'rep-example', display_name: 'Representative Example', chamber: 'house', state: 'MD', party: 'I' },
         contacts: [{ id: 1, office_type: 'district', label: 'District office', phone: '301-555-0100', contact_url: null, address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }, { id: 2, office_type: 'contact_form', label: 'Official contact form', phone: null, contact_url: 'https://example.house.gov/contact', address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/contact' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }, { id: 3, office_type: 'meeting_request', label: 'Official meeting request', phone: null, contact_url: 'https://example.house.gov/schedule', address: null, source: { publisher: 'U.S. House', url: 'https://example.house.gov/schedule' }, verification_status: 'verified', retrieved_at: '2026-08-15T00:00:00Z', verified_at: '2026-08-15T00:00:00Z' }],
-        fallback: { label: 'U.S. Capitol Switchboard', phone: '202-224-3121', source: { publisher: 'U.S. Senate', url: 'https://www.senate.gov/senators/senators-contact.htm' } },
+        fallback: { label: 'U.S. Capitol Switchboard', phone: '202-224-3121', official_directory: { label: 'Official House member page', url: 'https://clerk.house.gov/Members/E000001', publisher: 'Office of the Clerk, U.S. House of Representatives' }, source: { publisher: 'U.S. Senate', url: 'https://www.senate.gov/senators/senators-contact.htm' } },
         message_policy: { auto_send: false, delivery_claimed: false, instructions: 'Review and submit it yourself.' },
       }),
     }))
@@ -46,6 +46,25 @@ describe('RepresentativeActPanel', () => {
     await waitFor(() => expect(document.body.style.overflow).toBe(''))
   })
 
+  it('always provides an official online office route when a direct contact form is not loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        representative: { person_id: 'rep-example', display_name: 'Representative Example', chamber: 'house', state: 'MD', party: 'I' },
+        contacts: [],
+        fallback: { label: 'U.S. Capitol Switchboard', phone: '202-224-3121', official_directory: { label: 'Official House member page', url: 'https://clerk.house.gov/Members/E000001', publisher: 'Office of the Clerk, U.S. House of Representatives' }, source: { publisher: 'U.S. Senate', url: 'https://www.senate.gov/senators/senators-contact.htm' } },
+        message_policy: { auto_send: false, delivery_claimed: false, instructions: 'Review and submit it yourself.' },
+      }),
+    }))
+
+    render(<MemoryRouter><RepresentativeActPanel personId="rep-example" displayName="Representative Example" /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'ACT: contact office' }))
+
+    const officialPage = await screen.findByRole('link', { name: /Official House member page/ })
+    expect(officialPage.getAttribute('href')).toBe('https://clerk.house.gov/Members/E000001')
+    expect(officialPage.getAttribute('target')).toBe('_blank')
+  })
+
   it('preserves bill and issue context in every contact-office action', async () => {
     render(<MemoryRouter><RepresentativeActPanel
       personId="rep-example"
@@ -61,7 +80,7 @@ describe('RepresentativeActPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ACT: contact office' }))
 
     expect(await screen.findByLabelText('Bill contact context')).toBeTruthy()
-    expect(screen.getByText('H.R. 1158 — Unaccompanied Children Protection and Accountability Act')).toBeTruthy()
+    expect(screen.getByText('H.R. 1158 - Unaccompanied Children Protection and Accountability Act')).toBeTruthy()
     expect(screen.getByText(/From the immigration issue guide/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr1158-119')
     expect(screen.getByRole('link', { name: 'View issue guide' }).getAttribute('href')).toBe('/issues/immigration#legislation')
@@ -92,4 +111,5 @@ describe('RepresentativeActPanel', () => {
     expect(screen.getByDisplayValue(/I am a constituent writing about New evidence added for: Building an economy that works for families/)).toBeTruthy()
   })
 })
+
 
