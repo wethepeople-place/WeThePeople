@@ -7,8 +7,10 @@ from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, 
 from routers.government_feed import _feed_bill_summary, _hydrate_published_events, classify_bill_action
 from services.government_system_events import (
     _bill_action_event_key,
+    _stable_key_from_legacy_payload,
     _member_vote_event_key,
     backfill_government_events,
+    migrate_legacy_government_event_ids,
     refresh_vote_system_events,
 )
 from services.jwt_auth import create_access_token
@@ -92,6 +94,57 @@ def test_legacy_bill_event_identity_moves_engagement_to_stable_source_key(db_ses
         db_session.query(SystemEvent).filter(SystemEvent.bill_id == bill.bill_id).delete(synchronize_session=False)
         db_session.delete(action)
         db_session.delete(bill)
+        db_session.delete(user)
+        db_session.commit()
+
+
+def test_duplicate_legacy_events_consolidate_before_stable_key_flush(db_session):
+    user = User(
+        email="duplicate-stable-event@example.test", hashed_password="not-used",
+        display_name="Duplicate Stable Event",
+    )
+    db_session.add(user)
+    db_session.flush()
+    occurred_at = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    payload = {
+        "id": "legacy-duplicate", "event_type": "bill_introduced", "label": "Bill introduced",
+        "headline": "H.R. 9877: Duplicate Stable Identity Test Act",
+        "summary": "Introduced in House", "occurred_at": occurred_at.isoformat(),
+        "bill_id": "hr9877-999", "issue": {"slug": "legislation", "title": "Legislation"},
+    }
+    rows = [
+        publish_system_event(db_session, SystemEventDraft(
+            event_key=f"bill-action:{legacy_id}", event_type="bill_introduced",
+            source_type="bill_action", source_record_id=str(legacy_id), source_label="Congress.gov",
+            source_url="https://www.congress.gov/bill/999th-congress/house-bill/9877",
+            occurred_at=occurred_at, payload=payload,
+        ))
+        for legacy_id in (700001, 700002)
+    ]
+    db_session.add_all([
+        GovernmentFeedReaction(user_id=user.id, event_id=row.event_key, reaction="like")
+        for row in rows
+    ])
+    db_session.add_all([
+        GovernmentFeedComment(event_id=row.event_key, author_id=user.id, body=f"Comment {index}")
+        for index, row in enumerate(rows, start=1)
+    ])
+    db_session.commit()
+
+    stable_key = _stable_key_from_legacy_payload(rows[0])
+    try:
+        assert stable_key is not None
+        assert migrate_legacy_government_event_ids(db_session) == 2
+        db_session.commit()
+        assert db_session.query(SystemEvent).filter_by(event_key=stable_key).count() == 1
+        assert db_session.query(GovernmentFeedReaction).filter_by(event_id=stable_key).count() == 1
+        assert db_session.query(GovernmentFeedComment).filter_by(event_id=stable_key).count() == 2
+    finally:
+        db_session.query(GovernmentFeedComment).filter_by(author_id=user.id).delete()
+        db_session.query(GovernmentFeedReaction).filter_by(user_id=user.id).delete()
+        db_session.query(SystemEvent).filter(SystemEvent.event_key.in_([
+            stable_key, "bill-action:700001", "bill-action:700002",
+        ])).delete(synchronize_session=False)
         db_session.delete(user)
         db_session.commit()
 
