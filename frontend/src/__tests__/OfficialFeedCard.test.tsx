@@ -53,7 +53,7 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
+    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act#act-option-reps');
     expect(screen.getByRole('button', { name: 'Like official update, 0 likes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Dislike official update, 0 dislikes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comments, 0' })).toBeTruthy();
