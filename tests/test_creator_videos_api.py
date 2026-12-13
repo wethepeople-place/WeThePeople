@@ -1,0 +1,235 @@
+import os
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+os.environ.setdefault("WTP_JWT_SECRET", "creator-video-test-secret-that-is-long-enough")
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from models.auth_models import User
+from models.creator_video_models import CreatorVideoUpload
+from models.database import Base, get_db
+from models.issue_models import Issue
+from models.social_models import DiscussionPost  # noqa: F401 - registers FK target
+from routers.creator_videos import get_stream_client, router
+from services.cloudflare_stream import DirectUploadAuthorization, StreamPlaybackToken, StreamVideoSnapshot
+from services.jwt_auth import get_current_user
+
+
+NOW = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
+
+
+class FakeStream:
+    def __init__(self):
+        self.authorizations = 0
+        self.deleted = []
+        self.snapshot = StreamVideoSnapshot(
+            provider_uid="cf-video-1",
+            state="ready",
+            ready_to_stream=True,
+            progress=100,
+            failure_code=None,
+            duration_seconds=22.5,
+            width=1080,
+            height=1920,
+        )
+
+    def create_resumable_upload(self, **kwargs):
+        self.authorizations += 1
+        return DirectUploadAuthorization(
+            provider_uid="cf-video-1",
+            upload_url="https://upload.videodelivery.net/tus/cf-video-1",
+            expires_at=NOW + timedelta(minutes=15),
+        )
+
+    def get_video(self, provider_uid):
+        assert provider_uid == "cf-video-1"
+        return self.snapshot
+
+    def delete_video(self, provider_uid):
+        self.deleted.append(provider_uid)
+
+    def create_playback_token(self, provider_uid, *, expires_in_seconds):
+        assert provider_uid == "cf-video-1"
+        assert expires_in_seconds == 900
+        return StreamPlaybackToken("signed-playback-token", NOW + timedelta(minutes=15))
+
+
+def environment(monkeypatch):
+    monkeypatch.setenv("WTP_CREATOR_VIDEO_UPLOADS_ENABLED", "1")
+    monkeypatch.setattr("routers.creator_videos.UPLOADS_PER_MINUTE", 20)
+    monkeypatch.setenv(
+        "WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS",
+        "https://politicsgram.com,https://www.politicsgram.com",
+    )
+    monkeypatch.setenv("CLOUDFLARE_STREAM_CUSTOMER_HOST", "customer-example.cloudflarestream.com")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(bind=engine)
+    Session = sessionmaker(bind=engine)
+    app = FastAPI()
+    app.include_router(router)
+    fake = FakeStream()
+
+    def override_db():
+        with Session() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = override_db
+    app.dependency_overrides[get_stream_client] = lambda: fake
+    with Session() as session:
+        issue = Issue(slug="immigration", title="Immigration")
+        alice = User(
+            email=f"creator-{uuid4().hex}@example.test",
+            hashed_password="unused",
+            display_name="Creator Alice",
+        )
+        bob = User(
+            email=f"creator-{uuid4().hex}@example.test",
+            hashed_password="unused",
+            display_name="Creator Bob",
+        )
+        session.add_all((issue, alice, bob))
+        session.commit()
+        alice_id, bob_id = alice.id, bob.id
+
+    def as_user(user_id):
+        def current_user():
+            with Session() as session:
+                return session.get(User, user_id)
+
+        app.dependency_overrides[get_current_user] = current_user
+
+    return app, TestClient(app), Session, fake, alice_id, bob_id, as_user
+
+
+def request_body(**overrides):
+    values = {
+        "client_upload_id": "device-upload-0001",
+        "size_bytes": 8_000_000,
+        "mime_type": "video/mp4",
+        "caption": "A creator explains the issue.",
+        "issue_slug": "immigration",
+        "rights_confirmed": True,
+    }
+    values.update(overrides)
+    return values
+
+
+def test_authorization_is_owned_idempotent_and_capability_url_is_not_persisted(monkeypatch):
+    app, client, Session, fake, alice_id, bob_id, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post("/creator/videos/uploads", json=request_body())
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    assert payload["upload_protocol"] == "tus"
+    assert payload["upload_url"].startswith("https://upload.videodelivery.net/")
+    assert payload["upload_status"] == "authorized"
+    assert fake.authorizations == 1
+
+    replay = client.post("/creator/videos/uploads", json=request_body())
+    assert replay.status_code == 201
+    assert replay.json()["id"] == payload["id"]
+    assert replay.json()["upload_url"] is None
+    assert replay.json()["resume_required"] is True
+    assert fake.authorizations == 1
+
+    with Session() as session:
+        stored = session.get(CreatorVideoUpload, payload["id"])
+        assert stored.provider_uid == "cf-video-1"
+        assert not hasattr(stored, "upload_url")
+
+    as_user(bob_id)
+    assert client.get(f"/creator/videos/uploads/{payload['id']}").status_code == 404
+
+
+def test_processing_submission_and_cancellation_are_separate_gates(monkeypatch):
+    app, client, Session, fake, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post("/creator/videos/uploads", json=request_body()).json()
+
+    too_early = client.post(f"/creator/videos/uploads/{created['id']}/submit")
+    assert too_early.status_code == 409
+    refreshed = client.post(f"/creator/videos/uploads/{created['id']}/refresh")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["upload_status"] == "ready"
+    assert refreshed.json()["duration_seconds"] == 22.5
+
+    submitted = client.post(f"/creator/videos/uploads/{created['id']}/submit")
+    assert submitted.status_code == 200
+    assert submitted.json()["publication_status"] == "pending_review"
+    with Session() as session:
+        stored = session.get(CreatorVideoUpload, created["id"])
+        assert stored.moderation_status == "pending"
+        assert stored.publication_status == "pending_review"
+        assert stored.discussion_post_id is None
+
+    cancelled = client.delete(f"/creator/videos/uploads/{created['id']}")
+    assert cancelled.status_code == 204
+    assert fake.deleted == ["cf-video-1"]
+
+
+def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
+    app, client, _, _, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    assert client.post(
+        "/creator/videos/uploads", json=request_body(rights_confirmed=False)
+    ).status_code == 422
+    assert client.post(
+        "/creator/videos/uploads", json=request_body(issue_slug="not-reviewed")
+    ).status_code == 422
+    assert client.post(
+        "/creator/videos/uploads", json=request_body(size_bytes=2_147_483_649)
+    ).status_code == 422
+
+    assert client.post("/creator/videos/uploads", json=request_body()).status_code == 201
+    conflict = client.post(
+        "/creator/videos/uploads", json=request_body(size_bytes=9_000_000)
+    )
+    assert conflict.status_code == 409
+
+
+def test_admin_moderation_is_the_only_publish_and_playback_gate(monkeypatch):
+    app, client, Session, _, alice_id, bob_id, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post("/creator/videos/uploads", json=request_body()).json()
+    client.post(f"/creator/videos/uploads/{created['id']}/refresh")
+    client.post(f"/creator/videos/uploads/{created['id']}/submit")
+
+    assert client.get(f"/creator/videos/published/{created['id']}/playback").status_code == 404
+    assert client.get("/creator/videos/admin/review-queue").status_code == 403
+
+    with Session() as session:
+        admin = session.get(User, bob_id)
+        admin.role = "admin"
+        session.commit()
+    as_user(bob_id)
+    queue = client.get("/creator/videos/admin/review-queue")
+    assert queue.status_code == 200
+    assert [item["id"] for item in queue.json()["items"]] == [created["id"]]
+    preview = client.get(f"/creator/videos/admin/uploads/{created['id']}/playback")
+    assert preview.status_code == 200
+    assert preview.json()["iframe_url"].endswith("signed-playback-token/iframe")
+    approved = client.post(
+        f"/creator/videos/admin/uploads/{created['id']}/moderate",
+        json={"decision": "approved", "reason": "Rights and civic relevance reviewed."},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["publication_status"] == "published"
+    assert approved.json()["discussion_post_id"]
+
+    playback = client.get(f"/creator/videos/published/{created['id']}/playback")
+    assert playback.status_code == 200, playback.text
+    assert playback.json()["hls_url"] == (
+        "https://customer-example.cloudflarestream.com/"
+        "signed-playback-token/manifest/video.m3u8"
+    )
+    with Session() as session:
+        stored = session.get(CreatorVideoUpload, created["id"])
+        post = session.get(DiscussionPost, stored.discussion_post_id)
+        assert stored.reviewed_by_user_id == bob_id
+        assert post.author_id == alice_id
+        assert post.moderation_status == "published"

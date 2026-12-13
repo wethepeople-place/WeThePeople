@@ -10,6 +10,7 @@ import FeedCommentPreview from './FeedCommentPreview';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import PostOptionsMenu from './PostOptionsMenu';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
+import NativeCreatorVideo from './NativeCreatorVideo';
 import XPostEmbed, { getXStatusId } from './XPostEmbed';
 
 type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
@@ -107,7 +108,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
             topics={topics}
             shareUrl={shareUrl}
             isOwner={Boolean(item.viewer_is_author)}
-            hasMedia={Boolean(item.image || item.video_link)}
+            hasMedia={Boolean(item.image || item.video_link || item.native_video)}
             onChanged={(updated) => onChange(updated)}
             onDeleted={onDeleted}
           />
@@ -129,6 +130,8 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
           <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl">{socialVideo.kind === 'post' ? <ExternalLink className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7 fill-current" />}</span></span>
           <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{socialVideo.kind === 'post' ? 'Open' : 'Watch'} on {socialVideo.provider}</span>
         </a>}
+
+        {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} />}
 
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
           <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />

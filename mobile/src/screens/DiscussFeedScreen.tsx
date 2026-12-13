@@ -37,6 +37,7 @@ export default function DiscussFeedScreen() {
       <Text style={styles.author}>{item.author.display_name}</Text>
       <Text style={styles.body}>{item.body}</Text>
       <View style={styles.attachments}>{item.attachments.map((attachment) => <View key={`${attachment.type}-${attachment.reference_id}`} style={styles.chip}><Text style={styles.chipText}>{attachment.label || attachment.type}</Text></View>)}</View>
+      {item.native_video ? <View style={styles.videoBadge}><Text style={styles.videoBadgeText}>Creator video · Tap to watch</Text></View> : null}
       <Text style={styles.meta}>{item.reply_count} {item.reply_count === 1 ? 'reply' : 'replies'} · {new Date(item.created_at).toLocaleDateString()}</Text>
     </Pressable>}
   />;
@@ -53,5 +54,6 @@ const styles = StyleSheet.create({
   author: { color: UI_COLORS.ACCENT, fontWeight: '800', fontSize: 15 }, title: { color: UI_COLORS.TEXT_PRIMARY, fontSize: 19, fontWeight: '800', textAlign: 'center' },
   body: { color: UI_COLORS.TEXT_PRIMARY, fontSize: 16, lineHeight: 23 }, muted: { color: UI_COLORS.TEXT_SECONDARY, textAlign: 'center' }, meta: { color: UI_COLORS.TEXT_MUTED, fontSize: 12 },
   attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 }, chip: { backgroundColor: UI_COLORS.GOLD_LIGHT, borderRadius: 12, paddingHorizontal: 9, paddingVertical: 5 }, chipText: { color: UI_COLORS.ACCENT, fontSize: 11, fontWeight: '700' },
+  videoBadge: { borderWidth: 1, borderColor: UI_COLORS.ACCENT, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, alignSelf: 'flex-start' }, videoBadgeText: { color: UI_COLORS.ACCENT, fontSize: 12, fontWeight: '800' },
   primary: { backgroundColor: UI_COLORS.ACCENT, borderRadius: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 18 }, primaryText: { color: UI_COLORS.PRIMARY_BG, fontWeight: '800' },
 });

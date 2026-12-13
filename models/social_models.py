@@ -47,6 +47,7 @@ class DiscussionPost(Base):
     attachments = relationship("DiscussionAttachment", back_populates="post", cascade="all, delete-orphan")
     video_link = relationship("DiscussionVideoLink", back_populates="post", cascade="all, delete-orphan", uselist=False)
     image = relationship("DiscussionImage", back_populates="post", cascade="all, delete-orphan", uselist=False)
+    creator_video = relationship("CreatorVideoUpload", back_populates="discussion_post", uselist=False)
 
 
 class DiscussionVideoLink(Base):

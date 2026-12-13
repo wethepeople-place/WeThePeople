@@ -820,6 +820,14 @@ export interface DiscussionAttachment {
   source?: { url: string; publisher: string; retrieved_at: string } | null;
 }
 
+export interface DiscussionNativeVideo {
+  upload_id: string;
+  playback_api_url: string;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+}
+
 export interface DiscussionPost {
   id: number;
   author: DiscussionAuthor;
@@ -829,6 +837,7 @@ export interface DiscussionPost {
   created_at: string;
   updated_at: string;
   attachments: DiscussionAttachment[];
+  native_video?: DiscussionNativeVideo | null;
 }
 
 export interface DiscussionReply {

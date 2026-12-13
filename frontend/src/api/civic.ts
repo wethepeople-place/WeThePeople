@@ -455,10 +455,19 @@ export interface PublicDiscussionDetail {
     source?: { url: string; publisher: string } | null;
   }>;
   video_link?: DiscussionVideoLink | null;
+  native_video?: DiscussionNativeVideo | null;
 }
 
 export interface DiscussionVideoLink {
   provider: 'youtube' | 'tiktok' | 'facebook' | 'instagram'; provider_video_id: string; canonical_url: string;
+}
+
+export interface DiscussionNativeVideo {
+  upload_id: string;
+  playback_api_url: string;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
 }
 
 export interface PublicDiscussionPost {
@@ -476,6 +485,7 @@ export interface PublicDiscussionPost {
     source?: { url: string; publisher: string } | null;
   }>;
   video_link?: DiscussionVideoLink | null;
+  native_video?: DiscussionNativeVideo | null;
   image?: { url: string; alt_text: string | null; width: number; height: number } | null;
   reactions: Record<'like' | 'insightful' | 'disagree', number>;
   viewer_reactions: Array<'like' | 'insightful' | 'disagree'>;

@@ -7,6 +7,7 @@ import type { DiscussionDetailResponse } from '../api/types';
 import { UI_COLORS } from '../constants/colors';
 import { useAuth } from '../contexts/AuthContext';
 import { openExternalUrl } from '../utils/openExternal';
+import NativeCreatorVideo from '../components/NativeCreatorVideo';
 
 export default function DiscussDetailScreen() {
   const navigation = useNavigation<any>();
@@ -53,6 +54,7 @@ export default function DiscussDetailScreen() {
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.card}><Text style={styles.author}>{thread.author.display_name}</Text><Text style={styles.post}>{thread.body}</Text>
+        {thread.native_video ? <NativeCreatorVideo video={thread.native_video} /> : null}
         <View style={styles.actions}>{source ? <Pressable accessibilityRole="link" style={styles.secondary} onPress={() => openExternalUrl(source.url, 'discussion evidence')}><Text style={styles.secondaryText}>View evidence</Text></Pressable> : null}<Pressable accessibilityRole="button" style={styles.secondary} onPress={report}><Text style={styles.secondaryText}>Report</Text></Pressable>{thread.author.id && thread.author.id !== user?.id ? <Pressable accessibilityRole="button" style={styles.secondary} onPress={block}><Text style={styles.secondaryText}>Block author</Text></Pressable> : null}</View>
       </View>
       <Text style={styles.section}>{thread.reply_total} {thread.reply_total === 1 ? 'reply' : 'replies'}</Text>

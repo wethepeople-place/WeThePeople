@@ -16,6 +16,7 @@ import models.act_models  # noqa: E402,F401 -- register ACT tables in Base.metad
 import models.forecast_models  # noqa: E402,F401 -- register forecasting tables in Base.metadata
 import models.messaging_models  # noqa: E402,F401 -- register private messaging tables
 import models.government_directory  # noqa: E402,F401 -- register privacy-safe civic lookup cache
+import models.creator_video_models  # noqa: E402,F401 -- register private creator upload lifecycle
 from alembic_canonical.defaults import compare_server_default  # noqa: E402
 
 config = context.config

@@ -1,0 +1,616 @@
+"""Authenticated native-video upload lifecycle for PoliticsGram creators.
+
+This first runtime slice authorizes resumable uploads, tracks processing, and
+accepts a moderation submission. It never publishes a video directly from an
+upload or webhook.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from datetime import datetime, timezone
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+from models.auth_models import User
+from models.creator_video_models import CreatorVideoUpload
+from models.database import get_db
+from models.issue_models import Issue
+from models.social_models import DiscussionAttachment, DiscussionPost
+from services.cloudflare_stream import (
+    CloudflareStreamClient,
+    CloudflareStreamConfigurationError,
+    CloudflareStreamError,
+    CloudflareStreamSecurityError,
+    CloudflareStreamUnavailableError,
+    StreamVideoSnapshot,
+)
+from services.jwt_auth import get_current_user
+from services.rate_limit_store import check_rate_limit
+from services.rbac import require_role
+
+
+router = APIRouter(prefix="/creator/videos", tags=["creator-videos"])
+
+MAX_UPLOAD_BYTES = 2_147_483_648
+MAX_DURATION_SECONDS = 180
+MAX_ACTIVE_UPLOADS = 2
+UPLOADS_PER_MINUTE = 3
+ALLOWED_MIME_TYPES = {"video/mp4", "video/quicktime"}
+CLIENT_UPLOAD_ID = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
+
+
+class CreatorVideoUploadCreate(BaseModel):
+    client_upload_id: str = Field(min_length=8, max_length=64)
+    size_bytes: int = Field(ge=1, le=MAX_UPLOAD_BYTES)
+    mime_type: Literal["video/mp4", "video/quicktime"]
+    caption: str = Field(default="", max_length=5000)
+    issue_slug: str = Field(min_length=1, max_length=100)
+    rights_confirmed: bool
+    scheduled_for: datetime | None = None
+
+    @field_validator("client_upload_id")
+    @classmethod
+    def valid_client_upload_id(cls, value: str) -> str:
+        if not CLIENT_UPLOAD_ID.fullmatch(value):
+            raise ValueError("Use an opaque upload id containing letters, numbers, dot, colon, dash, or underscore")
+        return value
+
+    @field_validator("caption")
+    @classmethod
+    def clean_caption(cls, value: str) -> str:
+        return value.strip()
+
+    @field_validator("scheduled_for")
+    @classmethod
+    def require_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("Scheduled publication time must include a timezone")
+        return value
+
+
+class CreatorVideoUploadItem(BaseModel):
+    id: str
+    client_upload_id: str
+    upload_status: str
+    publication_status: str
+    moderation_status: str
+    processing_progress: int
+    failure_code: str | None
+    caption: str
+    issue_slug: str
+    mime_type: str
+    size_bytes: int
+    max_duration_seconds: int
+    scheduled_for: str | None
+    duration_seconds: float | None
+    width: int | None
+    height: int | None
+    upload_expires_at: str | None
+    ready_at: str | None
+    created_at: str
+    updated_at: str
+    upload_url: str | None = None
+    upload_protocol: Literal["tus"] | None = None
+    resume_required: bool = False
+
+
+class CreatorVideoUploadList(BaseModel):
+    items: list[CreatorVideoUploadItem]
+
+
+class SubmissionResponse(BaseModel):
+    id: str
+    publication_status: Literal["pending_review"]
+    moderation_status: Literal["pending"]
+    message: str
+
+
+class ModerationDecision(BaseModel):
+    decision: Literal["approved", "rejected"]
+    reason: str = Field(default="", max_length=500)
+
+    @field_validator("reason")
+    @classmethod
+    def clean_reason(cls, value: str) -> str:
+        return value.strip()
+
+
+class ModerationResult(BaseModel):
+    id: str
+    moderation_status: Literal["approved", "rejected"]
+    publication_status: Literal["published", "rejected"]
+    discussion_post_id: int | None
+    reviewed_at: str
+
+
+class ReviewQueueItem(BaseModel):
+    id: str
+    creator_user_id: int
+    creator_display_name: str
+    caption: str
+    issue_slug: str
+    duration_seconds: float | None
+    width: int | None
+    height: int | None
+    size_bytes: int
+    submitted_at: str
+
+
+class ReviewQueue(BaseModel):
+    items: list[ReviewQueueItem]
+
+
+class PlaybackResponse(BaseModel):
+    hls_url: str
+    dash_url: str
+    iframe_url: str
+    expires_at: str
+
+
+def get_stream_client() -> CloudflareStreamClient:
+    return CloudflareStreamClient.from_environment()
+
+
+def _enabled() -> bool:
+    return os.getenv("WTP_CREATOR_VIDEO_UPLOADS_ENABLED", "0") == "1"
+
+
+def _require_enabled() -> None:
+    if not _enabled():
+        raise HTTPException(status_code=503, detail="Creator video uploads are not enabled")
+
+
+def _playback_origins() -> tuple[str, ...]:
+    raw = os.getenv("WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS", "http://localhost:5173")
+    return tuple(value.strip() for value in raw.split(",") if value.strip())
+
+
+def _playback_host() -> str:
+    host = os.getenv("CLOUDFLARE_STREAM_CUSTOMER_HOST", "").strip().lower()
+    if not re.fullmatch(r"customer-[a-z0-9]+\.cloudflarestream\.com", host):
+        raise HTTPException(status_code=503, detail="Video playback is not configured")
+    return host
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return _as_utc(value).isoformat() if value else None
+
+
+def _serialize(
+    row: CreatorVideoUpload,
+    *,
+    upload_url: str | None = None,
+    resume_required: bool = False,
+) -> dict:
+    return {
+        "id": row.id,
+        "client_upload_id": row.client_upload_id,
+        "upload_status": row.upload_status,
+        "publication_status": row.publication_status,
+        "moderation_status": row.moderation_status,
+        "processing_progress": row.processing_progress,
+        "failure_code": row.failure_code,
+        "caption": row.caption,
+        "issue_slug": row.issue_slug,
+        "mime_type": row.mime_type,
+        "size_bytes": row.size_bytes,
+        "max_duration_seconds": row.max_duration_seconds,
+        "scheduled_for": _iso(row.scheduled_for),
+        "duration_seconds": row.duration_seconds,
+        "width": row.width,
+        "height": row.height,
+        "upload_expires_at": _iso(row.upload_expires_at),
+        "ready_at": _iso(row.ready_at),
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+        "upload_url": upload_url,
+        "upload_protocol": "tus" if upload_url else None,
+        "resume_required": resume_required,
+    }
+
+
+def _rate_limit(request: Request, user: User, db: Session) -> None:
+    host = request.client.host if request.client else "unknown"
+    allowed, _, reset_at = check_rate_limit(
+        ip=f"user:{user.id}:ip:{host}",
+        endpoint="creator-videos:authorize",
+        max_requests=UPLOADS_PER_MINUTE,
+        window_seconds=60,
+        db=db,
+    )
+    if not allowed:
+        retry_after = max(1, int(reset_at - datetime.now(timezone.utc).timestamp()))
+        raise HTTPException(
+            status_code=429,
+            detail="Too many upload attempts",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def _owned(upload_id: str, user: User, db: Session) -> CreatorVideoUpload:
+    row = db.get(CreatorVideoUpload, upload_id)
+    if row is None or row.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Video upload not found")
+    return row
+
+
+def _provider_http_error(exc: CloudflareStreamError) -> HTTPException:
+    if isinstance(exc, CloudflareStreamConfigurationError):
+        return HTTPException(status_code=503, detail="Video upload service is not configured")
+    if isinstance(exc, CloudflareStreamSecurityError):
+        return HTTPException(status_code=401, detail="Invalid video provider signature")
+    return HTTPException(status_code=503, detail="Video upload service is temporarily unavailable")
+
+
+def _apply_snapshot(row: CreatorVideoUpload, snapshot: StreamVideoSnapshot) -> None:
+    row.processing_progress = snapshot.progress
+    row.duration_seconds = snapshot.duration_seconds
+    row.width = snapshot.width
+    row.height = snapshot.height
+    if snapshot.ready_to_stream:
+        row.upload_status = "ready"
+        row.processing_progress = 100
+        row.failure_code = None
+        row.ready_at = datetime.now(timezone.utc)
+    elif snapshot.state == "error":
+        row.upload_status = "failed"
+        row.failure_code = snapshot.failure_code or "video_processing_failed"
+    elif snapshot.state in {"queued", "inprogress", "downloading"}:
+        row.upload_status = "processing"
+    elif snapshot.state in {"pendingupload", "uploading", ""}:
+        row.upload_status = "uploading"
+
+
+def _publish(row: CreatorVideoUpload, db: Session) -> DiscussionPost:
+    if row.discussion_post_id:
+        existing = db.get(DiscussionPost, row.discussion_post_id)
+        if existing is not None:
+            return existing
+    issue = db.get(Issue, row.issue_slug)
+    if issue is None:
+        raise HTTPException(status_code=409, detail="The selected issue no longer exists")
+    post = DiscussionPost(
+        author_id=row.user_id,
+        author_label=row.user.display_name or "Community member",
+        body=row.caption or "Shared a video.",
+        moderation_status="published",
+    )
+    post.attachments.append(
+        DiscussionAttachment(attachment_type="issue", issue_slug=issue.slug, label=issue.title)
+    )
+    db.add(post)
+    db.flush()
+    row.discussion_post_id = post.id
+    row.publication_status = "published"
+    row.published_at = datetime.now(timezone.utc)
+    return post
+
+
+@router.post("/uploads", status_code=status.HTTP_201_CREATED, response_model=CreatorVideoUploadItem)
+def create_upload(
+    body: CreatorVideoUploadCreate,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    _require_enabled()
+    _rate_limit(request, user, db)
+    if not body.rights_confirmed:
+        raise HTTPException(status_code=422, detail="Confirm that you have the right to upload this video")
+    issue = db.get(Issue, body.issue_slug)
+    if issue is None:
+        raise HTTPException(status_code=422, detail="Choose a reviewed PoliticsGram issue")
+    if body.scheduled_for and body.scheduled_for <= datetime.now(timezone.utc):
+        raise HTTPException(status_code=422, detail="Scheduled publication time must be in the future")
+
+    existing = db.query(CreatorVideoUpload).filter_by(
+        user_id=user.id, client_upload_id=body.client_upload_id
+    ).first()
+    if existing:
+        same_request = (
+            existing.size_bytes == body.size_bytes
+            and existing.mime_type == body.mime_type
+            and existing.issue_slug == body.issue_slug
+        )
+        if not same_request:
+            raise HTTPException(status_code=409, detail="Upload id was already used for different video metadata")
+        return _serialize(existing, resume_required=existing.upload_status in {"authorized", "uploading"})
+
+    active = db.query(CreatorVideoUpload.id).filter(
+        CreatorVideoUpload.user_id == user.id,
+        CreatorVideoUpload.upload_status.in_(("authorizing", "authorized", "uploading", "processing")),
+    ).count()
+    if active >= MAX_ACTIVE_UPLOADS:
+        raise HTTPException(status_code=409, detail="Finish or cancel an active upload before starting another")
+
+    now = datetime.now(timezone.utc)
+    row = CreatorVideoUpload(
+        id=str(uuid4()),
+        user_id=user.id,
+        client_upload_id=body.client_upload_id,
+        caption=body.caption or "Shared a video.",
+        issue_slug=body.issue_slug,
+        mime_type=body.mime_type,
+        size_bytes=body.size_bytes,
+        max_duration_seconds=MAX_DURATION_SECONDS,
+        rights_confirmed_at=now,
+        scheduled_for=body.scheduled_for.astimezone(timezone.utc) if body.scheduled_for else None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    try:
+        authorization = provider.create_resumable_upload(
+            user_id=user.id,
+            expected_bytes=body.size_bytes,
+            max_duration_seconds=MAX_DURATION_SECONDS,
+            playback_origins=_playback_origins(),
+        )
+    except CloudflareStreamError as exc:
+        row.upload_status = "failed"
+        row.failure_code = exc.code
+        db.commit()
+        raise _provider_http_error(exc) from exc
+    row.provider_uid = authorization.provider_uid
+    row.upload_expires_at = authorization.expires_at
+    row.upload_status = "authorized"
+    row.failure_code = None
+    db.commit()
+    db.refresh(row)
+    return _serialize(row, upload_url=authorization.upload_url)
+
+
+@router.get("/uploads", response_model=CreatorVideoUploadList)
+def list_uploads(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    rows = db.query(CreatorVideoUpload).filter_by(user_id=user.id).order_by(
+        CreatorVideoUpload.created_at.desc()
+    ).limit(50).all()
+    return {"items": [_serialize(row) for row in rows]}
+
+
+@router.get("/uploads/{upload_id}", response_model=CreatorVideoUploadItem)
+def get_upload(
+    upload_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _serialize(_owned(upload_id, user, db))
+
+
+@router.post("/uploads/{upload_id}/refresh", response_model=CreatorVideoUploadItem)
+def refresh_upload(
+    upload_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    _require_enabled()
+    row = _owned(upload_id, user, db)
+    if not row.provider_uid:
+        raise HTTPException(status_code=409, detail="Video provider authorization is incomplete")
+    try:
+        snapshot = provider.get_video(row.provider_uid)
+    except CloudflareStreamError as exc:
+        raise _provider_http_error(exc) from exc
+    _apply_snapshot(row, snapshot)
+    db.commit()
+    db.refresh(row)
+    return _serialize(row)
+
+
+@router.post("/uploads/{upload_id}/submit", response_model=SubmissionResponse)
+def submit_upload(
+    upload_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _require_enabled()
+    row = _owned(upload_id, user, db)
+    if row.upload_status != "ready":
+        raise HTTPException(status_code=409, detail="Wait for video processing to finish before submitting")
+    if row.publication_status not in {"draft", "pending_review"}:
+        raise HTTPException(status_code=409, detail="This video can no longer be submitted")
+    row.publication_status = "pending_review"
+    row.moderation_status = "pending"
+    db.commit()
+    return {
+        "id": row.id,
+        "publication_status": "pending_review",
+        "moderation_status": "pending",
+        "message": "Video submitted for review",
+    }
+
+
+@router.get("/admin/review-queue", response_model=ReviewQueue)
+def review_queue(
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(CreatorVideoUpload)
+        .filter_by(
+            upload_status="ready",
+            publication_status="pending_review",
+            moderation_status="pending",
+        )
+        .order_by(CreatorVideoUpload.updated_at.asc(), CreatorVideoUpload.id.asc())
+        .limit(100)
+        .all()
+    )
+    return {
+        "items": [
+            {
+                "id": row.id,
+                "creator_user_id": row.user_id,
+                "creator_display_name": row.user.display_name or "Community member",
+                "caption": row.caption,
+                "issue_slug": row.issue_slug,
+                "duration_seconds": row.duration_seconds,
+                "width": row.width,
+                "height": row.height,
+                "size_bytes": row.size_bytes,
+                "submitted_at": _iso(row.updated_at),
+            }
+            for row in rows
+        ]
+    }
+
+
+@router.post("/admin/uploads/{upload_id}/moderate", response_model=ModerationResult)
+def moderate_upload(
+    upload_id: str,
+    body: ModerationDecision,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(CreatorVideoUpload, upload_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Video upload not found")
+    if row.upload_status != "ready" or row.publication_status != "pending_review":
+        raise HTTPException(status_code=409, detail="Video is not waiting for moderation")
+    if body.decision == "rejected" and not body.reason:
+        raise HTTPException(status_code=422, detail="A rejection reason is required")
+
+    now = datetime.now(timezone.utc)
+    row.moderation_status = body.decision
+    row.moderation_reason = body.reason or None
+    row.reviewed_by_user_id = admin.id
+    row.reviewed_at = now
+    if body.decision == "approved":
+        _publish(row, db)
+    else:
+        row.publication_status = "rejected"
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": row.id,
+        "moderation_status": row.moderation_status,
+        "publication_status": row.publication_status,
+        "discussion_post_id": row.discussion_post_id,
+        "reviewed_at": _iso(row.reviewed_at),
+    }
+
+
+@router.get("/admin/uploads/{upload_id}/playback", response_model=PlaybackResponse)
+def moderation_playback(
+    upload_id: str,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    row = db.get(CreatorVideoUpload, upload_id)
+    if row is None or row.upload_status != "ready" or not row.provider_uid:
+        raise HTTPException(status_code=404, detail="Review video not found")
+    try:
+        playback = provider.create_playback_token(row.provider_uid, expires_in_seconds=900)
+    except CloudflareStreamError as exc:
+        raise _provider_http_error(exc) from exc
+    base = f"https://{_playback_host()}/{playback.token}"
+    return {
+        "hls_url": f"{base}/manifest/video.m3u8",
+        "dash_url": f"{base}/manifest/video.mpd",
+        "iframe_url": f"{base}/iframe",
+        "expires_at": _iso(playback.expires_at),
+    }
+
+
+@router.get("/published/{upload_id}/playback", response_model=PlaybackResponse)
+def published_playback(
+    upload_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    _require_enabled()
+    row = db.get(CreatorVideoUpload, upload_id)
+    if (
+        row is None
+        or row.upload_status != "ready"
+        or row.moderation_status != "approved"
+        or row.publication_status != "published"
+        or not row.provider_uid
+    ):
+        raise HTTPException(status_code=404, detail="Published video not found")
+    host = request.client.host if request.client else "unknown"
+    allowed, _, reset_at = check_rate_limit(
+        ip=f"ip:{host}",
+        endpoint="creator-videos:playback",
+        max_requests=60,
+        window_seconds=60,
+        db=db,
+    )
+    if not allowed:
+        retry_after = max(1, int(reset_at - datetime.now(timezone.utc).timestamp()))
+        raise HTTPException(
+            status_code=429,
+            detail="Too many playback requests",
+            headers={"Retry-After": str(retry_after)},
+        )
+    try:
+        playback = provider.create_playback_token(row.provider_uid, expires_in_seconds=900)
+    except CloudflareStreamError as exc:
+        raise _provider_http_error(exc) from exc
+    customer_host = _playback_host()
+    base = f"https://{customer_host}/{playback.token}"
+    return {
+        "hls_url": f"{base}/manifest/video.m3u8",
+        "dash_url": f"{base}/manifest/video.mpd",
+        "iframe_url": f"{base}/iframe",
+        "expires_at": _iso(playback.expires_at),
+    }
+
+
+@router.delete("/uploads/{upload_id}", status_code=status.HTTP_204_NO_CONTENT)
+def cancel_upload(
+    upload_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    _require_enabled()
+    row = _owned(upload_id, user, db)
+    if row.publication_status == "published":
+        raise HTTPException(status_code=409, detail="Use the published-post deletion flow")
+    if row.provider_uid and row.upload_status not in {"deleted", "cancelled"}:
+        try:
+            provider.delete_video(row.provider_uid)
+        except CloudflareStreamError as exc:
+            raise _provider_http_error(exc) from exc
+    row.upload_status = "cancelled"
+    row.publication_status = "cancelled"
+    row.failure_code = None
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/webhooks/cloudflare-stream", status_code=status.HTTP_204_NO_CONTENT)
+async def cloudflare_stream_webhook(
+    request: Request,
+    db: Session = Depends(get_db),
+    provider: CloudflareStreamClient = Depends(get_stream_client),
+):
+    raw_body = await request.body()
+    try:
+        event = provider.verify_webhook(request.headers, raw_body)
+    except CloudflareStreamError as exc:
+        raise _provider_http_error(exc) from exc
+    row = db.query(CreatorVideoUpload).filter_by(
+        provider="cloudflare_stream", provider_uid=event.snapshot.provider_uid
+    ).first()
+    if row is not None and row.upload_status not in {"cancelled", "deleted"}:
+        _apply_snapshot(row, event.snapshot)
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

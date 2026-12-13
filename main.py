@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI):
     )
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
+    from models.creator_video_models import CreatorVideoUpload
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
     DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
     ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
@@ -67,6 +68,7 @@ async def lifespan(app: FastAPI):
     GovernmentFeedBookmark.__table__.create(bind=engine, checkfirst=True)
     GovernmentFeedComment.__table__.create(bind=engine, checkfirst=True)
     SystemEvent.__table__.create(bind=engine, checkfirst=True)
+    CreatorVideoUpload.__table__.create(bind=engine, checkfirst=True)
 
     def _bg_video_summaries():
         try:
@@ -189,7 +191,15 @@ if _cors_origins:
         allow_origins=_cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Authorization", "X-WTP-API-KEY"],
+        allow_headers=[
+            "Content-Type",
+            "Authorization",
+            "X-WTP-API-KEY",
+            "Idempotency-Key",
+            "Tus-Resumable",
+            "Upload-Length",
+            "Upload-Metadata",
+        ],
     )
 
 
@@ -243,6 +253,7 @@ from routers.bulk import router as bulk_export_router, bulk_router
 from routers.tips import router as tips_router
 from routers.events import router as events_router
 from routers.government_feed import router as government_feed_router
+from routers.creator_videos import router as creator_videos_router
 
 # --- Backward-compatible mounts (unprefixed, existing clients) ---
 app.include_router(auth_router)
@@ -283,6 +294,7 @@ app.include_router(lookup_router)
 app.include_router(tips_router)
 app.include_router(events_router)
 app.include_router(government_feed_router)
+app.include_router(creator_videos_router)
 app.include_router(civic_router)
 app.include_router(issues_router)
 app.include_router(videos_router)

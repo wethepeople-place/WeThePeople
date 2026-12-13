@@ -182,6 +182,14 @@ class DiscussionImageItem(BaseModel):
     height: int
 
 
+class DiscussionNativeVideoItem(BaseModel):
+    upload_id: str
+    playback_api_url: str
+    duration_seconds: Optional[float]
+    width: Optional[int]
+    height: Optional[int]
+
+
 class DiscussionCreatedResponse(BaseModel):
     id: int
     moderation_status: Literal["pending", "published"]
@@ -212,6 +220,7 @@ class DiscussionPostItem(BaseModel):
     updated_at: str
     attachments: list[DiscussionAttachmentItem]
     video_link: Optional[DiscussionVideoLinkItem]
+    native_video: Optional[DiscussionNativeVideoItem] = None
     image: Optional[DiscussionImageItem]
     reactions: dict[str, int]
     viewer_reactions: list[Literal["like", "insightful", "disagree"]]
@@ -336,6 +345,13 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "provider_video_id": row.video_link.provider_video_id,
             "canonical_url": row.video_link.canonical_url,
         } if row.video_link else None),
+        "native_video": ({
+            "upload_id": row.creator_video.id,
+            "playback_api_url": f"/creator/videos/published/{row.creator_video.id}/playback",
+            "duration_seconds": row.creator_video.duration_seconds,
+            "width": row.creator_video.width,
+            "height": row.creator_video.height,
+        } if row.creator_video and row.creator_video.publication_status == "published" else None),
         "image": ({
             "url": f"/discussions/images/{row.image.public_id}",
             "alt_text": row.image.alt_text,
@@ -593,6 +609,7 @@ def _base_query(db: Session):
         joinedload(DiscussionPost.author),
         selectinload(DiscussionPost.attachments).joinedload(DiscussionAttachment.source),
         joinedload(DiscussionPost.video_link),
+        joinedload(DiscussionPost.creator_video),
         joinedload(DiscussionPost.image),
     ).filter(DiscussionPost.moderation_status == "published")
 
@@ -843,7 +860,7 @@ def list_discussions(
         query = query.filter(or_(
             ~DiscussionPost.video_link.has(),
             DiscussionPost.video_link.has(_social_post_expression()),
-        )).filter(~DiscussionPost.attachments.any(
+        )).filter(~DiscussionPost.creator_video.has()).filter(~DiscussionPost.attachments.any(
             DiscussionAttachment.attachment_type.in_(("solution", "video"))
         ))
     elif content == "proposals":
@@ -851,7 +868,10 @@ def list_discussions(
             DiscussionAttachment.attachment_type == "solution"
         ))
     elif content == "videos":
-        query = query.filter(DiscussionPost.video_link.has(~_social_post_expression()))
+        query = query.filter(or_(
+            DiscussionPost.video_link.has(~_social_post_expression()),
+            DiscussionPost.creator_video.has(),
+        ))
     if blocked:
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
     total = query.count()
