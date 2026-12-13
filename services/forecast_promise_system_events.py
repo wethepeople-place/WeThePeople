@@ -7,8 +7,10 @@ promises are grouped by representative and publication day.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, datetime, timezone
 import hashlib
+import json
 from typing import Any, Iterable
 from urllib.parse import urlparse
 
@@ -31,6 +33,42 @@ PHASE4_EVENT_TYPES = {
     "promise_evidence_added",
     "promise_status_changed",
 }
+
+
+# Promise imports use a broader research taxonomy than the public Agenda. Keep
+# that internal taxonomy, but translate it before publishing a feed card.
+PROMISE_CATEGORY_ISSUE_ALIASES = {
+    "budget": "federal-budget-debt",
+    "criminal-justice": "crime-violence",
+    "economic-justice": "economy",
+    "education": "education-student-debt",
+    "energy": "climate-environment",
+    "environment": "climate-environment",
+    "ethics": "government-corruption",
+    "government-reform": "government-corruption",
+    "guns": "crime-violence",
+    "healthcare": "health-care-reform",
+    "housing": "housing-rent",
+    "labor": "jobs-unemployment",
+    "public-safety": "crime-violence",
+    "social-welfare": "welfare-entitlements",
+    "tax-policy": "taxes",
+}
+
+POLICE_CONDUCT_TERMS = (
+    "body camera",
+    "bodycam",
+    "law enforcement accountability",
+    "no-knock",
+    "no knock warrant",
+    "police accountability",
+    "police brutality",
+    "police conduct",
+    "police misconduct",
+    "police reform",
+    "qualified immunity",
+    "use of force",
+)
 
 
 def _utc(value: datetime | None) -> datetime:
@@ -60,6 +98,104 @@ def _issue(db: Session, slug: str | None) -> dict[str, str]:
         if row is not None:
             return {"slug": row.slug, "title": row.title}
     return {"slug": "legislation", "title": "Legislation"}
+
+
+def _promise_issue(db: Session, promise: Promise, *context: str | None) -> dict[str, str]:
+    """Resolve an imported promise taxonomy value to a public Agenda topic."""
+
+    category = (promise.category or "").strip().lower().replace("_", "-")
+    searchable = " ".join(
+        str(value or "").strip().lower()
+        for value in (promise.title, promise.description, category, *context)
+    )
+
+    # Police accountability is narrower than the general criminal-justice
+    # category, so its content signal must win before category aliases.
+    if any(term in searchable for term in POLICE_CONDUCT_TERMS):
+        police = _issue(db, "police-conduct")
+        if police["slug"] != "legislation":
+            return police
+
+    direct = _issue(db, category)
+    if direct["slug"] != "legislation":
+        return direct
+
+    alias = PROMISE_CATEGORY_ISSUE_ALIASES.get(category)
+    if alias:
+        resolved = _issue(db, alias)
+        if resolved["slug"] != "legislation":
+            return resolved
+    return direct
+
+
+def _promise_group_issue(db: Session, promises: Iterable[Promise]) -> dict[str, str]:
+    """Choose the majority Agenda topic for a grouped representative post."""
+
+    resolved = [_promise_issue(db, promise) for promise in promises]
+    usable = [issue for issue in resolved if issue["slug"] != "legislation"]
+    if not usable:
+        return {"slug": "legislation", "title": "Legislation"}
+    counts = Counter(issue["slug"] for issue in usable)
+    winner = max(counts, key=lambda slug: (counts[slug], -next(
+        index for index, issue in enumerate(usable) if issue["slug"] == slug
+    )))
+    return next(issue for issue in usable if issue["slug"] == winner)
+
+
+def audit_promise_event_topics(db: Session) -> dict[str, int]:
+    """Audit and repair the topic stored on every durable promise feed event."""
+
+    rows = (
+        db.query(SystemEvent)
+        .filter(SystemEvent.event_type.in_((
+            "promise_created", "promise_evidence_added", "promise_status_changed",
+        )))
+        .all()
+    )
+    stats = {"topic_scanned": len(rows), "topic_updated": 0, "topic_unresolved": 0}
+    for row in rows:
+        try:
+            payload = json.loads(row.payload_json or "{}")
+        except (TypeError, ValueError):
+            stats["topic_unresolved"] += 1
+            continue
+
+        promises: list[Promise] = []
+        if row.event_type == "promise_created":
+            promise_ids = [
+                item.get("id") for item in payload.get("promise_items", [])
+                if isinstance(item, dict) and item.get("id") is not None
+            ]
+            if promise_ids:
+                promises = db.query(Promise).filter(Promise.id.in_(tuple(promise_ids))).all()
+            issue = _promise_group_issue(db, promises) if promises else None
+        else:
+            promise_id = payload.get("promise_id")
+            promise = db.query(Promise).filter(Promise.id == promise_id).first() if promise_id is not None else None
+            if promise is not None:
+                promises = [promise]
+                issue = _promise_issue(
+                    db,
+                    promise,
+                    payload.get("headline"),
+                    payload.get("summary"),
+                    payload.get("promise_evidence_title"),
+                )
+            else:
+                issue = None
+
+        if not promises or issue is None or issue["slug"] == "legislation":
+            stats["topic_unresolved"] += 1
+            continue
+        if row.issue_slug == issue["slug"] and payload.get("issue") == issue:
+            continue
+        row.issue_slug = issue["slug"]
+        payload["issue"] = issue
+        row.payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        stats["topic_updated"] += 1
+
+    db.flush()
+    return stats
 
 
 def _person(db: Session, person_id: str, fallback_name: str | None = None) -> dict[str, Any]:
@@ -174,7 +310,7 @@ def publish_forecast_resolved(
     version = _digest(status, market.resolved_option, market.resolution_source_url, market.resolution_reason, length=12)
     source_url = market.resolution_source_url or market.source_url
     label = "Forecast resolved" if status == "resolved" else "Forecast voided"
-    headline = f"{market.question} — {outcome}" if outcome else f"{market.question} — {label}"
+    headline = f"{market.question} - {outcome}" if outcome else f"{market.question} - {label}"
     draft = SystemEventDraft(
         event_key=f"forecast-result:{identity}:{version}",
         event_type="forecast_resolved",
@@ -289,7 +425,7 @@ def publish_external_forecast_movement(
         payload={
             "label": "Material forecast movement",
             "headline": f"{label} {direction} {points:.0f} percentage points",
-            "summary": f"The market-implied probability for “{market.question}” changed materially since the previous observation.",
+            "summary": f"The market-implied probability for "{market.question}" changed materially since the previous observation.",
             "issue": issue,
             "forecast_external_id": market.id,
             "forecast_provider": market.provider,
@@ -337,7 +473,7 @@ def publish_promise_group(
     if not rows:
         rows = [promise]
     person = _person(db, promise.person_id, promise.person_name)
-    issue = _issue(db, promise.category)
+    issue = _promise_group_issue(db, rows)
     count = len(rows)
     source_url = _https_source(
         next((row.source_url for row in rows if str(row.source_url or "").startswith("https://")), None),
@@ -396,7 +532,7 @@ def publish_promise_evidence(
     if not str(milestone.evidence_url or "").startswith("https://"):
         return
     person = _person(db, promise.person_id, promise.person_name)
-    issue = _issue(db, promise.category)
+    issue = _promise_issue(db, promise, milestone.title, milestone.description)
     promise_identity = _digest(promise.person_id, promise.source_url, promise.title)
     evidence_identity = _digest(milestone.evidence_url, milestone.title)
     draft = SystemEventDraft(
@@ -546,6 +682,7 @@ def reconcile_phase4_events(
                 publish_state=state, suppression_reason=reason,
             )
 
+    counts.update(audit_promise_event_topics(db))
     return counts
 
 
@@ -559,7 +696,7 @@ def publish_promise_status_changed(
     if previous_status == promise.status or promise.status == "retired":
         return
     person = _person(db, promise.person_id, promise.person_name)
-    issue = _issue(db, promise.category)
+    issue = _promise_issue(db, promise)
     identity = _digest(promise.person_id, promise.source_url, promise.title)
     transition = _digest(previous_status, promise.status, length=12)
     labels = {
@@ -600,3 +737,4 @@ def publish_promise_status_changed(
         },
     )
     publish_system_event(db, draft)
+
