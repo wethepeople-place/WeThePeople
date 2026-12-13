@@ -15,12 +15,12 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
-from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
+from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent, SystemEventSourceControl
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.government_system_events import (
     classify_bill_action,
@@ -242,6 +242,7 @@ class AdminSystemEvent(BaseModel):
     suppression_reason: str | None = None
     backfill_status: Literal["live", "backfilled", "pending", "failed"]
     published_at: str | None = None
+    first_seen_at: str
     last_seen_at: str
     updated_at: str
 
@@ -254,12 +255,34 @@ class BackfillSummary(BaseModel):
     failed: int = 0
 
 
+class AdminSystemEventSource(BaseModel):
+    source_type: str
+    source_label: str
+    total: int
+    published: int
+    suppressed: int
+    pending: int
+    failed: int
+    last_seen_at: str | None = None
+    hours_since_seen: float | None = None
+    health: Literal["healthy", "delayed", "stale", "attention", "paused"]
+    is_paused: bool
+    daily_publish_cap: int | None = None
+    control_updated_at: str | None = None
+
+
 class AdminSystemEventResponse(BaseModel):
     items: list[AdminSystemEvent]
     total: int
     next_offset: int | None
     has_more: bool
     backfill: BackfillSummary
+    sources: list[AdminSystemEventSource]
+
+
+class AdminSystemEventSourceUpdate(BaseModel):
+    is_paused: bool = False
+    daily_publish_cap: int | None = Field(default=None, ge=1, le=1000)
 
 
 class EngagementRequest(BaseModel):
@@ -498,6 +521,85 @@ def _hydrate_published_events(
     return items
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _admin_source_health(db: Session) -> list[dict[str, Any]]:
+    controls = {
+        row.source_type: row
+        for row in db.query(SystemEventSourceControl).all()
+    }
+    aggregates = (
+        db.query(
+            SystemEvent.source_type,
+            func.max(SystemEvent.source_label),
+            func.count(SystemEvent.id),
+            func.sum(case((SystemEvent.publish_state == "published", 1), else_=0)),
+            func.sum(case((SystemEvent.publish_state == "suppressed", 1), else_=0)),
+            func.sum(case((SystemEvent.publish_state == "pending", 1), else_=0)),
+            func.sum(case((SystemEvent.backfill_status == "failed", 1), else_=0)),
+            func.max(SystemEvent.last_seen_at),
+        )
+        .group_by(SystemEvent.source_type)
+        .all()
+    )
+    rows = {
+        source_type: {
+            "source_type": source_type,
+            "source_label": source_label or source_type.replace("_", " ").title(),
+            "total": int(total or 0),
+            "published": int(published or 0),
+            "suppressed": int(suppressed or 0),
+            "pending": int(pending or 0),
+            "failed": int(failed or 0),
+            "last_seen": _aware(last_seen),
+        }
+        for source_type, source_label, total, published, suppressed, pending, failed, last_seen in aggregates
+    }
+    for source_type, control in controls.items():
+        rows.setdefault(source_type, {
+            "source_type": source_type,
+            "source_label": control.source_label,
+            "total": 0,
+            "published": 0,
+            "suppressed": 0,
+            "pending": 0,
+            "failed": 0,
+            "last_seen": None,
+        })
+
+    now = datetime.now(timezone.utc)
+    result = []
+    for source_type, metrics in rows.items():
+        control = controls.get(source_type)
+        last_seen = metrics.pop("last_seen")
+        hours = round(max(0.0, (now - last_seen).total_seconds() / 3600), 1) if last_seen else None
+        if control and control.is_paused:
+            health = "paused"
+        elif metrics["failed"]:
+            health = "attention"
+        elif hours is None or hours > 168:
+            health = "stale"
+        elif hours > 48:
+            health = "delayed"
+        else:
+            health = "healthy"
+        result.append({
+            **metrics,
+            "last_seen_at": _iso(last_seen) if last_seen else None,
+            "hours_since_seen": hours,
+            "health": health,
+            "is_paused": bool(control.is_paused) if control else False,
+            "daily_publish_cap": control.daily_publish_cap if control else None,
+            "control_updated_at": _iso(control.updated_at) if control and control.updated_at else None,
+        })
+    priority = {"attention": 0, "stale": 1, "delayed": 2, "paused": 3, "healthy": 4}
+    return sorted(result, key=lambda row: (priority[row["health"]], row["source_label"].lower()))
+
+
 def _published_system_event_query(
     db: Session,
     *,
@@ -574,7 +676,12 @@ def list_admin_system_events(
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
     elif feed_type == "accountability":
-        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch", "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop")))
+        query = query.filter(SystemEvent.event_type.in_((
+            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report",
+            "fara_registration_batch", "regulatory_comment", "state_bill_update",
+            "anomaly_detected", "closed_influence_loop", "major_insider_trade",
+            "health_safety_alert", "consumer_complaint_spike", "major_court_event",
+        )))
     if event_type:
         query = query.filter(SystemEvent.event_type == event_type)
     if source_type:
@@ -620,6 +727,7 @@ def list_admin_system_events(
             "suppression_reason": row.suppression_reason,
             "backfill_status": row.backfill_status,
             "published_at": _iso(row.published_at) if row.published_at else None,
+            "first_seen_at": _iso(row.first_seen_at),
             "last_seen_at": _iso(row.last_seen_at),
             "updated_at": _iso(row.updated_at),
         })
@@ -643,7 +751,44 @@ def list_admin_system_events(
             "pending": counts.get("pending", 0),
             "failed": counts.get("failed", 0),
         },
+        "sources": _admin_source_health(db),
     }
+
+
+@router.put("/admin/sources/{source_type}", response_model=AdminSystemEventSource)
+def update_admin_system_event_source(
+    source_type: str,
+    request: AdminSystemEventSourceUpdate,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    """Pause or cap new publications without removing existing public posts."""
+
+    if re.fullmatch(r"[a-z0-9_-]{1,80}", source_type) is None:
+        raise HTTPException(status_code=422, detail="Invalid system-event source type")
+    latest = (
+        db.query(SystemEvent)
+        .filter(SystemEvent.source_type == source_type)
+        .order_by(SystemEvent.last_seen_at.desc())
+        .first()
+    )
+    row = db.get(SystemEventSourceControl, source_type)
+    if row is None:
+        row = SystemEventSourceControl(
+            source_type=source_type,
+            source_label=latest.source_label if latest else source_type.replace("_", " ").title(),
+        )
+        db.add(row)
+    elif latest and latest.source_label:
+        row.source_label = latest.source_label
+    row.is_paused = request.is_paused
+    row.daily_publish_cap = request.daily_publish_cap
+    row.updated_by_user_id = admin.id
+    db.commit()
+    return next(
+        item for item in _admin_source_health(db)
+        if item["source_type"] == source_type
+    )
 
 
 @router.get("", response_model=GovernmentFeedResponse)

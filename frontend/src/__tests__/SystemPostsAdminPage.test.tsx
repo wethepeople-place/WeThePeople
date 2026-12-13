@@ -25,10 +25,11 @@ describe('SystemPostsAdminPage', () => {
         source_label: 'Congress.gov', source_url: 'https://www.congress.gov/bill/999th-congress/house-bill/8888',
         publish_state: 'suppressed', suppression_reason: 'clerical_bill_action',
         backfill_status: 'backfilled', published_at: null,
-        last_seen_at: '2026-12-11T01:00:00Z', updated_at: '2026-12-11T01:00:00Z',
+        first_seen_at: '2026-12-11T00:30:00Z', last_seen_at: '2026-12-11T01:00:00Z', updated_at: '2026-12-11T01:00:00Z',
       }],
       total: 1, next_offset: null, has_more: false,
       backfill: { total: 12, live: 2, backfilled: 10, pending: 0, failed: 0 },
+      sources: [{ source_type: 'bill_action', source_label: 'Congress.gov', total: 12, published: 2, suppressed: 10, pending: 0, failed: 0, last_seen_at: '2026-12-11T01:00:00Z', hours_since_seen: 1, health: 'healthy', is_paused: false, daily_publish_cap: 50, control_updated_at: null }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     render(<MemoryRouter><SystemPostsAdminPage /></MemoryRouter>);
@@ -37,6 +38,9 @@ describe('SystemPostsAdminPage', () => {
     expect(screen.getAllByText('Suppressed').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Backfilled').length).toBeGreaterThan(0);
     expect(screen.getByText('Clerical Bill Action')).toBeTruthy();
+    expect(screen.getByText('Source health and controls')).toBeTruthy();
+    expect(screen.getByText('Imported')).toBeTruthy();
+    expect(screen.getByLabelText('Pause new posts')).toBeTruthy();
     expect(screen.getByText('Bill Action #8888')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toContain('/house-bill/8888');
   });
