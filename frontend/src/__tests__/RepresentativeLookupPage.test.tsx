@@ -38,25 +38,20 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.queryByLabelText('Selected bill')).toBeNull();
   });
 
-  it('automatically uses the signed-in user profile ZIP when the URL has none', async () => {
+  it('pre-fills the profile ZIP in the standalone full-government lookup', () => {
     window.localStorage.setItem('wtp_profile_zip', '21136');
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({ zip_code: '21136', state: 'MD', representatives: [] }),
-    });
+    const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
     render(<MemoryRouter initialEntries={['/politics/find-rep']}><RepresentativeLookupPage /></MemoryRouter>);
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/lookup/21136'),
-      expect.objectContaining({ cache: 'no-store', signal: expect.any(AbortSignal) }),
-    ));
-    expect(await screen.findByText(/resolves to MD/)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Find every official who represents this address' })).toBeTruthy();
+    expect((screen.getByLabelText('ZIP') as HTMLInputElement).value).toBe('21136');
+    expect(screen.queryByPlaceholderText(/Enter your zip code/)).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows local and state officials before Congress in the ACT address flow', async () => {
+  it('shows local and state officials before Congress on the standalone Find Rep page', async () => {
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       if (String(input).includes('/lookup/address')) {
         return Promise.resolve({
@@ -89,7 +84,7 @@ describe('RepresentativeLookupPage coverage state', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<MemoryRouter initialEntries={['/politics/find-rep?embed=1&local=1']}><RepresentativeLookupPage /></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/politics/find-rep']}><RepresentativeLookupPage /></MemoryRouter>);
     fireEvent.change(screen.getByPlaceholderText('123 Main Street'), { target: { value: '123 Main Street' } });
     fireEvent.change(screen.getByPlaceholderText('City'), { target: { value: 'Reisterstown' } });
     fireEvent.change(screen.getByPlaceholderText('MD'), { target: { value: 'MD' } });

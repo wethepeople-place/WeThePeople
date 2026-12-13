@@ -496,9 +496,9 @@ function GovernmentOfficialRow({ official }: { official: GovernmentOfficial }) {
 export default function RepresentativeLookupPage() {
   const [searchParams] = useSearchParams();
   const isEmbedded = searchParams.get('embed') === '1';
-  const isLocalGovernmentFlow = isEmbedded && searchParams.get('local') === '1';
   const billContext = useMemo(() => parseBillActionContext(searchParams), [searchParams]);
   const issueSlug = billContext?.issueSlug || searchParams.get('issue')?.trim() || '';
+  const isLocalGovernmentFlow = searchParams.get('local') === '1' || (!billContext && !issueSlug);
   const journeyZip = normalizeZip(searchParams.get('zip'));
   const profileZip = useProfileZip();
   const initialZip = journeyZip || profileZip;
