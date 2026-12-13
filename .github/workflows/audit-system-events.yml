@@ -1,0 +1,207 @@
+name: Audit system-event quality
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit complete production system-event ledger
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Hetzner SSH key
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust production host key
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -H api.wethepeople.place >> ~/.ssh/known_hosts
+
+      - name: Audit production ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 root@api.wethepeople.place bash -s <<'REMOTE'
+          set -euo pipefail
+          api_container="wtp-api"
+          if docker inspect wtp-api-proxy > /dev/null 2>&1 && [ -s /run/wtp-api-proxy/target ]; then
+            api_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+          fi
+          docker inspect "$api_container" > /dev/null
+          docker exec -i "$api_container" python - <<'PY'
+          from __future__ import annotations
+
+          from collections import Counter, defaultdict
+          from datetime import datetime, timedelta, timezone
+          import json
+          import math
+
+          from models.database import SessionLocal
+          from models.social_models import SystemEvent
+
+          now = datetime.now(timezone.utc)
+          future_cutoff = now + timedelta(days=1)
+          ancient_cutoff = now - timedelta(days=365 * 30)
+
+          def aware(value):
+              if value is None:
+                  return None
+              return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+          def iso(value):
+              value = aware(value)
+              return value.isoformat() if value else None
+
+          def add_issue(container, issue, event_key):
+              bucket = container[issue]
+              bucket["count"] += 1
+              if len(bucket["samples"]) < 5:
+                  bucket["samples"].append(event_key)
+
+          db = SessionLocal()
+          try:
+              state_counts = Counter()
+              backfill_counts = Counter()
+              type_counts = Counter()
+              reason_counts = Counter()
+              source_identity_counts = Counter()
+              daily_published = Counter()
+              quality = defaultdict(lambda: {"count": 0, "samples": []})
+              sources = defaultdict(lambda: {
+                  "label": None,
+                  "total": 0,
+                  "published": 0,
+                  "suppressed": 0,
+                  "pending": 0,
+                  "failed": 0,
+                  "future": 0,
+                  "ancient": 0,
+                  "recent_7d_published": 0,
+                  "first_occurred_at": None,
+                  "last_occurred_at": None,
+                  "last_seen_at": None,
+              })
+
+              for row in db.query(SystemEvent).yield_per(1000):
+                  state_counts[row.publish_state] += 1
+                  backfill_counts[row.backfill_status] += 1
+                  type_counts[row.event_type] += 1
+                  source_identity_counts[(row.source_type, row.source_record_id)] += 1
+                  if row.suppression_reason:
+                      reason_counts[row.suppression_reason] += 1
+
+                  source = sources[row.source_type]
+                  source["label"] = row.source_label
+                  source["total"] += 1
+                  source[row.publish_state] += 1
+                  if row.backfill_status == "failed":
+                      source["failed"] += 1
+
+                  occurred = aware(row.occurred_at)
+                  last_seen = aware(row.last_seen_at)
+                  if occurred:
+                      if source["first_occurred_at"] is None or occurred < source["first_occurred_at"]:
+                          source["first_occurred_at"] = occurred
+                      if source["last_occurred_at"] is None or occurred > source["last_occurred_at"]:
+                          source["last_occurred_at"] = occurred
+                      if occurred > future_cutoff:
+                          source["future"] += 1
+                          add_issue(quality, "future_source_record", row.event_key)
+                          if row.publish_state == "published":
+                              add_issue(quality, "published_future_record", row.event_key)
+                      if occurred < ancient_cutoff:
+                          source["ancient"] += 1
+                  if last_seen and (source["last_seen_at"] is None or last_seen > source["last_seen_at"]):
+                      source["last_seen_at"] = last_seen
+
+                  if row.publish_state == "published" and row.published_at:
+                      published = aware(row.published_at)
+                      daily_published[(row.source_type, published.date().isoformat())] += 1
+                      if published >= now - timedelta(days=7):
+                          source["recent_7d_published"] += 1
+
+                  if row.publish_state == "suppressed" and not row.suppression_reason:
+                      add_issue(quality, "suppressed_without_reason", row.event_key)
+                  if row.publish_state != "suppressed" and row.suppression_reason:
+                      add_issue(quality, "reason_on_unsuppressed_record", row.event_key)
+                  if not row.source_url or not row.source_url.startswith("https://"):
+                      add_issue(quality, "invalid_source_url", row.event_key)
+
+                  try:
+                      payload = json.loads(row.payload_json)
+                  except (TypeError, ValueError, json.JSONDecodeError):
+                      payload = None
+                  if not isinstance(payload, dict):
+                      add_issue(quality, "invalid_payload", row.event_key)
+                  else:
+                      if not str(payload.get("headline") or "").strip():
+                          add_issue(quality, "missing_headline", row.event_key)
+                      if not str(payload.get("summary") or "").strip():
+                          add_issue(quality, "missing_summary", row.event_key)
+
+              duplicate_groups = 0
+              duplicate_excess = 0
+              duplicate_samples = []
+              for (source_type, source_record_id), count in source_identity_counts.items():
+                  if count > 1:
+                      duplicate_groups += 1
+                      duplicate_excess += count - 1
+                      if len(duplicate_samples) < 10:
+                          duplicate_samples.append({
+                              "source_type": source_type,
+                              "source_record_id": source_record_id,
+                              "count": count,
+                          })
+
+              daily_by_source = defaultdict(list)
+              for (source_type, _day), count in daily_published.items():
+                  daily_by_source[source_type].append(count)
+
+              source_rows = []
+              for source_type, source in sources.items():
+                  daily = sorted(daily_by_source.get(source_type, []))
+                  p95 = daily[min(len(daily) - 1, math.ceil(len(daily) * 0.95) - 1)] if daily else 0
+                  source_rows.append({
+                      "source_type": source_type,
+                      "source_label": source["label"],
+                      "total": source["total"],
+                      "published": source["published"],
+                      "suppressed": source["suppressed"],
+                      "pending": source["pending"],
+                      "failed": source["failed"],
+                      "future": source["future"],
+                      "ancient": source["ancient"],
+                      "recent_7d_published": source["recent_7d_published"],
+                      "max_published_in_one_day": max(daily, default=0),
+                      "p95_published_per_active_day": p95,
+                      "first_occurred_at": iso(source["first_occurred_at"]),
+                      "last_occurred_at": iso(source["last_occurred_at"]),
+                      "last_seen_at": iso(source["last_seen_at"]),
+                  })
+              source_rows.sort(key=lambda item: (-item["total"], item["source_type"]))
+
+              report = {
+                  "audited_at": now.isoformat(),
+                  "total_events": sum(state_counts.values()),
+                  "publish_states": dict(sorted(state_counts.items())),
+                  "backfill_states": dict(sorted(backfill_counts.items())),
+                  "event_types": dict(type_counts.most_common()),
+                  "suppression_reasons": dict(reason_counts.most_common()),
+                  "quality_issues": dict(sorted(quality.items())),
+                  "duplicate_source_identities": {
+                      "groups": duplicate_groups,
+                      "excess_events": duplicate_excess,
+                      "samples": duplicate_samples,
+                  },
+                  "sources": source_rows,
+              }
+              print("SYSTEM_EVENT_AUDIT_JSON=" + json.dumps(report, sort_keys=True, separators=(",", ":")))
+          finally:
+              db.close()
+          PY
+          REMOTE
