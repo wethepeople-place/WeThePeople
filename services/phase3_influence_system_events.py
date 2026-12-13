@@ -46,6 +46,7 @@ from models.health_models import (
     HealthEnforcement, HealthGovernmentContract, HealthLobbyingRecord, TrackedCompany,
 )
 from models.social_models import SystemEvent
+from services.government_system_events import _move_event_engagement_group
 from models.tech_models import FTCEnforcement, GovernmentContract, LobbyingRecord, TrackedTechCompany
 from models.telecom_models import (
     TelecomEnforcement, TelecomGovernmentContract, TelecomLobbyingRecord, TrackedTelecomCompany,
@@ -330,43 +331,141 @@ def _lobbying_drafts(db: Session, *, candidate_limit: int, public_limit: int, ba
     return drafts, counts
 
 
+def _canonicalize_contract_event(
+    db: Session, *, identity: str, event_key: str,
+) -> SystemEvent | None:
+    """Collapse sector mirrors onto one stable award event without losing engagement."""
+    rows = (
+        db.query(SystemEvent)
+        .filter(
+            SystemEvent.event_type == "government_contract_award",
+            SystemEvent.source_record_id == identity,
+        )
+        .order_by(SystemEvent.id.asc())
+        .all()
+    )
+    if not rows:
+        return None
+    target = next((row for row in rows if row.event_key == event_key), rows[0])
+    old_keys = [row.event_key for row in rows if row.event_key != event_key]
+    if old_keys:
+        _move_event_engagement_group(db, old_keys, event_key)
+    if target.event_key != event_key:
+        target.event_key = event_key
+    for row in rows:
+        if row is not target:
+            db.delete(row)
+    db.flush()
+    return target
+
+
+def _normalize_existing_contract_events(db: Session, *, as_of: datetime) -> None:
+    """Migrate legacy sector keys and withdraw future-dated public awards."""
+    identities = {
+        str(identity)
+        for (identity,) in (
+            db.query(SystemEvent.source_record_id)
+            .filter(SystemEvent.event_type == "government_contract_award")
+            .distinct()
+            .all()
+        )
+    }
+    for identity in identities:
+        event_key = f"contract:{_hash(identity)}"
+        target = _canonicalize_contract_event(db, identity=identity, event_key=event_key)
+        if target is not None and _utc(target.occurred_at) > as_of:
+            target.publish_state = "suppressed"
+            target.suppression_reason = "future_source_record"
+    db.flush()
+
+
+def _contract_record_identity(row: Any) -> tuple[Any, ...]:
+    """Identify one award record even when sector importers mirror it."""
+    return (
+        str(row.award_id or ""),
+        row.start_date,
+        row.end_date,
+        float(row.award_amount or 0),
+        _text(row.awarding_agency, 180),
+        _text(row.description),
+        _text(row.contract_type, 100),
+    )
+
+
 def _contract_drafts(db: Session, *, candidate_limit: int, public_limit: int, backfill_status: str, as_of: datetime) -> tuple[list[SystemEventDraft], dict[str, int]]:
-    grouped: dict[tuple[str, str], tuple[list[Any], _SectorSource, Any]] = {}
+    _normalize_existing_contract_events(db, as_of=as_of)
+    grouped: dict[str, list[tuple[Any, _SectorSource, Any]]] = defaultdict(list)
     per_source = max(10, candidate_limit // len(_SOURCES))
+    source_order = {source.sector: index for index, source in enumerate(_SOURCES)}
     for source in _SOURCES:
         entities = _entity_map(db, source)
         for row in db.query(source.contract_model).order_by(source.contract_model.start_date.desc(), source.contract_model.award_amount.desc(), source.contract_model.id.desc()).limit(per_source).all():
             entity = entities.get(str(getattr(row, source.contract_id_attr)))
             identity = str(row.award_id or row.dedupe_hash)
-            rows, _, _ = grouped.setdefault((source.sector, identity), ([], source, entity))
-            rows.append(row)
-    candidates = [
-        (max((row.start_date or date.min) for row in rows), rows, source, entity)
-        for rows, source, entity in grouped.values()
-    ]
+            grouped[identity].append((row, source, entity))
+
+    candidates: list[tuple[date, str, list[tuple[Any, _SectorSource, Any]]]] = []
+    for identity, entries in grouped.items():
+        start_date = max((entry[0].start_date or date.min) for entry in entries)
+        candidates.append((start_date, identity, entries))
     candidates.sort(
-        key=lambda item: (item[0], max(float(row.award_amount or 0) for row in item[1])),
+        key=lambda item: (
+            item[0] <= as_of.date(),
+            item[0],
+            max(float(entry[0].award_amount or 0) for entry in item[2]),
+        ),
         reverse=True,
     )
+
     counts = {"scanned": 0, "published": 0, "suppressed": 0, "existing": 0}
     drafts: list[SystemEventDraft] = []
     published = 0
     cutoff = as_of.date() - timedelta(days=730)
-    for start_date, rows, source, entity in candidates[:candidate_limit]:
+    for start_date, identity, entries in candidates[:candidate_limit]:
         counts["scanned"] += 1
-        row = max(rows, key=lambda item: (item.start_date or date.min, float(item.award_amount or 0)))
+        row, source, entity = max(
+            entries,
+            key=lambda entry: (
+                entry[2] is not None,
+                entry[0].start_date or date.min,
+                float(entry[0].award_amount or 0),
+                -source_order[entry[1].sector],
+            ),
+        )
         entity_id = str(getattr(row, source.contract_id_attr))
-        identity = row.award_id or row.dedupe_hash
-        event_key = f"contract:{_hash(source.sector, identity)}"
+        event_key = f"contract:{_hash(identity)}"
+        unique_rows: dict[tuple[Any, ...], Any] = {}
+        for item, _, _ in entries:
+            unique_rows.setdefault(_contract_record_identity(item), item)
+        rows = list(unique_rows.values())
         amount = max(float(item.award_amount or 0) for item in rows)
         source_url = f"https://www.usaspending.gov/award/{quote(str(row.award_id), safe='')}/" if row.award_id else USASPENDING_SOURCE
-        material = entity is not None and start_date != date.min and start_date >= cutoff and amount >= 1_000_000 and bool(row.award_id)
-        reason = "unmatched_entity" if entity is None else "missing_occurrence_date" if start_date == date.min else "stale_source_record" if start_date < cutoff else "below_materiality_threshold" if amount < 1_000_000 else "missing_source_detail" if not row.award_id else None
+        material = (
+            entity is not None
+            and start_date != date.min
+            and cutoff <= start_date <= as_of.date()
+            and amount >= 1_000_000
+            and bool(row.award_id)
+        )
+        reason = (
+            "unmatched_entity" if entity is None
+            else "missing_occurrence_date" if start_date == date.min
+            else "future_source_record" if start_date > as_of.date()
+            else "stale_source_record" if start_date < cutoff
+            else "below_materiality_threshold" if amount < 1_000_000
+            else "missing_source_detail" if not row.award_id
+            else None
+        )
+        existing_event = _canonicalize_contract_event(db, identity=str(identity), event_key=event_key)
+        if existing_event is not None and not material:
+            existing_event.publish_state = "suppressed"
+            existing_event.suppression_reason = reason
         state, suppression, is_public, existing = _decision(db, event_key, material=material, reason=reason, published=published, public_limit=public_limit)
         if existing:
             counts["existing"] += 1
         elif is_public:
-            published += 1; counts["published"] += 1
+            published += 1
+            counts["published"] += 1
         else:
             counts["suppressed"] += 1
         entity_name = _text(getattr(entity, "display_name", None), 180) or entity_id
@@ -396,7 +495,6 @@ def _contract_drafts(db: Session, *, candidate_limit: int, public_limit: int, ba
             },
         ))
     return drafts, counts
-
 
 def _enforcement_drafts(db: Session, *, candidate_limit: int, public_limit: int, backfill_status: str, as_of: datetime) -> tuple[list[SystemEventDraft], dict[str, int]]:
     candidates: list[tuple[date, Any, _SectorSource, Any]] = []
