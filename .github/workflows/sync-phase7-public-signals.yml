@@ -51,7 +51,7 @@ jobs:
       - name: Reconcile bounded public signals
         shell: bash
         env:
-          MANUAL_APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
+          MANUAL_APPLY: ${{ github.event_name != 'workflow_dispatch' || inputs.apply }}
           CANDIDATE_LIMIT: ${{ inputs.candidate_limit || '500' }}
           PUBLIC_LIMIT: ${{ inputs.public_limit || '1' }}
         run: |
