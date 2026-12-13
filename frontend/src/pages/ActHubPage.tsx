@@ -63,14 +63,14 @@ export default function ActHubPage() {
             <div className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] p-2 shadow-[0_24px_70px_rgba(0,0,0,0.35)]">
               <div className="aspect-[16/10] overflow-hidden rounded-xl bg-[#0D1626]">
                 <img
-                  src="/images/act-dan-patrick-thc-june-2025.png"
-                  alt="Texas Lieutenant Governor Dan Patrick speaking at a podium in a June 2025 Fox 4 clip about his THC policy position"
+                  src="/images/act-silly-politician-cartoon.png"
+                  alt="Editorial cartoon of a fictional elderly politician making an exaggerated speech at a podium"
                   className="h-full w-full object-cover object-center saturate-[0.82] contrast-[0.98]"
                   fetchPriority="high"
                 />
               </div>
             </div>
-            <figcaption className="pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#78869B]">Policy debate &middot; Texas &middot; June 2025</figcaption>
+            <figcaption className="pt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-[#78869B]">Editorial cartoon &middot; Civic satire</figcaption>
           </figure>
         </div>
       </header>
