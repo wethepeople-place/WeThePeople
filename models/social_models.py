@@ -5,6 +5,7 @@ not contain Firebase identifiers, private messages, ranking, or media storage.
 """
 
 from sqlalchemy import (
+    Boolean,
     LargeBinary,
     CheckConstraint,
     Column,
@@ -316,6 +317,27 @@ class SystemEvent(Base):
     last_seen_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class SystemEventSourceControl(Base):
+    """Administrator-owned publishing guardrails for one durable event source."""
+
+    __tablename__ = "system_event_source_controls"
+    __table_args__ = (
+        CheckConstraint(
+            "daily_publish_cap IS NULL OR daily_publish_cap BETWEEN 1 AND 1000",
+            name="ck_system_event_source_daily_cap",
+        ),
+    )
+
+    source_type = Column(String(80), primary_key=True)
+    source_label = Column(String(160), nullable=False)
+    is_paused = Column(Boolean, nullable=False, server_default="0", index=True)
+    daily_publish_cap = Column(Integer, nullable=True)
+    updated_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    updated_by = relationship("User")
 
 
 class DiscussionEdit(Base):
