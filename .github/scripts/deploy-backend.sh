@@ -13,6 +13,7 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   lda_key_file="/tmp/wtp-lda-api-key"
   fec_key_file="/tmp/wtp-fec-api-key"
   openrouter_key_file="/tmp/wtp-openrouter-api-key"
+  cicero_key_file="/tmp/wtp-cicero-api-key"
   usajobs_key_file="/tmp/wtp-usajobs-api-key"
   usajobs_email_file="/tmp/wtp-usajobs-email"
   webshare_username_file="/tmp/wtp-webshare-username"
@@ -26,6 +27,7 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   test -s "$fec_key_file"
   test -s "$congress_key_file"
   test -s "$openrouter_key_file"
+  test -s "$cicero_key_file"
   test -s "$usajobs_key_file"
   test -s "$usajobs_email_file"
   test -e "$webshare_username_file"
@@ -34,8 +36,8 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   test -s "$google_oauth_secret_file"
   test -s "$github_oauth_id_file"
   test -s "$github_oauth_secret_file"
-  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
-  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
+  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
 
   # Recover either the blue/green proxy deployment or the legacy
   # direct-port container. The proxy target file is the source of
@@ -167,7 +169,7 @@ active_path.write_text(json.dumps(active))
 PY
     rm -f "$proxy_inspect_file"
   fi
-  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" <<'PY'
+  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" "$cicero_key_file" <<'PY'
 import json
 import pathlib
 import sys
@@ -186,6 +188,7 @@ google_oauth_secret = pathlib.Path(sys.argv[11]).read_text()
 github_oauth_id = pathlib.Path(sys.argv[12]).read_text()
 github_oauth_secret = pathlib.Path(sys.argv[13]).read_text()
 congress_key = pathlib.Path(sys.argv[14]).read_text()
+cicero_key = pathlib.Path(sys.argv[15]).read_text()
 if not lda_key or any(char in lda_key for char in "\r\n"):
     raise SystemExit("LDA API key is empty or contains unsupported newlines")
 if not fec_key or any(char in fec_key for char in "\r\n"):
@@ -194,6 +197,8 @@ if not congress_key or any(char in congress_key for char in "\r\n"):
     raise SystemExit("Congress API key is empty or contains unsupported newlines")
 if not openrouter_key or any(char in openrouter_key for char in "\r\n"):
     raise SystemExit("OpenRouter API key is empty or contains unsupported newlines")
+if not cicero_key or any(char in cicero_key for char in "\r\n"):
+    raise SystemExit("Cicero API key is empty or contains unsupported newlines")
 if not usajobs_key or any(char in usajobs_key for char in "\r\n"):
     raise SystemExit("USAJOBS API key is empty or contains unsupported newlines")
 if not usajobs_email or any(char in usajobs_email for char in "\r\n"):
@@ -218,6 +223,11 @@ values = [
         "API_KEY_CONGRESS=",
         "CONGRESS_API_KEY=",
         "OPENROUTER_API_KEY=",
+        "CICERO_API_KEY=",
+        "CICERO_API_KEY_FILE=",
+        "WTP_CICERO_LOOKUP_ENABLED=",
+        "WTP_CICERO_DAILY_CREDIT_LIMIT=",
+        "WTP_CIVIC_ADDRESS_CACHE_DAYS=",
         "USAJOBS_API_KEY=",
         "USAJOBS_EMAIL=",
         # The production importer is approved and must not silently
@@ -258,6 +268,10 @@ values.append(f"LDA_API_KEY={lda_key}")
 values.append(f"FEC_API_KEY={fec_key}")
 values.append(f"CONGRESS_API_KEY={congress_key}")
 values.append(f"OPENROUTER_API_KEY={openrouter_key}")
+values.append(f"CICERO_API_KEY={cicero_key}")
+values.append("WTP_CICERO_LOOKUP_ENABLED=1")
+values.append("WTP_CICERO_DAILY_CREDIT_LIMIT=25")
+values.append("WTP_CIVIC_ADDRESS_CACHE_DAYS=30")
 values.append(f"USAJOBS_API_KEY={usajobs_key}")
 values.append(f"USAJOBS_EMAIL={usajobs_email}")
 values.append(f"GOOGLE_OAUTH_CLIENT_ID={google_oauth_id}")
