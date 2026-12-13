@@ -399,7 +399,11 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
     if not payload.get("issue"):
-        payload["issue"] = LEGISLATION_ISSUE.model_dump()
+        issue_slug = (row.issue_slug or "").strip() or LEGISLATION_ISSUE.slug
+        payload["issue"] = {
+            "slug": issue_slug,
+            "title": issue_slug.replace("-", " ").title(),
+        }
     return payload
 
 

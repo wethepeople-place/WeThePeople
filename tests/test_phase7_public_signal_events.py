@@ -5,7 +5,7 @@ from models.database import SourceDocument
 from models.finance_models import CFPBComplaint, SECInsiderTrade, TrackedInstitution
 from models.health_models import FDAAdverseEvent, TrackedCompany
 from models.social_models import SystemEvent
-from routers.government_feed import GovernmentFeedEvent, _validate_event_id
+from routers.government_feed import GovernmentFeedEvent, _system_event_payload, _validate_event_id
 from services.phase7_public_signal_events import (
     reconcile_consumer_complaint_events,
     reconcile_court_events,
@@ -101,6 +101,10 @@ def test_complaint_spike_uses_recent_baseline_and_never_exposes_narratives(db_se
     event = db_session.query(SystemEvent).filter_by(event_type="consumer_complaint_spike").one()
     assert "private consumer text" not in event.payload_json
     assert "not verified findings" in event.payload_json
+    assert _system_event_payload(event)["issue"] == {
+        "slug": "economy",
+        "title": "Economy",
+    }
 
 
 def test_court_feed_only_publishes_substantive_cited_events(db_session):
