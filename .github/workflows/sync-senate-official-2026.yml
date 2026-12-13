@@ -38,8 +38,8 @@ jobs:
             echo "Official Senate index is incomplete: found $actual of $max_vote roll calls" >&2
             exit 1
           fi
-          if [ "$actual" -gt 500 ]; then
-            echo "Refusing an unbounded Senate download: $actual votes exceeds the 500-vote hard ceiling" >&2
+          if [ "$actual" -gt 1000 ]; then
+            echo "Refusing an unbounded Senate download: $actual votes exceeds the 1000-vote hard ceiling" >&2
             exit 1
           fi
 
@@ -83,10 +83,10 @@ jobs:
             -o TCPKeepAlive=yes \
             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
           set -Eeuo pipefail
-          api_container="wtp-api"
-          if [ -s /run/wtp-api-proxy/target ]; then
-            api_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
-          fi
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
           case "$api_container" in
             wtp-api|wtp-api-release-[a-f0-9]*) ;;
             *) echo "Invalid active API container name" >&2; exit 1 ;;
@@ -112,7 +112,7 @@ jobs:
             --source-dir /tmp/senate-votes \
             --congress 119 \
             --session 2 \
-            --max-votes 200 \
+            --max-votes 500 \
             --max-seconds 1200
           docker exec "$api_container" python -c 'import json; from sqlalchemy import text; from models.database import SessionLocal; db=SessionLocal(); rows=[list(row) for row in db.execute(text("SELECT COUNT(*), COUNT(DISTINCT mv.vote_id), COUNT(mv.id), MIN(v.vote_date), MAX(v.vote_date) FROM votes v LEFT JOIN member_votes mv ON mv.vote_id=v.id WHERE v.congress=119 AND v.chamber=\047senate\047 AND v.vote_session=2")).all()]; print(json.dumps({"senate_2026":rows},default=str)); db.close()'
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
@@ -125,3 +125,4 @@ jobs:
           curl --fail --silent --show-error \
             --retry 12 --retry-delay 5 --retry-all-errors \
             https://api.wethepeople.place/health >/dev/null
+
