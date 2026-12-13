@@ -85,7 +85,12 @@ def _display_name(item: dict[str, Any]) -> str:
 
 def _normalize_official(item: dict[str, Any]) -> dict[str, Any] | None:
     office = item.get("office") if isinstance(item.get("office"), dict) else {}
-    district = office.get("district") if isinstance(office.get("district"), dict) else item.get("district")
+    # Cicero's real official payload keeps the abbreviated district beside
+    # the office object. Older fixtures and some expanded responses nest it
+    # inside office instead, so support both shapes.
+    district = office.get("district")
+    if not isinstance(district, dict):
+        district = item.get("district")
     district = district if isinstance(district, dict) else {}
     district_type = _district_type(district)
     if district_type not in SUPPORTED_DISTRICT_TYPES:
