@@ -32,7 +32,7 @@ function stateClass(state: SystemEventPublishState) {
 
 function publicFeedFor(eventType: string) {
   if (eventType === 'member_vote' || eventType === 'roll_call_vote') return 'votes';
-  if (eventType === 'political_donation' || eventType === 'donation_batch') return 'money';
+  if (['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(eventType)) return 'money';
   if (eventType.startsWith('forecast_')) return 'forecasts';
   if (eventType.startsWith('promise_')) return 'promises';
   if (eventType === 'product_recall' || eventType === 'sanctions_match' || eventType === 'sec_filing_batch' || eventType === 'emissions_report' || eventType === 'fara_registration_batch') return 'accountability';
@@ -129,3 +129,4 @@ export default function SystemPostsAdminPage() {
     </div>
   </main>;
 }
+
