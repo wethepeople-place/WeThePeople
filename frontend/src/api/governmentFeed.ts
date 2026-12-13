@@ -25,7 +25,8 @@ export type GovernmentFeedEvent = {
     | 'product_recall'
     | 'sanctions_match'
     | 'sec_filing_batch'
-    | 'emissions_report';
+    | 'emissions_report'
+    | 'fara_registration_batch';
   label: string;
   headline: string;
   summary: string;
@@ -153,6 +154,18 @@ export type GovernmentFeedEvent = {
     total_co2e: number;
     source_url: string;
   }>;
+  fara_registration_number?: string | null;
+  fara_registration_date?: string | null;
+  fara_registrant_name?: string | null;
+  fara_foreign_principal_count?: number | null;
+  fara_foreign_principals?: Array<{
+    name: string;
+    country?: string | null;
+    status?: string | null;
+    registration_date?: string | null;
+  }>;
+  fara_country_count?: number | null;
+  fara_agent_count?: number | null;
   accountability_entity_name?: string | null;
   accountability_path?: string | null;
   entity_type?: string | null;

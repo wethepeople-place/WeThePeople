@@ -13,6 +13,7 @@ from services.phase5_system_events import (
 )
 from services.phase5_sec_events import reconcile_phase5_sec_filing_events
 from services.phase5_emission_events import reconcile_phase5_emission_events
+from services.phase5_fara_events import reconcile_phase5_fara_events
 
 
 def main() -> None:
@@ -56,8 +57,14 @@ def main() -> None:
             public_limit=min(args.public_limit, 2),
             backfill_status=args.backfill_status,
         )
+        fara = reconcile_phase5_fara_events(
+            db,
+            candidate_limit=args.candidate_limit,
+            public_limit=min(args.public_limit, 2),
+            backfill_status=args.backfill_status,
+        )
         db.commit()
-        print(json.dumps({"recalls": recalls, "sanctions": sanctions, "sec_filings": sec_filings, "emissions": emissions}, sort_keys=True))
+        print(json.dumps({"recalls": recalls, "sanctions": sanctions, "sec_filings": sec_filings, "emissions": emissions, "fara": fara}, sort_keys=True))
     except Exception:
         db.rollback()
         raise
