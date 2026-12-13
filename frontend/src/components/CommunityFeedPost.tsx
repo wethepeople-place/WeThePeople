@@ -10,6 +10,7 @@ import FeedCommentPreview from './FeedCommentPreview';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
 import PostOptionsMenu from './PostOptionsMenu';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
+import NativeCreatorVideo from './NativeCreatorVideo';
 import XPostEmbed, { getXStatusId } from './XPostEmbed';
 
 type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
@@ -107,7 +108,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
             topics={topics}
             shareUrl={shareUrl}
             isOwner={Boolean(item.viewer_is_author)}
-            hasMedia={Boolean(item.image || item.video_link)}
+            hasMedia={Boolean(item.image || item.video_link || item.native_video)}
             onChanged={(updated) => onChange(updated)}
             onDeleted={onDeleted}
           />
@@ -130,6 +131,8 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
           <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{socialVideo.kind === 'post' ? 'Open' : 'Watch'} on {socialVideo.provider}</span>
         </a>}
 
+        {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} />}
+
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
           <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
           <button type="button" onClick={() => setExpanded(true)} className="absolute bottom-2 right-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#263042] bg-[#161C28]/95 px-3 text-xs font-bold text-[#F1F5F9] shadow-lg outline-none hover:bg-[#242D3F] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Expand className="h-4 w-4" />Expand</button>
@@ -150,4 +153,5 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
     </div>}
   </>;
 }
+
 
