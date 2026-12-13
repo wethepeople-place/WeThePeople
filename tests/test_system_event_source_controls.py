@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
 
+from sqlalchemy import create_engine, inspect
+
 from models.auth_models import User
 from models.social_models import SystemEvent, SystemEventSourceControl
+from jobs.migrate_system_event_source_controls import upgrade
 from services.jwt_auth import create_access_token
 from services.system_events import SystemEventDraft, publish_system_event
 
@@ -109,3 +112,11 @@ def test_admin_source_controls_pause_cap_and_republish_eligible_events(client, d
         db_session.query(SystemEventSourceControl).filter_by(source_type=SOURCE_TYPE).delete()
         db_session.delete(admin)
         db_session.commit()
+
+
+def test_runtime_migration_is_idempotent_for_existing_databases():
+    database = create_engine("sqlite://")
+    with database.begin() as connection:
+        assert upgrade(connection) is True
+        assert upgrade(connection) is False
+        assert "system_event_source_controls" in inspect(connection).get_table_names()
