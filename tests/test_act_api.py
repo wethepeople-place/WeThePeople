@@ -90,6 +90,11 @@ def test_representative_act_options_expose_only_verified_public_contacts():
     payload = response.json()
     assert {item["label"] for item in payload["contacts"]} == {"District office", "Official contact form"}
     assert payload["fallback"]["phone"] == "202-224-3121"
+    assert payload["fallback"]["official_directory"] == {
+        "label": "Official House member page",
+        "url": "https://clerk.house.gov/Members/E000001",
+        "publisher": "Office of the Clerk, U.S. House of Representatives",
+    }
     assert payload["message_policy"] == {
         "auto_send": False,
         "delivery_claimed": False,
@@ -255,3 +260,4 @@ def test_act_moderation_is_admin_only_transition_safe_and_audited():
     with Session() as session:
         logs = session.query(AuditLog).filter(AuditLog.action.in_(("act_circle_moderated", "act_activity_moderated"))).all()
         assert len(logs) == 2 and all(log.user_id == admin_id for log in logs)
+
