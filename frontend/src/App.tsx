@@ -32,7 +32,7 @@ import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
 import PoliticsDesktopShell from "./components/PoliticsDesktopShell";
 
-// �� Lazy-loaded pages ��
+// ?? Lazy-loaded pages ??
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const SearchPage = React.lazy(() => import("./pages/SearchPage"));
@@ -69,6 +69,7 @@ const ElectionsPage = React.lazy(() => import("./pages/ElectionsPage"));
 const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscoveryPage"));
 const ForecastModerationPage = React.lazy(() => import("./pages/ForecastModerationPage"));
 const SystemPostsAdminPage = React.lazy(() => import("./pages/SystemPostsAdminPage"));
+const CreatorVideoModerationPage = React.lazy(() => import("./pages/CreatorVideoModerationPage"));
 
 function ElectionsEntry() {
   const location = useLocation();
@@ -313,6 +314,7 @@ const App: React.FC = () => (
           <Route path="/forecasts" element={<ForecastDiscoveryPage />} />
           <Route path="/forecasts/moderation" element={<ForecastModerationPage />} />
           <Route path="/admin/system-posts" element={<SystemPostsAdminPage />} />
+          <Route path="/admin/creator-videos" element={<CreatorVideoModerationPage />} />
           <Route path="/politics/trades" element={<PoliticsLayout><CongressionalTradesPage /></PoliticsLayout>} />
           <Route path="/politics/lobbying" element={<PoliticsLayout><SectorLobbyingPage /></PoliticsLayout>} />
           <Route path="/politics/contracts" element={<PoliticsLayout><SectorContractsPage /></PoliticsLayout>} />
@@ -503,5 +505,6 @@ const App: React.FC = () => (
 );
 
 export default App;
+
 
 
