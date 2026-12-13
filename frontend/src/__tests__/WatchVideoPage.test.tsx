@@ -119,11 +119,11 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.className).toContain('text-slate-200');
       expect(link.className).not.toContain('border-[#38BDF8]/55');
     }
-    const forecastLinks = screen.getAllByRole('link', { name: 'Forecast Housing & Rent' });
-    expect(forecastLinks).toHaveLength(2);
-    for (const link of forecastLinks) {
-      expect(link.getAttribute('href')).toBe('/forecasts?issue=housing-rent');
-      expect(link.textContent).toContain('Forecast');
+    const actLinks = screen.getAllByRole('link', { name: 'Act on Housing & Rent' });
+    expect(actLinks).toHaveLength(2);
+    for (const link of actLinks) {
+      expect(link.getAttribute('href')).toBe('/act#act-option-reps');
+      expect(link.textContent).toContain('ACT');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-[68px]');
       expect(link.className).toContain('border-white/10');
@@ -231,11 +231,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(jobsLink.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(jobsLink.className).toContain('border-white/10');
     expect(jobsLink.className).toContain('bg-white/[0.03]');
-    const forecastLink = screen.getByRole('link', { name: 'Forecast Housing & Rent' });
-    expect(forecastLink.getAttribute('href')).toBe('/forecasts?issue=housing-rent');
-    expect(forecastLink.className).toContain('border-white/10');
-    expect(forecastLink.className).toContain('bg-white/[0.03]');
-    expect(forecastLink.className).not.toContain('border-[#22C55E]/55');
+    const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
+    expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
+    expect(actLink.className).toContain('border-white/10');
+    expect(actLink.className).toContain('bg-white/[0.03]');
+    expect(actLink.className).not.toContain('border-[#22C55E]/55');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Main points' })).toBeTruthy();
     expect(screen.getByText('Federal debt is the total amount the government owes.')).toBeTruthy();
@@ -361,7 +361,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Forecast Housing & Rent' }).getAttribute('href')).toBe('/forecasts?issue=housing-rent');
+    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act#act-option-reps');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
