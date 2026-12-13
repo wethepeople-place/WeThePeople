@@ -15,6 +15,7 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from models.auth_models import User
@@ -43,6 +44,26 @@ MAX_ACTIVE_UPLOADS = 2
 UPLOADS_PER_MINUTE = 3
 ALLOWED_MIME_TYPES = {"video/mp4", "video/quicktime"}
 CLIENT_UPLOAD_ID = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
+
+
+def _positive_int(name: str, default: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _max_reserved_seconds() -> int:
+    return _positive_int("WTP_CREATOR_VIDEO_MAX_RESERVED_MINUTES", 100) * 60
+
+
+def _max_published_videos() -> int:
+    return _positive_int("WTP_CREATOR_VIDEO_MAX_PUBLISHED", 20)
+
+
+def _max_assets_per_user() -> int:
+    return _positive_int("WTP_CREATOR_VIDEO_MAX_ASSETS_PER_USER", 10)
 
 
 class CreatorVideoUploadCreate(BaseModel):
@@ -164,6 +185,36 @@ def _enabled() -> bool:
 def _require_enabled() -> None:
     if not _enabled():
         raise HTTPException(status_code=503, detail="Creator video uploads are not enabled")
+
+
+def _require_verified_creator(user: User) -> None:
+    if user.role == "admin":
+        return
+    if user.email_verified_at is None:
+        raise HTTPException(status_code=403, detail="Verify your email before uploading video")
+
+
+def _require_capacity(user: User, db: Session) -> None:
+    retained = db.query(CreatorVideoUpload).filter(
+        CreatorVideoUpload.upload_status.notin_(("cancelled", "deleted")),
+    )
+    creator_assets = retained.filter(CreatorVideoUpload.user_id == user.id).count()
+    if creator_assets >= _max_assets_per_user():
+        raise HTTPException(status_code=409, detail="Your creator video storage limit has been reached")
+
+    reserved_seconds = retained.with_entities(
+        func.coalesce(
+            func.sum(
+                func.coalesce(
+                    CreatorVideoUpload.duration_seconds,
+                    CreatorVideoUpload.max_duration_seconds,
+                )
+            ),
+            0,
+        )
+    ).scalar()
+    if float(reserved_seconds or 0) + MAX_DURATION_SECONDS > _max_reserved_seconds():
+        raise HTTPException(status_code=503, detail="Creator video pilot capacity has been reached")
 
 
 def _playback_origins() -> tuple[str, ...]:
@@ -305,6 +356,7 @@ def create_upload(
     provider: CloudflareStreamClient = Depends(get_stream_client),
 ):
     _require_enabled()
+    _require_verified_creator(user)
     _rate_limit(request, user, db)
     if not body.rights_confirmed:
         raise HTTPException(status_code=422, detail="Confirm that you have the right to upload this video")
@@ -333,6 +385,7 @@ def create_upload(
     ).count()
     if active >= MAX_ACTIVE_UPLOADS:
         raise HTTPException(status_code=409, detail="Finish or cancel an active upload before starting another")
+    _require_capacity(user, db)
 
     now = datetime.now(timezone.utc)
     row = CreatorVideoUpload(
@@ -479,6 +532,8 @@ def moderate_upload(
     row = db.get(CreatorVideoUpload, upload_id)
     if row is None:
         raise HTTPException(status_code=404, detail="Video upload not found")
+    if row.user_id == admin.id:
+        raise HTTPException(status_code=403, detail="Creators cannot moderate their own videos")
     if row.upload_status != "ready" or row.publication_status != "pending_review":
         raise HTTPException(status_code=409, detail="Video is not waiting for moderation")
     if body.decision == "rejected" and not body.reason:
@@ -490,6 +545,9 @@ def moderate_upload(
     row.reviewed_by_user_id = admin.id
     row.reviewed_at = now
     if body.decision == "approved":
+        published = db.query(CreatorVideoUpload.id).filter_by(publication_status="published").count()
+        if published >= _max_published_videos():
+            raise HTTPException(status_code=409, detail="Creator video publication limit has been reached")
         _publish(row, db)
     else:
         row.publication_status = "rejected"
@@ -614,3 +672,4 @@ async def cloudflare_stream_webhook(
         _apply_snapshot(row, event.snapshot)
         db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
