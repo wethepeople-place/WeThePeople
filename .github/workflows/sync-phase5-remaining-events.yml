@@ -26,13 +26,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          target="$(cat /run/wtp-api-proxy/target)"
-          port="${target##*:}"
-          case "$port" in
-            8000) container="wethepeople-api-blue" ;;
-            8001) container="wethepeople-api-green" ;;
-            *) echo "Unexpected API target: $target" >&2; exit 1 ;;
+          target="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+          container="${target%%:*}"
+          case "$container" in
+            wtp-api|wtp-api-release-[a-f0-9]*) ;;
+            *) echo "Unexpected API container: $container" >&2; exit 1 ;;
           esac
+          docker inspect "$container" >/dev/null
           echo "container=$container" >> "$GITHUB_OUTPUT"
       - name: Reconcile controlled Phase 5 posts
         shell: bash
