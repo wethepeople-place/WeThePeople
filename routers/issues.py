@@ -178,9 +178,11 @@ def _all_agenda_topics(
     priority_items: list[dict] | None = None,
 ) -> list[dict[str, str | None]]:
     return _merge_topics(
-        _seed_agenda_topics(db, priority_items),
+        # When response totals are tied, keep WeThePeople's community agendas first.
+        # The public Yes tally still controls the ranking as soon as members vote.
         _available_topics(db, ADDITIONAL_AGENDA_TOPICS),
         _approved_community_topics(db),
+        _seed_agenda_topics(db, priority_items),
     )
 
 
