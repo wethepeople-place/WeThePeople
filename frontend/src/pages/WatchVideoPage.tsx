@@ -228,6 +228,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
         <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>
         <div className="min-w-0"><p className="truncate text-sm font-bold">{item.creator_label}</p><p className="text-[11px] text-[#94A3B8]">{item.content_origin === 'community' ? 'Shared a video' : 'Reviewed video'} - Posted {postedDate(item.published_at)}</p></div>
       </div>
+      <FeedCommentPreview kind="video" id={item.video_id} count={item.discussion_count} onComments={onComments} />
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
 
@@ -248,7 +249,6 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
 
       <Narrative item={item} onChange={onChange} />
       <VideoActions item={item} onChange={onChange} onComments={onComments} />
-      <FeedCommentPreview kind="video" id={item.video_id} count={item.discussion_count} onComments={onComments} />
     </div>
   </article>;
 }

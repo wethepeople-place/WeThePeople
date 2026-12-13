@@ -572,7 +572,13 @@ describe('WatchVideoPage civic feed redesign', () => {
     const frame = await screen.findByTitle('TikTok photo post shared by Elena Morales');
     expect(frame.getAttribute('src')).toContain('/player/v1/7717984928373165333');
     expect(container.querySelector('[data-social-post="tiktok-photo"]')).not.toBeNull();
-    expect(container.querySelector('[data-feed-post-id="778"]')).toBeTruthy();
+    const card = container.querySelector('[data-feed-post-id="778"]');
+    const commentPreview = card?.querySelector('[aria-label="WeThePeople comment previews"]');
+    const postText = screen.getByText('Shared a TikTok post.');
+    expect(card).toBeTruthy();
+    expect(commentPreview).toBeTruthy();
+    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(postText) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {
