@@ -25,7 +25,7 @@ from utils.secrets import get_secret
 
 
 PROVIDER = "cicero"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _paid_lookup_lock = threading.Lock()
 
 

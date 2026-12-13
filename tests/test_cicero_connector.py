@@ -63,3 +63,44 @@ def test_request_failure_does_not_log_address_or_key(monkeypatch, caplog):
     assert private_street not in caplog.text
     assert private_key not in caplog.text
     assert "RequestException" in caplog.text
+
+def test_normalizes_real_abbreviated_official_shape_with_top_level_district():
+    payload = {
+        "response": {
+            "errors": [],
+            "results": {
+                "officials": [
+                    {
+                        "sk": 12,
+                        "first_name": "Jordan",
+                        "last_name": "Lee",
+                        "party": "Independent",
+                        "title": "State Senator",
+                        "state": "MD",
+                        "district": {
+                            "district_id": "30",
+                            "district_type__name_short": "STATE_UPPER",
+                            "label": "District 30",
+                        },
+                        "office": {
+                            "title": "State Senator",
+                            "chamber": {
+                                "url": "https://example.gov/senate",
+                                "is_appointed": False,
+                            },
+                        },
+                    }
+                ]
+            },
+        }
+    }
+
+    officials = cicero.normalize_officials(payload)
+
+    assert len(officials) == 1
+    assert officials[0]["display_name"] == "Jordan Lee"
+    assert officials[0]["group"] == "state_legislature"
+    assert officials[0]["district"]["type"] == "STATE_UPPER"
+    assert officials[0]["district"]["id"] == "30"
+    assert officials[0]["district"]["state"] == "MD"
+
