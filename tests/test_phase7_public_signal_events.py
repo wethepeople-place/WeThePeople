@@ -5,6 +5,7 @@ from models.database import SourceDocument
 from models.finance_models import CFPBComplaint, SECInsiderTrade, TrackedInstitution
 from models.health_models import FDAAdverseEvent, TrackedCompany
 from models.social_models import SystemEvent
+from routers.government_feed import GovernmentFeedEvent, _validate_event_id
 from services.phase7_public_signal_events import (
     reconcile_consumer_complaint_events,
     reconcile_court_events,
@@ -143,3 +144,26 @@ def test_court_feed_only_publishes_substantive_cited_events(db_session):
     assert event.source_url == "https://www.courtlistener.com/example"
     assert "does not add findings beyond it" in event.payload_json
 
+
+
+def test_phase7_events_are_valid_public_feed_types_and_engagement_ids():
+    event_keys = {
+        "major_insider_trade": f"insider-trade:{'a' * 64}",
+        "health_safety_alert": f"health-alert:{'b' * 64}",
+        "consumer_complaint_spike": f"complaint-spike:{'c' * 64}",
+        "major_court_event": f"court-event:{'d' * 64}",
+    }
+    for event_type, event_id in event_keys.items():
+        _validate_event_id(event_id)
+        item = GovernmentFeedEvent(
+            id=event_id,
+            event_type=event_type,
+            label="Official update",
+            headline="Source-backed headline",
+            summary="Source-backed summary",
+            occurred_at="2026-12-13T00:00:00+00:00",
+            importance=80,
+            source_label="Official source",
+            source_url="https://example.gov/record",
+        )
+        assert item.event_type == event_type
