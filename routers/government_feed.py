@@ -242,6 +242,7 @@ class AdminSystemEvent(BaseModel):
     suppression_reason: str | None = None
     backfill_status: Literal["live", "backfilled", "pending", "failed"]
     published_at: str | None = None
+    first_seen_at: str
     last_seen_at: str
     updated_at: str
 
@@ -726,6 +727,7 @@ def list_admin_system_events(
             "suppression_reason": row.suppression_reason,
             "backfill_status": row.backfill_status,
             "published_at": _iso(row.published_at) if row.published_at else None,
+            "first_seen_at": _iso(row.first_seen_at),
             "last_seen_at": _iso(row.last_seen_at),
             "updated_at": _iso(row.updated_at),
         })
