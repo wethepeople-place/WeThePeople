@@ -162,4 +162,3 @@ def test_sanctions_reconciliation_requires_source_detail_and_is_density_limited(
 
 def test_sanction_event_ids_are_valid_for_engagement():
     _validate_event_id(f"sanction:politics:phase5-member:{'f' * 64}")
-
