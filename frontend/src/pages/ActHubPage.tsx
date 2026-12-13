@@ -81,12 +81,12 @@ export default function ActHubPage() {
             <span className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#F2B84B] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#070B14]">Step 1</span>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 &middot; Representation</p>
-              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Find and contact my representatives</h2>
-              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Start with the officials who represent you today. Review their public records before deciding who to contact.</p>
+              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Find everyone who represents me</h2>
+              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Start with county, city, school-board, and state officials, then see your members of Congress. Contact the office that can actually act on your issue.</p>
             </div>
             <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
           </div>
-          <iframe ref={representativesFrame} title="Step 1: Contact my representatives" src="/politics/find-rep?embed=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="eager" />
+          <iframe ref={representativesFrame} title="Step 1: Contact my representatives" src="/politics/find-rep?embed=1&local=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="eager" />
         </section>
 
         <div className="relative flex min-h-28 items-center justify-center py-5" aria-label="Continue to step 2">
@@ -119,4 +119,5 @@ export default function ActHubPage() {
     </div>
   </main>;
 }
+
 
