@@ -851,6 +851,28 @@ def test_image_post_rejects_unreviewed_issue_and_non_image_bytes():
     ).status_code == 422
 
 
+def test_youtu_be_share_link_with_tracking_params_is_normalized():
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    created = client.post(
+        "/discussions",
+        json={
+            "video_url": "https://youtu.be/Lrog_FWy-x4?si=iWk-oJ2fw8n30Nr5",
+            "issue_slug": "housing-rent",
+        },
+    )
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "youtube",
+        "provider_video_id": "Lrog_FWy-x4",
+        "canonical_url": "https://www.youtube.com/watch?v=Lrog_FWy-x4",
+    }
+
+
 def test_youtube_short_is_normalized_and_classified_without_user_help(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
