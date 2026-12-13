@@ -48,6 +48,13 @@
       "classification": "private_action_history",
       "erasure": "delete"
     },
+    "agenda_importance_votes": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_ballot",
+      "erasure": "delete"
+    },
     "forecast_markets": {
       "identity_columns": [
         "created_by_user_id",

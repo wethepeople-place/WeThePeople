@@ -60,15 +60,15 @@ def test_community_agendas_and_uncategorized_posting_topic_are_available():
         session.commit()
 
         assert [item["slug"] for item in _available_topics(session, ADDITIONAL_AGENDA_TOPICS)] == [
-            "hemp-cannabis",
             "police-conduct",
             "ai-safety",
+            "hemp-cannabis",
             "wars",
         ]
         assert [item["slug"] for item in _available_topics(session, POSTING_TOPICS)] == [
-            "hemp-cannabis",
             "police-conduct",
             "ai-safety",
+            "hemp-cannabis",
             "wars",
             "uncategorized",
         ]

@@ -918,7 +918,8 @@ def list_discussion_continuation(
         {**_serialize_video(row, _video_interaction_state(db, row, user)), "content_origin": "reviewed"}
         for row in reviewed_rows
     ]
-    agenda = list_issue_agenda(db)
+    # This is an internal direct call, outside FastAPI dependency injection.
+    agenda = list_issue_agenda(db, viewer=None)
     bill_query = db.query(Bill).order_by(Bill.latest_action_date.desc(), Bill.bill_id.asc())
     bill_total = bill_query.count()
     bills = bill_query.offset(bill_offset).limit(bill_limit).all()

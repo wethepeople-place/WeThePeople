@@ -6,11 +6,13 @@ tables; this module only adds the relationships needed to assemble an issue.
 """
 
 from sqlalchemy import (
+    CheckConstraint,
     Column,
     Date,
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -28,6 +30,32 @@ class Issue(Base):
     slug = Column(String(100), primary_key=True)
     title = Column(String(300), nullable=False)
     summary = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class AgendaImportanceVote(Base):
+    """One changeable Yes/No importance answer per member and Agenda topic."""
+
+    __tablename__ = "agenda_importance_votes"
+    __table_args__ = (
+        CheckConstraint("choice IN ('yes','no')", name="ck_agenda_importance_vote_choice"),
+        Index("ix_agenda_importance_votes_issue_choice", "issue_slug", "choice"),
+    )
+
+    issue_slug = Column(
+        String(100),
+        ForeignKey("issues.slug", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id = Column(
+        Integer,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    choice = Column(String(3), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

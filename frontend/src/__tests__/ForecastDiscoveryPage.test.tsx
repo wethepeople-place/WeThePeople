@@ -53,12 +53,12 @@ const secondEconomyExternal = {
 
 const forecastTopics = {
   total: 3,
-  methodology: {},
   items: [
-    { rank: 1, slug: 'economy', title: 'Economy and cost of living' },
-    { rank: 2, slug: 'immigration', title: 'Immigration' },
-    { rank: 3, slug: 'health-care-reform', title: 'Health care reform' },
+    { agenda_number: 1, slug: 'economy', title: 'Economy and cost of living' },
+    { agenda_number: 2, slug: 'immigration', title: 'Immigration' },
+    { agenda_number: 3, slug: 'health-care-reform', title: 'Health care reform' },
   ],
+  posting_topics: [],
 };
 
 function forecastFetch() {

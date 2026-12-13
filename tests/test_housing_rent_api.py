@@ -11,6 +11,7 @@ from jobs.load_housing_rent_slice import load_fixture
 import json
 from models.database import Base, get_db
 from routers.issues import router
+from services.community_agenda import ADDITIONAL_AGENDA_TOPICS
 from tests.test_housing_rent_loader import _fixture
 
 
@@ -39,9 +40,7 @@ def test_issue_api_empty_state_and_missing_issue():
     assert agenda.status_code == 200
     assert agenda.json()["total"] == 0
     assert agenda.json()["items"] == []
-    assert agenda.json()["methodology"]["kind"] == "public_priorities_poll"
-    assert agenda.json()["methodology"]["sample_size"] == 1146
-    assert agenda.json()["methodology"]["community_ranked"] is False
+    assert agenda.json()["posting_topics"] == []
 
     with Session() as session:
         from models.issue_models import Issue
@@ -113,26 +112,30 @@ def test_issue_bill_api_accepts_enacted_phase():
     assert "enacted" in {item["phase"] for item in response.json()["bills"]}
 
 
-def test_issue_agenda_uses_reviewed_poll_ranks_without_wtp_popularity_claims():
+def test_issue_agenda_returns_one_native_member_ranked_topic_list():
     client, Session = _client()
     with Session() as session:
         load_fixture(_fixture(), session)
         load_agenda(json.loads(AGENDA_FIXTURE_PATH.read_text(encoding="utf-8")), session)
+        from models.issue_models import Issue
+
+        session.add_all(
+            Issue(slug=topic["slug"], title=topic["title"], summary=topic["summary"])
+            for topic in ADDITIONAL_AGENDA_TOPICS
+        )
+        session.commit()
 
     response = client.get("/issues")
     assert response.status_code == 200
     payload = response.json()
-    assert payload["methodology"]["community_ranked"] is False
-    assert payload["methodology"]["sample_size"] == 1146
-    assert payload["methodology"]["source_url"].startswith("https://apnorc.org/")
-    assert payload["total"] == 20
-    assert payload["items"][0]["rank"] == 1
+    assert payload["total"] == 24
+    assert payload["items"][0]["agenda_number"] == 1
     assert payload["items"][0]["slug"] == "immigration"
-    assert payload["items"][0]["priority_share"] == 44
     housing = next(item for item in payload["items"] if item["slug"] == "housing-rent")
-    assert housing["rank"] == 6
-    assert housing["priority_share"] == 17
-    assert housing["evidence_series_count"] == 4
-    assert housing["bill_count"] == 7
-    assert housing["community_score"] is None
-    assert housing["evidence_note"]
+    assert housing["agenda_number"] == 6
+    assert housing["yes_count"] == 0
+    assert housing["no_count"] == 0
+    assert {"Police Conduct", "AI Safety", "Hemp & Cannabis", "Wars"} <= {
+        item["title"] for item in payload["items"]
+    }
+    assert set(payload) == {"total", "items", "posting_topics"}

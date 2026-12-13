@@ -62,18 +62,17 @@ def test_agenda_fixture_rejects_rank_and_source_drift():
         validate_fixture(payload)
 
 
-def test_community_agendas_stay_separate_from_the_sourced_survey_ranking():
-    ranked_slugs = {item["slug"] for item in _payload()["items"]}
+def test_native_agenda_topics_are_available_for_posting():
     assert [item["slug"] for item in ADDITIONAL_AGENDA_TOPICS] == [
-        "hemp-cannabis",
         "police-conduct",
         "ai-safety",
+        "hemp-cannabis",
         "wars",
     ]
     assert [item["title"] for item in ADDITIONAL_AGENDA_TOPICS] == [
-        "Hemp & Cannabis",
         "Police Conduct",
         "AI Safety",
+        "Hemp & Cannabis",
         "Wars",
     ]
     assert {item["slug"] for item in POSTING_TOPICS} == {
@@ -83,4 +82,3 @@ def test_community_agendas_stay_separate_from_the_sourced_survey_ranking():
         "wars",
         "uncategorized",
     }
-    assert ranked_slugs.isdisjoint({item["slug"] for item in POSTING_TOPICS})

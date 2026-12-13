@@ -3,10 +3,10 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { findSimilarForecasts, submitCommunityForecast, type SimilarForecast } from '../api/civic';
-import type { AgendaIssue } from '../api/issues';
+import type { AgendaTopic } from '../api/issues';
 
 interface Props {
-  topics: AgendaIssue[];
+  topics: AgendaTopic[];
   initialTopic?: string;
   initialOpen?: boolean;
 }
@@ -85,7 +85,7 @@ export default function CommunityForecastComposer({ topics, initialTopic = '', i
         : <form onSubmit={submit} className="mt-6 space-y-5">
           <label className="block"><span className="text-sm font-bold">Yes or No question</span><textarea required minLength={12} maxLength={500} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Will H.R. 2725 become law before January 3, 2027?" className="mt-2 min-h-24 w-full rounded-xl border border-[#434655] bg-[#131B2E] p-3 text-base outline-none focus:border-[#B4C5FF]" /></label>
           {(checking || similar.length > 0) && <section aria-label="Similar forecasts" className="rounded-xl border border-[#434655] bg-[#131B2E] p-4"><p className="flex items-center gap-2 text-sm font-bold"><Search className="h-4 w-4 text-[#B4C5FF]" />{checking ? 'Checking for duplicates...' : 'Similar forecasts'}</p>{similar.map((item) => <div key={item.id} className={`mt-3 rounded-lg border p-3 text-sm ${item.score >= .72 ? 'border-[#F7BE1D]/60 bg-[#F7BE1D]/10' : 'border-[#434655]'}`}><p className="font-semibold">{item.question}</p><p className="mt-1 text-xs text-[#C3C6D7]">{item.status} · {Math.round(item.score * 100)}% wording match</p></div>)}</section>}
-          <label className="block"><span className="text-sm font-bold">Agenda topic</span><select required value={topic} onChange={(event) => setTopic(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#434655] bg-[#131B2E] px-3 text-base"><option value="">Choose a topic</option>{topics.map((item) => <option key={item.slug} value={item.slug}>#{item.rank} {item.title}</option>)}</select></label>
+          <label className="block"><span className="text-sm font-bold">Agenda topic</span><select required value={topic} onChange={(event) => setTopic(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#434655] bg-[#131B2E] px-3 text-base"><option value="">Choose a topic</option>{topics.map((item) => <option key={item.slug} value={item.slug}>#{item.agenda_number} {item.title}</option>)}</select></label>
           <div className="grid gap-4 sm:grid-cols-2"><label><span className="text-sm font-bold">Predictions close</span><input required type="datetime-local" value={closesAt} onChange={(event) => setClosesAt(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#434655] bg-[#131B2E] px-3 text-base" /></label><label><span className="text-sm font-bold">Outcome confirmed by</span><input required type="datetime-local" value={resolvesAt} onChange={(event) => setResolvesAt(event.target.value)} className="mt-2 min-h-12 w-full rounded-xl border border-[#434655] bg-[#131B2E] px-3 text-base" /></label></div>
           <label className="block"><span className="text-sm font-bold">Exactly what makes the answer Yes?</span><textarea required minLength={40} maxLength={3000} value={criteria} onChange={(event) => setCriteria(event.target.value)} placeholder="Resolves Yes if Congress.gov records the bill as becoming law before the stated deadline. Otherwise resolves No." className="mt-2 min-h-28 w-full rounded-xl border border-[#434655] bg-[#131B2E] p-3 text-base outline-none focus:border-[#B4C5FF]" /></label>
           <label className="block"><span className="text-sm font-bold">Authoritative resolution source</span><input required type="url" inputMode="url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://www.congress.gov/..." className="mt-2 min-h-12 w-full rounded-xl border border-[#434655] bg-[#131B2E] px-3 text-base" /></label>

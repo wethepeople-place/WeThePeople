@@ -5,26 +5,15 @@ export type IssueSummary = {
   slug: string; title: string; summary: string | null;
   evidence_series_count: number; bill_count: number;
 };
-export type AgendaIssue = {
-  rank: number; slug: string; title: string; summary: string | null;
-  evidence_note: string | null; evidence_series_count: number; bill_count: number;
-  latest_evidence_date: string | null; priority_share: number; priority_note: string;
-  community_score: null;
-};
 export type AgendaTopic = {
   slug: string; title: string; summary: string | null;
-  community_number?: number | null;
+  agenda_number?: number | null;
+  yes_count?: number; no_count?: number; total_count?: number;
+  viewer_choice?: 'yes' | 'no' | null;
 };
 export type IssueAgenda = {
   total: number;
-  methodology: {
-    kind: 'public_priorities_poll'; label: string; description: string;
-    community_ranked: false; sample_size: number; survey_start: string; survey_end: string;
-    margin_of_error_points: number; source_url: string; publisher: string;
-    question: string; tie_break: string; updated_at: string | null;
-  };
-  items: AgendaIssue[];
-  additional_items: AgendaTopic[];
+  items: AgendaTopic[];
   posting_topics: AgendaTopic[];
 };
 export type EvidenceObservation = {
@@ -84,13 +73,36 @@ export type FederalJobsDirectory = {
 };
 
 async function read<T>(path: string): Promise<T> {
-  const response = await fetch(`${getApiBaseUrl()}${path}`);
+  const token = typeof window !== 'undefined' ? localStorage.getItem('wtp_access_token') : null;
+  const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
   if (!response.ok) throw new Error(response.status === 404 ? 'Issue not found' : 'Issue data is unavailable');
   return response.json() as Promise<T>;
 }
 
 export function fetchIssueAgenda() {
   return read<IssueAgenda>('/issues');
+}
+
+export async function updateAgendaImportance(slug: string, choice: 'yes' | 'no') {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('wtp_access_token') : null;
+  const response = await fetch(`${getApiBaseUrl()}/issues/${encodeURIComponent(slug)}/importance`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ choice }),
+  });
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new Error(error.detail || 'Your answer could not be saved');
+  }
+  return response.json() as Promise<{
+    issue_slug: string; yes_count: number; no_count: number; total_count: number;
+    viewer_choice: 'yes' | 'no';
+  }>;
 }
 
 export async function fetchFederalJobsDirectory(topic?: string) {

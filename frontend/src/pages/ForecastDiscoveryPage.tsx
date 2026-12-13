@@ -13,7 +13,7 @@ import {
   type ExternalForecastMarket,
   type ForecastMarket,
 } from '../api/civic';
-import { fetchIssueAgenda, type AgendaIssue } from '../api/issues';
+import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import CommunityForecastComposer from '../components/CommunityForecastComposer';
 import { PoliticsSectorHeader } from '../components/SectorHeader';
 
@@ -147,7 +147,7 @@ export default function ForecastDiscoveryPage() {
   const [visibleExternal, setVisibleExternal] = useState(10);
   const [externalLoadingMore, setExternalLoadingMore] = useState(false);
   const [externalLoadMoreError, setExternalLoadMoreError] = useState('');
-  const [forecastTopics, setForecastTopics] = useState<AgendaIssue[]>([]);
+  const [forecastTopics, setForecastTopics] = useState<AgendaTopic[]>([]);
   const [topicsError, setTopicsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -332,7 +332,7 @@ export default function ForecastDiscoveryPage() {
               <select aria-label="Forecast topic" value={issueSlug} onChange={(event) => selectForecastTopic(event.target.value)} className="min-h-11 w-full rounded-lg border border-[#434655] bg-[#131B2E] px-3 text-sm font-semibold text-[#DAE2FD] outline-none transition focus:border-[#B4C5FF] focus:ring-2 focus:ring-[#B4C5FF]/30">
                 <option value="">All forecast topics</option>
                 {issueSlug && !forecastTopics.some((topic) => topic.slug === issueSlug) && <option value={issueSlug}>{issueName}</option>}
-                {forecastTopics.map((topic) => <option key={topic.slug} value={topic.slug}>#{topic.rank} {topic.title}</option>)}
+                {forecastTopics.map((topic) => <option key={topic.slug} value={topic.slug}>#{topic.agenda_number} {topic.title}</option>)}
               </select>
               {topicsError && <span className="mt-1.5 block text-xs text-[#F7BE1D]">The topic directory is temporarily unavailable. Current forecasts are unaffected.</span>}
             </label>

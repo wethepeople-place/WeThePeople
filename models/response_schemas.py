@@ -454,45 +454,19 @@ class IssueSummaryResponse(BaseModel):
     evidence_series_count: int
     bill_count: int
 
-class IssueAgendaMethodology(BaseModel):
-    kind: Literal["public_priorities_poll"]
-    label: str
-    description: str
-    community_ranked: Literal[False]
-    sample_size: int
-    survey_start: str
-    survey_end: str
-    margin_of_error_points: float
-    source_url: str
-    publisher: str
-    question: str
-    tie_break: str
-    updated_at: Optional[str] = None
-
-class IssueAgendaItem(BaseModel):
-    rank: int
-    slug: str
-    title: str
-    summary: Optional[str] = None
-    evidence_note: Optional[str] = None
-    evidence_series_count: int
-    bill_count: int
-    latest_evidence_date: Optional[str] = None
-    priority_share: int
-    priority_note: str
-    community_score: Literal[None] = None
-
 class IssueAgendaTopic(BaseModel):
     slug: str
     title: str
     summary: Optional[str] = None
-    community_number: Optional[int] = None
+    agenda_number: Optional[int] = None
+    yes_count: int = 0
+    no_count: int = 0
+    total_count: int = 0
+    viewer_choice: Optional[Literal["yes", "no"]] = None
 
 class IssueAgendaResponse(BaseModel):
     total: int
-    methodology: IssueAgendaMethodology
-    items: List[IssueAgendaItem]
-    additional_items: List[IssueAgendaTopic] = Field(default_factory=list)
+    items: List[IssueAgendaTopic] = Field(default_factory=list)
     posting_topics: List[IssueAgendaTopic] = Field(default_factory=list)
 
 class IssueGeography(BaseModel):
