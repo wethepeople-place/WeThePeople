@@ -10,6 +10,7 @@ import {
   Landmark,
   Layers3,
   LayoutList,
+  Mail,
   MapPin,
   Megaphone,
   Network,
@@ -39,6 +40,7 @@ const ICONS = {
   'Influence Loops': Network,
   Forecasts: BarChart3,
   Promises: BadgeCheck,
+  Messages: Mail,
   Institutions: Building2,
   Companies: Building2,
   Lobbying: Megaphone,
@@ -60,6 +62,9 @@ export default function FeedDesktopSidebar({
   accent = '#F5B800',
 }: FeedDesktopSidebarProps) {
   const { pathname } = useLocation();
+  const sidebarLinks = links.some((item) => item.to === '/messages')
+    ? links
+    : [...links, { label: 'Messages', to: '/messages' }];
   const dashboardPath = links.find((item) => item.label === 'Dashboard')?.to;
   const entityLink = links.find((item) => item.label === 'Institutions' || item.label === 'Companies');
   const matchesNamedSection = links.some((item) =>
@@ -75,17 +80,17 @@ export default function FeedDesktopSidebar({
 
   return (
     <aside
-      className="relative z-20 hidden border-r border-white/[.06] bg-[#0D131F] py-4 pr-4 xl:block"
+      className="relative z-20 hidden border-r border-white/[.06] bg-[#0D131F] py-2 pr-2 xl:block"
       aria-label={`${label} navigation`}
       data-testid="sector-desktop-sidebar"
       data-sector={sector}
     >
-      <div className="sticky top-[68px] max-h-[calc(100vh-84px)] overflow-y-auto pr-1 [scrollbar-width:thin]">
-        <div className="mb-3 px-3 font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-[#64748B]">
+      <div className="sticky top-[60px] max-h-[calc(100vh-68px)] overflow-y-auto pr-0.5 [scrollbar-width:thin]">
+        <div className="mb-1.5 px-2.5 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#64748B]">
           {label}
         </div>
-        <nav className="space-y-1" aria-label={`${label} menu`}>
-          {links.map((item) => {
+        <nav className="space-y-0.5" aria-label={`${label} menu`}>
+          {sidebarLinks.map((item) => {
             const Icon = ICONS[item.label as keyof typeof ICONS] ?? LayoutList;
             const to = item.label === 'Feed' ? '/' : item.to;
             const active = item === entityLink && entityDetailActive
@@ -100,14 +105,14 @@ export default function FeedDesktopSidebar({
                 key={item.label}
                 to={to}
                 aria-current={active ? 'page' : undefined}
-                className={`group flex min-h-10 items-center gap-3 rounded-lg px-3 text-[13px] no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+                className={`group flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[12.5px] leading-none no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                   active
                     ? 'font-bold'
                     : 'font-medium text-[#94A3B8] hover:bg-white/[.05] hover:text-[#F1F5F9]'
                 }`}
                 style={active ? { backgroundColor: `${accent}26`, color: accent } : undefined}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <Icon className="h-[15px] w-[15px] shrink-0" aria-hidden="true" />
                 <span>{item.label}</span>
               </Link>
             );

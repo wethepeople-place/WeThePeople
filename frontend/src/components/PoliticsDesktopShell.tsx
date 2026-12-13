@@ -30,6 +30,7 @@ const POLITICS_PATHS = [
   /^\/agenda(?:\/|$)/,
   /^\/forecasts(?:\/|$)/,
   /^\/promises(?:\/|$)/,
+  /^\/messages\/?$/,
   /^\/influence\/closed-loops(?:\/|$)/,
 ];
 
@@ -75,7 +76,7 @@ export default function PoliticsDesktopShell({ children }: { children: ReactNode
 
   return (
     <div
-      className="xl:grid xl:grid-cols-[220px_minmax(0,1fr)] xl:gap-6"
+      className="xl:grid xl:grid-cols-[184px_minmax(0,1fr)] xl:gap-4"
       data-testid="sector-desktop-shell"
       data-sector={sector.key}
     >
