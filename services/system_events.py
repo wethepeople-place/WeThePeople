@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass, field, replace
+from datetime import datetime, time, timezone
 import json
 from typing import Any, Iterable
 
 from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
-from models.social_models import SystemEvent
+from models.social_models import SystemEvent, SystemEventSourceControl
 
 
 PUBLISH_STATES = {"pending", "published", "suppressed"}
@@ -98,6 +98,75 @@ def _dialect_insert(db: Session):
     return None
 
 
+def _apply_source_controls(
+    db: Session,
+    drafts: list[SystemEventDraft],
+    now: datetime,
+) -> list[SystemEventDraft]:
+    """Apply administrator guardrails only to newly publishable events."""
+
+    source_types = tuple({draft.source_type for draft in drafts})
+    controls = {
+        row.source_type: row
+        for row in db.query(SystemEventSourceControl)
+        .filter(SystemEventSourceControl.source_type.in_(source_types))
+        .all()
+    }
+    if not controls:
+        return drafts
+
+    event_keys = tuple(draft.event_key for draft in drafts)
+    existing_states = dict(
+        db.query(SystemEvent.event_key, SystemEvent.publish_state)
+        .filter(SystemEvent.event_key.in_(event_keys))
+        .all()
+    )
+    day_start = datetime.combine(now.date(), time.min, tzinfo=timezone.utc)
+    published_today = {
+        source_type: count
+        for source_type, count in (
+            db.query(SystemEvent.source_type, func.count(SystemEvent.id))
+            .filter(
+                SystemEvent.source_type.in_(tuple(controls)),
+                SystemEvent.publish_state == "published",
+                SystemEvent.published_at >= day_start,
+            )
+            .group_by(SystemEvent.source_type)
+            .all()
+        )
+    }
+
+    guarded: list[SystemEventDraft] = []
+    for draft in drafts:
+        control = controls.get(draft.source_type)
+        if (
+            control is None
+            or draft.publish_state != "published"
+            or existing_states.get(draft.event_key) == "published"
+        ):
+            guarded.append(draft)
+            continue
+        if control.is_paused:
+            guarded.append(replace(
+                draft,
+                publish_state="suppressed",
+                suppression_reason="source_paused",
+            ))
+            continue
+        cap = control.daily_publish_cap
+        used = published_today.get(draft.source_type, 0)
+        if cap is not None and used >= cap:
+            guarded.append(replace(
+                draft,
+                publish_state="suppressed",
+                suppression_reason="daily_source_cap",
+            ))
+            continue
+        published_today[draft.source_type] = used + 1
+        guarded.append(draft)
+    return guarded
+
+
 def publish_system_events(db: Session, drafts: Iterable[SystemEventDraft]) -> list[SystemEvent]:
     """Create or refresh events without changing their public identities.
 
@@ -113,7 +182,8 @@ def publish_system_events(db: Session, drafts: Iterable[SystemEventDraft]) -> li
         return []
 
     now = datetime.now(timezone.utc)
-    value_rows = [_values(draft, now) for draft in ordered.values()]
+    guarded_drafts = _apply_source_controls(db, list(ordered.values()), now)
+    value_rows = [_values(draft, now) for draft in guarded_drafts]
     insert_factory = _dialect_insert(db)
     batch_size = 200
 
