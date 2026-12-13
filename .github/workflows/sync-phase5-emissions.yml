@@ -1,0 +1,70 @@
+name: Sync Phase 5 EPA emissions
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: phase5-emissions-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Import EPA records and publish controlled pilot
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          api_container="wtp-api"
+          docker inspect "$api_container" >/dev/null
+
+          run_job() {
+            docker exec "$api_container" sh -c '
+              DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+              export DATABASE_URL
+              exec python -m "$@"
+            ' sh "$@"
+          }
+
+          run_job jobs.sync_emissions \
+            --company-id chevron \
+            --company-id exxonmobil \
+            --facility-rows 5000 \
+            --emission-rows 1000
+          run_job jobs.reconcile_phase5_system_events \
+            --apply --candidate-limit 500 --public-limit 2 --backfill-status backfilled
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+          from sqlalchemy import text
+          from models.database import SessionLocal
+
+          db = SessionLocal()
+          try:
+              emissions = int(db.execute(text("SELECT COUNT(*) FROM energy_emissions")).scalar() or 0)
+              events = int(db.execute(text("SELECT COUNT(*) FROM system_events WHERE event_type = 'emissions_report'")).scalar() or 0)
+              published = int(db.execute(text("SELECT COUNT(*) FROM system_events WHERE event_type = 'emissions_report' AND publish_state = 'published'")).scalar() or 0)
+              print(json.dumps({"emissions": emissions, "events": events, "published": published}, sort_keys=True))
+              if emissions <= 0 or events <= 0:
+                  raise SystemExit("EPA emissions import or ledger publication remained empty")
+          finally:
+              db.close()
+          PY
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE

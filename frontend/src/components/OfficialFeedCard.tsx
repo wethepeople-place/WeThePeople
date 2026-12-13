@@ -78,6 +78,7 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
   if (item.event_type === 'sec_filing_batch') return <FileText className="h-5 w-5" />;
+  if (item.event_type === 'emissions_report') return <BarChart3 className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
@@ -379,6 +380,29 @@ function SecFilingDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
+function EmissionsDetails({ item }: { item: GovernmentFeedEvent }) {
+  const [expanded, setExpanded] = useState(false);
+  if (item.event_type !== 'emissions_report') return null;
+  const facilities = item.emission_facilities || [];
+  const visibleFacilities = expanded ? facilities : facilities.slice(0, 3);
+  const formatTons = (value?: number | null) => value == null ? 'Unavailable' : `${Math.round(value).toLocaleString()} tCO2e`;
+  const changePct = item.emission_yoy_change_pct == null ? null : Math.abs(item.emission_yoy_change_pct * 100);
+  return <section className="mt-4 rounded-lg border border-emerald-400/30 bg-emerald-400/[0.07] p-4 sm:p-5" aria-labelledby={`emissions-details-${item.id}`}>
+    <h3 id={`emissions-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">EPA greenhouse gas report</h3>
+    <dl className="mt-3 grid gap-2 sm:grid-cols-3">
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3"><dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Reporting year</dt><dd className="mt-1 text-sm font-bold text-emerald-100 sm:text-base">{item.emission_reporting_year || 'Unavailable'}</dd></div>
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3"><dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Reported total</dt><dd className="mt-1 text-sm font-bold text-emerald-100 sm:text-base">{formatTons(item.emission_total_co2e)}</dd></div>
+      <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3"><dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Year over year</dt><dd className="mt-1 text-sm font-bold text-emerald-100 sm:text-base">{changePct == null ? 'Unavailable' : `${item.emission_direction} ${changePct.toFixed(1)}%`}</dd></div>
+    </dl>
+    {facilities.length > 0 && <div className="mt-4 border-t border-white/10 pt-3">
+      <h4 className="text-sm font-bold text-white">Reporting facilities</h4>
+      <ul className="mt-2 grid gap-2" aria-label="EPA reporting facilities">{visibleFacilities.map((facility, index) => <li key={`${facility.facility_id || facility.facility_name}-${index}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-3 text-sm"><div className="min-w-0"><strong className="text-emerald-100">{facility.facility_name}</strong>{facility.state && <p className="mt-1 text-xs text-[#94A3B8]">{facility.state}</p>}</div><span className="shrink-0 font-bold text-emerald-100">{formatTons(facility.total_co2e)}</span></li>)}</ul>
+      {facilities.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300/25 bg-[#0D131F] px-3 text-sm font-bold text-emerald-100 outline-none transition hover:border-emerald-300/50 focus-visible:ring-2 focus-visible:ring-emerald-300"><BarChart3 aria-hidden="true" className="h-4 w-4" />{expanded ? 'Show fewer facilities' : `View all ${facilities.length} facilities`}<ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} /></button>}
+    </div>}
+    <p className="mt-3 text-xs leading-5 text-[#94A3B8]">Facility totals reflect EPA-reported emissions and are not ownership-adjusted. The record does not by itself establish a violation.</p>
+  </section>;
+}
+
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return null;
@@ -455,7 +479,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
-  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch';
+  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = item.promise_path || item.forecast_path || item.accountability_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
@@ -520,7 +544,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure' : item.event_type === 'emissions_report' ? 'EPA greenhouse gas report' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -534,6 +558,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <RecallDetails item={item} />
       <SanctionDetails item={item} />
       <SecFilingDetails item={item} />
+      <EmissionsDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button

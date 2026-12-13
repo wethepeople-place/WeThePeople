@@ -24,7 +24,8 @@ export type GovernmentFeedEvent = {
     | 'promise_status_changed'
     | 'product_recall'
     | 'sanctions_match'
-    | 'sec_filing_batch';
+    | 'sec_filing_batch'
+    | 'emissions_report';
   label: string;
   headline: string;
   summary: string;
@@ -136,6 +137,21 @@ export type GovernmentFeedEvent = {
     form_type: string;
     description?: string | null;
     filing_url: string;
+  }>;
+  emission_reporting_year?: number | null;
+  emission_total_co2e?: number | null;
+  emission_previous_year?: number | null;
+  emission_previous_total_co2e?: number | null;
+  emission_yoy_change?: number | null;
+  emission_yoy_change_pct?: number | null;
+  emission_direction?: string | null;
+  emission_facility_count?: number | null;
+  emission_facilities?: Array<{
+    facility_id?: string | null;
+    facility_name: string;
+    state?: string | null;
+    total_co2e: number;
+    source_url: string;
   }>;
   accountability_entity_name?: string | null;
   accountability_path?: string | null;
