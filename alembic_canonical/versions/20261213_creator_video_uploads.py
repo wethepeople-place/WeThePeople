@@ -1,15 +1,15 @@
 """Add private creator-video upload lifecycle records.
 
-Revision ID: canonical_creator_video_uploads_022
-Revises: canonical_government_directory_021
+Revision ID: canonical_creator_video_uploads_023
+Revises: canonical_agenda_importance_022
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "canonical_creator_video_uploads_022"
-down_revision = "canonical_government_directory_021"
+revision = "canonical_creator_video_uploads_023"
+down_revision = "canonical_agenda_importance_022"
 branch_labels = None
 depends_on = None
 
