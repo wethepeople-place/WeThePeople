@@ -76,4 +76,3 @@ def test_act_contact_production_migration_is_idempotent():
             )
         ).scalar_one() == "https://mcgarvey.house.gov/contact/email-me"
         assert upgrade(connection) == (False, 0)
-
