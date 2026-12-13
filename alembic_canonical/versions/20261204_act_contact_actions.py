@@ -185,4 +185,3 @@ def downgrade() -> None:
             "office_type IN ('washington','district','state','contact_form')",
         )
 
-
