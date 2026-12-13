@@ -400,8 +400,11 @@ function GuidanceStep({ number: stepNumber, label, text, icon: Icon }: { number:
 function ActionCard({ icon: Icon, title, text, to, accent = false }: { icon: typeof Users; title: string; text: string; to: string; accent?: boolean }) {
   return <Link to={to} className={`group flex min-h-52 flex-col rounded-[1.35rem] border border-white/90 bg-gradient-to-br p-5 text-slate-950 shadow-[0_18px_45px_rgba(15,23,42,.08)] ring-1 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_24px_60px_rgba(15,23,42,.13)] focus-visible:ring-4 ${accent ? 'from-[#edf7ff] to-white ring-[#0A84FF]/25 focus-visible:ring-sky-200' : 'from-white to-[#f4f6fa] ring-slate-200/80 focus-visible:ring-sky-200'}`}>
     <span className={`grid h-11 w-11 place-items-center rounded-full shadow-sm ${accent ? 'bg-[#0A84FF] text-white' : 'bg-white text-[#0071e3] ring-1 ring-slate-200'}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
-    <span className="mt-4 font-black">{title}</span><span className="mt-1 text-sm leading-5 text-slate-600">{text}</span>
-    <span className="mt-auto flex min-h-12 items-center justify-between rounded-xl bg-[#0878e8] px-4 pt-0 text-sm font-black text-white shadow-[0_10px_24px_rgba(10,132,255,.28)] transition group-hover:bg-[#006edc]">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" /></span>
+    <span className="mt-4 flex flex-1 flex-col">
+      <span className="font-black leading-6 md:min-h-12">{title}</span>
+      <span className="mt-1 text-sm leading-5 text-slate-600">{text}</span>
+    </span>
+    <span className="mt-5 flex min-h-12 items-center justify-between rounded-xl bg-[#0878e8] px-4 text-sm font-black text-white shadow-[0_10px_24px_rgba(10,132,255,.28)] transition group-hover:bg-[#006edc]">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" /></span>
   </Link>;
 }
 
