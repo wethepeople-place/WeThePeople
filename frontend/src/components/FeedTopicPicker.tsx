@@ -99,4 +99,3 @@ export default function FeedTopicPicker({ currentTopic, topics }: Props) {
     </div>}
   </div>;
 }
-
