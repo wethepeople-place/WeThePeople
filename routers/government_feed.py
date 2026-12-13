@@ -349,7 +349,7 @@ def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]
 
 def _validate_event_id(event_id: str) -> None:
     prefix, separator, value = event_id.partition(":")
-    numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and value.isdigit()
+    numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and (value.isdigit() or re.fullmatch(r"[0-9a-f]{64}", value) is not None)
     donation_event = prefix in {"donation", "donation-batch"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     roll_call_event = prefix == "roll-call" and re.fullmatch(r"\d+:\d+:(?:house|senate|congress):\d+", value) is not None
     recall_event = prefix == "recall" and re.fullmatch(r"(?:fda|nhtsa):[0-9a-f]{64}", value) is not None
