@@ -1,6 +1,13 @@
 name: Sync Phase 7 public signals
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "services/phase7_public_signal_events.py"
+      - "jobs/reconcile_phase7_public_signals.py"
+      - ".github/workflows/sync-phase7-public-signals.yml"
   workflow_dispatch:
     inputs:
       apply:
