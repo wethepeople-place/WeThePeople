@@ -180,11 +180,13 @@ def _move_event_engagement(db: Session, old_key: str, new_key: str) -> None:
 
 def migrate_legacy_government_event_ids(db: Session) -> int:
     """Move local-row event IDs and their engagement to source-stable IDs."""
-    relevant_rows = db.query(SystemEvent).filter(SystemEvent.event_type.in_((
-            "bill_action", "bill_introduced", "bill_committee", "bill_passed_house",
-            "bill_passed_senate", "bill_passed_congress", "bill_sent_to_president",
-            "bill_enacted", "bill_vetoed", "member_sponsored", "member_vote",
-        ))).all()
+    event_types = {
+        "bill_action", "bill_introduced", "bill_committee", "bill_passed_house",
+        "bill_passed_senate", "bill_passed_congress", "bill_sent_to_president",
+        "bill_enacted", "bill_vetoed", "member_sponsored", "member_vote",
+    }
+    all_rows = db.query(SystemEvent).all()
+    relevant_rows = [row for row in all_rows if row.event_type in event_types]
     legacy_groups: dict[str, list[SystemEvent]] = defaultdict(list)
     for row in relevant_rows:
         if not row.event_key.rpartition(":")[2].isdigit():
@@ -194,18 +196,28 @@ def migrate_legacy_government_event_ids(db: Session) -> int:
             legacy_groups[new_key].append(row)
 
     # Event keys are globally unique. Reuse any existing stable target even if
-    # an older row carries an unexpected event_type, otherwise SQLite can see
-    # the target only when the legacy UPDATE flushes and reject the migration.
+    # an older row carries an unexpected event_type. Filtering in Python avoids
+    # SQLite's parameter ceiling when tens of thousands of legacy keys migrate.
     stable_by_key = {
-        row.event_key: row
-        for row in db.query(SystemEvent)
-        .filter(SystemEvent.event_key.in_(tuple(legacy_groups)))
-        .all()
+        row.event_key: row for row in all_rows if row.event_key in legacy_groups
     }
+    # Most historical events have no engagement. Load that small identity set
+    # once instead of issuing two queries for every legacy event group.
+    engaged_event_keys = {
+        event_id for (event_id,) in db.query(GovernmentFeedReaction.event_id).distinct().all()
+    }
+    engaged_event_keys.update(
+        event_id for (event_id,) in db.query(GovernmentFeedBookmark.event_id).distinct().all()
+    )
+    engaged_event_keys.update(
+        event_id for (event_id,) in db.query(GovernmentFeedComment.event_id).distinct().all()
+    )
 
     migrated = 0
     for new_key, rows in legacy_groups.items():
-        _move_event_engagement_group(db, [row.event_key for row in rows], new_key)
+        old_keys = [row.event_key for row in rows]
+        if new_key in engaged_event_keys or any(key in engaged_event_keys for key in old_keys):
+            _move_event_engagement_group(db, old_keys, new_key)
         target = stable_by_key.get(new_key)
         if target is None:
             target = rows[0]
@@ -220,7 +232,6 @@ def migrate_legacy_government_event_ids(db: Session) -> int:
         migrated += len(rows)
     db.flush()
     return migrated
-
 
 def classify_bill_action(action: BillAction, bill: Bill) -> tuple[str, str, int] | None:
     """Return a meaningful public milestone, excluding clerical actions."""
