@@ -1,0 +1,48 @@
+name: Sync Phase 3 influence events
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: phase3-influence-production
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Reconcile bounded Phase 3 streams
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          test -n "$api_container"
+          docker inspect "$api_container" >/dev/null
+          docker exec "$api_container" sh -c '
+            DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
+            export DATABASE_URL
+            exec python -m jobs.reconcile_phase3_system_events \
+              --apply --candidate-limit 500 --public-limit 2 --backfill-status backfilled
+          '
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          REMOTE
+

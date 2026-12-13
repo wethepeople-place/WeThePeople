@@ -25,7 +25,7 @@ import argparse
 try:
     import fcntl
 except ImportError:
-    # Windows stub — fcntl is Unix-only; use msvcrt as fallback
+    # Windows stub - fcntl is Unix-only; use msvcrt as fallback
     fcntl = None  # type: ignore[assignment]
 import logging
 import os
@@ -55,7 +55,7 @@ STATE_FILE = RUNTIME_DIR / "scheduler_state.json"
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+    format="%(asctime)s [%(levelname)s] %(name)s - %(message)s",
     handlers=[
         logging.StreamHandler(),
         logging.FileHandler(LOG_DIR / "scheduler.log", encoding="utf-8"),
@@ -64,7 +64,7 @@ logging.basicConfig(
 log = logging.getLogger("scheduler")
 
 # ---------------------------------------------------------------------------
-# Job registry — defines every sync job, its script, args, and schedule tier
+# Job registry - defines every sync job, its script, args, and schedule tier
 # ---------------------------------------------------------------------------
 
 # Schedule tiers (hours between runs):
@@ -106,7 +106,7 @@ class JobDef:
         return f"JobDef({self.name!r}, every {self.interval_hours}h)"
 
 
-# Master job list — order matters for sequential execution within a tier
+# Master job list - order matters for sequential execution within a tier
 JOB_REGISTRY: List[JobDef] = [
     JobDef(
         name="sync_congress_foundation",
@@ -122,7 +122,7 @@ JOB_REGISTRY: List[JobDef] = [
         timeout_sec=14400,
         description="Incremental Congress.gov bill detail and provenance refresh (explicitly gated)",
     ),
-    # ── Daily (24h) ──────────────────────────────────────────────
+    # �� Daily (24h) ����������������������������������������������
     JobDef(
         name="sync_votes",
         script="jobs/sync_votes.py",
@@ -153,6 +153,14 @@ JOB_REGISTRY: List[JobDef] = [
         description="Density-limited forecast and promise system-event reconciliation",
     ),
     JobDef(
+        name="reconcile_phase3_influence_events",
+        script="jobs/reconcile_phase3_system_events.py",
+        args=["--apply", "--candidate-limit", "500", "--public-limit", "2"],
+        interval_hours=24,
+        timeout_sec=600,
+        description="Grouped congressional trades, lobbying, contracts, and enforcement events",
+    ),
+    JobDef(
         name="reconcile_phase5_events",
         script="jobs/reconcile_phase5_system_events.py",
         args=["--apply", "--candidate-limit", "500", "--public-limit", "3"],
@@ -161,7 +169,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Density-limited recall, sanctions, SEC, EPA emissions, and FARA event reconciliation",
     ),
     JobDef(
-        # Was previously unscheduled — left the Actions table stuck at
+        # Was previously unscheduled - left the Actions table stuck at
         # 2026-02-25 for ~9 weeks until the gap was caught in the May 2
         # walkthrough audit. Wires the existing connector
         # (`connectors.congress.ingest_member_legislation`) into a restartable
@@ -179,7 +187,7 @@ JOB_REGISTRY: List[JobDef] = [
         # Re-enabled 2026-05-02 (afternoon) after `connectors/epa_ghgrp.py`
         # was rewritten against EPA's new Envirofacts schema (parent_company
         # column, /rows/0:N/JSON URL pattern, lowercase field names).
-        # Verified live: ExxonMobil → 3 facilities → Lisburne 2023 = 712,809
+        # Verified live: ExxonMobil  3 facilities  Lisburne 2023 = 712,809
         # tonnes CO2e. Weekly because EPA filings are annual.
         name="sync_emissions",
         script="jobs/sync_emissions.py",
@@ -190,7 +198,7 @@ JOB_REGISTRY: List[JobDef] = [
     JobDef(
         # OFAC SDN list updates several times a week; daily check is cheap
         # (single ~5MB CSV download, in-memory match against ~1k tracked
-        # entities). Idempotent — no-ops once everything has been scored.
+        # entities). Idempotent - no-ops once everything has been scored.
         name="backfill_sanctions_status",
         script="jobs/backfill_sanctions_status.py",
         interval_hours=24,
@@ -242,7 +250,7 @@ JOB_REGISTRY: List[JobDef] = [
     #     description="Congressional stock trades from Quiver Quantitative",
     # ),
 
-    # ── Every 48 hours ───────────────────────────────────────────
+    # �� Every 48 hours �������������������������������������������
     JobDef(
         name="sync_finance_political_data",
         script="jobs/sync_finance_political_data.py",
@@ -272,7 +280,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Defense sector lobbying, contracts, SEC filings",
     ),
 
-    # ── Every 72 hours ───────────────────────────────────────────
+    # �� Every 72 hours �������������������������������������������
     # Finance enforcement is intentionally not scheduled. The former
     # Federal Register full-text search produced entity false positives.
     # Re-enable only after direct-regulator subject matching is validated.
@@ -347,7 +355,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Telecom enforcement actions from Federal Register",
     ),
 
-    # ── Weekly (168h) ────────────────────────────────────────────
+    # �� Weekly (168h) ��������������������������������������������
     JobDef(
         name="sync_finance_data",
         script="jobs/sync_finance_data.py",
@@ -397,7 +405,7 @@ JOB_REGISTRY: List[JobDef] = [
         timeout_sec=3600,
         description="FEC PAC donation data",
     ),
-    # ── Per-sector FEC sweeps for the historically-zero sectors ────
+    # �� Per-sector FEC sweeps for the historically-zero sectors ����
     # These five sectors had 0 PAC donation rows as of the apr-30 audit
     # (project_backlog T2-#7). The unified `sync_donations` job covered
     # them but ran weekly across all 10 sectors, so the rate budget
@@ -465,7 +473,7 @@ JOB_REGISTRY: List[JobDef] = [
         # care about "what's pending" more than "what was filed an hour
         # ago." `--max-pages 3` keeps each state at ~150 bills per pull
         # so the full 50-state cycle stays under the 2-hour timeout.
-        # Idempotent — upserts on `bill_id` so re-runs don't duplicate.
+        # Idempotent - upserts on `bill_id` so re-runs don't duplicate.
         name="sync_state_data_all",
         script="jobs/sync_state_data_all.py",
         args=["--max-pages", "3"],
@@ -511,7 +519,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Detect interesting data patterns and generate story drafts via Claude",
     ),
 
-    # ── Daily story review email (Gate 5 — human approval) ────────
+    # �� Daily story review email (Gate 5 - human approval) ��������
     JobDef(
         name="story_review_digest",
         script="jobs/story_review_digest.py",
@@ -520,7 +528,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Email pending draft stories to reviewer for approval via Resend",
     ),
 
-    # ── Daily AI summarization (runs after syncs, Haiku for bulk) ──
+    # �� Daily AI summarization (runs after syncs, Haiku for bulk) ��
     JobDef(
         name="ai_summarize_daily",
         script="jobs/ai_summarize.py",
@@ -534,7 +542,7 @@ JOB_REGISTRY: List[JobDef] = [
         # found 80%+ of companies had no AI summary. Separate JobDef from
         # ai_summarize_daily so we can rate-limit it to a small batch
         # (avoiding accidental burn of the full Anthropic budget) and
-        # control the cadence independently. 50 records per run × daily =
+        # control the cadence independently. 50 records per run x daily =
         # whole roster covered in ~2 weeks while staying inexpensive.
         name="ai_summarize_profiles",
         script="jobs/ai_summarize.py",
@@ -548,7 +556,7 @@ JOB_REGISTRY: List[JobDef] = [
         # text yet (newly introduced ones especially); this pre-warms
         # the on-demand Haiku summary so the first journalist landing
         # on an unenriched bill page doesn't eat 1.5-3s cold latency.
-        # Bumped from 100 → 250/run (May 2026 walkthrough): /bills/{id}
+        # Bumped from 100  250/run (May 2026 walkthrough): /bills/{id}
         # for any 119th-Congress bill without CRS hits Haiku synchronously
         # in the request handler. The handler now defers to a background
         # thread (fast response, summary appears on next visit), but the
@@ -585,7 +593,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Pre-generate Haiku simplified summaries for published stories",
     ),
 
-    # ── Weekly digest ──────────────────────────────────────────────
+    # �� Weekly digest ����������������������������������������������
     JobDef(
         name="generate_digest",
         script="jobs/generate_digest.py",
@@ -595,7 +603,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Weekly subscriber digest: personalized rep activity, trades, votes, anomalies",
     ),
 
-    # ── Hourly story alerts (Phase 2) ──────────────────────────────
+    # �� Hourly story alerts (Phase 2) ������������������������������
     # Walks alert_opt_in users and emails when stories matching their
     # personalization (sector match) or watchlist (entity_id match)
     # publish since each user's last_alert_at watermark. Bumps the
@@ -609,7 +617,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Hourly Phase 2 alerts: emails users when matching new stories drop",
     ),
 
-    # ── Politician /full pre-warmer ────────────────────────────────
+    # �� Politician /full pre-warmer ��������������������������������
     # Walks every active TrackedMember and pulls /people/{id}/full
     # so the in-process LRU stays hot. Each cold composed call takes
     # 5-50s; once cached, repeat hits land in microseconds. Running
@@ -619,7 +627,7 @@ JOB_REGISTRY: List[JobDef] = [
         name="warm_politician_cache",
         script="jobs/warm_politician_cache.py",
         # No --limit: warm ALL active members (~537). The previous top-100
-        # cap left ~437 politicians cold-cache forever — first visitor on
+        # cap left ~437 politicians cold-cache forever - first visitor on
         # those pages paid the full composed-handler latency. With the
         # parallel sub-handler fanout on /people/{id}/full and concurrency=4
         # warmers, a full cycle takes 2-3 minutes.
@@ -647,7 +655,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Pre-warm /influence/closed-loops cache for default sector x diversity matrix",
     ),
 
-    # ── Hourly search-index rebuild (Phase 3) ──────────────────────
+    # �� Hourly search-index rebuild (Phase 3) ����������������������
     # FTS5 entity_search powers cross-table search in milliseconds
     # vs the previous 11-table ILIKE scan that was the dominant
     # cause of slow search responses. Hourly rebuild is plenty;
@@ -660,10 +668,10 @@ JOB_REGISTRY: List[JobDef] = [
         description="Rebuild the site-wide FTS5 search index from all public content",
     ),
 
-    # ── Daily story-outcome refresh (Phase 3) ──────────────────────
+    # �� Daily story-outcome refresh (Phase 3) ����������������������
     # Per-story state (open/improved/worsened/resolved) drives the
     # status bar at the top of every story page and the future
-    # /outcomes index. Idempotent — re-running the job updates rows
+    # /outcomes index. Idempotent - re-running the job updates rows
     # in place without producing duplicates. Daily cadence is
     # plenty; trade and lobbying disclosures don't update faster.
     JobDef(
@@ -674,7 +682,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="Phase 3: refresh per-story outcome state from latest data",
     ),
 
-    # ── New data source syncs ──────────────────────────────────────
+    # �� New data source syncs ��������������������������������������
     JobDef(
         name="sync_samgov",
         script="jobs/sync_samgov.py",
@@ -711,7 +719,7 @@ JOB_REGISTRY: List[JobDef] = [
         description="FARA foreign agent registrations, principals, and agents from efile.fara.gov",
     ),
 
-    # ── Pipeline monitoring (daily) ──────────────────────────────────
+    # �� Pipeline monitoring (daily) ����������������������������������
     JobDef(
         name="monitor_pipeline",
         script="jobs/monitor_pipeline.py",
@@ -720,24 +728,24 @@ JOB_REGISTRY: List[JobDef] = [
         description="Pipeline health check: overdue jobs, stuck DLQ items, disk usage",
     ),
 
-    # NOTE: Twitter jobs disabled 2026-04-24 — account doesn't have paid API
+    # NOTE: Twitter jobs disabled 2026-04-24 - account doesn't have paid API
     # access. To re-enable: restore the three JobDefs below (monitor,
     # post_approved, metrics), uncomment the seven twitter_bot cron lines
     # in dshon's crontab, remove `.bot_paused`, and unset `WTP_BOT_PAUSED`
     # in .env. The scripts themselves (jobs/twitter_bot.py, twitter_monitor.py,
-    # twitter_reply.py) are still compiled and wired — just dormant — so
+    # twitter_reply.py) are still compiled and wired - just dormant - so
     # the re-enable is a pure config flip.
 
-    # ── Compliance / Maintenance (weekly) ─────────────────────────
+    # �� Compliance / Maintenance (weekly) �������������������������
     JobDef(
         name="data_retention",
         script="jobs/enforce_retention.py",
         interval_hours=168,  # weekly
-        timeout_sec=600,     # 10 minutes — deletion queries are fast
+        timeout_sec=600,     # 10 minutes - deletion queries are fast
         description="SOC2 data retention: delete expired audit logs, rate limit records, tweet logs, pipeline runs",
     ),
 
-    # ── Monthly (720h) ───────────────────────────────────────────
+    # �� Monthly (720h) �������������������������������������������
     # NOTE: OpenStates API has a 250/day rate limit on free tier. For bulk imports,
     # prefer the openstates/people YAML import (import_openstates_people.py) which
     # bypasses the API entirely. This sync job is kept for incremental updates.
@@ -746,7 +754,7 @@ JOB_REGISTRY: List[JobDef] = [
         script="jobs/sync_state_data.py",
         # Args are set dynamically in _run_state_sync()
         interval_hours=720,
-        timeout_sec=14400,  # 4 hours — 50 states
+        timeout_sec=14400,  # 4 hours - 50 states
         description="State legislators and bills for all 50 states (OpenStates)",
     ),
 ]
@@ -778,7 +786,7 @@ class SchedulerLock:
                 else:
                     fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             else:
-                # Windows fallback using msvcrt — lock the entire file
+                # Windows fallback using msvcrt - lock the entire file
                 import msvcrt
                 lock_size = max(os.fstat(self._fd).st_size, 1)
                 if blocking:
@@ -844,13 +852,13 @@ def _run_job(job: JobDef, dry_run: bool = False) -> Dict[str, Any]:
         return result
 
     _lock.acquire(blocking=True)
-    log.info("╔══ Starting job: %s (lock acquired)", job.name)
-    log.info("║  Script: %s %s", job.script, " ".join(job.args))
+    log.info("��� Starting job: %s (lock acquired)", job.name)
+    log.info("�  Script: %s %s", job.script, " ".join(job.args))
     started = time.monotonic()
     try:
         cmd = [sys.executable, str(ROOT / job.script)] + job.args
 
-        # Special handling for state sync — iterate all 50 states
+        # Special handling for state sync - iterate all 50 states
         if job.name == "sync_state_data":
             _run_state_sync(job, result, dry_run)
         else:
@@ -866,18 +874,18 @@ def _run_job(job: JobDef, dry_run: bool = False) -> Dict[str, Any]:
             else:
                 result["status"] = "failed"
                 result["error"] = proc.stderr[-2000:] if proc.stderr else f"exit code {proc.returncode}"
-                log.error("║  FAILED: %s (exit %d)", job.name, proc.returncode)
+                log.error("�  FAILED: %s (exit %d)", job.name, proc.returncode)
                 if proc.stderr:
-                    log.error("║  stderr: %s", proc.stderr[-500:])
+                    log.error("�  stderr: %s", proc.stderr[-500:])
 
     except subprocess.TimeoutExpired:
         result["status"] = "timeout"
         result["error"] = f"Exceeded {job.timeout_sec}s timeout"
-        log.error("║  TIMEOUT: %s after %ds", job.name, job.timeout_sec)
+        log.error("�  TIMEOUT: %s after %ds", job.name, job.timeout_sec)
     except Exception as exc:
         result["status"] = "error"
         result["error"] = str(exc)
-        log.exception("║  EXCEPTION in %s", job.name)
+        log.exception("�  EXCEPTION in %s", job.name)
     finally:
         elapsed = time.monotonic() - started
         result["duration_sec"] = round(elapsed, 2)
@@ -885,7 +893,7 @@ def _run_job(job: JobDef, dry_run: bool = False) -> Dict[str, Any]:
         _lock.release()
 
     status_icon = "OK" if result["status"] == "success" else "FAIL"
-    log.info("╚══ Finished %s [%s] in %.1fs", job.name, status_icon, result["duration_sec"])
+    log.info("��� Finished %s [%s] in %.1fs", job.name, status_icon, result["duration_sec"])
     return result
 
 
@@ -893,7 +901,7 @@ def _run_state_sync(job: JobDef, result: Dict[str, Any], dry_run: bool = False) 
     """Run sync_state_data.py for all 50 states sequentially."""
     failures: List[str] = []
     for state in US_STATES:
-        log.info("║  State sync: %s", state)
+        log.info("�  State sync: %s", state)
         cmd = [sys.executable, str(ROOT / job.script), "--state", state.lower()]
         try:
             proc = subprocess.run(
@@ -905,16 +913,16 @@ def _run_state_sync(job: JobDef, result: Dict[str, Any], dry_run: bool = False) 
             )
             if proc.returncode != 0:
                 failures.append(state)
-                log.warning("║  State %s failed (exit %d)", state, proc.returncode)
+                log.warning("�  State %s failed (exit %d)", state, proc.returncode)
         except subprocess.TimeoutExpired:
             failures.append(state)
-            log.warning("║  State %s timed out", state)
+            log.warning("�  State %s timed out", state)
         except Exception as exc:
             failures.append(state)
-            log.warning("║  State %s error: %s", state, exc)
+            log.warning("�  State %s error: %s", state, exc)
 
     if len(failures) == len(US_STATES):
-        # All 50 states failed — this is a full failure, not partial
+        # All 50 states failed - this is a full failure, not partial
         result["status"] = "failed"
         result["error"] = f"All {len(US_STATES)} states failed"
     elif failures:
@@ -936,7 +944,7 @@ def _build_scheduler(dry_run: bool = False) -> Any:
     scheduler = FastScheduler(
         state_file=str(STATE_FILE),
         quiet=False,
-        max_workers=1,  # Sequential — only 1 worker thread
+        max_workers=1,  # Sequential - only 1 worker thread
     )
 
     def _make_handler(job_def: JobDef) -> Callable[[], None]:
@@ -957,7 +965,7 @@ def _build_scheduler(dry_run: bool = False) -> Any:
         # NOTE: hours == 168 falls into the weekly branch (7 days).
         # Anything < 168 uses raw hours; > 168 uses 30-day monthly.
         # Sub-hour intervals (e.g. 0.5h for warm_politician_cache)
-        # MUST go through minutes — `scheduler.every(int(0.5)).hours`
+        # MUST go through minutes - `scheduler.every(int(0.5)).hours`
         # rounds to 0 and registers a zero-interval loop. Caught
         # 2026-05-03: warm_politician_cache had run 2,469 times in a
         # tight loop, hammering the DB and burning compute.
@@ -973,7 +981,7 @@ def _build_scheduler(dry_run: bool = False) -> Any:
             # Weekly
             decorator = scheduler.every(7).days
         else:
-            # Monthly — every 30 days
+            # Monthly - every 30 days
             decorator = scheduler.every(30).days
 
         # Apply the decorator to register the handler
@@ -990,7 +998,7 @@ def _build_scheduler(dry_run: bool = False) -> Any:
 def cmd_list() -> None:
     """Print all registered jobs and their schedules."""
     print(f"\n{'Job Name':<35} {'Interval':<12} {'Timeout':<10} {'Description'}")
-    print("─" * 100)
+    print("�" * 100)
     for job in JOB_REGISTRY:
         if job.interval_hours <= 24:
             interval = f"{int(job.interval_hours)}h"
@@ -1013,7 +1021,7 @@ def cmd_list() -> None:
 def cmd_run_now(job_name: str, dry_run: bool = False) -> int:
     """Run a specific job (or 'all') immediately."""
     # Non-blocking check: if the scheduler daemon holds the lock, bail early.
-    # NOTE: This is a TOCTOU race — the lock could be acquired between the probe
+    # NOTE: This is a TOCTOU race - the lock could be acquired between the probe
     # and the actual job run. Acceptable because _run_job acquires its own lock.
     probe = SchedulerLock()
     if not probe.acquire(blocking=False):
@@ -1067,7 +1075,7 @@ def cmd_start(dry_run: bool = False) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="WeThePeople sync scheduler — automated data ingestion",
+        description="WeThePeople sync scheduler - automated data ingestion",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -1097,3 +1105,4 @@ Examples:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

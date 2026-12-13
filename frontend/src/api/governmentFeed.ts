@@ -26,7 +26,11 @@ export type GovernmentFeedEvent = {
     | 'sanctions_match'
     | 'sec_filing_batch'
     | 'emissions_report'
-    | 'fara_registration_batch';
+    | 'fara_registration_batch'
+    | 'congressional_trade_batch'
+    | 'lobbying_filing'
+    | 'government_contract_award'
+    | 'enforcement_action';
   label: string;
   headline: string;
   summary: string;
@@ -166,6 +170,40 @@ export type GovernmentFeedEvent = {
   }>;
   fara_country_count?: number | null;
   fara_agent_count?: number | null;
+  influence_entity_name?: string | null;
+  influence_path?: string | null;
+  influence_amount?: number | null;
+  influence_period?: string | null;
+  influence_record_count?: number | null;
+  influence_records?: Array<{
+    asset?: string | null;
+    ticker?: string | null;
+    transaction_type?: string | null;
+    amount_range?: string | null;
+    transaction_date?: string | null;
+    owner?: string | null;
+    reporting_gap?: string | null;
+    registrant?: string | null;
+    client?: string | null;
+    issues?: string | null;
+    government_entities?: string | null;
+    specific_issues?: string | null;
+    amount?: number | null;
+    award_id?: string | null;
+    description?: string | null;
+    agency?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    contract_type?: string | null;
+    title?: string | null;
+    penalty_amount?: number | null;
+    enforcement_type?: string | null;
+    case_date?: string | null;
+    source_url?: string | null;
+  }>;
+  influence_type?: string | null;
+  influence_agency?: string | null;
+  influence_disclaimer?: string | null;
   accountability_entity_name?: string | null;
   accountability_path?: string | null;
   entity_type?: string | null;
@@ -360,3 +398,4 @@ export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId:
   if (!response.ok) throw new Error('Comment could not be posted.');
   return response.json();
 }
+
