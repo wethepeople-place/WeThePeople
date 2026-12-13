@@ -177,6 +177,7 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
     assert item["delivery"]["poster_url"] == f"/videos/community/{post_id}/poster"
     assert item["delivery"]["provider_video_id"] == "ssTeslcxXbY"
     assert item["discussion_post_id"] == post_id
+    assert item["discussion_count"] == 0
     assert client.get(f"/videos/community-{post_id}").json() == item
     assert all(not video["delivery"] or video["delivery"].get("provider_video_id") != "KUpIEDqbVyk" for video in feed["videos"])
 
