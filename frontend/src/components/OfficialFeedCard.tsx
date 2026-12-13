@@ -60,7 +60,7 @@ function representativeRole(value?: string | null) {
 function representativeIdentity(person: { party?: string | null; state?: string | null; chamber?: string | null }) {
   return [fullPartyName(person.party), fullStateName(person.state), representativeRole(person.chamber)]
     .filter(Boolean)
-    .join(' · ');
+    .join(' � ');
 }
 
 function postedDate(value: string) {
@@ -76,7 +76,7 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return <DollarSign className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
-  if (item.event_type === 'product_recall') return <ShieldAlert className="h-5 w-5" />;
+  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
@@ -85,7 +85,7 @@ function voteLabelClass(item: GovernmentFeedEvent) {
   if (item.event_type.startsWith('forecast_')) return 'border-sky-400/45 bg-sky-400/15 text-sky-200';
   if (item.event_type === 'promise_status_changed' && item.promise_status === 'broken') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type.startsWith('promise_')) return 'border-violet-400/45 bg-violet-400/15 text-violet-200';
-  if (item.event_type === 'product_recall') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
+  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
@@ -153,7 +153,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -172,7 +172,7 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'donation_batch') return null;
   if (item.event_type.startsWith('forecast_') || item.event_type.startsWith('promise_')) return null;
-  if (item.event_type === 'product_recall') return null;
+  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return null;
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
@@ -234,7 +234,7 @@ function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function probability(value: number | undefined) {
-  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '—';
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : '-';
 }
 
 function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -247,7 +247,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
-          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+          {movement ? `${probability(option.probability_before)}  ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
         </dd>
       </div>)}
     </dl>}
@@ -311,6 +311,27 @@ function RecallDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
+function SanctionDetails({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type !== 'sanctions_match') return null;
+  const facts = [
+    { label: 'Authority', value: item.sanction_authority },
+    { label: 'List status', value: item.sanction_status },
+    { label: 'Source record name', value: item.sanction_record_name },
+    { label: 'Checked', value: item.sanction_checked_at ? postedDate(item.sanction_checked_at) : null },
+  ].filter((fact) => fact.value);
+  return <section className="mt-4 rounded-lg border border-rose-400/30 bg-rose-400/[0.07] p-4 sm:p-5" aria-labelledby={`sanction-details-${item.id}`}>
+    <h3 id={`sanction-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">Official sanctions record</h3>
+    {facts.length > 0 && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {facts.map((fact) => <div key={fact.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{fact.label}</dt>
+        <dd className="mt-1 text-sm font-bold text-[#FDE7EA] sm:text-base">{fact.value}</dd>
+      </div>)}
+    </dl>}
+    {item.sanction_programs && <p className="mt-3 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-rose-200">Programs or lists:</span> {item.sanction_programs}</p>}
+    <p className="mt-3 text-xs leading-5 text-[#94A3B8]">This reports an official-source list match. It does not independently establish wrongdoing, and name-only matches are not published.</p>
+  </section>;
+}
+
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return null;
@@ -336,7 +357,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -387,7 +408,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
-  const isAccountabilityEvent = item.event_type === 'product_recall';
+  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const sharePath = item.promise_path || item.forecast_path || item.accountability_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
@@ -452,7 +473,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : isForecastEvent ? 'Forecast update' : isPromiseEvent ? 'Promise tracker' : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record` : isAccountabilityEvent ? `${item.recall_agency || 'Official'} recall record` : 'Official congressional update'} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
@@ -464,6 +485,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <ForecastDetails item={item} />
       <PromiseDetails item={item} />
       <RecallDetails item={item} />
+      <SanctionDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       {hasCollapsibleVoteDetails && <button
@@ -503,3 +525,4 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
