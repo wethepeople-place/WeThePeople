@@ -98,6 +98,10 @@ class GovernmentFeedEvent(BaseModel):
         "state_bill_update",
         "anomaly_detected",
         "closed_influence_loop",
+        "major_insider_trade",
+        "health_safety_alert",
+        "consumer_complaint_spike",
+        "major_court_event",
     ]
     label: str
     headline: str
@@ -359,7 +363,8 @@ def _validate_event_id(event_id: str) -> None:
     fara_event = prefix == "fara" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     phase3_event = prefix in {"trade-batch", "lobbying", "contract", "enforcement"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     phase5_event = prefix in {"reg-comment", "state-bill", "anomaly", "closed-loop"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event):
+    phase7_event = prefix in {"insider-trade", "health-alert", "complaint-spike", "court-event"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -507,6 +512,7 @@ def _published_system_event_query(
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
             "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
             "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
+            "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type.in_((
@@ -518,7 +524,7 @@ def _published_system_event_query(
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
     elif feed_type == "accountability":
-        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch", "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop")))
+        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch", "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop", "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event")))
     elif feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
 
