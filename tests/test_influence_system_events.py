@@ -9,11 +9,11 @@ from routers.government_feed import _published_system_event_query, _validate_eve
 from services.influence_system_events import backfill_donation_events, build_donation_event_drafts
 
 
-def _member(person_id: str = "donation-recipient", bioguide_id: str = "D999999") -> TrackedMember:
+def _member(person_id: str, bioguide_id: str, name: str) -> TrackedMember:
     return TrackedMember(
         person_id=person_id,
         bioguide_id=bioguide_id,
-        display_name="Donation Recipient",
+        display_name=name,
         chamber="house",
         state="MD",
         party="I",
@@ -21,15 +21,15 @@ def _member(person_id: str = "donation-recipient", bioguide_id: str = "D999999")
     )
 
 
-def _donation(dedupe_hash: str, **overrides) -> CompanyDonation:
+def _donation(dedupe_hash: str, person_id: str | None, candidate_name: str, **overrides) -> CompanyDonation:
     values = {
         "entity_type": "defense",
         "entity_id": "example-defense",
-        "person_id": "donation-recipient",
+        "person_id": person_id,
         "committee_name": "Example Defense PAC",
         "committee_id": "C00999999",
-        "candidate_name": "Donation Recipient",
-        "candidate_id": "H9MD99999",
+        "candidate_name": candidate_name,
+        "candidate_id": f"H9MD{dedupe_hash[:5]}",
         "amount": 5_000.0,
         "cycle": "2026",
         "donation_date": date(2026, 11, 20),
@@ -40,62 +40,80 @@ def _donation(dedupe_hash: str, **overrides) -> CompanyDonation:
     return CompanyDonation(**values)
 
 
-def test_donation_drafts_use_upstream_identity_and_auditable_suppression(db_session):
-    member = _member()
-    publishable = _donation("a" * 64)
-    below_threshold = _donation("b" * 64, amount=2_500.0)
-    unmatched = _donation("c" * 64, person_id=None, candidate_name="Unmatched Candidate")
-    db_session.add_all([member, publishable, below_threshold, unmatched])
+def test_donation_drafts_group_recipients_and_keep_children_auditable(db_session):
+    first = _member("donation-one", "D999991", "First Recipient")
+    second = _member("donation-two", "D999992", "Second Recipient")
+    rows = [
+        _donation("a" * 64, first.person_id, first.display_name),
+        _donation(
+            "b" * 64,
+            second.person_id,
+            second.display_name,
+            amount=10_000.0,
+            donation_date=date(2026, 11, 21),
+        ),
+        _donation("c" * 64, first.person_id, first.display_name, amount=2_500.0),
+        _donation("d" * 64, None, "Unmatched Candidate"),
+    ]
+    db_session.add_all([first, second, *rows])
     db_session.commit()
 
-    fixture_hashes = {"a" * 64, "b" * 64, "c" * 64}
+    fixture_hashes = {row.dedupe_hash for row in rows}
     drafts = build_donation_event_drafts(db_session, candidate_limit=10, dedupe_hashes=fixture_hashes)
-    by_key = {draft.event_key: draft for draft in drafts}
+    children = {draft.event_key: draft for draft in drafts if draft.event_type == "political_donation"}
+    batches = [draft for draft in drafts if draft.event_type == "donation_batch"]
 
-    published = by_key[f"donation:{'a' * 64}"]
-    assert published.publish_state == "published"
-    assert published.source_record_id == "a" * 64
-    assert published.source_record_id != str(publishable.id)
-    assert published.event_type == "political_donation"
-    assert published.issue_slug == "wars"
-    assert published.payload["money_amount"] == 5_000.0
-    assert published.payload["money_entity_name"] == "Example Defense PAC"
-    assert "does not by itself prove influence" in published.payload["summary"]
-
-    assert by_key[f"donation:{'b' * 64}"].suppression_reason == "below_materiality_threshold"
-    assert by_key[f"donation:{'c' * 64}"].suppression_reason == "unmatched_recipient"
-
-
-def test_donation_backfill_is_idempotent_and_money_filter_isolated(db_session):
-    second_member = _member("donation-recipient-two", "D999998")
-    second_donation = _donation(
-        "d" * 64,
-        amount=25_000.0,
-        person_id=second_member.person_id,
-        candidate_name=second_member.display_name,
+    assert children[f"donation:{'a' * 64}"].suppression_reason == "grouped_donation_batch"
+    assert children[f"donation:{'b' * 64}"].suppression_reason == "grouped_donation_batch"
+    assert children[f"donation:{'c' * 64}"].suppression_reason == "below_materiality_threshold"
+    assert children[f"donation:{'d' * 64}"].suppression_reason == "unmatched_recipient"
+    assert len(batches) == 1
+    batch = batches[0]
+    assert batch.publish_state == "published"
+    assert batch.event_key.startswith("donation-batch:")
+    assert batch.source_record_id not in fixture_hashes
+    assert batch.payload["money_amount"] == 17_500.0
+    assert batch.payload["money_recipient_count"] == 2
+    assert {row["display_name"] for row in batch.payload["money_recipients"]} == {
+        "First Recipient", "Second Recipient",
+    }
+    first_total = next(
+        row["amount"] for row in batch.payload["money_recipients"]
+        if row["display_name"] == "First Recipient"
     )
-    db_session.add_all([second_member, second_donation])
+    assert first_total == 7_500.0
+
+
+def test_donation_batch_is_idempotent_and_money_feed_excludes_children(db_session):
+    member = _member("donation-three", "D999993", "Third Recipient")
+    donation = _donation("e" * 64, member.person_id, member.display_name, committee_id="C00888888")
+    db_session.add_all([member, donation])
     db_session.commit()
 
-    fixture_hashes = {"d" * 64}
+    fixture_hashes = {donation.dedupe_hash}
+    expected_key = next(
+        draft.event_key
+        for draft in build_donation_event_drafts(db_session, candidate_limit=10, dedupe_hashes=fixture_hashes)
+        if draft.event_type == "donation_batch"
+    )
     first = backfill_donation_events(db_session, candidate_limit=10, dedupe_hashes=fixture_hashes)
-    event = db_session.query(SystemEvent).filter_by(event_key=f"donation:{'d' * 64}").one()
-    event_id = event.id
+    batch = db_session.query(SystemEvent).filter_by(event_key=expected_key).one()
+    batch_id = batch.id
     second = backfill_donation_events(db_session, candidate_limit=10, dedupe_hashes=fixture_hashes)
 
     assert first.published == second.published == 1
-    assert db_session.query(SystemEvent).filter_by(event_key=f"donation:{'d' * 64}").count() == 1
-    assert db_session.query(SystemEvent).filter_by(id=event_id).one().source_record_id == "d" * 64
-    assert _published_system_event_query(
-        db_session, user=None, issue_slug=None, feed_type="money"
-    ).filter(SystemEvent.event_key == f"donation:{'d' * 64}").count() == 1
-    assert _published_system_event_query(
-        db_session, user=None, issue_slug=None, feed_type="legislation"
-    ).filter(SystemEvent.event_key == f"donation:{'d' * 64}").count() == 0
+    assert db_session.query(SystemEvent).filter_by(event_key=batch.event_key).count() == 1
+    assert db_session.query(SystemEvent).filter_by(id=batch_id).one().source_type == "fec_disbursement_batch"
+    assert db_session.query(SystemEvent).filter_by(event_key=f"donation:{'e' * 64}").one().publish_state == "suppressed"
+    money = _published_system_event_query(db_session, user=None, issue_slug=None, feed_type="money")
+    assert money.filter(SystemEvent.event_type == "donation_batch").count() == 1
+    assert money.filter(SystemEvent.event_type == "political_donation").count() == 0
 
 
-def test_donation_event_ids_are_valid_for_engagement():
-    _validate_event_id(f"donation:{'e' * 64}")
+def test_aggregate_event_ids_are_valid_for_engagement():
+    _validate_event_id(f"donation-batch:{'f' * 64}")
+    _validate_event_id("roll-call:119:2:house:412")
     with pytest.raises(HTTPException):
-        _validate_event_id("donation:not-a-stable-fec-hash")
-
+        _validate_event_id("donation-batch:not-stable")
+    with pytest.raises(HTTPException):
+        _validate_event_id("roll-call:house-412")

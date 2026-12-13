@@ -134,10 +134,15 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
     db_session.commit()
 
     try:
-        backfill_government_events(db_session, candidate_limit=100)
-        event = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        result = backfill_government_events(db_session, candidate_limit=100)
+        child = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        event = db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").one()
         hydrated = _hydrate_published_events(db_session, [event], None)[0]
-        assert hydrated["vote_position"] == "Yea"
+        assert result.published >= 1
+        assert child.publish_state == "suppressed"
+        assert child.suppression_reason == "grouped_roll_call"
+        assert event.publish_state == "published"
+        assert hydrated["event_type"] == "roll_call_vote"
         assert hydrated["vote_question"] == "On Passage"
         assert hydrated["vote_result"] == "Passed"
         assert hydrated["vote_chamber"] == "house"
@@ -146,8 +151,18 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
         assert hydrated["vote_nay_count"] == 43
         assert hydrated["vote_present_count"] == 0
         assert hydrated["vote_not_voting_count"] == 12
+        assert hydrated["vote_members"] == [{
+            "person_id": member.person_id,
+            "display_name": member.display_name,
+            "party": member.party,
+            "state": member.state,
+            "chamber": member.chamber,
+            "photo_url": member.photo_url,
+            "position": "Yea",
+        }]
     finally:
         db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").delete()
         db_session.delete(member_vote)
         db_session.delete(vote)
         db_session.delete(member)
@@ -155,6 +170,11 @@ def test_vote_system_event_exposes_official_roll_call_context(db_session):
 
 
 def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
+    source = SourceDocument(
+        url="https://www.congress.gov/bill/999th-congress/house-bill/11270",
+        publisher="Congress.gov",
+        retrieved_at=datetime.now(timezone.utc),
+    )
     issue = Issue(slug="food-costs-security", title="Food Costs & Security")
     competing_issue = Issue(
         slug="poverty-hunger-homelessness",
@@ -192,8 +212,14 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         related_bill_number=11270,
         source_url="https://clerk.house.gov/Votes/2026355",
     )
-    db_session.add_all([issue, competing_issue, bill, member, vote])
+    db_session.add_all([source, issue, competing_issue, bill, member, vote])
     db_session.flush()
+    issue_link = IssueBill(
+        issue_slug=issue.slug,
+        bill_id=bill.bill_id,
+        phase="current",
+        source_id=source.id,
+    )
     member_vote = MemberVote(
         vote_id=vote.id,
         person_id=member.person_id,
@@ -203,27 +229,33 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         party=member.party,
         state=member.state,
     )
-    db_session.add(member_vote)
+    db_session.add_all([issue_link, member_vote])
     db_session.commit()
 
     try:
         result = refresh_vote_system_events(db_session, {vote.id})
-        event = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        child = db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").one()
+        event = db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").one()
         hydrated = _hydrate_published_events(db_session, [event], None)[0]
 
         assert result.published == 1
+        assert child.publish_state == "suppressed"
+        assert child.suppression_reason == "grouped_roll_call"
         assert event.bill_id == bill.bill_id
         assert event.issue_slug == issue.slug
-        assert hydrated["headline"] == f"{member.display_name} voted Yea on H.R. 11270"
+        assert hydrated["headline"] == "House roll call on H.R. 11270: Passed"
         assert hydrated["bill_title"] == bill.title
         assert hydrated["bill_summary"] == bill.summary_text
         assert hydrated["issue"] == {"slug": issue.slug, "title": issue.title}
     finally:
         db_session.query(SystemEvent).filter_by(event_key=f"member-vote:{member_vote.id}").delete()
+        db_session.query(SystemEvent).filter_by(event_key="roll-call:999:2:house:355").delete()
         db_session.delete(member_vote)
         db_session.delete(vote)
         db_session.delete(member)
+        db_session.delete(issue_link)
         db_session.delete(bill)
+        db_session.delete(source)
         db_session.delete(competing_issue)
         db_session.delete(issue)
         db_session.commit()

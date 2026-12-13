@@ -1,4 +1,4 @@
-import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, UserRound, Vote, Zap } from 'lucide-react';
+import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, UserRound, Users, Vote, Zap } from 'lucide-react';
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -31,15 +31,15 @@ function postedDate(value: string) {
 }
 
 function EventIcon({ item }: { item: GovernmentFeedEvent }) {
-  if (item.event_type === 'member_vote') return <Vote className="h-5 w-5" />;
+  if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
-  if (item.event_type === 'political_donation') return <DollarSign className="h-5 w-5" />;
+  if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return <DollarSign className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
 }
 
 function voteLabelClass(item: GovernmentFeedEvent) {
-  if (item.event_type === 'political_donation') return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
-  if (item.event_type !== 'member_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
+  if (item.event_type === 'political_donation' || item.event_type === 'donation_batch') return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
+  if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
   const label = item.label.toLowerCase();
   if (/\b(yea|yes|aye)\b/.test(label)) return 'border-emerald-400/45 bg-emerald-400/15 text-emerald-200';
   if (/\b(nay|no)\b/.test(label)) return 'border-rose-400/45 bg-rose-400/15 text-rose-200';
@@ -78,7 +78,7 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
       <figcaption className="flex min-w-0 flex-col justify-end p-4 sm:p-5">
         <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F8C21A]">Related member</span>
         <strong className="mt-2 text-lg leading-6 text-white sm:text-xl">{item.person.display_name}</strong>
-        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} � {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
+        {item.person.state && <span className="mt-1 text-sm text-[#CBD5E1]">{item.person.state} · {item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : 'Congress'}</span>}
       </figcaption>
     </figure>;
   }
@@ -106,7 +106,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -123,10 +123,11 @@ function SummaryPoints({ itemId, label, text, suffix = '' }: { itemId: string; l
 }
 
 function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type === 'donation_batch') return null;
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
-  if (item.event_type === 'member_vote') {
+  if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') {
     return item.bill_summary?.trim()
       ? <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} />
       : null;
@@ -138,30 +139,54 @@ function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
 }
 
 function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
-  if (item.event_type !== 'political_donation') return null;
+  const [expanded, setExpanded] = useState(false);
+  if (item.event_type !== 'political_donation' && item.event_type !== 'donation_batch') return null;
   const formattedAmount = typeof item.money_amount === 'number'
     ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(item.money_amount)
     : null;
-  const details = [
+  const recipients = item.money_recipients || [];
+  const visibleRecipients = expanded ? recipients : recipients.slice(0, 3);
+  const details = item.event_type === 'donation_batch' ? [
+    { label: 'Total contributed', value: formattedAmount },
+    { label: 'Recipients', value: String(item.money_recipient_count || recipients.length || 0) },
+    { label: 'Election cycle', value: item.money_cycle },
+  ] : [
     { label: 'Amount', value: formattedAmount },
-    { label: 'Reported by', value: item.money_entity_name },
     { label: 'Recipient', value: item.money_recipient_name },
     { label: 'Election cycle', value: item.money_cycle },
   ].filter((entry) => entry.value);
   return <section className="mt-4 rounded-lg border border-emerald-400/30 bg-emerald-400/[0.07] p-4 sm:p-5" aria-labelledby={`money-details-${item.id}`}>
-    <h3 id={`money-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">FEC donation record</h3>
-    <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+    <h3 id={`money-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{item.event_type === 'donation_batch' ? 'FEC contribution report' : 'FEC donation record'}</h3>
+    <dl className="mt-3 grid gap-3 sm:grid-cols-3">
       {details.map((entry) => <div key={entry.label} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{entry.label}</dt>
         <dd className="mt-1 text-sm font-bold text-[#E2E8F0] sm:text-base">{entry.value}</dd>
       </div>)}
     </dl>
+    {recipients.length > 0 && <div className="mt-4 border-t border-white/10 pt-3">
+      <h4 className="text-sm font-bold text-white">Recipients</h4>
+      <ul className="mt-2 grid gap-2" aria-label="Contribution recipients">
+        {visibleRecipients.map((recipient) => <li key={`${recipient.person_id}-${recipient.amount}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
+          <span className="min-w-0">
+            <Link to={`/politics/people/${encodeURIComponent(recipient.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{recipient.display_name}</Link>
+            <span className="ml-2 text-xs text-[#94A3B8]">{[recipient.party, recipient.state].filter(Boolean).join(' · ')}</span>
+          </span>
+          <strong className="shrink-0 text-emerald-200">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(recipient.amount)}</strong>
+        </li>)}
+      </ul>
+      {recipients.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-300/25 bg-[#0D131F] px-3 text-sm font-bold text-emerald-100 outline-none transition hover:border-emerald-300/50 focus-visible:ring-2 focus-visible:ring-emerald-300">
+        <Users aria-hidden="true" className="h-4 w-4" />
+        {expanded ? 'Show fewer recipients' : `View all ${recipients.length} recipients`}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+      </button>}
+    </div>}
     <p className="mt-3 text-xs leading-5 text-[#94A3B8]">A disclosed political contribution is public-record context; it does not by itself prove influence or wrongdoing.</p>
   </section>;
 }
 
 function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
-  if (item.event_type !== 'member_vote') return null;
+  const [expanded, setExpanded] = useState(false);
+  if (item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') return null;
 
   const counts = [
     { label: 'Yea', value: item.vote_yea_count, tone: 'text-emerald-200' },
@@ -176,13 +201,15 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     ? `${chamber} roll call ${item.vote_roll_number}`
     : chamber || (item.vote_roll_number ? `Roll call ${item.vote_roll_number}` : null);
   const question = item.vote_question?.trim() || item.summary?.trim();
+  const members = item.vote_members || [];
+  const visibleMembers = expanded ? members : members.slice(0, 3);
 
   return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`vote-result-${item.id}`}>
     <h3 id={`vote-result-${item.id}`} className="text-base font-bold text-white sm:text-lg">Official vote result</h3>
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -192,11 +219,28 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
         <dd className={`mt-1 text-xl font-bold ${entry.tone}`}>{entry.value}</dd>
       </div>)}
     </dl>}
+    {members.length > 0 && <div className="mt-4 border-t border-white/10 pt-3">
+      <h4 className="text-sm font-bold text-white">Representative votes</h4>
+      <ul className="mt-2 grid gap-2" aria-label="Representative roll call positions">
+        {visibleMembers.map((member) => <li key={`${member.person_id}-${member.position}`} className="flex items-center justify-between gap-3 rounded-lg bg-[#0D131F]/70 px-3 py-2.5 text-sm">
+          <span className="min-w-0">
+            <Link to={`/politics/people/${encodeURIComponent(member.person_id)}`} className="font-bold text-[#E2E8F0] hover:underline">{member.display_name}</Link>
+            <span className="ml-2 text-xs text-[#94A3B8]">{[member.party, member.state].filter(Boolean).join(' · ')}</span>
+          </span>
+          <strong className={`shrink-0 rounded-full border px-2.5 py-1 text-xs ${/^(yea|yes|aye)$/i.test(member.position) ? 'border-emerald-400/35 bg-emerald-400/10 text-emerald-200' : /^(nay|no)$/i.test(member.position) ? 'border-rose-400/35 bg-rose-400/10 text-rose-200' : 'border-slate-400/35 bg-slate-400/10 text-slate-200'}`}>{member.position}</strong>
+        </li>)}
+      </ul>
+      {members.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-sky-300/25 bg-[#0D131F] px-3 text-sm font-bold text-sky-100 outline-none transition hover:border-sky-300/50 focus-visible:ring-2 focus-visible:ring-sky-300">
+        <Users aria-hidden="true" className="h-4 w-4" />
+        {expanded ? 'Show fewer votes' : `View all ${members.length} votes`}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+      </button>}
+    </div>}
   </section>;
 }
 
 function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPath: string | null }) {
-  if (item.event_type !== 'member_vote' || !item.bill_display) return null;
+  if ((item.event_type !== 'member_vote' && item.event_type !== 'roll_call_vote') || !item.bill_display) return null;
   const content = <>
     <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#F5B800]">Bill voted on</span>
     <strong className="mt-1 block text-base leading-6 text-white sm:text-lg">
@@ -212,12 +256,14 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
 export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
   const [busy, setBusy] = useState('');
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
+  const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
+  const isMoneyEvent = item.event_type === 'political_donation' || item.event_type === 'donation_batch';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = billPath || personPath || '/videos';
+  const sharePath = billPath || personPath || (isMoneyEvent ? '/?feed=money' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person
-    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' � ')
+    ? [item.person.party, item.person.state, item.person.chamber ? item.person.chamber[0].toUpperCase() + item.person.chamber.slice(1) : null].filter(Boolean).join(' · ')
     : '';
   const currentTopic = item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
@@ -226,14 +272,14 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     billNumber: item.bill_display,
     billTitle: item.bill_title || '',
   } : null;
-  const feedType = item.event_type === 'member_vote' ? 'votes' : item.event_type === 'political_donation' ? 'money' : 'legislation';
-  const hasCollapsibleVoteDetails = item.event_type === 'member_vote' && Boolean(
+  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : 'legislation';
+  const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
     item.bill_summary?.trim()
     || item.bill_current_status
     || item.bill_next_step
     || item.bill_latest_action,
   );
-  const showBillDetails = item.event_type !== 'member_vote' || voteDetailsExpanded;
+  const showBillDetails = !isVoteEvent || voteDetailsExpanded;
   const compactSourceLabel = item.source_label.toLowerCase().includes('roll call') ? 'Roll call' : 'Source';
   const run = async (key: string, task?: () => Promise<void> | void) => {
     if (!task) return;
@@ -260,7 +306,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.money_entity_name || item.person?.display_name || 'United States Congress'}</p>
-          <p className="text-[11px] text-[#94A3B8]">{item.event_type === 'political_donation' ? 'Federal Election Commission filing' : 'Official congressional update'} � {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{isMoneyEvent ? 'Federal Election Commission filing' : 'Official congressional update'} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
         {item.event_type === 'member_vote' && item.person && <div className="ml-auto shrink-0">
@@ -302,7 +348,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <Link to={`/forecasts?issue=${encodeURIComponent(currentTopic.slug)}`} aria-label={`Forecast ${currentTopic.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BarChart3 className="h-4 w-4 shrink-0" /><span>Forecast</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
       </div>
 
-      <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${item.event_type === 'member_vote' ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
+      <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${isVoteEvent ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
         {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
         <a href={item.source_url} target="_blank" rel="noreferrer" aria-label={item.source_label} className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><ExternalLink className="h-4 w-4 shrink-0" /><span className="sm:hidden">{compactSourceLabel}</span><span className="hidden sm:inline">{item.source_label}</span></a>
@@ -314,9 +360,3 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
-
-
-
-
-
-
