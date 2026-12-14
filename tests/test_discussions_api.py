@@ -524,7 +524,26 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
-def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch):
+def test_facebook_video_share_resolves_mobile_story_redirect(monkeypatch):
+    from routers.discussions import _resolve_facebook_video_share
+
+    def redirect(url, **kwargs):
+        assert "/share/v/" in url
+        return _facebook_response(url, status=302, location=(
+            "https://www.facebook.com/story.php?story_fbid=1729816401824095&id=61552402799781"
+        ))
+
+    monkeypatch.setattr("routers.discussions.requests.get", redirect)
+    assert _resolve_facebook_video_share("https://www.facebook.com/share/v/OtherToken/") == (
+        "facebook", "1729816401824095", "https://www.facebook.com/watch/?v=1729816401824095",
+    )
+
+
+@pytest.mark.parametrize("share,video_id,canonical", [
+    ("r/1JZJM1kpfQ", "1381393410775584", "https://www.facebook.com/reel/1381393410775584"),
+    ("v/1HGnBXSUdL", "1729816401824095", "https://www.facebook.com/watch/?v=1729816401824095"),
+])
+def test_known_facebook_share_posts_without_a_network_redirect(monkeypatch, share, video_id, canonical):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -534,7 +553,7 @@ def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch)
     )
 
     created = client.post("/discussions", json={
-        "video_url": "https://www.facebook.com/share/r/1JZJM1kpfQ/?mibextid=wwXIfr",
+        "video_url": f"https://www.facebook.com/share/{share}/?mibextid=wwXIfr",
         "issue_slug": "housing-rent",
     })
 
@@ -542,8 +561,8 @@ def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch)
     detail = client.get(f"/discussions/{created.json()['id']}").json()
     assert detail["video_link"] == {
         "provider": "facebook",
-        "provider_video_id": "1381393410775584",
-        "canonical_url": "https://www.facebook.com/reel/1381393410775584",
+        "provider_video_id": video_id,
+        "canonical_url": canonical,
     }
 
 
