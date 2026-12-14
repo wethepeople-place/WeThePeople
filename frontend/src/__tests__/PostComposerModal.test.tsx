@@ -3,6 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
 import { createAgendaProposal, createDiscussion } from '../api/civic';
+import { fetchIssueAgenda } from '../api/issues';
 import PostComposerModal from '../components/PostComposerModal';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
@@ -56,6 +57,35 @@ it('identifies a published video so the feed can open it directly', async () => 
   await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith(687, 'video', undefined));
+});
+
+it('preserves topic search and selection across feed updates while sharing an X link', async () => {
+  const composer = () => <MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>;
+  const { rerender } = render(composer());
+  const url = 'https://x.com/repthomasmassie/status/2132381611014402437?a=WOKPHOsAIM8lBewreSM&s=46';
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: url } });
+  fireEvent.click(screen.getByRole('combobox'));
+  await screen.findByRole('option', { name: 'Immigration' });
+  fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'imm' } });
+  rerender(composer());
+  expect(screen.getByRole('searchbox')).toHaveProperty('value', 'imm');
+  fireEvent.click(screen.getByRole('option', { name: 'Immigration' }));
+  rerender(composer());
+  expect(screen.getByRole('combobox').textContent).toContain('Immigration');
+  vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 689, moderation_status: 'published', message: 'Posted' });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', link_url: url }));
+});
+
+it('retries loading topics without clearing the draft', async () => {
+  vi.mocked(fetchIssueAgenda).mockRejectedValueOnce(new Error('offline'));
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  const input = screen.getByRole('textbox', { name: /Video link/ });
+  fireEvent.change(input, { target: { value: 'https://x.com/example/status/123456' } });
+  fireEvent.click(screen.getByRole('combobox'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Immigration' }));
+  expect(input).toHaveProperty('value', 'https://x.com/example/status/123456');
 });
 
 it('publishes an X status link as a civic post, including iPhone share parameters', async () => {

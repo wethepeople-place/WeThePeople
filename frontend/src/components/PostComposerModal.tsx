@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Image as ImageIcon, Link2, LoaderCircle, Search, Type, Upload, X } from 'lucide-react';
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
 import { createAgendaProposal, createDiscussion, createImageDiscussion } from '../api/civic';
@@ -41,6 +41,9 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const [agendaTitle, setAgendaTitle] = useState('');
   const [agendaSummary, setAgendaSummary] = useState('');
   const [issues, setIssues] = useState<AgendaTopic[]>([]);
+  const [topicStatus, setTopicStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [topicAttempt, setTopicAttempt] = useState(0);
+  const topicPanel = useRef<HTMLDivElement>(null);
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState('');
   const [altText, setAltText] = useState('');
@@ -62,16 +65,34 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     setProposeNewAgenda(initialAction === 'agenda');
     setIssuePickerOpen(false);
     setIssueSearch('');
+  }, [initialAction, open]);
+
+  useEffect(() => {
+    if (!open || initialAction === 'agenda' || !isAuthenticated) return;
+    let active = true;
+    setTopicStatus('loading');
+    setIssues([]);
     fetchIssueAgenda().then((result) => {
+      if (!active) return;
       const topics = [...(result.items || []), ...(result.posting_topics || [])];
       setIssues(topics.filter((topic, index) => topics.findIndex((item) => item.slug === topic.slug) === index));
-    }).catch(() => setIssues([]));
+      setTopicStatus(topics.length ? 'ready' : 'error');
+    }).catch(() => { if (active) setTopicStatus('error'); });
+    return () => { active = false; };
+  }, [initialAction, isAuthenticated, open, topicAttempt]);
+
+  useEffect(() => {
+    if (issuePickerOpen) topicPanel.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [issuePickerOpen, topicStatus]);
+
+  useEffect(() => {
+    if (!open) return;
     const priorOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', closeOnEscape);
     return () => { document.body.style.overflow = priorOverflow; window.removeEventListener('keydown', closeOnEscape); };
-  }, [initialAction, onClose, open]);
+  }, [onClose, open]);
 
   useEffect(() => () => { if (imagePreview) URL.revokeObjectURL(imagePreview); }, [imagePreview]);
   useEffect(() => () => { if (videoPreview) URL.revokeObjectURL(videoPreview); }, [videoPreview]);
@@ -235,14 +256,19 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
             <span className={selectedIssue ? 'text-[#F1F5F9]' : 'text-[#94A3B8]'}>{selectedIssue?.title || 'Choose a topic'}</span>
             <ChevronDown className={`h-5 w-5 shrink-0 text-[#94A3B8] transition-transform ${issuePickerOpen ? 'rotate-180' : ''}`} />
           </button>
-          {issuePickerOpen && <div id="civic-issue-options" className="mt-2 min-w-0 rounded-lg border border-[#334155] bg-[#080E1A] p-2 shadow-xl">
+          {issuePickerOpen && <div ref={topicPanel} id="civic-issue-options" className="mt-2 min-w-0 rounded-lg border border-[#334155] bg-[#080E1A] p-2 shadow-xl">
+            {topicStatus === 'loading' ? <p role="status" className="p-3 text-sm">Loading topics…</p>
+              : topicStatus === 'error' ? <div role="alert" className="flex items-center justify-between gap-2 px-2 text-sm">
+                Couldn’t load topics.
+                <button type="button" className="min-h-11 px-3 font-bold text-[#F5B800]" onClick={() => setTopicAttempt((attempt) => attempt + 1)}>Retry</button>
+              </div> : <>
             <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 focus-within:border-[#38BDF8] focus-within:ring-2 focus-within:ring-[#38BDF8]/30">
               <Search className="h-4 w-4 shrink-0 text-[#94A3B8]" />
               <span className="sr-only">Search civic issues</span>
               <input
                 type="search"
                 aria-label="Search civic issues"
-                autoFocus
+                onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
                 value={issueSearch}
                 onChange={(event) => setIssueSearch(event.target.value)}
                 placeholder="Search topics"
@@ -263,6 +289,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
               </button>)}
               {filteredIssues.length === 0 && <p className="px-3 py-4 text-sm text-[#94A3B8]">No topics match that search.</p>}
             </div>
+            </>}
           </div>}
           {issueSlug === 'uncategorized' && <div className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">
             <p>Use this when your post or video introduces a civic agenda that is not listed yet.</p>
