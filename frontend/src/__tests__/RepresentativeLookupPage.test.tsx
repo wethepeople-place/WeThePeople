@@ -105,6 +105,8 @@ describe('RepresentativeLookupPage coverage state', () => {
     expect(screen.getAllByRole('link', { name: 'Call office' }).some((link) => link.getAttribute('href') === 'tel:4105550100')).toBe(true);
     expect(screen.getByRole('link', { name: 'Email' }).getAttribute('href')).toBe('mailto:schools@example.gov');
     expect(screen.getAllByRole('link', { name: 'Official profile' })[0].getAttribute('target')).toBe('_blank');
+    expect(screen.getAllByRole('link', { name: 'View profile' })).toHaveLength(6);
+    expect(screen.getAllByRole('link', { name: 'View profile' })[0].getAttribute('href')).toBe('/politics/officials/cicero%3Acounty');
     expect(screen.getByText(/raw address is used for this lookup but is not stored or logged/i)).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/lookup/address'),

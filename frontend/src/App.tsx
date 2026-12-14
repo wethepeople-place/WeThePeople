@@ -62,6 +62,7 @@ const ActivityFeedPage = React.lazy(() => import("./pages/ActivityFeedPage"));
 const LegislationTrackerPage = React.lazy(() => import("./pages/LegislationTrackerPage"));
 const CommitteesPage = React.lazy(() => import("./pages/CommitteesPage"));
 const RepresentativeLookupPage = React.lazy(() => import("./pages/RepresentativeLookupPage"));
+const GovernmentOfficialProfilePage = React.lazy(() => import("./pages/GovernmentOfficialProfilePage"));
 const ActHubPage = React.lazy(() => import("./pages/ActHubPage"));
 const RunForOfficePage = React.lazy(() => import("./pages/RunForOfficePage"));
 const ActModerationPage = React.lazy(() => import("./pages/ActModerationPage"));
@@ -307,6 +308,7 @@ const App: React.FC = () => (
           <Route path="/politics/legislation" element={<PoliticsLayout><LegislationTrackerPage /></PoliticsLayout>} />
           <Route path="/politics/committees" element={<PoliticsLayout><CommitteesPage /></PoliticsLayout>} />
           <Route path="/politics/find-rep" element={<PoliticsLayout><RepresentativeLookupPage /></PoliticsLayout>} />
+          <Route path="/politics/officials/:officialId" element={<PoliticsLayout><GovernmentOfficialProfilePage /></PoliticsLayout>} />
           <Route path="/act" element={<><PoliticsSectorHeader /><ActHubPage /></>} />
           <Route path="/run-for-office" element={<><PoliticsSectorHeader /><RunForOfficePage /></>} />
           <Route path="/act/moderation" element={<ActModerationPage />} />

@@ -53,6 +53,7 @@ from models.database import (
     Anomaly,
 )
 from models.committee_models import Committee, CommitteeMembership
+from models.government_directory import CivicAddressLookupCache
 from models.forecast_models import ForecastMarket
 from connectors.cicero import CiceroNotConfiguredError, CiceroUnavailableError
 from services.government_directory import CivicLookupBudgetExceeded, lookup_government, provider_status
@@ -620,6 +621,41 @@ def government_address_lookup(
             status_code=503,
             detail="The state and local government source is temporarily unavailable.",
         ) from exc
+
+
+@router.get("/lookup/official/{official_id}")
+def government_official_profile(official_id: str, db: Session = Depends(get_db)):
+    """Return a state or local official from the privacy-safe directory cache."""
+    cleaned_id = official_id.strip()
+    if not cleaned_id:
+        raise HTTPException(status_code=400, detail="Official ID is required")
+
+    now = datetime.now(timezone.utc)
+    cache_rows = (
+        db.query(CivicAddressLookupCache)
+        .filter(CivicAddressLookupCache.expires_at > now)
+        .order_by(CivicAddressLookupCache.fetched_at.desc())
+        .limit(500)
+        .all()
+    )
+    for cache_row in cache_rows:
+        try:
+            payload = json.loads(cache_row.payload_json)
+        except (TypeError, ValueError):
+            continue
+        officials = payload.get("officials") if isinstance(payload, dict) else []
+        for official in officials if isinstance(officials, list) else []:
+            if isinstance(official, dict) and str(official.get("id") or "") == cleaned_id:
+                return {
+                    **official,
+                    "database_record": {
+                        "provider": cache_row.provider,
+                        "fetched_at": cache_row.fetched_at.isoformat() if cache_row.fetched_at else None,
+                        "expires_at": cache_row.expires_at.isoformat() if cache_row.expires_at else None,
+                    },
+                }
+
+    raise HTTPException(status_code=404, detail="Government official profile not found")
 
 
 @router.get("/lookup/{zip_code}")
