@@ -45,7 +45,7 @@ jobs:
             matches="$(
               docker logs --since 30m "$api_container" 2>&1 |
                 grep -E 'Creator video AI review|creator_video_(thumbnail|moderation)|AI safety review' |
-                sed -E 's#https://[^ ]+#<redacted-url>#g; s#Bearer [A-Za-z0-9._-]+#Bearer <redacted>#g' |
+                sed -E 's#https://([^/ ]+)[^ ]*#https://\\1/<redacted>#g; s#Bearer [A-Za-z0-9._-]+#Bearer <redacted>#g' |
                 tail -n 40 || true
             )"
             if [ -z "$matches" ]; then
