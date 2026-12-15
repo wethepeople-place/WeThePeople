@@ -10,7 +10,7 @@ export interface NavLink {
   to: string;
 }
 
-// ── Sector switcher data ──────────────────────────────────────────────
+// �� Sector switcher data ����������������������������������������������
 // One row per sector that appears in the switcher dropdown. Route is the
 // sector dashboard; accent is pulled from the canonical SECTOR_ACCENTS
 // palette so the color dot matches each sector's header/tint everywhere
@@ -51,12 +51,12 @@ interface SectorHeaderProps {
 }
 
 /**
- * Sticky sector navigation bar — redesign (Apr 2026).
+ * Sticky sector navigation bar - redesign (Apr 2026).
  *
  * 52px bar with backdrop-blur, pinned at `top-[52px]` so it sits directly
  * under the global <EcosystemNav /> (which owns `top-0`). Left cluster is
- * the Logo + a *sector switcher button* — hover/click opens a dropdown
- * listing all 11 sectors so the user can jump from e.g. Finance → Defense
+ * the Logo + a *sector switcher button* - hover/click opens a dropdown
+ * listing all 11 sectors so the user can jump from e.g. Finance  Defense
  * without a trip back to the landing grid. Right cluster is the familiar
  * underline-style nav tabs.
  *
@@ -74,7 +74,7 @@ function SectorHeader({
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
 
-  // ── Sector switcher dropdown state ────────────────────────────────
+  // �� Sector switcher dropdown state ��������������������������������
   // Open on hover (desktop) OR click (touch). A 120ms close delay on
   // mouseleave prevents the menu from snapping shut when the cursor
   // traverses the 2px gap between button and menu.
@@ -139,9 +139,7 @@ function SectorHeader({
         WebkitBackdropFilter: 'blur(12px)',
       }}
     >
-      {/* Left cluster — Logo + sector-switcher dropdown.
-          The dropdown wrapper owns the hover intent so both the button
-          and the menu share the same onMouseEnter/Leave boundary. */}
+      {/* Left cluster - Logo + main navigation on mobile, sector switcher on desktop. */}
       <div
         ref={wrapperRef}
         className="relative flex min-w-0 flex-1 items-center sm:flex-none"
@@ -169,7 +167,7 @@ function SectorHeader({
           }}
           aria-haspopup="menu"
           aria-expanded={open}
-          className="flex min-w-0 max-w-[7.25rem] items-center overflow-hidden no-underline transition-colors sm:max-w-none sm:shrink-0"
+          className="hidden min-w-0 max-w-[7.25rem] items-center overflow-hidden no-underline transition-colors sm:flex sm:max-w-none sm:shrink-0"
           style={{
             gap: 6,
             padding: '6px 10px',
@@ -196,11 +194,12 @@ function SectorHeader({
           />
         </button>
 
-        {/* Dropdown menu — shows all 11 sectors with their accent dot */}
+        {/* Dropdown menu - shows all 11 sectors with their accent dot */}
         {open && (
           <div
             role="menu"
             aria-label="Switch sector"
+            className="hidden sm:block"
             style={{
               position: 'absolute',
               top: 48,
@@ -286,6 +285,59 @@ function SectorHeader({
             })}
           </div>
         )}
+
+        {/* Mobile: keep the primary site navigation beside the logo. */}
+        <div className="relative min-w-0 sm:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setMobileNavOpen((value) => !value);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={mobileNavOpen}
+            aria-label="Open main navigation"
+            className="flex h-9 items-center gap-1 rounded-md border border-transparent bg-transparent px-2.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-1)]"
+          >
+            <span>Menu</span>
+            <ChevronDown
+              aria-hidden="true"
+              size={14}
+              className={`shrink-0 transition-transform ${mobileNavOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+
+          {mobileNavOpen && (
+            <div
+              role="menu"
+              aria-label="Main navigation"
+              className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
+            >
+              <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
+                Main menu
+              </div>
+              {links.map((link) => {
+                const active = link === activeLink;
+                return (
+                  <Link
+                    key={link.label}
+                    to={link.to}
+                    role="menuitem"
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setMobileNavOpen(false)}
+                    className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
+                      active
+                        ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
+                        : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
+                    }`}
+                  >
+                    {link.label}
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Mobile actions replace the hidden ecosystem row. */}
@@ -309,52 +361,63 @@ function SectorHeader({
         </button>
       </div>
 
-      {/* Mobile: a compact page menu replaces the horizontally scrolling tabs. */}
+      {/* Mobile: the active sector and sector switcher live on the right. */}
       <div ref={mobileNavRef} className="relative ml-1 min-w-0 sm:hidden">
         <button
           type="button"
           onClick={() => {
-            setOpen(false);
-            setMobileNavOpen((value) => !value);
+            setMobileNavOpen(false);
+            setOpen((value) => !value);
           }}
           aria-haspopup="menu"
-          aria-expanded={mobileNavOpen}
-          aria-label={`Open ${sector} navigation`}
-          className="ml-auto flex h-9 max-w-[5.5rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 text-[13px] font-semibold text-[var(--color-text-1)]"
+          aria-expanded={open}
+          aria-label="Choose sector"
+          className="ml-auto flex h-9 max-w-[6.5rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 text-[13px] font-semibold capitalize text-[var(--color-text-1)]"
         >
-          <span className="truncate">{activeLink?.label ?? 'Menu'}</span>
+          <span className="truncate">{sector}</span>
           <ChevronDown
             aria-hidden="true"
             size={14}
-            className={`shrink-0 transition-transform ${mobileNavOpen ? 'rotate-180' : ''}`}
+            className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
           />
         </button>
 
-        {mobileNavOpen && (
+        {open && (
           <div
             role="menu"
-            aria-label={`${sector} navigation`}
+            aria-label="Choose sector"
             className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
           >
             <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
-              {sector} menu
+              Switch sector
             </div>
-            {links.map((link) => {
-              const active = link === activeLink;
+            {SECTOR_SWITCHER.map((entry) => {
+              const isCurrent = entry.key === sector;
+              const dot = SECTOR_ACCENTS[entry.key]?.accent || accent;
               return (
                 <Link
-                  key={link.label}
-                  to={link.to}
+                  key={entry.key}
+                  to={entry.route}
                   role="menuitem"
-                  aria-current={active ? 'page' : undefined}
-                  onClick={() => setMobileNavOpen(false)}
-                  className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
-                    active
+                  aria-current={isCurrent ? 'page' : undefined}
+                  onClick={() => setOpen(false)}
+                  className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm no-underline transition-colors ${
+                    isCurrent
                       ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
                       : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
                   }`}
                 >
-                  {link.label}
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: dot }}
+                  />
+                  <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                  {isCurrent && (
+                    <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[var(--color-text-3)]">
+                      Current
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -408,7 +471,7 @@ function SectorHeader({
   );
 }
 
-// ── Pre-configured sector headers (NavLink arrays preserved verbatim) ──
+// �� Pre-configured sector headers (NavLink arrays preserved verbatim) ��
 
 export const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
@@ -589,3 +652,4 @@ const CIVIC_LINKS: NavLink[] = [
 export function CivicSectorHeader() {
   return <SectorHeader sector="civic" links={CIVIC_LINKS} />;
 }
+

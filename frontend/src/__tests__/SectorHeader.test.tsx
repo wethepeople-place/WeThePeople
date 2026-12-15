@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
@@ -12,9 +12,10 @@ describe('SectorHeader mobile containment', () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByRole('button', { name: 'Open politics navigation' }).textContent).toContain('Feed');
+    expect(screen.getByRole('button', { name: 'Open main navigation' }).textContent).toContain('Menu');
+    expect(screen.getByRole('button', { name: 'Choose sector' }).textContent).toContain('politics');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open politics navigation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open main navigation' }));
     expect(screen.getByRole('menuitem', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('menuitem', { name: 'Sectors' }).getAttribute('aria-current')).toBeNull();
   });
@@ -25,18 +26,35 @@ describe('SectorHeader mobile containment', () => {
         <PoliticsSectorHeader />
       </MemoryRouter>,
     );
-    const trigger = screen.getByRole('button', { name: 'Open politics navigation' });
+    const trigger = screen.getByRole('button', { name: 'Open main navigation' });
     const desktopNav = screen.getByTestId('sector-desktop-nav');
 
-    expect(trigger.textContent).toContain('Legislation');
+    expect(trigger.textContent).toContain('Menu');
     expect(trigger.className).not.toContain('overflow-x-auto');
     expect(desktopNav.className).toContain('hidden');
     expect(desktopNav.className).toContain('sm:flex');
     expect(desktopNav.className).not.toContain('overflow-x-auto');
 
     fireEvent.click(trigger);
-    expect(screen.getByRole('menu', { name: 'politics navigation' })).toBeTruthy();
+    expect(screen.getByRole('menu', { name: 'Main navigation' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('opens the sector switcher from the right-side mobile trigger', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Choose sector' });
+    expect(trigger.textContent).toContain('politics');
+
+    fireEvent.click(trigger);
+    const menu = screen.getByRole('menu', { name: 'Choose sector' });
+    expect(menu).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: /Politics/ }).getAttribute('aria-current')).toBe('page');
+    expect(within(menu).getByRole('menuitem', { name: 'Finance' }).getAttribute('href')).toBe('/finance');
   });
 
   it('links the Sectors tab to the sector directory', () => {
@@ -74,3 +92,4 @@ describe('SectorHeader mobile containment', () => {
     expect(container.querySelector('.wtp-sector-header')?.className).toContain('xl:hidden');
   });
 });
+
