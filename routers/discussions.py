@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import base64
 import binascii
 from io import BytesIO
+from functools import lru_cache
 from typing import Literal, Optional
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 import re
@@ -15,11 +16,13 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy import and_, func, inspect as sqlalchemy_inspect, or_
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models.auth_models import User
+from models.creator_video_models import CreatorVideoUpload
 from models.database import Bill, get_db
 from models.social_models import (
     DiscussionAttachment,
@@ -74,7 +77,6 @@ KNOWN_FACEBOOK_SHARE_VIDEOS = {
     "1F74VrrQ7k": "4568169360103777",
     "1ALhfU2adW": "1343584474559942",
     "1JZJM1kpfQ": "1381393410775584",
-    "1HGnBXSUdL": "1729816401824095",
 }
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
@@ -330,8 +332,36 @@ def _engagement(row: DiscussionPost, db: Session, user: Optional[User]) -> dict:
     return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
 
 
+@lru_cache(maxsize=8)
+def _creator_video_schema_ready_for_bind(bind: Engine) -> bool:
+    """Fail open for discussions when a gated creator-video table is absent.
+
+    Creator uploads are disabled by default, but all discussion reads serialize
+    the optional relationship. A deploy must not take comments down while the
+    creator-video migration is still pending.
+    """
+
+    try:
+        inspector = sqlalchemy_inspect(bind)
+        if not inspector.has_table(CreatorVideoUpload.__tablename__):
+            return False
+        existing = {
+            column["name"]
+            for column in inspector.get_columns(CreatorVideoUpload.__tablename__)
+        }
+        required = {column.name for column in CreatorVideoUpload.__table__.columns}
+        return required <= existing
+    except SQLAlchemyError:
+        return False
+
+
+def _creator_video_schema_ready(db: Session) -> bool:
+    return _creator_video_schema_ready_for_bind(db.get_bind())
+
+
 def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Optional[User]) -> dict:
     is_demo = bool(row.author and row.author.email.startswith(DEMO_EMAIL_PREFIX))
+    creator_video = row.creator_video if _creator_video_schema_ready(db) else None
     return {
         "id": row.id,
         "author": {"id": row.author_id, "display_name": row.author_label, "is_demo": is_demo},
@@ -347,12 +377,12 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "canonical_url": row.video_link.canonical_url,
         } if row.video_link else None),
         "native_video": ({
-            "upload_id": row.creator_video.id,
-            "playback_api_url": f"/creator/videos/published/{row.creator_video.id}/playback",
-            "duration_seconds": row.creator_video.duration_seconds,
-            "width": row.creator_video.width,
-            "height": row.creator_video.height,
-        } if row.creator_video and row.creator_video.publication_status == "published" else None),
+            "upload_id": creator_video.id,
+            "playback_api_url": f"/creator/videos/published/{creator_video.id}/playback",
+            "duration_seconds": creator_video.duration_seconds,
+            "width": creator_video.width,
+            "height": creator_video.height,
+        } if creator_video and creator_video.publication_status == "published" else None),
         "image": ({
             "url": f"/discussions/images/{row.image.public_id}",
             "alt_text": row.image.alt_text,
@@ -384,7 +414,6 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
 
 
 def _facebook_share_video_id(url: str, user_agent: str, proxies: dict[str, str] | None) -> str | None:
-    is_video_share = urlparse(url).path.startswith("/share/v/")
     for _ in range(4):
         with requests.get(
             url,
@@ -404,12 +433,6 @@ def _facebook_share_video_id(url: str, user_agent: str, proxies: dict[str, str] 
                 normalized = _facebook_direct_video(target)
                 if normalized:
                     return normalized[1]
-                # Mobile video shares can redirect to a story before the login wall.
-                # The separate "id" parameter identifies the page, not the video.
-                if is_video_share and target.path == "/story.php":
-                    story_ids = parse_qs(target.query).get("story_fbid", [])
-                    if len(story_ids) == 1 and re.fullmatch(r"[0-9]{5,30}", story_ids[0]):
-                        return story_ids[0]
                 continue
 
             # Facebook sometimes returns an interstitial with an escaped reel URL.
@@ -516,8 +539,6 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
     video_id: Optional[str] = None
     if host == "youtu.be":
         video_id = parts[0] if len(parts) == 1 else None
-        if video_id and YOUTUBE_ID.fullmatch(video_id):
-            return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
     elif host in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
         if parsed.path == "/watch":
             video_id = parse_qs(parsed.query).get("v", [None])[0]
@@ -615,13 +636,17 @@ def _social_post_expression():
 
 
 def _base_query(db: Session):
-    return db.query(DiscussionPost).options(
+    options = [
         joinedload(DiscussionPost.author),
         selectinload(DiscussionPost.attachments).joinedload(DiscussionAttachment.source),
         joinedload(DiscussionPost.video_link),
-        joinedload(DiscussionPost.creator_video),
         joinedload(DiscussionPost.image),
-    ).filter(DiscussionPost.moderation_status == "published")
+    ]
+    if _creator_video_schema_ready(db):
+        options.append(joinedload(DiscussionPost.creator_video))
+    return db.query(DiscussionPost).options(*options).filter(
+        DiscussionPost.moderation_status == "published"
+    )
 
 
 def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
@@ -946,8 +971,7 @@ def list_discussion_continuation(
         {**_serialize_video(row, _video_interaction_state(db, row, user)), "content_origin": "reviewed"}
         for row in reviewed_rows
     ]
-    # This is an internal direct call, outside FastAPI dependency injection.
-    agenda = list_issue_agenda(db, viewer=None)
+    agenda = list_issue_agenda(db)
     bill_query = db.query(Bill).order_by(Bill.latest_action_date.desc(), Bill.bill_id.asc())
     bill_total = bill_query.count()
     bills = bill_query.offset(bill_offset).limit(bill_limit).all()
@@ -1398,6 +1422,7 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
+
 
 
 
