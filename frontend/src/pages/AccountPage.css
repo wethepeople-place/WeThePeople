@@ -121,13 +121,27 @@
 .account-profile__meta { gap: 14px; margin-top: 16px; color: var(--color-text-2); font: 11px/1.4 var(--font-mono, monospace); flex-wrap: wrap; }
 .account-profile__identity-card > p,
 .account-profile__card > p { margin: 14px 0; color: var(--color-text-2); font: 13px/1.6 var(--font-sans, sans-serif); }
+.account-profile__actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .account-profile__primary-action {
+  display: inline-grid;
   min-height: 44px;
   padding: 10px 18px;
   border: 0;
   border-radius: 7px;
   background: var(--account-yellow);
   color: #15120a;
+  font: 800 12px/1 var(--font-sans, sans-serif);
+  place-items: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.account-profile__secondary-action {
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--color-border-hover);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-text-1);
   font: 800 12px/1 var(--font-sans, sans-serif);
   cursor: pointer;
 }
