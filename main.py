@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
     from models.creator_video_models import CreatorVideoUpload
+    from models.act_models import Petition, PetitionOrganizerMembership, PetitionSignature, PetitionUpdate
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
     DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
     ExternalForecastPrediction.__table__.create(bind=engine, checkfirst=True)
@@ -69,6 +70,10 @@ async def lifespan(app: FastAPI):
     GovernmentFeedComment.__table__.create(bind=engine, checkfirst=True)
     SystemEvent.__table__.create(bind=engine, checkfirst=True)
     CreatorVideoUpload.__table__.create(bind=engine, checkfirst=True)
+    Petition.__table__.create(bind=engine, checkfirst=True)
+    PetitionSignature.__table__.create(bind=engine, checkfirst=True)
+    PetitionOrganizerMembership.__table__.create(bind=engine, checkfirst=True)
+    PetitionUpdate.__table__.create(bind=engine, checkfirst=True)
 
     def _bg_video_summaries():
         try:
