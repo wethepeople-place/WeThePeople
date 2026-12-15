@@ -234,6 +234,16 @@ class DiscussionBookmark(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class DiscussionReplyBookmark(Base):
+    __tablename__ = "discussion_reply_bookmarks"
+    __table_args__ = (UniqueConstraint("user_id", "reply_id", name="uq_discussion_reply_bookmark"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    reply_id = Column(Integer, ForeignKey("discussion_replies.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 class GovernmentFeedReaction(Base):
     __tablename__ = "government_feed_reactions"
     __table_args__ = (
@@ -271,6 +281,30 @@ class GovernmentFeedComment(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
     author = relationship("User")
+
+
+class GovernmentFeedCommentReaction(Base):
+    __tablename__ = "government_feed_comment_reactions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "comment_id", "reaction", name="uq_government_feed_comment_reaction"),
+        CheckConstraint("reaction IN ('like','disagree')", name="ck_government_feed_comment_reaction_value"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    comment_id = Column(Integer, ForeignKey("government_feed_comments.id", ondelete="CASCADE"), nullable=False, index=True)
+    reaction = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class GovernmentFeedCommentBookmark(Base):
+    __tablename__ = "government_feed_comment_bookmarks"
+    __table_args__ = (UniqueConstraint("user_id", "comment_id", name="uq_government_feed_comment_bookmark"),)
+
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    comment_id = Column(Integer, ForeignKey("government_feed_comments.id", ondelete="CASCADE"), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
 class SystemEvent(Base):

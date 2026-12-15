@@ -257,6 +257,9 @@ export type GovernmentFeedComment = {
   body: string;
   created_at: string;
   author: { display_name: string };
+  reactions: Record<'like' | 'disagree', number>;
+  viewer_reactions: Array<'like' | 'disagree'>;
+  viewer_bookmarked: boolean;
 };
 
 export type GovernmentFeedPage = {
@@ -444,7 +447,11 @@ export async function setGovernmentFeedBookmark(fetcher: FeedFetcher, eventId: s
 }
 
 export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal, preview = false): Promise<GovernmentFeedComment[]> {
-  const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments${preview ? '?limit=3' : ''}`, { signal });
+  const token = localStorage.getItem('wtp_access_token');
+  const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments${preview ? '?limit=3' : ''}`, {
+    signal,
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
   if (!response.ok) throw new Error('Comments could not load.');
   const payload = await response.json();
   return Array.isArray(payload) ? payload : [];
@@ -457,6 +464,26 @@ export async function createGovernmentFeedComment(fetcher: FeedFetcher, eventId:
     body: JSON.stringify({ body }),
   });
   if (!response.ok) throw new Error('Comment could not be posted.');
+  return response.json();
+}
+
+export async function setGovernmentFeedCommentReaction(fetcher: FeedFetcher, commentId: number, reaction: 'like' | 'disagree', active: boolean): Promise<GovernmentFeedComment> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/comments/${commentId}/reaction/${reaction}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active }),
+  });
+  if (!response.ok) throw new Error('Comment reaction could not be saved.');
+  return response.json();
+}
+
+export async function setGovernmentFeedCommentBookmark(fetcher: FeedFetcher, commentId: number, active: boolean): Promise<GovernmentFeedComment> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/comments/${commentId}/bookmark`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ active }),
+  });
+  if (!response.ok) throw new Error('Saved comment could not be updated.');
   return response.json();
 }
 

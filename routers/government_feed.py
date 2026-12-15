@@ -20,7 +20,15 @@ from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
-from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent, SystemEventSourceControl
+from models.social_models import (
+    GovernmentFeedBookmark,
+    GovernmentFeedComment,
+    GovernmentFeedCommentBookmark,
+    GovernmentFeedCommentReaction,
+    GovernmentFeedReaction,
+    SystemEvent,
+    SystemEventSourceControl,
+)
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.government_system_events import (
     classify_bill_action,
@@ -314,6 +322,9 @@ class GovernmentFeedCommentItem(BaseModel):
     body: str
     created_at: datetime
     author: GovernmentFeedCommentAuthor
+    reactions: dict[str, int]
+    viewer_reactions: list[Literal["like", "disagree"]]
+    viewer_bookmarked: bool
 
 
 _BILL_TYPE_LABELS = {
@@ -375,6 +386,27 @@ def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]
         "disliked": "disagree" in viewer,
         "saved": saved,
     }
+
+
+def _comment_engagement(db: Session, comment_id: int, user: User | None) -> dict[str, Any]:
+    counts = {"like": 0, "disagree": 0}
+    for reaction, count in (
+        db.query(GovernmentFeedCommentReaction.reaction, func.count(GovernmentFeedCommentReaction.id))
+        .filter(GovernmentFeedCommentReaction.comment_id == comment_id)
+        .group_by(GovernmentFeedCommentReaction.reaction)
+        .all()
+    ):
+        counts[reaction] = count
+    viewer_reactions: list[str] = []
+    viewer_bookmarked = False
+    if user is not None:
+        viewer_reactions = [value for value, in db.query(GovernmentFeedCommentReaction.reaction).filter_by(
+            user_id=user.id, comment_id=comment_id
+        ).order_by(GovernmentFeedCommentReaction.reaction.asc()).all()]
+        viewer_bookmarked = db.query(GovernmentFeedCommentBookmark.id).filter_by(
+            user_id=user.id, comment_id=comment_id
+        ).first() is not None
+    return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
 
 
 def _validate_event_id(event_id: str) -> None:
@@ -884,6 +916,7 @@ def set_government_feed_bookmark(
 def list_government_feed_comments(
     event_id: str,
     limit: int | None = Query(None, ge=1, le=3),
+    user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     _validate_event_id(event_id)
@@ -900,6 +933,7 @@ def list_government_feed_comments(
             "body": row.body,
             "created_at": row.created_at,
             "author": {"display_name": row.author.display_name or row.author.email.split("@", 1)[0]},
+            **_comment_engagement(db, row.id, user),
         }
         for row in rows
     ]
@@ -925,5 +959,64 @@ def create_government_feed_comment(
         "body": row.body,
         "created_at": row.created_at,
         "author": {"display_name": user.display_name or user.email.split("@", 1)[0]},
+        **_comment_engagement(db, row.id, user),
     }
 
+
+
+def _comment_or_404(comment_id: int, db: Session) -> GovernmentFeedComment:
+    row = db.get(GovernmentFeedComment, comment_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Comment not found")
+    return row
+
+
+def _government_comment_item(row: GovernmentFeedComment, db: Session, user: User | None) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "body": row.body,
+        "created_at": row.created_at,
+        "author": {"display_name": row.author.display_name or row.author.email.split("@", 1)[0]},
+        **_comment_engagement(db, row.id, user),
+    }
+
+
+@router.put("/comments/{comment_id}/reaction/{reaction}", response_model=GovernmentFeedCommentItem)
+def set_government_feed_comment_reaction(
+    comment_id: int,
+    reaction: Literal["like", "disagree"],
+    request: EngagementRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    comment = _comment_or_404(comment_id, db)
+    row = db.query(GovernmentFeedCommentReaction).filter_by(
+        user_id=user.id, comment_id=comment_id, reaction=reaction
+    ).first()
+    if request.active and row is None:
+        db.add(GovernmentFeedCommentReaction(user_id=user.id, comment_id=comment_id, reaction=reaction))
+        opposite = "disagree" if reaction == "like" else "like"
+        db.query(GovernmentFeedCommentReaction).filter_by(
+            user_id=user.id, comment_id=comment_id, reaction=opposite
+        ).delete()
+    elif not request.active and row is not None:
+        db.delete(row)
+    db.commit()
+    return _government_comment_item(comment, db, user)
+
+
+@router.put("/comments/{comment_id}/bookmark", response_model=GovernmentFeedCommentItem)
+def set_government_feed_comment_bookmark(
+    comment_id: int,
+    request: EngagementRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    comment = _comment_or_404(comment_id, db)
+    row = db.query(GovernmentFeedCommentBookmark).filter_by(user_id=user.id, comment_id=comment_id).first()
+    if request.active and row is None:
+        db.add(GovernmentFeedCommentBookmark(user_id=user.id, comment_id=comment_id))
+    elif not request.active and row is not None:
+        db.delete(row)
+    db.commit()
+    return _government_comment_item(comment, db, user)

@@ -33,6 +33,7 @@ from models.social_models import (
     DiscussionPost,
     DiscussionReaction,
     DiscussionReply,
+    DiscussionReplyBookmark,
     DiscussionReport,
     DiscussionVideoLink,
     DiscussionVideoSummary,
@@ -248,6 +249,9 @@ class DiscussionReplyItem(BaseModel):
     created_at: str
     updated_at: str
     image: Optional[DiscussionImageItem] = None
+    reactions: dict[str, int]
+    viewer_reactions: list[Literal["like", "insightful", "disagree"]]
+    viewer_bookmarked: bool
 
 
 class DiscussionDetailResponse(DiscussionPostItem):
@@ -330,6 +334,24 @@ def _engagement(row: DiscussionPost, db: Session, user: Optional[User]) -> dict:
             user_id=user.id, target_type="post", target_id=row.id
         ).order_by(DiscussionReaction.reaction.asc()).all()]
         viewer_bookmarked = db.query(DiscussionBookmark.id).filter_by(user_id=user.id, post_id=row.id).first() is not None
+    return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
+
+
+def _reply_engagement(reply_id: int, db: Session, user: Optional[User]) -> dict:
+    counts = {"like": 0, "insightful": 0, "disagree": 0}
+    for reaction, count in db.query(DiscussionReaction.reaction, func.count(DiscussionReaction.id)).filter_by(
+        target_type="reply", target_id=reply_id
+    ).group_by(DiscussionReaction.reaction).all():
+        counts[reaction] = count
+    viewer_reactions: list[str] = []
+    viewer_bookmarked = False
+    if user:
+        viewer_reactions = [value for value, in db.query(DiscussionReaction.reaction).filter_by(
+            user_id=user.id, target_type="reply", target_id=reply_id
+        ).order_by(DiscussionReaction.reaction.asc()).all()]
+        viewer_bookmarked = db.query(DiscussionReplyBookmark.id).filter_by(
+            user_id=user.id, reply_id=reply_id
+        ).first() is not None
     return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
 
 
@@ -1114,6 +1136,7 @@ def get_discussion(
                 "width": reply.image.width,
                 "height": reply.image.height,
             } if reply.image else None),
+            **_reply_engagement(reply.id, db, user),
         } for reply in replies],
         "reply_limit": reply_limit,
         "reply_offset": reply_offset,
@@ -1307,6 +1330,11 @@ def add_reaction(
     ).first()
     if row is None:
         db.add(DiscussionReaction(user_id=user.id, target_type="post", target_id=post_id, reaction=reaction))
+        opposite = "disagree" if reaction == "like" else "like" if reaction == "disagree" else None
+        if opposite:
+            db.query(DiscussionReaction).filter_by(
+                user_id=user.id, target_type="post", target_id=post_id, reaction=opposite
+            ).delete()
         db.commit()
     return {"reaction": reaction, "enabled": True, "reactions": _engagement(post, db, user)["reactions"]}
 
@@ -1355,6 +1383,93 @@ def remove_bookmark(
     _rate_limit(request, user, "discussions:engagement", ENGAGEMENT_LIMIT, db)
     _actionable_post(post_id, user, db)
     row = db.query(DiscussionBookmark).filter_by(user_id=user.id, post_id=post_id).first()
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"bookmarked": False}
+
+
+def _actionable_reply(reply_id: int, user: User, db: Session) -> DiscussionReply:
+    reply = db.query(DiscussionReply).options(joinedload(DiscussionReply.post)).filter_by(
+        id=reply_id, moderation_status="published"
+    ).first()
+    if reply is None or reply.post.moderation_status != "published":
+        raise HTTPException(status_code=404, detail="Comment not found")
+    if reply.author_id is not None and db.query(DiscussionBlock).filter_by(
+        blocker_id=reply.author_id, blocked_id=user.id
+    ).first():
+        raise HTTPException(status_code=403, detail="This action is not permitted")
+    return reply
+
+
+@router.put("/replies/{reply_id}/reactions/{reaction}", response_model=ReactionResponse)
+def add_reply_reaction(
+    reply_id: int,
+    reaction: Literal["like", "insightful", "disagree"],
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:engagement", ENGAGEMENT_LIMIT, db)
+    _actionable_reply(reply_id, user, db)
+    row = db.query(DiscussionReaction).filter_by(
+        user_id=user.id, target_type="reply", target_id=reply_id, reaction=reaction
+    ).first()
+    if row is None:
+        db.add(DiscussionReaction(user_id=user.id, target_type="reply", target_id=reply_id, reaction=reaction))
+        opposite = "disagree" if reaction == "like" else "like" if reaction == "disagree" else None
+        if opposite:
+            db.query(DiscussionReaction).filter_by(
+                user_id=user.id, target_type="reply", target_id=reply_id, reaction=opposite
+            ).delete()
+        db.commit()
+    return {"reaction": reaction, "enabled": True, "reactions": _reply_engagement(reply_id, db, user)["reactions"]}
+
+
+@router.delete("/replies/{reply_id}/reactions/{reaction}", response_model=ReactionResponse)
+def remove_reply_reaction(
+    reply_id: int,
+    reaction: Literal["like", "insightful", "disagree"],
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:engagement", ENGAGEMENT_LIMIT, db)
+    _actionable_reply(reply_id, user, db)
+    row = db.query(DiscussionReaction).filter_by(
+        user_id=user.id, target_type="reply", target_id=reply_id, reaction=reaction
+    ).first()
+    if row:
+        db.delete(row)
+        db.commit()
+    return {"reaction": reaction, "enabled": False, "reactions": _reply_engagement(reply_id, db, user)["reactions"]}
+
+
+@router.put("/replies/{reply_id}/bookmark", response_model=BookmarkResponse)
+def add_reply_bookmark(
+    reply_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:engagement", ENGAGEMENT_LIMIT, db)
+    _actionable_reply(reply_id, user, db)
+    if db.query(DiscussionReplyBookmark).filter_by(user_id=user.id, reply_id=reply_id).first() is None:
+        db.add(DiscussionReplyBookmark(user_id=user.id, reply_id=reply_id))
+        db.commit()
+    return {"bookmarked": True}
+
+
+@router.delete("/replies/{reply_id}/bookmark", response_model=BookmarkResponse)
+def remove_reply_bookmark(
+    reply_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _rate_limit(request, user, "discussions:engagement", ENGAGEMENT_LIMIT, db)
+    _actionable_reply(reply_id, user, db)
+    row = db.query(DiscussionReplyBookmark).filter_by(user_id=user.id, reply_id=reply_id).first()
     if row:
         db.delete(row)
         db.commit()
