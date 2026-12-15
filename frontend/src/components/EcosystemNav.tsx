@@ -218,11 +218,11 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           </Link>
           <a
             href="/agenda?quiz=1"
-            aria-label="Take agenda quiz"
+            aria-label="Choose priorities"
             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-3"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
-            <span className="hidden sm:inline">Take Quiz</span>
+            <span className="hidden sm:inline">Choose Priorities</span>
             <span className="sm:hidden">Quiz</span>
           </a>
           <button

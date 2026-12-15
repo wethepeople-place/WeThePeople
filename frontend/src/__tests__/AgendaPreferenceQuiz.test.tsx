@@ -84,7 +84,7 @@ it('lets a returning user reopen the quiz from their saved agenda', async () => 
   expect(screen.getByRole('dialog')).toBeTruthy();
 });
 
-it('opens from the global Take Quiz link even when the welcome was already seen', async () => {
+it('opens from the global Choose Priorities link even when the welcome was already seen', async () => {
   window.localStorage.setItem('wtp_agenda_quiz_seen_v1', 'true');
   render(<MemoryRouter initialEntries={['/agenda?quiz=1']}><AgendaPreferenceQuiz items={items} /></MemoryRouter>);
 

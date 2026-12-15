@@ -743,7 +743,7 @@ export default function WatchVideoPage() {
     <FeedPageFrame>
         {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#475569] bg-[#161C28] p-4 sm:p-5" aria-label="Selected member feed">
           <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#F5B800]">Posts &amp; videos by</p><h1 className="mt-1 text-xl font-bold">{authorLabel}</h1><p className="mt-1 text-sm text-[#94A3B8]">Only this member's posts are shown.</p></div>
-          <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">View all feed</Link>
+          <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">Back to main feed</Link>
         </section> : <>
           <div className="flex justify-end">
             <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
