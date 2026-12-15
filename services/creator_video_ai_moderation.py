@@ -282,21 +282,18 @@ def process_pending_creator_video_reviews(limit: int = 10) -> int:
         raise ValueError("limit must be positive")
     with SessionLocal() as db:
         rows = (
-            db.query(CreatorVideoUpload.id, CreatorVideoUpload.moderation_reason)
+            db.query(CreatorVideoUpload.id)
             .filter(
                 CreatorVideoUpload.upload_status == "ready",
                 CreatorVideoUpload.publication_status == "pending_review",
                 CreatorVideoUpload.moderation_status == "pending",
+                CreatorVideoUpload.moderation_reason.in_(RETRYABLE_REASONS),
             )
             .order_by(CreatorVideoUpload.updated_at.asc(), CreatorVideoUpload.id.asc())
-            .limit(max(limit * 4, limit))
+            .limit(limit)
             .all()
         )
-    upload_ids = [
-        row.id
-        for row in rows
-        if (row.moderation_reason or "") in RETRYABLE_REASONS
-    ][:limit]
+    upload_ids = [row.id for row in rows]
     for upload_id in upload_ids:
         moderate_creator_video(upload_id)
     return len(upload_ids)
