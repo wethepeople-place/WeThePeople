@@ -27,6 +27,7 @@ describe('DiscussionPostCard', () => {
     expect(screen.queryByText('Reviewed housing video')).toBeNull();
     expect(screen.queryByText('H.R. 6644')).toBeNull();
     expect(screen.getByRole('link', { name: 'About Housing & Rent' }).getAttribute('href')).toBe('/issues/housing-rent');
+    expect(screen.getByRole('link', { name: "View Civic Neighbor's profile" }).getAttribute('href')).toBe('/members/3');
     expect(screen.getByRole('link', { name: 'Sign in to reply' }).getAttribute('href')).toContain('%2Fdiscuss%2F42%2Freply');
     expect(screen.getByRole('link', { name: 'Sign in to save privately' }).getAttribute('href')).toContain('next=%2Fdiscuss');
     expect(screen.queryByText('Demo data')).toBeNull();
@@ -56,3 +57,5 @@ describe('DiscussionPostCard', () => {
     await waitFor(() => expect(screen.getByText('Report received privately for review.')).toBeTruthy());
   });
 });
+
+
