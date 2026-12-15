@@ -21,7 +21,7 @@ describe('PetitionsPage topic search', () => {
   it('loads the feed topic immediately and shows it in the petition search', async () => {
     render(<MemoryRouter initialEntries={['/act/petitions?topic=hemp-cannabis&q=Hemp+%26+Cannabis']}><PetitionsPage /></MemoryRouter>);
 
-    expect((screen.getByRole('searchbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis');
+    expect((screen.getByRole('textbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis');
     expect(screen.getByRole('heading', { name: 'Petitions for Hemp & Cannabis' })).toBeTruthy();
     await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }));
     expect((await screen.findByRole('link', { name: 'Start a Hemp & Cannabis petition' })).getAttribute('href'))
@@ -32,7 +32,7 @@ describe('PetitionsPage topic search', () => {
     render(<MemoryRouter initialEntries={['/act/petitions?topic=hemp-cannabis&q=Hemp+%26+Cannabis']}><PetitionsPage /></MemoryRouter>);
     await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }));
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search petitions' }), { target: { value: 'housing' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search petitions' }), { target: { value: 'housing' } });
     fireEvent.submit(screen.getByRole('search'));
 
     await waitFor(() => expect(fetchPetitionsMock).toHaveBeenLastCalledWith({ q: 'housing' }));
