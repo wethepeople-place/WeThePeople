@@ -15,7 +15,16 @@ import DiscussionVideoEmbed from './DiscussionVideoEmbed';
 import NativeCreatorVideo from './NativeCreatorVideo';
 import XPostEmbed, { getXStatusId } from './XPostEmbed';
 
-type Props = { item: PublicDiscussionPost; topics: FeedTopic[]; onChange: (next: PublicDiscussionPost) => void; onDeleted: () => void; onComments: () => void };
+type Props = {
+  item: PublicDiscussionPost;
+  topics: FeedTopic[];
+  activeNativeVideo?: boolean;
+  reducedMotion?: boolean;
+  onNativeVideoActive?: () => void;
+  onChange: (next: PublicDiscussionPost) => void;
+  onDeleted: () => void;
+  onComments: () => void;
+};
 
 function postedDate(value: string) {
   const parsed = new Date(value);
@@ -58,7 +67,16 @@ function socialVideoFrom(item: PublicDiscussionPost): SocialVideoPreview | null 
   return youtube ? { url: youtube.replace(/[),.;!?]+$/, ''), provider: 'YouTube', posterPath: 'youtube', kind: 'video' } : null;
 }
 
-export default function CommunityFeedPost({ item, topics, onChange, onDeleted, onComments }: Props) {
+export default function CommunityFeedPost({
+  item,
+  topics,
+  activeNativeVideo = false,
+  reducedMotion = false,
+  onNativeVideoActive,
+  onChange,
+  onDeleted,
+  onComments,
+}: Props) {
   const { isAuthenticated, user } = useAuth();
   const [busy, setBusy] = useState('');
   const [expanded, setExpanded] = useState(false);
@@ -140,7 +158,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
           <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{socialVideo.kind === 'post' ? 'Open' : 'Watch'} on {socialVideo.provider}</span>
         </a>}
 
-        {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} />}
+        {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} active={activeNativeVideo} reducedMotion={reducedMotion} onActive={onNativeVideoActive} />}
 
         {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
           <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
