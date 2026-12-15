@@ -75,7 +75,7 @@ class ReadRequest(BaseModel):
 
 
 class PreferenceRequest(BaseModel):
-    policy: Literal["requests", "following", "nobody"]
+    policy: Literal["everyone", "requests", "following", "nobody"]
 
 
 class ReportRequest(BaseModel):
@@ -182,6 +182,39 @@ def _preference(user_id: int, db: Session) -> str:
     return row.policy if row else "requests"
 
 
+def _new_conversation_delivery(sender_id: int, recipient_id: int, db: Session) -> Literal["direct", "request", "unavailable"]:
+    """Resolve how a new message should reach the recipient."""
+    policy = _preference(recipient_id, db)
+    recipient_follows_sender = _follows(recipient_id, sender_id, db)
+    if policy == "nobody" or (policy == "following" and not recipient_follows_sender):
+        return "unavailable"
+    if policy == "everyone" or recipient_follows_sender:
+        return "direct"
+    return "request"
+
+
+def _messageable_user_payload(member: User, viewer: User, db: Session) -> dict:
+    low_id, high_id = _pair(viewer.id, member.id)
+    conversation = db.query(DirectConversation).filter_by(
+        user_low_id=low_id,
+        user_high_id=high_id,
+    ).first()
+    if conversation is not None:
+        delivery = "unavailable" if conversation.status == "declined" else (
+            "request" if conversation.status == "pending" else "direct"
+        )
+    else:
+        delivery = _new_conversation_delivery(viewer.id, member.id, db)
+    return {
+        "id": member.id,
+        "username": member.username or f"member{member.id}",
+        "display_name": member.display_name or "WeThePeople member",
+        "can_message": delivery != "unavailable",
+        "message_delivery": delivery,
+        "conversation_id": conversation.id if conversation and conversation.status != "declined" else None,
+    }
+
+
 def _message_payload(row: DirectMessage) -> dict:
     return {
         "id": row.id,
@@ -261,11 +294,7 @@ def search_users(
     ).order_by(User.username.asc(), User.id.asc()).limit(limit).all()
     return {
         "items": [
-            {
-                "id": row.id,
-                "username": row.username or f"member{row.id}",
-                "display_name": row.display_name or "WeThePeople member",
-            }
+            _messageable_user_payload(row, user, db)
             for row in rows
         ]
     }
@@ -284,11 +313,7 @@ def get_messageable_user(
         raise HTTPException(status_code=404, detail="Member not found")
     if _blocked(user.id, member.id, db):
         raise HTTPException(status_code=404, detail="Member not found")
-    return {
-        "id": member.id,
-        "username": member.username or f"member{member.id}",
-        "display_name": member.display_name or "WeThePeople member",
-    }
+    return _messageable_user_payload(member, user, db)
 
 
 @router.get("/preferences")
@@ -409,14 +434,59 @@ async def start_conversation(
     if existing:
         if existing.status == "declined":
             raise HTTPException(status_code=403, detail="This message request was declined")
+        if body.body:
+            if existing.status == "pending":
+                if existing.requester_id != user.id:
+                    raise HTTPException(status_code=409, detail="Accept this request before replying")
+                already_sent = db.query(DirectMessage.id).filter_by(
+                    conversation_id=existing.id,
+                    sender_id=user.id,
+                ).first()
+                if already_sent:
+                    raise HTTPException(status_code=409, detail="Wait for this member to accept your message request")
+            duplicate = None
+            if body.client_message_id:
+                duplicate = db.query(DirectMessage).filter_by(
+                    sender_id=user.id,
+                    client_message_id=body.client_message_id,
+                ).first()
+                if duplicate is not None and duplicate.conversation_id != existing.id:
+                    raise HTTPException(status_code=409, detail="Message identifier already used")
+            if duplicate is None:
+                now = _now()
+                message = DirectMessage(
+                    conversation_id=existing.id,
+                    sender_id=user.id,
+                    client_message_id=body.client_message_id or uuid.uuid4().hex,
+                    body=body.body,
+                    created_at=now,
+                )
+                db.add(message)
+                existing.last_message_at = now
+                db.flush()
+                read = db.query(DirectMessageReadState).filter_by(
+                    conversation_id=existing.id,
+                    user_id=user.id,
+                ).first()
+                if read is None:
+                    db.add(DirectMessageReadState(
+                        conversation_id=existing.id,
+                        user_id=user.id,
+                        last_read_message_id=message.id,
+                        read_at=now,
+                    ))
+                else:
+                    read.last_read_message_id = message.id
+                    read.read_at = now
+                db.commit()
+                await hub.send(recipient.id, {"type": "message.created", "message": _message_payload(message)})
         return _conversation_payload(existing, user, db)
 
-    recipient_follows_sender = _follows(recipient.id, user.id, db)
-    policy = _preference(recipient.id, db)
-    if policy == "nobody" or (policy == "following" and not recipient_follows_sender):
+    delivery = _new_conversation_delivery(user.id, recipient.id, db)
+    if delivery == "unavailable":
         raise HTTPException(status_code=403, detail="This member is not accepting new messages from you")
 
-    accepted = recipient_follows_sender
+    accepted = delivery == "direct"
     now = _now()
     conversation = DirectConversation(
         user_low_id=low_id,
@@ -697,4 +767,6 @@ async def messaging_socket(socket: WebSocket, ticket: str = Query(default="")):
         pass
     finally:
         hub.disconnect(user_id, socket)
+
+
 
