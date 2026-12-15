@@ -64,7 +64,7 @@ def test_resumable_authorization_is_private_bounded_and_origin_scoped():
     assert kwargs["headers"]["Upload-Creator"] != "42"
     metadata = kwargs["headers"]["Upload-Metadata"]
     assert "requiresignedurls" in metadata
-    assert "maxdurationseconds" in metadata
+    assert "maxDurationSeconds" in metadata
     assert "politicsgram.com" not in metadata  # encoded, not leaked as raw header metadata
     assert kwargs["headers"]["Authorization"] == "Bearer private-token"
     assert "private-token" not in repr(authorization)
