@@ -7,7 +7,7 @@ function clean(value: string | null, maxLength = 100) {
   return (value || '').trim().slice(0, maxLength);
 }
 
-export function petitionSearchPath(topicSlug: string, topicLabel?: string) {
+export function petitionSearchPath(topicSlug: string, topicLabel?: string | null) {
   const slug = clean(topicSlug);
   const query = clean(topicLabel || topicSlug);
   const params = new URLSearchParams();
@@ -24,7 +24,7 @@ export function petitionSearchFromParams(params: URLSearchParams): PetitionSearc
   };
 }
 
-export function newPetitionPath(topicSlug: string, topicLabel?: string) {
+export function newPetitionPath(topicSlug: string, topicLabel?: string | null) {
   const slug = clean(topicSlug);
   const query = clean(topicLabel || topicSlug);
   const params = new URLSearchParams();
