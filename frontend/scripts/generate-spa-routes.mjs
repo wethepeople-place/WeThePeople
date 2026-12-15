@@ -52,6 +52,8 @@ const staticRoutes = [
   route('/politics/states', 'Politics by State | WeThePeople', 'Explore state-level representatives, legislation, elections, and public records.'),
   route('/jobs', 'Federal Jobs | WeThePeople', 'Search current federal jobs and connect public-service opportunities to the issues you care about.', { changefreq: 'daily' }),
   route('/act', 'Take Civic Action | WeThePeople', 'Contact representatives, follow legislation, prepare to vote, and choose a specific civic action.'),
+  route('/act/petitions', 'Community Petitions | WeThePeople', 'Propose, sign, organize, deliver, and track community petitions.'),
+  route('/act/petitions/new', 'Start a Petition | WeThePeople', 'Propose a focused civic petition for community review.', { index: false }),
   route('/run-for-office', 'How to Run for Office | WeThePeople', 'Choose an office and follow a practical, state-aware path to becoming a candidate.'),
   route('/discuss', 'Civic Discussions | WeThePeople', 'Join evidence-linked civic conversations with transparent moderation and source context.', { changefreq: 'daily' }),
   route('/forecasts', 'Community Forecasts | WeThePeople', 'Make non-monetary civic forecasts with transparent resolution rules and public evidence.', { changefreq: 'daily' }),
@@ -170,6 +172,8 @@ const uniqueRoutes = new Map(allRoutes.map((item) => [item.pathname, item]))
 // route-specific versions.
 await writeRoute(['act'], indexHtml)
 await writeRoute(['act', 'moderation'], indexHtml)
+await writeRoute(['act', 'petitions'], indexHtml)
+await writeRoute(['act', 'petitions', 'new'], indexHtml)
 
 for (const item of uniqueRoutes.values()) {
   await writeRoute(item.pathname, withMetadata(indexHtml, item))

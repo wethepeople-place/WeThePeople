@@ -11,11 +11,13 @@ from models.act_models import (
     ActionCircle,
     CivicActivity,
     OfficialOfficeContact,
+    Petition,
 )
 from models.auth_models import AuditLog, User
 from models.database import Base, Bill, TrackedMember, get_db
 from jobs.load_official_office_contacts import ContactFixtureError, load_fixture
 from routers.act import router
+from routers.government_feed import _validate_event_id
 from services.jwt_auth import get_current_user, get_optional_user
 
 
@@ -36,9 +38,10 @@ def _environment():
 
 def _seed(Session):
     with Session() as session:
-        user = User(email="resident@example.test", hashed_password="test", display_name="Resident")
-        other = User(email="other@example.test", hashed_password="test", display_name="Other")
-        admin = User(email="admin@example.test", hashed_password="test", display_name="ACT Reviewer", role="admin")
+        verified = datetime.now(timezone.utc)
+        user = User(email="resident@example.test", hashed_password="test", display_name="Resident", email_verified_at=verified)
+        other = User(email="other@example.test", hashed_password="test", display_name="Other", email_verified_at=verified)
+        admin = User(email="admin@example.test", hashed_password="test", display_name="ACT Reviewer", role="admin", email_verified_at=verified)
         member = TrackedMember(
             person_id="rep-example", bioguide_id="E000001", display_name="Representative Example",
             chamber="house", state="MD", party="I", is_active=1,
@@ -182,7 +185,80 @@ def test_activities_are_moderated_capacity_bounded_and_legal_actions_stay_disabl
     _as_user(app, Session, other_id)
     assert client.put(f"/act/activities/{created.json()['id']}/rsvp").status_code == 409
     assert client.get("/act/legal-pathways").json()["enabled"] is False
-    assert client.get("/act/petitions").json()["enabled"] is False
+    assert client.get("/act/petitions").json() == {"enabled": True, "total": 0, "limit": 30, "offset": 0, "items": []}
+
+
+def test_petitions_are_moderated_verified_private_and_auditable():
+    app, client, Session = _environment(); user_id, other_id = _seed(Session)
+    _as_user(app, Session, user_id)
+    created = client.post("/act/petitions", json={
+        "title": "Publish county shelter inspection reports",
+        "summary": "Ask the county to publish timely shelter inspection reports in a searchable public format.",
+        "description": "Residents need a consistent public record to understand shelter conditions and hold the responsible office accountable.",
+        "requested_action": "Publish each inspection report within fourteen days, including findings and corrective actions.",
+        "target_name": "Example County Department of Health",
+        "target_kind": "agency", "scope": "local", "geography": "Example County",
+        "signature_goal": 100, "target_url": "https://example.gov/health",
+    })
+    assert created.status_code == 201
+    petition_id = created.json()["id"]
+    assert client.get("/act/petitions").json()["items"] == []
+    assert client.get(f"/act/petitions/{petition_id}").json()["moderation_status"] == "pending"
+
+    with Session() as session:
+        admin_id = session.query(User).filter_by(email="admin@example.test").one().id
+    _as_user(app, Session, admin_id)
+    queue = client.get("/act/admin/moderation").json()
+    assert queue["counts"]["petitions"] == 1
+    assert "signers" not in queue["items"][0]
+    published = client.patch(f"/act/admin/petitions/{petition_id}", json={
+        "status": "published", "reason": "Specific lawful request with a clearly named target.",
+    })
+    assert published.status_code == 200
+
+    _as_user(app, Session, other_id)
+    signed = client.put(f"/act/petitions/{petition_id}/signature", json={"display_publicly": False})
+    assert signed.json() == {"signed": True, "signature_count": 1, "signer_identity_public": False}
+    public = client.get(f"/act/petitions/{petition_id}").json()
+    assert public["viewer_signed"] is True and public["signature_count"] == 1
+    assert public["signature_policy"]["official_filing_signature"] is False
+    assert "signers" not in public
+    organizer = client.put(f"/act/petitions/{petition_id}/organizer-membership").json()
+    assert organizer == {"status": "pending", "organizer_identity_public": False}
+
+    _as_user(app, Session, user_id)
+    owner_view = client.get(f"/act/petitions/{petition_id}").json()
+    assert owner_view["viewer_can_manage_organizers"] is True
+    assert owner_view["organizer_memberships"] == [{
+        "user_id": other_id, "display_name": "Other", "status": "pending",
+        "created_at": owner_view["organizer_memberships"][0]["created_at"],
+    }]
+    approved = client.patch(
+        f"/act/petitions/{petition_id}/organizer-memberships/{other_id}",
+        json={"status": "active"},
+    )
+    assert approved.status_code == 200 and approved.json()["status"] == "active"
+    update = client.post(f"/act/petitions/{petition_id}/updates", json={
+        "kind": "delivery", "title": "Delivered to the county",
+        "body": "The petition and verified signature count were delivered during the public meeting.",
+        "evidence_url": "https://example.gov/meetings/record", "petition_status": "delivered",
+    })
+    assert update.status_code == 201 and update.json()["status"] == "delivered"
+    detail = client.get(f"/act/petitions/{petition_id}").json()
+    assert detail["updates"][0]["kind"] == "delivery"
+    with Session() as session:
+        assert session.get(Petition, petition_id).delivered_at is not None
+
+
+def test_petition_feed_event_ids_are_safe_for_engagement():
+    _validate_event_id("petition:42:petition_launched")
+    _validate_event_id("petition:42:petition_updated")
+    _validate_event_id("petition:42:petition_milestone:100")
+    try:
+        _validate_event_id("petition:42:petition_milestone:33")
+        assert False, "unsupported petition milestone must fail"
+    except Exception as error:
+        assert getattr(error, "status_code", None) == 404
 
 
 def test_reviewed_contact_loader_is_idempotent_and_rejects_nonofficial_sources():
@@ -243,7 +319,7 @@ def test_act_moderation_is_admin_only_transition_safe_and_audited():
         admin_id = session.query(User).filter_by(email="admin@example.test").one().id
     _as_user(app, Session, admin_id)
     queue = client.get("/act/admin/moderation").json()
-    assert queue["counts"] == {"circles": 1, "activities": 1}
+    assert queue["counts"] == {"circles": 1, "activities": 1, "petitions": 0}
     assert {item["organizer"]["display_name"] for item in queue["items"]} == {"Resident"}
     assert all("id" not in item["organizer"] for item in queue["items"])
     assert all("members" not in item and "attendees" not in item for item in queue["items"])
