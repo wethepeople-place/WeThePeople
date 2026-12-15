@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { newPetitionPath, petitionSearchFromParams, petitionSearchPath } from '../lib/petitionSearch';
+import { actPetitionSearchPath, newPetitionPath, petitionSearchFromParams, petitionSearchPath } from '../lib/petitionSearch';
 
 describe('petition topic search', () => {
+  it('carries a feed topic into the ACT page petition section', () => {
+    expect(actPetitionSearchPath('hemp-cannabis', 'Hemp & Cannabis'))
+      .toBe('/act?topic=hemp-cannabis&q=Hemp+%26+Cannabis#act-option-petitions');
+  });
+
   it('carries a feed topic to the petition directory', () => {
     expect(petitionSearchPath('hemp-cannabis', 'Hemp & Cannabis'))
       .toBe('/act/petitions?topic=hemp-cannabis&q=Hemp+%26+Cannabis');

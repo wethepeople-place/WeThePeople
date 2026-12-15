@@ -1,18 +1,57 @@
-import { ArrowDown, Flag, Signature, Users, Vote } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { ArrowDown, Flag, Search, Signature, Users, Vote } from 'lucide-react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+
+import { fetchPetitions, type PublicPetition } from '../api/civic';
+import PetitionCard from '../components/PetitionCard';
+import { newPetitionPath, petitionSearchFromParams, petitionSearchPath } from '../lib/petitionSearch';
 
 export default function ActHubPage() {
   const electionsFrame = useRef<HTMLIFrameElement | null>(null);
   const representativesFrame = useRef<HTMLIFrameElement | null>(null);
   const [sharedZip, setSharedZip] = useState('');
   const [frameHeights, setFrameHeights] = useState({ elections: 560, representatives: 520 });
+  const location = useLocation();
+  const navigate = useNavigate();
+  const petitionContext = petitionSearchFromParams(new URLSearchParams(location.search));
+  const [petitionQuery, setPetitionQuery] = useState(petitionContext.query);
+  const [petitions, setPetitions] = useState<PublicPetition[]>([]);
+  const [petitionLoading, setPetitionLoading] = useState(false);
+  const [petitionError, setPetitionError] = useState('');
+  const [petitionSearched, setPetitionSearched] = useState(Boolean(petitionContext.topicSlug || petitionContext.query));
 
   useEffect(() => {
     const targetId = window.location.hash.slice(1);
     if (!targetId) return;
     document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
-  }, []);
+  }, [location.hash]);
+
+  useEffect(() => {
+    const current = petitionSearchFromParams(new URLSearchParams(location.search));
+    setPetitionQuery(current.query);
+    if (!current.topicSlug && !current.query) {
+      setPetitions([]);
+      setPetitionSearched(false);
+      setPetitionLoading(false);
+      setPetitionError('');
+      return;
+    }
+    let cancelled = false;
+    setPetitionSearched(true);
+    setPetitionLoading(true);
+    setPetitionError('');
+    fetchPetitions(current.topicSlug ? { issue_slug: current.topicSlug } : { q: current.query })
+      .then((result) => { if (!cancelled) setPetitions(result.items); })
+      .catch((reason) => { if (!cancelled) setPetitionError(reason instanceof Error ? reason.message : 'Petitions could not be loaded.'); })
+      .finally(() => { if (!cancelled) setPetitionLoading(false); });
+    return () => { cancelled = true; };
+  }, [location.search]);
+
+  const searchPetitions = (event: FormEvent) => {
+    event.preventDefault();
+    const nextQuery = petitionQuery.trim();
+    navigate({ pathname: '/act', search: nextQuery ? `?q=${encodeURIComponent(nextQuery)}` : '', hash: '#act-option-petitions' }, { replace: true });
+  };
 
   useEffect(() => {
     const receiveZip = (event: MessageEvent) => {
@@ -77,9 +116,23 @@ export default function ActHubPage() {
 
       <section id="act-option-petitions" aria-labelledby="petitions-heading" className="mt-9 overflow-hidden rounded-2xl border border-[#745A22] bg-[linear-gradient(135deg,#171D2A,#241E12)] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:p-7">
         <div className="grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
-          <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p><h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Petitions that lead to action</h2><p className="mt-2 max-w-2xl leading-7 text-[#BCC7D8]">Propose a clear demand, gather verified signatures, build an organizing team, deliver it, and track the response publicly.</p></div></div>
-          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-1"><Link to="/act/petitions" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]">Search petitions</Link><Link to="/act/petitions/new" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#F2B84B]/50 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a petition</Link></div>
+          <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p><h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Petitions that lead to action</h2><p className="mt-2 max-w-2xl leading-7 text-[#BCC7D8]">Search for an existing petition, gather verified signatures, build an organizing team, deliver it, and track the response publicly.</p></div></div>
+          <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#F2B84B]/50 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a petition</Link>
         </div>
+
+        <form onSubmit={searchPetitions} className="mt-6 flex flex-col gap-2 sm:flex-row" role="search">
+          <label className="sr-only" htmlFor="act-petition-search">Search petitions</label>
+          <input id="act-petition-search" value={petitionQuery} onChange={(event) => setPetitionQuery(event.target.value)} minLength={2} maxLength={100} className="min-h-12 min-w-0 flex-1 rounded-xl border border-[#6B5730] bg-[#0D1626] px-4 text-white placeholder:text-[#738299]" placeholder="Search by issue, target, or petition title" />
+          <button type="submit" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]"><Search className="h-4 w-4" />Search petitions</button>
+        </form>
+
+        {petitionError && <p role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-red-200">{petitionError}</p>}
+        {petitionSearched && petitionLoading && <p className="mt-6 text-[#BCC7D8]">Loading petitions.</p>}
+        {petitionSearched && !petitionLoading && !petitionError && petitions.length === 0 && <div className="mt-6 rounded-xl border border-[#6B5730] bg-[#0D1626] p-6 text-center"><h3 className="text-xl font-bold">No matching petitions yet</h3><p className="mt-2 text-[#A8B4C7]">Be the first to propose a focused, achievable action.</p><Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]">Start a {petitionContext.query || petitionQuery.trim()} petition</Link></div>}
+        {petitionSearched && !petitionLoading && petitions.length > 0 && <>
+          <div className="mt-6 grid gap-5 lg:grid-cols-2" aria-label="Matching community petitions">{petitions.map((petition) => <PetitionCard key={petition.id} petition={petition} />)}</div>
+          <Link to={petitionSearchPath(petitionContext.topicSlug, petitionContext.query || petitionQuery)} className="mt-5 inline-flex text-sm font-black text-[#F2B84B] hover:underline">View all petition results</Link>
+        </>}
       </section>
 
       <div aria-label="ACT options" className="mt-9 sm:mt-12">
