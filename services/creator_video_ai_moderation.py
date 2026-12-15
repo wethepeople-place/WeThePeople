@@ -13,7 +13,8 @@ import json
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import requests
@@ -29,6 +30,7 @@ logger = logging.getLogger(__name__)
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 MAX_FRAME_BYTES = 1_500_000
 MAX_FRAMES = 5
+STALE_REVIEW_MINUTES = 10
 
 _SYSTEM_PROMPT = """You are the automated safety reviewer for a civic community video.
 Review the supplied caption and representative private video frames.
@@ -41,6 +43,14 @@ directed at protected classes, sexual exploitation or nudity involving minors,
 non-consensual intimate content, graphic gore, exposed highly sensitive personal
 data, obvious malicious spam/scams, or when the sampled evidence is too
 ambiguous to make a confident safety decision. Only "allow" can publish."""
+
+
+@dataclass(frozen=True)
+class _ReviewSnapshot:
+    provider_uid: str
+    duration_seconds: float | None
+    caption: str
+    issue_slug: str
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -69,14 +79,14 @@ def _sample_times(duration_seconds: float | None) -> list[float]:
     return result[:MAX_FRAMES]
 
 
-def _collect_review_frames(row: CreatorVideoUpload) -> list[bytes]:
-    if not row.provider_uid:
+def _collect_review_frames(provider_uid: str, duration_seconds: float | None) -> list[bytes]:
+    if not provider_uid:
         raise RuntimeError("creator_video_provider_uid_missing")
     provider = CloudflareStreamClient.from_environment()
-    playback = provider.create_playback_token(row.provider_uid, expires_in_seconds=300)
+    playback = provider.create_playback_token(provider_uid, expires_in_seconds=300)
     base = f"https://{_playback_host()}/{playback.token}/thumbnails/thumbnail.jpg"
     frames: list[bytes] = []
-    for position in _sample_times(row.duration_seconds):
+    for position in _sample_times(duration_seconds):
         response = requests.get(
             base,
             params={"time": f"{position:.1f}s", "height": "360", "fit": "clip"},
@@ -145,6 +155,59 @@ def _ai_decision(
     return action, _safe_reason(payload.get("reason"))
 
 
+def _claim_review(upload_id: str) -> _ReviewSnapshot | None:
+    """Atomically claim one review and return detached network-call inputs."""
+    with SessionLocal() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        if (
+            row is None
+            or row.upload_status != "ready"
+            or row.publication_status != "pending_review"
+            or row.moderation_status != "pending"
+        ):
+            return None
+        row.moderation_status = "reviewing"
+        row.moderation_reason = "Automated safety review in progress."
+        db.commit()
+        db.refresh(row)
+        return _ReviewSnapshot(
+            provider_uid=row.provider_uid or "",
+            duration_seconds=row.duration_seconds,
+            caption=row.caption,
+            issue_slug=row.issue_slug,
+        )
+
+
+def recover_stale_creator_video_reviews(
+    *,
+    observed_at: datetime | None = None,
+    stale_after_minutes: int = STALE_REVIEW_MINUTES,
+) -> int:
+    """Return abandoned review claims to the private human-review queue."""
+    if stale_after_minutes < 1:
+        raise ValueError("stale_after_minutes must be positive")
+    now = observed_at or datetime.now(timezone.utc)
+    cutoff = now - timedelta(minutes=stale_after_minutes)
+    with SessionLocal() as db:
+        rows = (
+            db.query(CreatorVideoUpload)
+            .filter(
+                CreatorVideoUpload.upload_status == "ready",
+                CreatorVideoUpload.publication_status == "pending_review",
+                CreatorVideoUpload.moderation_status == "reviewing",
+                CreatorVideoUpload.updated_at <= cutoff,
+            )
+            .all()
+        )
+        for row in rows:
+            row.moderation_status = "pending"
+            row.moderation_reason = (
+                "Automated safety review did not finish; waiting for human review or retry."
+            )
+        db.commit()
+        return len(rows)
+
+
 def _restore_pending(upload_id: str, reason: str) -> None:
     with SessionLocal() as db:
         row = db.get(CreatorVideoUpload, upload_id)
@@ -156,35 +219,25 @@ def _restore_pending(upload_id: str, reason: str) -> None:
 
 
 def moderate_creator_video(upload_id: str) -> None:
-    """Claim and review one pending processed video in an independent session."""
-    with SessionLocal() as db:
-        row = db.get(CreatorVideoUpload, upload_id)
-        if (
-            row is None
-            or row.upload_status != "ready"
-            or row.publication_status != "pending_review"
-            or row.moderation_status != "pending"
-        ):
-            return
-        row.moderation_status = "reviewing"
-        row.moderation_reason = "Automated safety review in progress."
-        db.commit()
-        db.refresh(row)
-        try:
-            frames = _collect_review_frames(row)
-            action, reason = _ai_decision(
-                caption=row.caption,
-                issue_slug=row.issue_slug,
-                duration_seconds=row.duration_seconds,
-                frames=frames,
-            )
-        except Exception as exc:
-            logger.warning("Creator video AI review unavailable for %s: %s", upload_id, exc)
-            _restore_pending(
-                upload_id,
-                "Automated safety review unavailable; waiting for human review.",
-            )
-            return
+    """Claim and review one pending processed video without holding a DB connection."""
+    snapshot = _claim_review(upload_id)
+    if snapshot is None:
+        return
+    try:
+        frames = _collect_review_frames(snapshot.provider_uid, snapshot.duration_seconds)
+        action, reason = _ai_decision(
+            caption=snapshot.caption,
+            issue_slug=snapshot.issue_slug,
+            duration_seconds=snapshot.duration_seconds,
+            frames=frames,
+        )
+    except Exception as exc:
+        logger.warning("Creator video AI review unavailable for %s: %s", upload_id, exc)
+        _restore_pending(
+            upload_id,
+            "Automated safety review unavailable; waiting for human review.",
+        )
+        return
 
     with SessionLocal() as db:
         row = db.get(CreatorVideoUpload, upload_id)
