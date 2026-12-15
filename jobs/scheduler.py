@@ -109,6 +109,13 @@ class JobDef:
 # Master job list - order matters for sequential execution within a tier
 JOB_REGISTRY: List[JobDef] = [
     JobDef(
+        name="publish_creator_videos",
+        script="jobs/publish_creator_videos.py",
+        interval_hours=1 / 60,
+        timeout_sec=60,
+        description="Publish moderated creator videos whose scheduled time has arrived",
+    ),
+    JobDef(
         name="sync_congress_foundation",
         script="jobs/sync_congress_foundation.py",
         interval_hours=168,

@@ -2,7 +2,7 @@
 Role-Based Access Control (RBAC) for WeThePeople.
 
 Role hierarchy:  free < student < pro < newsroom < enterprise < admin
-Scope system:    read, write, verify, chat, admin
+Scope system:    read, write, verify, chat, creator:upload, creator:publish, admin
 
 Usage:
   from services.rbac import require_role, require_scope
@@ -45,7 +45,15 @@ ROLE_HIERARCHY = {
 }
 VALID_ROLES = tuple(ROLE_HIERARCHY)
 
-VALID_SCOPES = {"read", "write", "verify", "chat", "admin"}
+VALID_SCOPES = {
+    "read",
+    "write",
+    "verify",
+    "chat",
+    "creator:upload",
+    "creator:publish",
+    "admin",
+}
 
 
 def _role_level(role: str) -> int:
@@ -134,8 +142,10 @@ def require_role(minimum_role: str):
 def require_scope(scope: str):
     """Return a FastAPI dependency that checks an API key carries a given scope.
 
-    Falls back to JWT auth if no API key header is provided.  JWT-authed users
-    with role >= pro automatically satisfy any non-admin scope.
+    Falls back to JWT auth if no API key header is provided. Browser users may
+    use the creator scopes; the video endpoints separately enforce verified
+    email, ownership, capacity, and moderation. API keys must carry the exact
+    creator scope so third-party publishing tools get least privilege.
 
     Example::
 
@@ -182,6 +192,10 @@ def require_scope(scope: str):
         if user:
             # Admins can do anything
             if user.role == "admin":
+                return user
+            # Any signed-in creator may use the browser upload flow. Endpoint
+            # policy still requires a verified email and enforces moderation.
+            if scope in ("creator:upload", "creator:publish"):
                 return user
             # Pro/enterprise users get all non-admin scopes automatically
             if scope != "admin" and _role_level(user.role) >= _role_level("pro"):

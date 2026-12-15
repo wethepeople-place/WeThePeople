@@ -16,6 +16,8 @@ export type CreatorVideoUpload = {
   issue_slug: string;
   mime_type: string;
   size_bytes: number;
+  ingest_method: 'direct_upload' | 'remote_import';
+  source_host: string | null;
   scheduled_for: string | null;
   duration_seconds: number | null;
   width: number | null;
@@ -37,6 +39,7 @@ export type CreatorVideoReviewItem = {
   width: number | null;
   height: number | null;
   size_bytes: number;
+  ingest_method: 'direct_upload' | 'remote_import';
   submitted_at: string;
 };
 

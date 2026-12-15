@@ -1,3 +1,5 @@
+import hashlib
+import json
 import os
 import subprocess
 import sys
@@ -12,14 +14,15 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from models.auth_models import User
+from models.auth_models import APIKeyRecord, User
 from models.creator_video_models import CreatorVideoUpload
 from models.database import Base, get_db
 from models.issue_models import Issue
 from models.social_models import DiscussionPost  # noqa: F401 - registers FK target
 from routers.creator_videos import get_stream_client, router
 from services.cloudflare_stream import DirectUploadAuthorization, StreamPlaybackToken, StreamVideoSnapshot
-from services.jwt_auth import get_current_user
+from services.creator_video_publication import publish_due_creator_videos
+from services.jwt_auth import get_current_user, get_optional_user
 
 
 NOW = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
@@ -28,6 +31,7 @@ NOW = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
 class FakeStream:
     def __init__(self):
         self.authorizations = 0
+        self.imports = []
         self.deleted = []
         self.snapshot = StreamVideoSnapshot(
             provider_uid="cf-video-1",
@@ -51,6 +55,19 @@ class FakeStream:
     def get_video(self, provider_uid):
         assert provider_uid == "cf-video-1"
         return self.snapshot
+
+    def import_video_from_url(self, **kwargs):
+        self.imports.append(kwargs)
+        return StreamVideoSnapshot(
+            provider_uid="cf-import-1",
+            state="downloading",
+            ready_to_stream=False,
+            progress=0,
+            failure_code=None,
+            duration_seconds=None,
+            width=None,
+            height=None,
+        )
 
     def delete_video(self, provider_uid):
         self.deleted.append(provider_uid)
@@ -106,6 +123,7 @@ def environment(monkeypatch):
                 return session.get(User, user_id)
 
         app.dependency_overrides[get_current_user] = current_user
+        app.dependency_overrides[get_optional_user] = current_user
 
     return app, TestClient(app), Session, fake, alice_id, bob_id, as_user
 
@@ -176,6 +194,31 @@ def test_processing_submission_and_cancellation_are_separate_gates(monkeypatch):
     assert fake.deleted == ["cf-video-1"]
 
 
+def test_provider_duration_limit_is_enforced_and_asset_is_deleted(monkeypatch):
+    app, client, _, fake, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post(
+        "/creator/videos/uploads",
+        json=request_body(client_upload_id="duration-limit-0001"),
+    ).json()
+    fake.snapshot = StreamVideoSnapshot(
+        provider_uid="cf-video-1",
+        state="ready",
+        ready_to_stream=True,
+        progress=100,
+        failure_code=None,
+        duration_seconds=181,
+        width=1920,
+        height=1080,
+        size_bytes=10_000_000,
+    )
+    refreshed = client.post(f"/creator/videos/uploads/{created['id']}/refresh")
+    assert refreshed.status_code == 200
+    assert refreshed.json()["upload_status"] == "failed"
+    assert refreshed.json()["failure_code"] == "creator_video_limit_exceeded"
+    assert fake.deleted == ["cf-video-1"]
+
+
 def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
     app, client, _, _, alice_id, _, as_user = environment(monkeypatch)
     as_user(alice_id)
@@ -194,6 +237,75 @@ def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
         "/creator/videos/uploads", json=request_body(size_bytes=9_000_000)
     )
     assert conflict.status_code == 409
+
+
+def test_remote_import_for_postiz_is_private_idempotent_and_ssrf_bounded(monkeypatch):
+    app, client, Session, fake, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    body = {
+        "client_upload_id": "postiz-job-0001",
+        "media_url": "https://media.example.test/video.mp4?signature=secret-value",
+        "caption": "Scheduled by a creator tool.",
+        "issue_slug": "immigration",
+        "rights_confirmed": True,
+    }
+    imported = client.post("/creator/videos/imports", json=body)
+    assert imported.status_code == 202, imported.text
+    payload = imported.json()
+    assert payload["ingest_method"] == "remote_import"
+    assert payload["source_host"] == "media.example.test"
+    assert payload["upload_status"] == "processing"
+    assert fake.imports[0]["media_url"] == body["media_url"]
+
+    replay = client.post("/creator/videos/imports", json=body)
+    assert replay.status_code == 202
+    assert replay.json()["id"] == payload["id"]
+    assert len(fake.imports) == 1
+
+    with Session() as session:
+        stored = session.get(CreatorVideoUpload, payload["id"])
+        assert stored.source_url_hash
+        assert "secret-value" not in repr(stored.__dict__)
+
+    rejected = dict(body, client_upload_id="postiz-job-0002", media_url="https://127.0.0.1/video.mp4")
+    assert client.post("/creator/videos/imports", json=rejected).status_code == 422
+
+
+def test_external_creator_key_requires_least_privilege_scope(monkeypatch):
+    app, client, Session, _, alice_id, _, _ = environment(monkeypatch)
+    wrong_key = "wtp_read_only_test_key"
+    creator_key = "wtp_creator_upload_test_key"
+    with Session() as session:
+        session.add_all((
+            APIKeyRecord(
+                user_id=alice_id,
+                key_hash=hashlib.sha256(wrong_key.encode()).hexdigest(),
+                name="Wrong scope",
+                scopes=json.dumps(["read"]),
+            ),
+            APIKeyRecord(
+                user_id=alice_id,
+                key_hash=hashlib.sha256(creator_key.encode()).hexdigest(),
+                name="Postiz",
+                scopes=json.dumps(["creator:upload", "creator:publish"]),
+            ),
+        ))
+        session.commit()
+    body = {
+        "client_upload_id": "postiz-scope-0001",
+        "media_url": "https://media.example.test/video.mp4",
+        "caption": "Creator API scope test.",
+        "issue_slug": "immigration",
+        "rights_confirmed": True,
+    }
+    denied = client.post(
+        "/creator/videos/imports", json=body, headers={"X-WTP-API-KEY": wrong_key}
+    )
+    assert denied.status_code == 403
+    accepted = client.post(
+        "/creator/videos/imports", json=body, headers={"X-WTP-API-KEY": creator_key}
+    )
+    assert accepted.status_code == 202, accepted.text
 
 
 def test_unverified_creator_and_global_capacity_fail_closed(monkeypatch):
@@ -254,6 +366,41 @@ def test_admin_moderation_is_the_only_publish_and_playback_gate(monkeypatch):
         assert stored.reviewed_by_user_id == bob_id
         assert post.author_id == alice_id
         assert post.moderation_status == "published"
+
+
+def test_approved_future_video_waits_for_scheduler(monkeypatch):
+    app, client, Session, _, alice_id, bob_id, as_user = environment(monkeypatch)
+    scheduled_for = datetime.now(timezone.utc) + timedelta(hours=1)
+    as_user(alice_id)
+    created = client.post(
+        "/creator/videos/uploads",
+        json=request_body(
+            client_upload_id="scheduled-upload-0001",
+            scheduled_for=scheduled_for.isoformat(),
+        ),
+    ).json()
+    client.post(f"/creator/videos/uploads/{created['id']}/refresh")
+    client.post(f"/creator/videos/uploads/{created['id']}/submit")
+
+    with Session() as session:
+        session.get(User, bob_id).role = "admin"
+        session.commit()
+    as_user(bob_id)
+    approved = client.post(
+        f"/creator/videos/admin/uploads/{created['id']}/moderate",
+        json={"decision": "approved"},
+    )
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["publication_status"] == "scheduled"
+    assert approved.json()["discussion_post_id"] is None
+
+    with Session() as session:
+        assert publish_due_creator_videos(
+            session, observed_at=scheduled_for + timedelta(seconds=1)
+        ) == 1
+        stored = session.get(CreatorVideoUpload, created["id"])
+        assert stored.publication_status == "published"
+        assert stored.discussion_post_id is not None
 
 
 def test_standalone_discussion_migration_registers_creator_video_mapper():
