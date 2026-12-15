@@ -10,9 +10,10 @@ export interface PetitionGuideAnswers {
   idea: string;
   scope: PetitionGuideScope;
   geography?: string;
-  decisionMaker: PetitionDecisionMaker;
-  audience: PetitionAudience;
-  reason: PetitionReason;
+  decisionMakers: PetitionDecisionMaker[];
+  primaryDecisionMaker: PetitionDecisionMaker;
+  audiences: PetitionAudience[];
+  reasons: PetitionReason[];
   tone: PetitionTone;
 }
 
@@ -51,6 +52,13 @@ function lowerFirst(value: string): string {
   return value ? `${value.charAt(0).toLowerCase()}${value.slice(1)}` : value;
 }
 
+function list(items: string[]): string {
+  const unique = [...new Set(items)];
+  if (unique.length <= 1) return unique[0] || '';
+  if (unique.length === 2) return `${unique[0]} and ${unique[1]}`;
+  return `${unique.slice(0, -1).join(', ')}, and ${unique.at(-1)}`;
+}
+
 export function polishPetitionTitle(value: string): string {
   let clean = tidy(value)
     .replace(/\bimm+i?d+e?a?t+e\b/gi, 'immediate')
@@ -61,16 +69,19 @@ export function polishPetitionTitle(value: string): string {
   return clean ? `${clean.charAt(0).toUpperCase()}${clean.slice(1)}` : clean;
 }
 
-function suggestedTarget(answers: PetitionGuideAnswers): Pick<PetitionGuideDraft, 'target_name' | 'target_kind' | 'targetExplanation'> {
+function suggestedTarget(
+  answers: PetitionGuideAnswers,
+  decisionMaker = answers.primaryDecisionMaker,
+): Pick<PetitionGuideDraft, 'target_name' | 'target_kind' | 'targetExplanation'> {
   const place = tidy(answers.geography || '');
-  if (answers.decisionMaker === 'organization') {
+  if (decisionMaker === 'organization') {
     return {
       target_name: place ? `The responsible organization in ${place}` : 'The responsible company or institution',
       target_kind: 'institution',
       targetExplanation: 'An organization or company appears to control the requested change. Replace this suggestion with its exact name before submitting.',
     };
   }
-  if (answers.decisionMaker === 'agency') {
+  if (decisionMaker === 'agency') {
     const label = answers.scope === 'federal' || answers.scope === 'national'
       ? 'The responsible federal agency'
       : answers.scope === 'state'
@@ -82,7 +93,7 @@ function suggestedTarget(answers: PetitionGuideAnswers): Pick<PetitionGuideDraft
       targetExplanation: 'A government agency appears to administer or enforce this policy. Replace the suggestion with the agency\'s exact name if you know it.',
     };
   }
-  if (answers.decisionMaker === 'local_officials') {
+  if (decisionMaker === 'local_officials') {
     return {
       target_name: place ? `${place} elected officials` : 'The appropriate local elected officials',
       target_kind: 'official',
@@ -93,7 +104,7 @@ function suggestedTarget(answers: PetitionGuideAnswers): Pick<PetitionGuideDraft
     return {
       target_name: 'United States Congress',
       target_kind: 'government_body',
-      targetExplanation: answers.decisionMaker === 'unsure'
+      targetExplanation: decisionMaker === 'unsure'
         ? 'Civic Guide suggests Congress because this appears to require a nationwide legal or policy change. Review the target before submitting.'
         : 'Congress is the suggested target for a federal legislative change. Review whether a specific agency should also be named.',
     };
@@ -121,19 +132,30 @@ function callToAction(tone: PetitionTone): string {
 export function buildPetitionGuideDraft(answers: PetitionGuideAnswers): PetitionGuideDraft {
   const title = polishPetitionTitle(answers.idea);
   const target = suggestedTarget(answers);
+  const otherTargets = answers.decisionMakers
+    .filter((decisionMaker) => decisionMaker !== answers.primaryDecisionMaker)
+    .map((decisionMaker) => suggestedTarget(answers, decisionMaker).target_name)
+    .filter((name) => name !== target.target_name);
   const action = lowerFirst(title);
-  const affected = audienceText[answers.audience];
-  const reason = reasonText[answers.reason];
+  const affected = list(answers.audiences.map((audience) => audienceText[audience]));
+  const reasons = answers.reasons.map((reason) => reasonText[reason]);
   const geography = tidy(answers.geography || '');
   const locationPhrase = geography ? ` in ${geography}` : '';
   const requestedAction = `${target.target_name} should ${action}. The decision-maker should publish the change, its effective date, and clear implementation guidance so the public can verify that the requested action has been completed.`;
   const summary = `${callToAction(answers.tone)} ${target.target_name} to ${action}. This change matters to ${affected}${locationPhrase} and should be handled through a clear, transparent public process.`;
   const description = [
     `We, the undersigned, ask ${target.target_name} to ${action}.`,
-    `${sentence(reason)} This issue directly affects ${affected}${locationPhrase}.`,
+    `${reasons.map(sentence).join(' ')} This issue directly affects ${affected}${locationPhrase}.`,
+    otherTargets.length > 0
+      ? `This request may also require cooperation from ${list(otherTargets)}, but ${target.target_name} is the primary recipient of this petition.`
+      : '',
     `We request a public decision, a practical implementation timeline, and an explanation of any steps required to carry out this change. The public should also be told which office is responsible and how progress will be reported.`,
     `Please act promptly and keep the affected community informed. We are asking for a specific, lawful civic action and a response that can be measured against the request above.`,
-  ].join('\n\n');
+  ].filter(Boolean).join('\n\n');
+
+  const targetExplanation = otherTargets.length > 0
+    ? `${target.targetExplanation} Also consider sending a copy to ${list(otherTargets)}.`
+    : target.targetExplanation;
 
   return {
     title,
@@ -145,7 +167,8 @@ export function buildPetitionGuideDraft(answers: PetitionGuideAnswers): Petition
     scope: answers.scope,
     geography: geography || undefined,
     signature_goal: answers.scope === 'local' ? 100 : answers.scope === 'state' ? 500 : 1000,
-    targetExplanation: target.targetExplanation,
+    targetExplanation,
   };
 }
+
 
