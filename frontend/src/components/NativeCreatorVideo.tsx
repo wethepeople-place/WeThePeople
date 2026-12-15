@@ -1,5 +1,5 @@
 import { LoaderCircle, Play, RotateCcw } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getApiBaseUrl } from '../api/client';
 
@@ -13,12 +13,37 @@ type NativeVideo = {
 
 type Playback = { iframe_url: string; expires_at: string };
 
-export default function NativeCreatorVideo({ video, title }: { video: NativeVideo; title: string }) {
+type Props = {
+  video: NativeVideo;
+  title: string;
+  active?: boolean;
+  reducedMotion?: boolean;
+  onActive?: () => void;
+};
+
+function isFresh(playback: Playback | null) {
+  if (!playback) return false;
+  const expiresAt = new Date(playback.expires_at).getTime();
+  return Number.isFinite(expiresAt) && expiresAt > Date.now() + 30_000;
+}
+
+export default function NativeCreatorVideo({
+  video,
+  title,
+  active = false,
+  reducedMotion = false,
+  onActive,
+}: Props) {
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [manualRequested, setManualRequested] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
+  const requestInFlight = useRef(false);
 
-  const play = async () => {
+  const loadPlayback = useCallback(async () => {
+    if (requestInFlight.current || isFresh(playback)) return;
+    requestInFlight.current = true;
     setLoading(true);
     setError('');
     try {
@@ -31,18 +56,45 @@ export default function NativeCreatorVideo({ video, title }: { video: NativeVide
       if (!next.iframe_url?.startsWith('https://customer-') || !next.iframe_url.includes('.cloudflarestream.com/')) {
         throw new Error('Video playback returned an unsafe destination.');
       }
+      if (!isFresh(next)) throw new Error('Video playback returned an expired capability.');
       setPlayback(next);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Video playback is temporarily unavailable.');
     } finally {
+      requestInFlight.current = false;
       setLoading(false);
     }
-  };
+  }, [playback, video.playback_api_url]);
 
-  if (playback) {
-    return <div className="mt-4 aspect-video overflow-hidden rounded-xl border border-[#263042] bg-black">
+  useEffect(() => {
+    const syncVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!active) setManualRequested(false);
+  }, [active]);
+
+  useEffect(() => {
+    if (active && pageVisible && !reducedMotion) void loadPlayback();
+  }, [active, loadPlayback, pageVisible, reducedMotion]);
+
+  const requestManualPlayback = () => {
+    setManualRequested(true);
+    onActive?.();
+    void loadPlayback();
+  };
+  const showPlayer = Boolean(
+    isFresh(playback)
+    && pageVisible
+    && (manualRequested || (active && !reducedMotion)),
+  );
+
+  if (showPlayer && playback) {
+    return <div data-native-creator-video data-playing="true" className="mt-4 aspect-video overflow-hidden rounded-xl border border-[#263042] bg-black">
       <iframe
-        src={`${playback.iframe_url}?autoplay=true&muted=false&preload=metadata`}
+        src={`${playback.iframe_url}?autoplay=true&muted=true&preload=auto&controls=true`}
         title={title}
         className="h-full w-full border-0"
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
@@ -51,8 +103,8 @@ export default function NativeCreatorVideo({ video, title }: { video: NativeVide
     </div>;
   }
 
-  return <div className="relative mt-4 grid aspect-video place-items-center overflow-hidden rounded-xl border border-[#263042] bg-gradient-to-br from-[#111827] via-black to-[#172033]">
-    <button type="button" onClick={() => void play()} disabled={loading} className="grid min-h-20 min-w-20 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={error ? 'Retry creator video' : 'Play creator video'}>
+  return <div data-native-creator-video data-playing="false" className="relative mt-4 grid aspect-video place-items-center overflow-hidden rounded-xl border border-[#263042] bg-gradient-to-br from-[#111827] via-black to-[#172033]">
+    <button type="button" onClick={requestManualPlayback} disabled={loading} className="grid min-h-20 min-w-20 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={error ? 'Retry creator video' : loading ? 'Loading creator video' : 'Play creator video'}>
       {loading ? <LoaderCircle className="h-8 w-8 animate-spin" /> : error ? <RotateCcw className="h-8 w-8" /> : <Play className="ml-1 h-9 w-9 fill-current" />}
     </button>
     <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">PoliticsGram creator video</span>
@@ -60,4 +112,3 @@ export default function NativeCreatorVideo({ video, title }: { video: NativeVide
     {error ? <p role="alert" className="absolute inset-x-4 top-3 rounded-lg bg-red-950/90 px-3 py-2 text-center text-xs text-red-100">{error}</p> : null}
   </div>;
 }
-
