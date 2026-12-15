@@ -1,0 +1,56 @@
+name: Creator video AI diagnostic
+
+on:
+  push:
+    branches:
+      - codex/creator-video-ai-log-diagnostic-20261215
+    paths:
+      - ".github/workflows/creator-video-ai-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Read sanitized creator video review errors
+        shell: bash
+        env:
+          HETZNER_USER: ${{ vars.HETZNER_USER }}
+          HETZNER_HOST: ${{ vars.HETZNER_HOST }}
+        run: |
+          set -euo pipefail
+          ssh "$HETZNER_USER@$HETZNER_HOST" 'bash -s' <<'REMOTE'
+            set -euo pipefail
+            target_file="/run/wtp-api-proxy/target"
+            test -s "$target_file"
+            api_container="$(tr -d '\r\n' < "$target_file")"
+            test -n "$api_container"
+            docker inspect "$api_container" > /dev/null
+            matches="$(
+              docker logs --since 30m "$api_container" 2>&1 |
+                grep -E 'Creator video AI review|creator_video_(thumbnail|moderation)|AI safety review' |
+                sed -E 's#https://[^ ]+#<redacted-url>#g; s#Bearer [A-Za-z0-9._-]+#Bearer <redacted>#g' |
+                tail -n 40 || true
+            )"
+            if [ -z "$matches" ]; then
+              echo "no_creator_video_ai_log_matches"
+            else
+              printf '%s\n' "$matches"
+            fi
+          REMOTE
