@@ -80,11 +80,14 @@ describe('FeedCommentPreview', () => {
     renderPreview({ kind: 'post', id: 42, count: 1, onComments: vi.fn() });
 
     const love = await screen.findByRole('button', { name: 'Love comment by Member 7, 0' });
+    expect(love.textContent).toBe('0');
     expect(screen.getByRole('button', { name: 'Dislike comment by Member 7, 0' })).toBeTruthy();
     fireEvent.click(love);
 
     await waitFor(() => expect(setDiscussionReplyReaction).toHaveBeenCalledWith(7, 'like', true));
-    expect((await screen.findByRole('button', { name: 'Love comment by Member 7, 1' })).getAttribute('aria-pressed')).toBe('true');
+    const loved = await screen.findByRole('button', { name: 'Love comment by Member 7, 1' });
+    expect(loved.getAttribute('aria-pressed')).toBe('true');
+    expect(loved.textContent).toBe('1');
   });
 });
 
