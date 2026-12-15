@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import CivicJourneyNav from '../components/CivicJourneyNav';
@@ -87,3 +87,14 @@ it('removes the sector header gap only when the feed requests a flush layout', (
 });
 
 
+
+it('includes the petition directory in the compact Politics menu', () => {
+  render(<MemoryRouter initialEntries={['/act/petitions']}><PoliticsSectorHeader /></MemoryRouter>);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Open politics navigation' }));
+  const menu = screen.getByRole('menu', { name: 'politics navigation' });
+  const petitions = within(menu).getByRole('menuitem', { name: 'Petitions' });
+
+  expect(petitions.getAttribute('href')).toBe('/act/petitions');
+  expect(petitions.getAttribute('aria-current')).toBe('page');
+});
