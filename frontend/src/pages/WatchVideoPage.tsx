@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
-import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
+import { fetchPublicDiscussion, fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
 import { DEFAULT_FEED_PREFERENCES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
@@ -396,7 +396,21 @@ export default function WatchVideoPage() {
     updateGovernment({ ...item, ...engagement });
   };
   const insertPublishedItem = async (postId: number, kind: PublishedPostKind, proposalSlug?: string) => {
-    const route = proposalSlug ? `/agenda/proposals/${encodeURIComponent(proposalSlug)}` : publishedFeedPath(postId, kind);
+    let route = proposalSlug ? `/agenda/proposals/${encodeURIComponent(proposalSlug)}` : publishedFeedPath(postId, kind);
+    try {
+      // The discussion row is the write source of truth and is available as soon
+      // as publishing succeeds. Put it into the feed immediately instead of
+      // waiting for the separate video-feed projection or a cached list reload.
+      const createdPost = await fetchPublicDiscussion(postId, true) as unknown as PublicDiscussionPost;
+      initialPostIds.current.add(createdPost.id);
+      setPosts((current) => [createdPost, ...current.filter((item) => item.id !== createdPost.id)]);
+      setActiveId(`post:${createdPost.id}`);
+      route = proposalSlug ? route : publishedFeedPath(postId, 'post');
+    } catch {
+      // Keep the existing list refresh as a compatibility fallback if an older
+      // backend cannot return the newly created discussion detail yet.
+      setFeedRevision((value) => value + 1);
+    }
     if (kind === 'video') {
       try {
         const createdId = `community-${postId}`;
@@ -406,11 +420,11 @@ export default function WatchVideoPage() {
         initialVideoIds.current.add(created.video_id);
         setVideos((current) => [created, ...current.filter((item) => item.video_id !== created.video_id)]);
         setActiveId(created.video_id);
+        route = proposalSlug ? route : publishedFeedPath(postId, 'video');
       } catch {
-        setFeedRevision((value) => value + 1);
+        // The discussion card is already visible. The background reconciliation
+        // below will upgrade it to the richer video card when processing catches up.
       }
-    } else {
-      setFeedRevision((value) => value + 1);
     }
     navigate(route, { replace: true });
     resetFeedScroll();
