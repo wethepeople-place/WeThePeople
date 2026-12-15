@@ -89,9 +89,9 @@ function Toggle({ checked, onChange, label, disabled = false }: { checked: boole
     aria-label={label}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className={`relative h-7 w-12 shrink-0 rounded-full border transition disabled:cursor-not-allowed disabled:opacity-45 ${checked ? 'border-[#F5B800] bg-[#F5B800]' : 'border-[#475569] bg-[#1D2433]'}`}
+    className={`relative h-7 w-12 shrink-0 overflow-hidden rounded-full border p-0 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5B800] focus-visible:ring-offset-2 focus-visible:ring-offset-[#161C28] disabled:cursor-not-allowed disabled:opacity-45 ${checked ? 'border-[#F5B800] bg-[#F5B800]' : 'border-[#475569] bg-[#1D2433]'}`}
   >
-    <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-5' : 'translate-x-0.5'}`} />
+    <span aria-hidden="true" className={`pointer-events-none absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-white shadow-sm transition-transform duration-200 ${checked ? 'translate-x-6' : 'translate-x-0'}`} />
   </button>;
 }
 
@@ -175,7 +175,7 @@ export default function FeedPreferencesPanel({
           const isExpanded = expanded.includes(option.key);
           const disabled = option.key !== 'community' && option.key !== 'petitions' && !systemEnabled;
           return <div key={option.key} className="border-b border-[#263042] last:border-0">
-            <div className="flex items-center gap-3 p-4">
+            <div className="flex min-h-[76px] items-center gap-3 px-4 py-3.5">
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{option.label}</p>
                 {option.description && <p className="mt-1 text-sm text-[#94A3B8]">{option.description}</p>}
@@ -191,9 +191,9 @@ export default function FeedPreferencesPanel({
               </select>
               {!authenticated && <p className="mt-2 text-xs text-[#94A3B8]">Sign in to use the People I follow feed across your devices.</p>}
             </div>}
-            {hasChildren && isExpanded && <div className="mx-4 mb-4 grid gap-2 rounded-lg bg-[#0D131F] p-3 sm:grid-cols-2">
-              {option.children!.map((child) => <div key={child.key} className="flex min-h-11 items-center justify-between gap-3 rounded-lg px-2">
-                <span className="text-sm font-semibold text-[#DDE2F4]">{child.label}</span>
+            {hasChildren && isExpanded && <div className="mx-4 mb-4 overflow-hidden rounded-xl border border-[#263042] bg-[#0D131F]">
+              {option.children!.map((child) => <div key={child.key} className="flex min-h-14 items-center justify-between gap-4 border-b border-[#263042] px-4 py-2.5 last:border-0">
+                <span className="min-w-0 pr-2 text-sm font-semibold leading-5 text-[#DDE2F4]">{child.label}</span>
                 <Toggle checked={checked && !hidden.has(child.key) && !disabled} onChange={(next) => setEnabled(child.key, next)} label={`Show ${child.label}`} disabled={disabled || !checked} />
               </div>)}
             </div>}
