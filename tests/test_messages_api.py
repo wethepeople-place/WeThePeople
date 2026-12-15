@@ -3,7 +3,9 @@
 import uuid
 
 import pytest
+from sqlalchemy import create_engine, inspect, text
 
+from jobs.migrate_direct_messaging import upgrade as upgrade_direct_messaging
 from models.auth_models import User
 from models.messaging_models import DirectMessageReport
 from models.social_models import DiscussionBlock, DiscussionFollow
@@ -210,6 +212,42 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
     assert blocked_send.status_code == 403
     hidden_search = client.get(f"/messages/users?q={private_user.username[1:10]}", headers=sender_headers)
     assert all(item["id"] != private_user.id for item in hidden_search.json()["items"])
+
+
+def test_sqlite_production_migration_adds_everyone_policy_without_losing_preferences():
+    database = create_engine("sqlite://")
+    with database.begin() as connection:
+        connection.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY)"))
+        connection.execute(text("INSERT INTO users (id) VALUES (1)"))
+        connection.execute(text("""
+            CREATE TABLE direct_message_preferences (
+                user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                policy VARCHAR(20) NOT NULL DEFAULT 'requests',
+                updated_at DATETIME NOT NULL,
+                CONSTRAINT ck_direct_message_preference_policy
+                    CHECK (policy IN ('requests','following','nobody'))
+            )
+        """))
+        connection.execute(text("""
+            INSERT INTO direct_message_preferences (user_id, policy, updated_at)
+            VALUES (1, 'following', '2026-12-15 00:00:00')
+        """))
+
+        upgrade_direct_messaging(connection)
+        checks = inspect(connection).get_check_constraints("direct_message_preferences")
+        assert any("everyone" in str(item.get("sqltext") or "") for item in checks)
+        assert connection.execute(text(
+            "SELECT policy FROM direct_message_preferences WHERE user_id = 1"
+        )).scalar_one() == "following"
+        connection.execute(text(
+            "UPDATE direct_message_preferences SET policy = 'everyone' WHERE user_id = 1"
+        ))
+
+        # A second deploy is a no-op and keeps the newly supported value.
+        upgrade_direct_messaging(connection)
+        assert connection.execute(text(
+            "SELECT policy FROM direct_message_preferences WHERE user_id = 1"
+        )).scalar_one() == "everyone"
 
 
 
