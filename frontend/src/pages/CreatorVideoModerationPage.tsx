@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 
 function readableBytes(value: number) {
+  if (value === 0) return 'Remote import';
   return value >= 1_000_000_000 ? `${(value / 1_000_000_000).toFixed(1)} GB` : `${(value / 1_000_000).toFixed(1)} MB`;
 }
 
@@ -52,9 +53,13 @@ export default function CreatorVideoModerationPage() {
     if (reason.length < 10) { setError('Add a review reason of at least 10 characters.'); return; }
     setBusy(`${decision}-${item.id}`); setError(''); setNotice('');
     try {
-      await moderateCreatorVideo(item.id, decision, reason);
+      const result = await moderateCreatorVideo(item.id, decision, reason);
       setItems((current) => current.filter((value) => value.id !== item.id));
-      setNotice(decision === 'approved' ? 'Video approved and published to the feed.' : 'Video rejected and kept private.');
+      setNotice(decision === 'rejected'
+        ? 'Video rejected and kept private.'
+        : result.publication_status === 'scheduled'
+          ? 'Video approved and scheduled for release.'
+          : 'Video approved and published to the feed.');
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'The review decision could not be saved.'); }
     finally { setBusy(''); }
   };

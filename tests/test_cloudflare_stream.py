@@ -92,6 +92,33 @@ def test_video_snapshot_normalizes_ready_and_error_states():
     assert second.failure_code == "ERR_MALFORMED_VIDEO"
 
 
+def test_remote_import_is_signed_playback_bounded_and_does_not_leak_token():
+    response = FakeResponse(payload={"result": {
+        "uid": "remote-video-1",
+        "readyToStream": False,
+        "status": {"state": "downloading", "pctComplete": "0"},
+    }})
+    session = FakeSession([response, FakeResponse(payload={"result": {"uid": "remote-video-1"}})])
+    media_url = "https://media.example.test/video.mp4?signature=private"
+    snapshot = client(session).import_video_from_url(
+        user_id=42,
+        media_url=media_url,
+        max_duration_seconds=180,
+        playback_origins=("https://politicsgram.com",),
+    )
+    assert snapshot.provider_uid == "remote-video-1"
+    method, url, kwargs = session.calls[0]
+    assert method == "POST" and url.endswith("/stream/copy")
+    assert kwargs["json"]["input"] == media_url
+    assert kwargs["json"]["requireSignedURLs"] is True
+    assert kwargs["json"]["allowedOrigins"] == ["politicsgram.com"]
+    assert "maxDurationSeconds" not in kwargs["json"]
+    edit_method, edit_url, edit_kwargs = session.calls[1]
+    assert edit_method == "POST" and edit_url.endswith("/stream/remote-video-1")
+    assert edit_kwargs["json"] == {"maxDurationSeconds": 180}
+    assert "private" not in repr(snapshot)
+
+
 def test_playback_token_is_short_lived_and_never_downloadable():
     session = FakeSession([FakeResponse(payload={"result": {"token": "signed-playback-token"}})])
     playback = client(session).create_playback_token("video-1", expires_in_seconds=900)

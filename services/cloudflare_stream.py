@@ -57,6 +57,7 @@ class StreamVideoSnapshot:
     duration_seconds: float | None
     width: int | None
     height: int | None
+    size_bytes: int | None = None
 
 
 @dataclass(frozen=True)
@@ -211,6 +212,70 @@ class CloudflareStreamClient:
             raise CloudflareStreamUnavailableError("cloudflare_stream_missing_video_uid")
         return DirectUploadAuthorization(provider_uid, location, expires_at)
 
+    def import_video_from_url(
+        self,
+        *,
+        user_id: int,
+        media_url: str,
+        max_duration_seconds: int,
+        playback_origins: tuple[str, ...],
+    ) -> StreamVideoSnapshot:
+        """Ask Stream to copy a creator video from a short-lived HTTPS URL.
+
+        The source URL is sent directly to Cloudflare and must never be logged
+        or persisted because social-publishing tools commonly sign it with a
+        bearer token in the query string.
+        """
+        source = urlparse(media_url)
+        if source.scheme != "https" or not source.hostname or source.username or source.password:
+            raise CloudflareStreamError("invalid_remote_video_url")
+        if not 0 < max_duration_seconds <= 180:
+            raise CloudflareStreamError("invalid_duration_limit")
+
+        normalized_origins: list[str] = []
+        for origin in playback_origins:
+            parsed = urlparse(origin)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                raise CloudflareStreamError("invalid_playback_origin")
+            normalized_origins.append(parsed.hostname)
+        if not normalized_origins:
+            raise CloudflareStreamError("missing_playback_origin")
+
+        response = self._request(
+            "POST",
+            "/stream/copy",
+            json={
+                "input": media_url,
+                "creator": self._creator_reference(user_id),
+                "requireSignedURLs": True,
+                "allowedOrigins": sorted(set(normalized_origins)),
+                "encodingMode": "previewFirst",
+            },
+        )
+        try:
+            payload = response.json()["result"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_response") from exc
+        snapshot = self._snapshot(payload)
+        if not snapshot.provider_uid or len(snapshot.provider_uid) > 128:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_missing_video_uid")
+        # URL-copy does not accept maxDurationSeconds in its create body.
+        # Apply it immediately through the documented video-edit endpoint,
+        # then retain the application-side duration/size deletion guard.
+        try:
+            self._request(
+                "POST",
+                f"/stream/{snapshot.provider_uid}",
+                json={"maxDurationSeconds": max_duration_seconds},
+            )
+        except CloudflareStreamError:
+            try:
+                self.delete_video(snapshot.provider_uid)
+            except CloudflareStreamError:
+                pass
+            raise
+        return snapshot
+
     def get_video(self, provider_uid: str) -> StreamVideoSnapshot:
         if not provider_uid or len(provider_uid) > 128:
             raise CloudflareStreamError("invalid_cloudflare_video_uid")
@@ -270,6 +335,11 @@ class CloudflareStreamClient:
             duration_seconds=_safe_number(payload.get("duration")),
             width=_safe_dimension(input_value.get("width")),
             height=_safe_dimension(input_value.get("height")),
+            size_bytes=(
+                int(payload["size"])
+                if isinstance(payload.get("size"), (int, float)) and int(payload["size"]) >= 0
+                else None
+            ),
         )
 
     def verify_webhook(

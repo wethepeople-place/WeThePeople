@@ -40,6 +40,10 @@ class CreatorVideoUpload(Base):
             "moderation_status IN ('pending','reviewing','approved','rejected')",
             name="ck_creator_video_moderation_status",
         ),
+        CheckConstraint(
+            "ingest_method IN ('direct_upload','remote_import')",
+            name="ck_creator_video_ingest_method",
+        ),
         CheckConstraint("size_bytes BETWEEN 1 AND 2147483648", name="ck_creator_video_size"),
         CheckConstraint("max_duration_seconds BETWEEN 1 AND 180", name="ck_creator_video_duration_limit"),
         CheckConstraint("processing_progress BETWEEN 0 AND 100", name="ck_creator_video_progress"),
@@ -50,6 +54,9 @@ class CreatorVideoUpload(Base):
     client_upload_id = Column(String(64), nullable=False)
     provider = Column(String(32), nullable=False, server_default="cloudflare_stream")
     provider_uid = Column(String(128), nullable=True, index=True)
+    ingest_method = Column(String(20), nullable=False, server_default="direct_upload")
+    source_host = Column(String(253), nullable=True)
+    source_url_hash = Column(String(64), nullable=True)
 
     upload_status = Column(String(20), nullable=False, server_default="authorizing", index=True)
     publication_status = Column(String(20), nullable=False, server_default="draft", index=True)

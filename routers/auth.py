@@ -353,7 +353,13 @@ class UserInfoResponse(BaseModel):
 
 class CreateAPIKeyRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="Label for this key")
-    scopes: List[str] = Field(default=["read"], description="List of scopes: read, write, verify, chat, admin")
+    scopes: List[str] = Field(
+        default=["read"],
+        description=(
+            "List of scopes: read, write, verify, chat, creator:upload, "
+            "creator:publish, admin"
+        ),
+    )
     expires_in_days: Optional[int] = Field(None, ge=1, le=3650, description="Days until expiry (null = never)")
 
 
