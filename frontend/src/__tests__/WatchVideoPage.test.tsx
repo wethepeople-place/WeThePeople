@@ -145,7 +145,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(Boolean(videoCommentsButton && videoCommentPreview && (videoCommentsButton.compareDocumentPosition(videoCommentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
-  it('shows profile and Message actions beside every member-authored live-feed item', async () => {
+  it('shows profile, Follow, and Message actions beside every member-authored live-feed item', async () => {
     mockAuthenticated = true;
     mockUser = { id: 99 };
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
@@ -159,8 +159,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
     expect((await screen.findByRole('link', { name: 'Message PBS NewsHour' })).getAttribute('href')).toBe('/messages?new=3&name=PBS+NewsHour');
+    expect(screen.getByRole('button', { name: 'Follow PBS NewsHour' })).toBeTruthy();
     expect(screen.getByRole('link', { name: "View PBS NewsHour's profile" }).getAttribute('href')).toBe('/members/3');
     expect(screen.getByRole('link', { name: 'Message Elena Morales' }).getAttribute('href')).toBe('/messages?new=2&name=Elena+Morales');
+    expect(screen.getByRole('button', { name: 'Follow Elena Morales' })).toBeTruthy();
     expect(screen.getByRole('link', { name: "View Elena Morales's profile" }).getAttribute('href')).toBe('/members/2');
   });
 
