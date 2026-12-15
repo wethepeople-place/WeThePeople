@@ -80,6 +80,7 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update') return <FileText className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
+  if (item.event_type.startsWith('petition_')) return <Users className="h-5 w-5" />;
   if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
   if (item.event_type === 'sec_filing_batch') return <FileText className="h-5 w-5" />;
   if (item.event_type === 'emissions_report') return <BarChart3 className="h-5 w-5" />;
@@ -620,6 +621,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isMoneyEvent = ['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type);
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
+  const isPetitionEvent = item.event_type.startsWith('petition_');
   const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch' || item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop';
   const sourceDescriptor = item.event_type === 'congressional_trade_batch' ? 'Official STOCK Act disclosure'
     : item.event_type === 'lobbying_filing' ? 'Senate LDA filing'
@@ -628,6 +630,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
           : isMoneyEvent ? 'Federal Election Commission filing'
             : isForecastEvent ? 'Forecast update'
               : isPromiseEvent ? 'Promise tracker'
+                : isPetitionEvent ? 'Community petition'
                 : item.event_type === 'sanctions_match' ? `${item.sanction_authority || 'Official'} sanctions record`
                   : item.event_type === 'sec_filing_batch' ? 'SEC EDGAR disclosure'
                     : item.event_type === 'emissions_report' ? 'EPA greenhouse gas report'
@@ -640,7 +643,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
                                   : 'Official congressional update';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = item.promise_path || item.forecast_path || item.accountability_path || item.influence_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
+  const sharePath = item.petition_path || item.promise_path || item.forecast_path || item.accountability_path || item.influence_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
   const shareUrl = `${window.location.origin}${sharePath}`;
   const personMeta = item.person ? representativeIdentity(item.person) : '';
   const currentTopic = item.issue || legislationTopic;
@@ -652,11 +655,11 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   } : null;
   const representativeActivityContext = item.person && !billContext ? {
     id: item.id,
-    label: isPromiseEvent ? 'Promise tracker update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : isAccountabilityEvent ? 'Accountability update' : 'Official update',
+    label: isPromiseEvent ? 'Promise tracker update' : isPetitionEvent ? 'Petition update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : isAccountabilityEvent ? 'Accountability update' : 'Official update',
     title: item.headline,
-    path: item.promise_path || item.forecast_path || personPath,
+    path: item.petition_path || item.promise_path || item.forecast_path || personPath,
   } : null;
-  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : isAccountabilityEvent ? 'accountability' : 'legislation';
+  const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : isPetitionEvent ? 'petitions' : isAccountabilityEvent ? 'accountability' : 'legislation';
   const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
     item.bill_summary?.trim()
     || item.bill_current_status
@@ -701,7 +704,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
+          <p className="truncate text-sm font-bold">{item.petition_target_name || item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
           <p className="text-[11px] text-[#94A3B8]">{sourceDescriptor} � {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
@@ -748,6 +751,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
         {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
         {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Promise</span><span className="hidden sm:inline">View promise</span></Link>}
+        {item.petition_path && <Link to={item.petition_path} aria-label="View petition" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-amber-400/40 text-amber-200`}><Users className="h-4 w-4 shrink-0" /><span>View petition</span></Link>}
         {item.accountability_path && <Link to={item.accountability_path} aria-label="View company record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-rose-400/40 text-rose-200`}><ShieldAlert className="h-4 w-4 shrink-0" /><span>View company</span></Link>}
         {item.influence_path && <Link to={item.influence_path} aria-label="View organization" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-emerald-400/40 text-emerald-200`}><Landmark className="h-4 w-4 shrink-0" /><span>View organization</span></Link>}
         {personPath && <Link to={personPath} aria-label="View member" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs`}><UserRound className="h-4 w-4 shrink-0" /><span className="sm:hidden">Member</span><span className="hidden sm:inline">View member</span></Link>}
