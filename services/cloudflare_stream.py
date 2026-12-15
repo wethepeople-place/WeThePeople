@@ -187,7 +187,7 @@ class CloudflareStreamClient:
 
         expires_at = _utc(self._now()) + timedelta(seconds=expires_in_seconds)
         metadata = [
-            f"maxdurationseconds {_b64(str(max_duration_seconds))}",
+            f"maxDurationSeconds {_b64(str(max_duration_seconds))}",
             "requiresignedurls",
             f"allowedorigins {_b64(','.join(sorted(set(normalized_origins))))}",
             f"expiry {_b64(expires_at.isoformat().replace('+00:00', 'Z'))}",
