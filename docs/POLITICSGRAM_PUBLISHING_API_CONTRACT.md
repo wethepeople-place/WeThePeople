@@ -4,6 +4,17 @@ Date: 2026-12-14
 
 Status: private contract proposal; implementation and partner credentials are intentionally not active
 
+## Durable progress — 2026-12-15
+
+The disabled persistence foundation is now implemented for partner approvals,
+OAuth clients, idempotency records, webhook subscriptions, and bounded webhook
+deliveries. Every client and subscription defaults to disabled. The schema stores
+hashed client secrets, hashed idempotency keys, payload hashes, and signing-key
+versions; it never stores raw credentials, raw idempotency keys, webhook signing
+secrets, or webhook payloads.
+
+No partner credentials have been issued and no Publishing API route is enabled.
+
 ## Completed in this slice
 
 - Domain-independent OpenAPI 3.1 contract under the relative `/publishing/v1` server path.
@@ -23,10 +34,9 @@ The contract test rejects either product domain in the server contract, duplicat
 
 ## Next implementation slice
 
-1. Add disabled-by-default partner, OAuth client, idempotency-record, and webhook-delivery tables.
-2. Implement token issuance with PKCE for authorization-code grants and hashed client secrets for approved partners.
-3. Adapt the existing creator-video service to the contract without duplicating video lifecycle state.
-4. Implement webhook signing, bounded retries, dead-letter visibility, and replay controls.
-5. Generate and test a Postiz provider against a private staging origin only.
+1. Implement token issuance with PKCE for authorization-code grants and hashed client secrets for approved partners.
+2. Adapt the existing creator-video service to the contract without duplicating video lifecycle state.
+3. Implement webhook signing, bounded retries, dead-letter visibility, and replay controls.
+4. Generate and test a Postiz provider against a private staging origin only.
 
 Do not issue partner credentials, enable public routes, publish the Postiz provider, or point documentation at a public domain without owner approval and a passing private end-to-end test.

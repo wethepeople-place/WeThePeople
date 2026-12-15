@@ -225,6 +225,13 @@
       "classification": "public_content",
       "erasure": "retain_with_anonymous_author"
     },
+    "publishing_partners": {
+      "identity_columns": [
+        "approved_by_user_id"
+      ],
+      "classification": "private_security",
+      "erasure": "retain_partner_with_anonymous_approver"
+    },
     "proposals": {
       "identity_columns": [
         "author_id"
