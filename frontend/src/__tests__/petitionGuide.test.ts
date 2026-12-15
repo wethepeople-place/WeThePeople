@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildPetitionGuideDraft, polishPetitionTitle } from '../lib/petitionGuide';
+import { buildPetitionGuideDraft, guideAnswersFromAnalysis, polishPetitionTitle } from '../lib/petitionGuide';
 
 describe('petitionGuide', () => {
   it('turns a rough hemp-ban idea into a complete federal petition draft', () => {
@@ -63,9 +63,32 @@ describe('petitionGuide', () => {
     expect(draft.description).toContain('primary recipient');
   });
 
+  it('turns AI analysis into editable guide answers without losing the idea', () => {
+    const answers = guideAnswersFromAnalysis('  Immediate reversal of the hemp ban  ', {
+      scope: 'federal',
+      geography: null,
+      decision_makers: ['lawmakers', 'agency'],
+      primary_decision_maker: 'lawmakers',
+      audiences: ['workers', 'patients'],
+      reasons: ['jobs', 'health', 'rights'],
+      tone: 'urgent',
+      confidence: 'medium',
+      rationale: 'The jurisdiction needs confirmation.',
+      clarification_questions: ['Is this federal or state?'],
+      source: 'ai',
+    });
+
+    expect(answers.idea).toBe('Immediate reversal of the hemp ban');
+    expect(answers.decisionMakers).toEqual(['lawmakers', 'agency']);
+    expect(answers.primaryDecisionMaker).toBe('lawmakers');
+    expect(answers.audiences).toEqual(['workers', 'patients']);
+    expect(answers.reasons).toEqual(['jobs', 'health', 'rights']);
+  });
+
   it('polishes extra whitespace and trailing punctuation', () => {
     expect(polishPetitionTitle('  Protect   neighborhood parks!!! ')).toBe('Protect neighborhood parks');
   });
 });
+
 
 
