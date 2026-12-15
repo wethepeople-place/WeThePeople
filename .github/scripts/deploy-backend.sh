@@ -472,10 +472,11 @@ PY
   candidate_container="wtp-api-release-$short_target"
   if docker inspect "$candidate_container" > /dev/null 2>&1; then
     if [ "$candidate_container" = "$previous_api_container" ]; then
-      echo "Candidate is already the active API container" >&2
-      exit 1
+      candidate_container="${candidate_container}-refresh-$(date +%s)"
+      echo "Refreshing the active revision as $candidate_container to apply updated runtime configuration"
+    else
+      docker rm -f "$candidate_container" > /dev/null
     fi
-    docker rm -f "$candidate_container" > /dev/null
   fi
   docker run --detach \
     --name "$candidate_container" \
