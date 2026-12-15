@@ -78,7 +78,7 @@ finish downloading it.
 
 ## Production activation checklist
 
-- Apply Alembic through `canonical_creator_video_imports_023`.
+- Apply Alembic through `canonical_creator_video_imports_024`.
 - Configure Cloudflare Stream API token, webhook secret, account, and customer playback host.
 - Point the Stream webhook at `/creator/videos/webhooks/cloudflare-stream`.
 - Set approved playback origins for `politicsgram.com` and `www.politicsgram.com`.

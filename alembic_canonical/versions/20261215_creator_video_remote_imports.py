@@ -1,15 +1,15 @@
 """Add secure remote imports for creator publishing tools.
 
-Revision ID: canonical_creator_video_imports_023
-Revises: canonical_creator_video_uploads_022
+Revision ID: canonical_creator_video_imports_024
+Revises: canonical_creator_video_uploads_023
 """
 
 from alembic import op
 import sqlalchemy as sa
 
 
-revision = "canonical_creator_video_imports_023"
-down_revision = "canonical_creator_video_uploads_022"
+revision = "canonical_creator_video_imports_024"
+down_revision = "canonical_creator_video_uploads_023"
 branch_labels = None
 depends_on = None
 
