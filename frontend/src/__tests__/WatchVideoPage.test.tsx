@@ -158,9 +158,9 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
-    expect((await screen.findByRole('link', { name: 'Message PBS NewsHour' })).getAttribute('href')).toBe('/messages?new=3');
+    expect((await screen.findByRole('link', { name: 'Message PBS NewsHour' })).getAttribute('href')).toBe('/messages?new=3&name=PBS+NewsHour');
     expect(screen.getByRole('link', { name: "View PBS NewsHour's profile" }).getAttribute('href')).toBe('/members/3');
-    expect(screen.getByRole('link', { name: 'Message Elena Morales' }).getAttribute('href')).toBe('/messages?new=2');
+    expect(screen.getByRole('link', { name: 'Message Elena Morales' }).getAttribute('href')).toBe('/messages?new=2&name=Elena+Morales');
     expect(screen.getByRole('link', { name: "View Elena Morales's profile" }).getAttribute('href')).toBe('/members/2');
   });
 

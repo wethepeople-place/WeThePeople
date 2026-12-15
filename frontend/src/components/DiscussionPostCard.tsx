@@ -13,6 +13,7 @@ import DiscussionVideoEmbed from './DiscussionVideoEmbed';
 import XPostEmbed from './XPostEmbed';
 import NativeCreatorVideo from './NativeCreatorVideo';
 import { useAuth } from '../contexts/AuthContext';
+import { newMessagePath } from '../api/messages';
 
 type Props = {
   item: PublicDiscussionPost;
@@ -130,7 +131,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
       <header className="flex items-start gap-3">
         {authorProfileUrl ? <Link to={authorProfileUrl} aria-label={`View ${item.author.display_name}'s profile`} className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-accent/15 text-sm font-bold text-accent-text hover:ring-2 hover:ring-accent/40">{initials(item.author.display_name)}</Link> : <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-accent/15 text-sm font-bold text-accent-text">{initials(item.author.display_name)}</div>}
         <div className="min-w-0 flex-1">{authorProfileUrl ? <Link to={authorProfileUrl} className="break-words font-semibold leading-5 text-text-1 hover:text-accent-text hover:underline">{item.author.display_name}</Link> : <p className="break-words font-semibold leading-5 text-text-1">{item.author.display_name}</p>}<div className="mt-1 flex flex-wrap items-center gap-2"><time className="whitespace-nowrap text-xs text-text-3" dateTime={item.created_at}>{created}</time>{item.author.is_demo && <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300">Demo</span>}</div></div>
-      {isAuthenticated && item.author.id && item.author.id !== user?.id && !item.author.is_demo && <Link to={`/messages?new=${item.author.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border px-3 text-sm font-semibold text-text-2 hover:border-accent hover:text-accent-text" aria-label={`Message ${item.author.display_name}`}><Mail className="h-4 w-4" /><span className="hidden sm:inline">Message</span></Link>}
+      {isAuthenticated && item.author.id && item.author.id !== user?.id && !item.author.is_demo && <Link to={newMessagePath(item.author.id, item.author.display_name)} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border px-3 text-sm font-semibold text-text-2 hover:border-accent hover:text-accent-text" aria-label={`Message ${item.author.display_name}`}><Mail className="h-4 w-4" /><span className="hidden sm:inline">Message</span></Link>}
       </header>
       {mode === 'proposal' && proposal && <p className="mt-3 text-xs font-bold uppercase tracking-wider text-accent-text">Proposal</p>}
 

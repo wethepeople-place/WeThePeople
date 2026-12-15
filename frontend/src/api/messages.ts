@@ -82,6 +82,13 @@ export function getMessageUser(fetcher: AuthedFetch, userId: number) {
   return json<MessageUser>(fetcher, `/messages/users/${userId}`);
 }
 
+export function newMessagePath(userId: number, displayName?: string) {
+  const params = new URLSearchParams({ new: String(userId) });
+  const label = displayName?.trim();
+  if (label) params.set('name', label);
+  return `/messages?${params.toString()}`;
+}
+
 export function startConversation(fetcher: AuthedFetch, recipientId: number, body: string, clientMessageId: string) {
   return json<ConversationSummary>(fetcher, '/messages', {
     method: 'POST',

@@ -280,18 +280,23 @@ def search_users(
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "messages:user-search", SEARCH_LIMIT, db)
-    username_query = q.strip().lower().lstrip("@")
+    search_query = q.strip().lower().lstrip("@")
     blocked_subquery = db.query(DiscussionBlock.blocked_id).filter(DiscussionBlock.blocker_id == user.id)
     blocked_by_subquery = db.query(DiscussionBlock.blocker_id).filter(DiscussionBlock.blocked_id == user.id)
     rows = db.query(User).filter(
         User.id != user.id,
         User.is_active == 1,
         User.suspended_at.is_(None),
-        User.username.isnot(None),
-        User.username.ilike(f"%{username_query}%"),
+        or_(
+            User.username.ilike(f"%{search_query}%"),
+            User.display_name.ilike(f"%{search_query}%"),
+        ),
         ~User.id.in_(blocked_subquery),
         ~User.id.in_(blocked_by_subquery),
-    ).order_by(User.username.asc(), User.id.asc()).limit(limit).all()
+    ).order_by(
+        func.lower(func.coalesce(User.display_name, User.username, "")),
+        User.id.asc(),
+    ).limit(limit).all()
     return {
         "items": [
             _messageable_user_payload(row, user, db)
