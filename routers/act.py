@@ -8,6 +8,7 @@ and attendee identities publicly.
 import json
 import logging
 import os
+import re
 from datetime import date, datetime, timezone
 from typing import Literal, Optional
 from urllib.parse import urlparse
@@ -225,6 +226,7 @@ class PetitionIdeaAnalysisRequest(BaseModel):
 class PetitionIdeaSuggestion(BaseModel):
     scope: PetitionGuideScope
     geography: Optional[str] = Field(default=None, max_length=120)
+    issue_slug: Optional[str] = Field(default=None, max_length=100)
     decision_makers: list[PetitionDecisionMaker] = Field(min_length=1, max_length=3)
     primary_decision_maker: PetitionDecisionMaker
     audiences: list[PetitionAudience] = Field(min_length=1, max_length=3)
@@ -692,6 +694,12 @@ _PETITION_ANALYSIS_RESPONSE_FORMAT = {
                         {"type": "null"},
                     ],
                 },
+                "issue_slug": {
+                    "anyOf": [
+                        {"type": "string"},
+                        {"type": "null"},
+                    ],
+                },
                 "decision_makers": {
                     "type": "array", "minItems": 1, "maxItems": 3,
                     "items": {"type": "string", "enum": ["lawmakers", "agency", "local_officials", "organization", "unsure"]},
@@ -713,7 +721,7 @@ _PETITION_ANALYSIS_RESPONSE_FORMAT = {
                 },
             },
             "required": [
-                "scope", "geography", "decision_makers", "primary_decision_maker",
+                "scope", "geography", "issue_slug", "decision_makers", "primary_decision_maker",
                 "audiences", "reasons", "tone", "confidence", "rationale",
                 "clarification_questions",
             ],
@@ -729,12 +737,13 @@ Rules:
 1. Make useful preliminary choices, not a final legal or factual determination.
 2. Select up to three genuinely applicable decision-makers, audiences, and reasons.
 3. Pick exactly one primary decision-maker from decision_makers.
-4. Do not invent a named agency, law, jurisdiction, geography, or public official.
-5. Use confidence=low or medium and ask one short clarification when jurisdiction or authority is ambiguous.
-6. Ask at most three questions and only when the answer could materially change the choices.
-7. If the user supplied clarification answers, incorporate them and do not repeat an answered question.
-8. Keep rationale under 90 words, neutral, and explicit about uncertainty.
-9. Return JSON only."""
+4. Choose issue_slug from available_agenda_topics using its exact slug. Use null only when no listed topic reasonably fits.
+5. Do not invent a named agency, law, jurisdiction, geography, public official, or agenda topic.
+6. Use confidence=low or medium and ask one short clarification when jurisdiction or authority is ambiguous.
+7. Ask at most three questions and only when the answer could materially change the choices.
+8. If the user supplied clarification answers, incorporate them and do not repeat an answered question.
+9. Keep rationale under 90 words, neutral, and explicit about uncertainty.
+10. Return JSON only."""
 
 
 def _petition_ai_text(message: dict) -> str:
@@ -753,7 +762,10 @@ def _petition_ai_text(message: dict) -> str:
     return text
 
 
-def _call_petition_ai(body: PetitionIdeaAnalysisRequest) -> PetitionIdeaSuggestion:
+def _call_petition_ai(
+    body: PetitionIdeaAnalysisRequest,
+    agenda_topics: Optional[list[dict[str, str]]] = None,
+) -> PetitionIdeaSuggestion:
     from services.budget import check_budget, log_token_usage, record_spend
 
     api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
@@ -766,6 +778,7 @@ def _call_petition_ai(body: PetitionIdeaAnalysisRequest) -> PetitionIdeaSuggesti
     user_payload = {
         "petition_idea": body.idea,
         "clarifications": [item.model_dump() for item in body.clarifications],
+        "available_agenda_topics": agenda_topics or [],
     }
     payload = {
         "model": _OPENROUTER_MODEL,
@@ -814,6 +827,9 @@ def _call_petition_ai(body: PetitionIdeaAnalysisRequest) -> PetitionIdeaSuggesti
     choices = data.get("choices") or []
     message = choices[0].get("message", {}) if choices else {}
     suggestion = PetitionIdeaSuggestion.model_validate(json.loads(_petition_ai_text(message)))
+    allowed_issue_slugs = {topic["slug"] for topic in (agenda_topics or [])}
+    if suggestion.issue_slug not in allowed_issue_slugs:
+        suggestion.issue_slug = _fallback_issue_slug(body.idea, agenda_topics or [])
 
     usage = data.get("usage") or {}
     cost = float(usage.get("cost") or 0)
@@ -826,9 +842,29 @@ def _call_petition_ai(body: PetitionIdeaAnalysisRequest) -> PetitionIdeaSuggesti
     return suggestion
 
 
+def _fallback_issue_slug(idea: str, agenda_topics: list[dict[str, str]]) -> Optional[str]:
+    prompt = idea.casefold()
+    prompt_words = set(re.findall(r"[a-z0-9]+", prompt))
+    stop_words = {"and", "the", "for", "with", "from", "into", "policy", "issues", "other"}
+    best_slug: Optional[str] = None
+    best_score = 0
+    for topic in agenda_topics:
+        label = f"{topic.get('slug', '')} {topic.get('title', '')}".casefold()
+        tokens = {
+            token for token in re.findall(r"[a-z0-9]+", label)
+            if len(token) >= 3 and token not in stop_words
+        }
+        score = sum(max(1, len(token) - 2) for token in tokens if token in prompt_words)
+        if score > best_score:
+            best_slug = topic.get("slug") or None
+            best_score = score
+    return best_slug
+
+
 def _fallback_petition_analysis(
     idea: str,
     clarifications: Optional[list[PetitionClarification]] = None,
+    agenda_topics: Optional[list[dict[str, str]]] = None,
 ) -> PetitionIdeaSuggestion:
     clarification_text = " ".join(item.answer for item in (clarifications or []))
     prompt = f"{idea} {clarification_text}".casefold()
@@ -887,6 +923,7 @@ def _fallback_petition_analysis(
     return PetitionIdeaSuggestion(
         scope=scope,
         geography=None,
+        issue_slug=_fallback_issue_slug(prompt, agenda_topics or []),
         decision_makers=decision_makers[:3],
         primary_decision_maker=decision_makers[0],
         audiences=audiences[:3],
@@ -906,12 +943,16 @@ def analyze_petition_idea(
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "act:petition-ai", 20, db, window_seconds=86400)
+    agenda_topics = [
+        {"slug": row.slug, "title": row.title}
+        for row in db.query(Issue).order_by(Issue.title.asc()).all()
+    ]
     try:
-        suggestion = _call_petition_ai(body)
+        suggestion = _call_petition_ai(body, agenda_topics)
         source = "ai"
     except Exception as exc:
         logger.warning("Petition idea analysis using safe fallback: %s", type(exc).__name__)
-        suggestion = _fallback_petition_analysis(body.idea, body.clarifications)
+        suggestion = _fallback_petition_analysis(body.idea, body.clarifications, agenda_topics)
         source = "fallback"
     return PetitionIdeaAnalysisResponse(**suggestion.model_dump(), source=source)
 
