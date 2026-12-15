@@ -1,11 +1,17 @@
 import { getApiBaseUrl } from './client';
 
-export type MessagePolicy = 'requests' | 'following' | 'nobody';
+export type MessagePolicy = 'everyone' | 'requests' | 'following' | 'nobody';
 
-export interface MessageUser {
+export interface BasicMessageUser {
   id: number;
   username: string;
   display_name: string;
+}
+
+export interface MessageUser extends BasicMessageUser {
+  can_message: boolean;
+  message_delivery: 'direct' | 'request' | 'unavailable';
+  conversation_id: number | null;
 }
 
 export interface DirectMessage {
@@ -21,7 +27,7 @@ export interface ConversationSummary {
   id: number;
   status: 'pending' | 'accepted' | 'declined';
   request_direction: 'incoming' | 'outgoing' | null;
-  other_user: MessageUser;
+  other_user: BasicMessageUser;
   last_message: DirectMessage | null;
   unread_count: number;
   blocked: boolean;
@@ -145,4 +151,6 @@ export function newClientMessageId() {
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
+
+
 
