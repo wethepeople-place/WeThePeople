@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from models.phase6_models import SystemEventBackfillRelease
 from models.social_models import SystemEvent
 from services.phase6_historical_backfill import Phase6BackfillPolicy, run_phase6_historical_backfill
@@ -67,6 +69,33 @@ def test_phase6_releases_only_density_limited_diversified_material_events(db_ses
 
     db_session.query(SystemEventBackfillRelease).filter(SystemEventBackfillRelease.event_key.like("phase6-test:%")).delete(synchronize_session=False)
     db_session.query(SystemEvent).filter(SystemEvent.event_key.like("phase6-test:%")).delete(synchronize_session=False)
+    db_session.commit()
+
+
+def test_phase6_supports_one_hourly_release_with_a_24_hour_guard(db_session):
+    row = _event(db_session, "hourly-candidate", "product_recall", importance=100)
+    db_session.commit()
+
+    result = run_phase6_historical_backfill(
+        db_session,
+        policy=Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=24),
+        apply=False,
+        as_of=NOW,
+        run_id="hourly-run",
+    )
+
+    assert result["released"] == 1
+    assert result["daily_limit"] == 24
+    with pytest.raises(ValueError, match="daily_limit must be between 1 and 24"):
+        run_phase6_historical_backfill(
+            db_session,
+            policy=Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=25),
+            apply=False,
+            as_of=NOW,
+            run_id="over-cap-run",
+        )
+
+    db_session.delete(row)
     db_session.commit()
 
 
