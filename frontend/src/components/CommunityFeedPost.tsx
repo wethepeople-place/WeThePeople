@@ -125,7 +125,7 @@ export default function CommunityFeedPost({ item, topics, onChange, onDeleted, o
           {item.author.id && item.author.id !== user?.id && !item.author.is_demo && <div className="flex shrink-0 items-center gap-1.5">
             <UserFollowButton userId={item.author.id} displayName={item.author.display_name} />
             {isAuthenticated && <Link to={newMessagePath(item.author.id, item.author.display_name)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#475569] px-2.5 text-[11px] font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.author.display_name}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
-          </div>
+          </div>}
         </div>
 
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
