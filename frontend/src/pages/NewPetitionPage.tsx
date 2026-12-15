@@ -4,16 +4,71 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { createPetition, type PetitionCreateInput } from '../api/civic';
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  buildPetitionGuideDraft,
+  type PetitionAudience,
+  type PetitionDecisionMaker,
+  type PetitionGuideAnswers,
+  type PetitionGuideScope,
+  type PetitionReason,
+  type PetitionTone,
+} from '../lib/petitionGuide';
 
 const empty: PetitionCreateInput = {
   title: '', summary: '', description: '', requested_action: '', target_name: '',
   target_kind: 'official', scope: 'local', signature_goal: 100,
 };
 
+const initialGuide: PetitionGuideAnswers = {
+  idea: '', scope: 'federal', decisionMaker: 'unsure', audience: 'everyone', reason: 'community', tone: 'respectful',
+};
+
+const scopeOptions: Array<{ value: PetitionGuideScope; label: string; detail: string }> = [
+  { value: 'local', label: 'Local', detail: 'City or county' },
+  { value: 'state', label: 'State', detail: 'One state' },
+  { value: 'federal', label: 'Federal', detail: 'Congress or an agency' },
+  { value: 'national', label: 'National', detail: 'Nationwide organization' },
+];
+
+const decisionOptions: Array<{ value: PetitionDecisionMaker; label: string }> = [
+  { value: 'lawmakers', label: 'Lawmakers' },
+  { value: 'agency', label: 'Government agency' },
+  { value: 'local_officials', label: 'Local officials' },
+  { value: 'organization', label: 'Company or institution' },
+  { value: 'unsure', label: 'I\'m not sure' },
+];
+
+const audienceOptions: Array<{ value: PetitionAudience; label: string }> = [
+  { value: 'everyone', label: 'Everyone' },
+  { value: 'workers', label: 'Workers and businesses' },
+  { value: 'families', label: 'Families' },
+  { value: 'young_people', label: 'Young people' },
+  { value: 'patients', label: 'Patients and caregivers' },
+  { value: 'local_community', label: 'A local community' },
+];
+
+const reasonOptions: Array<{ value: PetitionReason; label: string }> = [
+  { value: 'fairness', label: 'Fairness' },
+  { value: 'jobs', label: 'Jobs and economy' },
+  { value: 'health', label: 'Health and safety' },
+  { value: 'rights', label: 'Rights and freedom' },
+  { value: 'environment', label: 'Environment' },
+  { value: 'community', label: 'Community impact' },
+];
+
+const toneOptions: Array<{ value: PetitionTone; label: string }> = [
+  { value: 'respectful', label: 'Respectful' },
+  { value: 'urgent', label: 'Urgent' },
+  { value: 'firm', label: 'Firm' },
+];
+
 export default function NewPetitionPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const [mode, setMode] = useState<'guide' | 'review' | 'manual'>('guide');
+  const [guide, setGuide] = useState<PetitionGuideAnswers>(initialGuide);
   const [form, setForm] = useState<PetitionCreateInput>(empty);
+  const [targetExplanation, setTargetExplanation] = useState('');
   const [topics, setTopics] = useState<AgendaTopic[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -23,6 +78,25 @@ export default function NewPetitionPage() {
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent('/act/petitions/new')}`} replace />;
 
   const set = <K extends keyof PetitionCreateInput>(key: K, value: PetitionCreateInput[K]) => setForm((current) => ({ ...current, [key]: value }));
+  const choose = <K extends keyof PetitionGuideAnswers>(key: K, value: PetitionGuideAnswers[K]) => setGuide((current) => ({ ...current, [key]: value }));
+  const buildDraft = () => {
+    if (guide.idea.trim().length < 10) {
+      setError('Give Civic Guide a little more detail in the title so it can build a useful petition.');
+      return;
+    }
+    const draft = buildPetitionGuideDraft(guide);
+    const { targetExplanation: explanation, ...petition } = draft;
+    setForm({ ...empty, ...petition });
+    setTargetExplanation(explanation);
+    setError('');
+    setMode('review');
+  };
+  const writeManually = () => {
+    setForm(empty);
+    setTargetExplanation('');
+    setError('');
+    setMode('manual');
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setSaving(true); setError('');
     try {
@@ -34,30 +108,91 @@ export default function NewPetitionPage() {
   };
 
   return <main className="min-h-screen bg-[#070B14] px-4 py-10 text-white sm:px-8">
-    <div className="mx-auto max-w-3xl">
+    <div className="mx-auto max-w-4xl">
       <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to="/act/petitions"> All petitions</Link>
-      <h1 className="mt-5 text-4xl font-black">Propose a petition</h1>
-      <p className="mt-3 leading-7 text-[#A8B4C7]">Ask one target for one clear action. Petitions are reviewed before signatures open.</p>
-      {!user.email_verified && <p role="alert" className="mt-6 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-amber-100">Verify your email from Profile before submitting a petition.</p>}
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <h1 className="text-4xl font-black">Propose a petition</h1>
+        <span className="rounded-full border border-[#F2B84B]/40 bg-[#F2B84B]/10 px-3 py-1 text-xs font-black uppercase tracking-wide text-[#F2B84B]">Civic Guide AI</span>
+      </div>
+      <p className="mt-3 max-w-2xl leading-7 text-[#A8B4C7]">Start with one rough idea. Civic Guide will suggest who should receive it and write a complete draft. You review every word before anything is submitted.</p>
+
+      <ol className="mt-6 grid gap-2 text-sm sm:grid-cols-3" aria-label="Petition creation steps">
+        <Step number="1" label="Tell us the idea" active={mode === 'guide'} />
+        <Step number="2" label="Civic Guide writes" active={mode === 'review'} />
+        <Step number="3" label="Review and submit" active={mode !== 'guide'} />
+      </ol>
+
+      {!user.email_verified && <p role="alert" className="mt-6 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-amber-100">You can build and review a draft now. Verify your email from Profile before submitting it for moderation.</p>}
       {error && <p role="alert" className="mt-6 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-red-200">{error}</p>}
-      <form onSubmit={submit} className="mt-8 grid gap-6">
+
+      {mode === 'guide' ? <section className="mt-8 rounded-2xl border border-[#34435C] bg-[#0D1626] p-5 shadow-2xl sm:p-7" aria-labelledby="civic-guide-title">
+        <div className="flex items-start gap-4">
+          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#F2B84B] text-xl text-[#070B14]" aria-hidden="true">?</div>
+          <div><h2 id="civic-guide-title" className="text-2xl font-black">What should change?</h2><p className="mt-1 text-sm leading-6 text-[#A8B4C7]">A rough title is enough. Spelling does not have to be perfect.</p></div>
+        </div>
+        <label className="mt-6 block text-sm font-bold">Petition idea
+          <input autoFocus minLength={10} maxLength={180} value={guide.idea} onChange={(event) => choose('idea', event.target.value)} placeholder="Example: immediate reversal of the hemp ban" className="mt-2 min-h-14 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 text-base outline-none focus:border-[#F2B84B]" />
+        </label>
+
+        <GuideQuestion number="1" title="How broad is the change?">
+          <ChoiceGroup value={guide.scope} options={scopeOptions} onChange={(value) => choose('scope', value)} />
+        </GuideQuestion>
+        {(guide.scope === 'local' || guide.scope === 'state') && <label className="mt-5 block text-sm font-bold">Which place? <span className="font-normal text-[#8998AE]">(recommended)</span>
+          <input maxLength={120} value={guide.geography || ''} onChange={(event) => choose('geography', event.target.value)} placeholder="Example: Maryland or Baltimore County, Maryland" className="mt-2 min-h-12 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 outline-none focus:border-[#F2B84B]" />
+        </label>}
+        <GuideQuestion number="2" title="Who probably has the power to change it?">
+          <ChoiceGroup value={guide.decisionMaker} options={decisionOptions} onChange={(value) => choose('decisionMaker', value)} />
+        </GuideQuestion>
+        <GuideQuestion number="3" title="Who is most affected?">
+          <ChoiceGroup value={guide.audience} options={audienceOptions} onChange={(value) => choose('audience', value)} />
+        </GuideQuestion>
+        <GuideQuestion number="4" title="What is the strongest reason?">
+          <ChoiceGroup value={guide.reason} options={reasonOptions} onChange={(value) => choose('reason', value)} />
+        </GuideQuestion>
+        <GuideQuestion number="5" title="How should it sound?">
+          <ChoiceGroup value={guide.tone} options={toneOptions} onChange={(value) => choose('tone', value)} />
+        </GuideQuestion>
+
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <button type="button" onClick={buildDraft} disabled={guide.idea.trim().length < 10} className="min-h-13 flex-1 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] disabled:cursor-not-allowed disabled:opacity-40">Build my petition</button>
+          <button type="button" onClick={writeManually} className="min-h-13 rounded-xl border border-[#52627B] px-5 font-bold text-[#D8E0EC] hover:border-[#F2B84B]">I prefer to write it myself</button>
+        </div>
+      </section> : <form onSubmit={submit} className="mt-8 grid gap-6">
+        {mode === 'review' && <section className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-5">
+          <h2 className="text-xl font-black text-emerald-100">Your draft is ready</h2>
+          <p className="mt-2 leading-6 text-emerald-50/80">Civic Guide filled in the petition below. Check the suggested recipient carefully, then edit anything you want.</p>
+          <button type="button" onClick={() => { setMode('guide'); setError(''); }} className="mt-4 text-sm font-black text-[#F2B84B] hover:underline"> Change my answers</button>
+        </section>}
         <Field label="Petition title" help="State the result you want."><input required minLength={10} maxLength={180} value={form.title} onChange={(e) => set('title', e.target.value)} /></Field>
-        <Field label="Short summary" help="Explain the petition in one or two sentences."><textarea required minLength={20} maxLength={500} value={form.summary} onChange={(e) => set('summary', e.target.value)} /></Field>
-        <Field label="Who are you petitioning?"><input required minLength={2} maxLength={200} value={form.target_name} onChange={(e) => set('target_name', e.target.value)} placeholder="Mayor, agency, legislature, company, or institution" /></Field>
+        <Field label="Short summary" help="This appears on the petition card and in the feed."><textarea required minLength={20} maxLength={500} value={form.summary} onChange={(e) => set('summary', e.target.value)} /></Field>
+        <Field label="Who are you petitioning?" help={targetExplanation || 'Name the official, agency, legislature, company, or institution that can make the change.'}><input required minLength={2} maxLength={200} value={form.target_name} onChange={(e) => set('target_name', e.target.value)} placeholder="Mayor, agency, legislature, company, or institution" /></Field>
         <div className="grid gap-5 sm:grid-cols-2"><Field label="Target type"><select value={form.target_kind} onChange={(e) => set('target_kind', e.target.value as PetitionCreateInput['target_kind'])}><option value="official">Elected official</option><option value="agency">Government agency</option><option value="government_body">Government body</option><option value="institution">Institution</option><option value="company">Company</option><option value="other">Other</option></select></Field><Field label="Geographic scope"><select value={form.scope} onChange={(e) => set('scope', e.target.value as PetitionCreateInput['scope'])}><option value="local">Local</option><option value="state">State</option><option value="federal">Federal</option><option value="national">National</option></select></Field></div>
         <Field label="Exact action requested" help="Make the demand specific enough to know whether it happened."><textarea required minLength={20} maxLength={5000} value={form.requested_action} onChange={(e) => set('requested_action', e.target.value)} /></Field>
-        <Field label="Why this matters" help="Provide context, evidence, and who is affected."><textarea required minLength={50} maxLength={20000} className="min-h-40" value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
+        <Field label="Full petition" help="Explain why it matters, who is affected, and what response you expect."><textarea required minLength={50} maxLength={20000} className="min-h-56" value={form.description} onChange={(e) => set('description', e.target.value)} /></Field>
         <div className="grid gap-5 sm:grid-cols-2"><Field label="Agenda topic"><select value={form.issue_slug || ''} onChange={(e) => set('issue_slug', e.target.value)}><option value="">Choose a topic</option>{topics.map((topic) => <option key={topic.slug} value={topic.slug}>{topic.title}</option>)}</select></Field><Field label="Place or district"><input maxLength={120} value={form.geography || ''} onChange={(e) => set('geography', e.target.value)} placeholder="Baltimore County, Maryland" /></Field></div>
         <div className="grid gap-5 sm:grid-cols-2"><Field label="Signature goal"><input required type="number" min={10} max={10000000} value={form.signature_goal} onChange={(e) => set('signature_goal', Number(e.target.value))} /></Field><Field label="Deadline (optional)"><input type="date" value={form.deadline || ''} onChange={(e) => set('deadline', e.target.value)} /></Field></div>
-        <Field label="Target's official page (optional)"><input type="url" maxLength={500} value={form.target_url || ''} onChange={(e) => set('target_url', e.target.value)} placeholder="https://." /></Field>
-        <Field label="Supporting video link (optional)"><input type="url" maxLength={500} value={form.video_url || ''} onChange={(e) => set('video_url', e.target.value)} placeholder="https://." /></Field>
-        <label className="flex items-start gap-3 rounded-xl border border-[#34435C] bg-[#0D1626] p-4 text-sm leading-6 text-[#B9C4D5]"><input required type="checkbox" className="mt-1 h-4 w-4" /><span>I confirm the petition is accurate to the best of my knowledge, requests lawful civic action, and will not be represented as an official ballot or election filing petition.</span></label>
+        <Field label="Target's official page (optional)"><input type="url" maxLength={500} value={form.target_url || ''} onChange={(e) => set('target_url', e.target.value)} placeholder="https://" /></Field>
+        <Field label="Supporting video link (optional)"><input type="url" maxLength={500} value={form.video_url || ''} onChange={(e) => set('video_url', e.target.value)} placeholder="https://" /></Field>
+        <label className="flex items-start gap-3 rounded-xl border border-[#34435C] bg-[#0D1626] p-4 text-sm leading-6 text-[#B9C4D5]"><input required type="checkbox" className="mt-1 h-4 w-4" /><span>I reviewed this petition, believe it is accurate, and confirm that it requests lawful civic action. I understand it is not an official ballot or election filing petition.</span></label>
         <button disabled={saving || !user.email_verified} className="min-h-12 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] disabled:cursor-not-allowed disabled:opacity-50">{saving ? 'Submitting.' : 'Submit for review'}</button>
-      </form>
+      </form>}
     </div>
   </main>;
+}
+
+function Step({ number, label, active }: { number: string; label: string; active: boolean }) {
+  return <li className={`rounded-xl border px-4 py-3 font-bold ${active ? 'border-[#F2B84B] bg-[#F2B84B]/10 text-[#F2B84B]' : 'border-[#26344A] bg-[#0D1626] text-[#8998AE]'}`}><span className="mr-2">{number}.</span>{label}</li>;
+}
+
+function GuideQuestion({ number, title, children }: { number: string; title: string; children: ReactElement }) {
+  return <fieldset className="mt-7 border-t border-[#26344A] pt-6"><legend className="text-base font-black"><span className="mr-2 text-[#F2B84B]">{number}.</span>{title}</legend><div className="mt-3">{children}</div></fieldset>;
+}
+
+function ChoiceGroup<T extends string>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string; detail?: string }>; onChange: (value: T) => void }) {
+  return <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map((option) => <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)} className={`min-h-12 rounded-xl border px-4 py-3 text-left transition ${value === option.value ? 'border-[#F2B84B] bg-[#F2B84B]/15 text-white' : 'border-[#43516A] bg-[#070B14] text-[#C5CEDB] hover:border-[#73829B]'}`}><span className="block font-bold">{option.label}</span>{option.detail && <span className="mt-1 block text-xs text-[#8998AE]">{option.detail}</span>}</button>)}</div>;
 }
 
 function Field({ label, help, children }: { label: string; help?: string; children: ReactElement }) {
   return <label className="block text-sm font-bold text-white">{label}{help && <span className="mt-1 block font-normal leading-5 text-[#8998AE]">{help}</span>}<span className="mt-2 block [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-[#34435C] [&_input]:bg-[#0D1626] [&_input]:px-4 [&_textarea]:min-h-28 [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:border-[#34435C] [&_textarea]:bg-[#0D1626] [&_textarea]:p-4 [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-[#34435C] [&_select]:bg-[#0D1626] [&_select]:px-4">{children}</span></label>;
 }
+

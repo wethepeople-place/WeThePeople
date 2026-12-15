@@ -1,0 +1,151 @@
+import type { PetitionCreateInput } from '../api/civic';
+
+export type PetitionGuideScope = PetitionCreateInput['scope'];
+export type PetitionDecisionMaker = 'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure';
+export type PetitionAudience = 'everyone' | 'workers' | 'families' | 'young_people' | 'patients' | 'local_community';
+export type PetitionReason = 'fairness' | 'jobs' | 'health' | 'rights' | 'environment' | 'community';
+export type PetitionTone = 'respectful' | 'urgent' | 'firm';
+
+export interface PetitionGuideAnswers {
+  idea: string;
+  scope: PetitionGuideScope;
+  geography?: string;
+  decisionMaker: PetitionDecisionMaker;
+  audience: PetitionAudience;
+  reason: PetitionReason;
+  tone: PetitionTone;
+}
+
+export interface PetitionGuideDraft extends PetitionCreateInput {
+  targetExplanation: string;
+}
+
+const audienceText: Record<PetitionAudience, string> = {
+  everyone: 'residents and the public',
+  workers: 'workers, small businesses, and local employers',
+  families: 'families and caregivers',
+  young_people: 'students and young people',
+  patients: 'patients, caregivers, and health professionals',
+  local_community: 'people in the affected community',
+};
+
+const reasonText: Record<PetitionReason, string> = {
+  fairness: 'The current approach creates an unfair burden and should be corrected with a clear, even-handed policy.',
+  jobs: 'The current approach threatens jobs, small businesses, and economic stability for people who depend on this work.',
+  health: 'A prompt response is needed to protect health and safety while giving the public clear, practical guidance.',
+  rights: 'People should not lose reasonable choices or basic freedoms without a transparent, evidence-based justification.',
+  environment: 'The decision should account for long-term environmental consequences and protect shared natural resources.',
+  community: 'The people most affected deserve a meaningful voice and a solution that reflects conditions in their community.',
+};
+
+function tidy(value: string): string {
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function sentence(value: string): string {
+  const clean = tidy(value).replace(/[.!?]+$/, '');
+  return clean ? `${clean}.` : '';
+}
+
+function lowerFirst(value: string): string {
+  return value ? `${value.charAt(0).toLowerCase()}${value.slice(1)}` : value;
+}
+
+export function polishPetitionTitle(value: string): string {
+  let clean = tidy(value)
+    .replace(/\bimm+i?d+e?a?t+e\b/gi, 'immediate')
+    .replace(/\brever(?:a|e)?sal\b/gi, 'reversal');
+  clean = clean.replace(/[.!?]+$/, '');
+  const reversal = clean.match(/^immediate reversal of\s+(?:the\s+)?(.+)$/i);
+  if (reversal) clean = `Immediately reverse the ${reversal[1]}`;
+  return clean ? `${clean.charAt(0).toUpperCase()}${clean.slice(1)}` : clean;
+}
+
+function suggestedTarget(answers: PetitionGuideAnswers): Pick<PetitionGuideDraft, 'target_name' | 'target_kind' | 'targetExplanation'> {
+  const place = tidy(answers.geography || '');
+  if (answers.decisionMaker === 'organization') {
+    return {
+      target_name: place ? `The responsible organization in ${place}` : 'The responsible company or institution',
+      target_kind: 'institution',
+      targetExplanation: 'An organization or company appears to control the requested change. Replace this suggestion with its exact name before submitting.',
+    };
+  }
+  if (answers.decisionMaker === 'agency') {
+    const label = answers.scope === 'federal' || answers.scope === 'national'
+      ? 'The responsible federal agency'
+      : answers.scope === 'state'
+        ? `The responsible ${place || 'state'} agency`
+        : `The responsible ${place || 'local'} agency`;
+    return {
+      target_name: label,
+      target_kind: 'agency',
+      targetExplanation: 'A government agency appears to administer or enforce this policy. Replace the suggestion with the agency\'s exact name if you know it.',
+    };
+  }
+  if (answers.decisionMaker === 'local_officials') {
+    return {
+      target_name: place ? `${place} elected officials` : 'The appropriate local elected officials',
+      target_kind: 'official',
+      targetExplanation: 'Local elected officials appear to control the requested action. Add the city, county, council, or official\'s exact name before submitting.',
+    };
+  }
+  if (answers.scope === 'federal' || answers.scope === 'national') {
+    return {
+      target_name: 'United States Congress',
+      target_kind: 'government_body',
+      targetExplanation: answers.decisionMaker === 'unsure'
+        ? 'Civic Guide suggests Congress because this appears to require a nationwide legal or policy change. Review the target before submitting.'
+        : 'Congress is the suggested target for a federal legislative change. Review whether a specific agency should also be named.',
+    };
+  }
+  if (answers.scope === 'state') {
+    return {
+      target_name: place ? `${place} state legislature` : 'The appropriate state legislature',
+      target_kind: 'government_body',
+      targetExplanation: 'The state legislature is the suggested target for a statewide legal change. Add the state name before submitting.',
+    };
+  }
+  return {
+    target_name: place ? `${place} local government` : 'The appropriate local government body',
+    target_kind: 'government_body',
+    targetExplanation: 'A local government body is the suggested target. Add the exact city, county, council, or board before submitting.',
+  };
+}
+
+function callToAction(tone: PetitionTone): string {
+  if (tone === 'urgent') return 'We urgently call on';
+  if (tone === 'firm') return 'We call on';
+  return 'We respectfully call on';
+}
+
+export function buildPetitionGuideDraft(answers: PetitionGuideAnswers): PetitionGuideDraft {
+  const title = polishPetitionTitle(answers.idea);
+  const target = suggestedTarget(answers);
+  const action = lowerFirst(title);
+  const affected = audienceText[answers.audience];
+  const reason = reasonText[answers.reason];
+  const geography = tidy(answers.geography || '');
+  const locationPhrase = geography ? ` in ${geography}` : '';
+  const requestedAction = `${target.target_name} should ${action}. The decision-maker should publish the change, its effective date, and clear implementation guidance so the public can verify that the requested action has been completed.`;
+  const summary = `${callToAction(answers.tone)} ${target.target_name} to ${action}. This change matters to ${affected}${locationPhrase} and should be handled through a clear, transparent public process.`;
+  const description = [
+    `We, the undersigned, ask ${target.target_name} to ${action}.`,
+    `${sentence(reason)} This issue directly affects ${affected}${locationPhrase}.`,
+    `We request a public decision, a practical implementation timeline, and an explanation of any steps required to carry out this change. The public should also be told which office is responsible and how progress will be reported.`,
+    `Please act promptly and keep the affected community informed. We are asking for a specific, lawful civic action and a response that can be measured against the request above.`,
+  ].join('\n\n');
+
+  return {
+    title,
+    summary,
+    description,
+    requested_action: requestedAction,
+    target_name: target.target_name,
+    target_kind: target.target_kind,
+    scope: answers.scope,
+    geography: geography || undefined,
+    signature_goal: answers.scope === 'local' ? 100 : answers.scope === 'state' ? 500 : 1000,
+    targetExplanation: target.targetExplanation,
+  };
+}
+
