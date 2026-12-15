@@ -7,6 +7,7 @@ describe('petitionGuide', () => {
     const draft = buildPetitionGuideDraft({
       idea: 'immideate reversal of hemp ban',
       scope: 'federal',
+      issueSlug: 'hemp-cannabis',
       decisionMakers: ['unsure'],
       primaryDecisionMaker: 'unsure',
       audiences: ['workers'],
@@ -21,6 +22,7 @@ describe('petitionGuide', () => {
     expect(draft.requested_action).toContain('publish the change');
     expect(draft.description).toContain('workers, small businesses, and local employers');
     expect(draft.signature_goal).toBe(1000);
+    expect(draft.issue_slug).toBe('hemp-cannabis');
   });
 
   it('uses the named place when suggesting a local target', () => {
@@ -67,6 +69,7 @@ describe('petitionGuide', () => {
     const answers = guideAnswersFromAnalysis('  Immediate reversal of the hemp ban  ', {
       scope: 'federal',
       geography: null,
+      issue_slug: 'hemp-cannabis',
       decision_makers: ['lawmakers', 'agency'],
       primary_decision_maker: 'lawmakers',
       audiences: ['workers', 'patients'],
@@ -83,6 +86,7 @@ describe('petitionGuide', () => {
     expect(answers.primaryDecisionMaker).toBe('lawmakers');
     expect(answers.audiences).toEqual(['workers', 'patients']);
     expect(answers.reasons).toEqual(['jobs', 'health', 'rights']);
+    expect(answers.issueSlug).toBe('hemp-cannabis');
   });
 
   it('polishes extra whitespace and trailing punctuation', () => {
