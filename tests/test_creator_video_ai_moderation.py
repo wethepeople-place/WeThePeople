@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -87,9 +87,7 @@ def test_private_thumbnail_samples_use_supported_cloudflare_parameters(monkeypat
     monkeypatch.setattr(moderation, "_playback_host", lambda: "customer-example.cloudflarestream.com")
     monkeypatch.setattr(moderation.requests, "get", fake_get)
 
-    frames = moderation._collect_review_frames(
-        SimpleNamespace(provider_uid="cf-video-1", duration_seconds=39)
-    )
+    frames = moderation._collect_review_frames("cf-video-1", 39)
 
     assert len(frames) == 5
     assert all(call[1]["fit"] == "clip" for call in calls)
@@ -99,7 +97,9 @@ def test_private_thumbnail_samples_use_supported_cloudflare_parameters(monkeypat
 
 def test_explicit_safe_ai_decision_publishes_video(monkeypatch):
     Session, upload_id, user_id = setup_video(monkeypatch)
-    monkeypatch.setattr(moderation, "_collect_review_frames", lambda row: [b"frame-data"])
+    monkeypatch.setattr(
+        moderation, "_collect_review_frames", lambda provider_uid, duration: [b"frame-data"]
+    )
     monkeypatch.setattr(
         moderation,
         "_ai_decision",
@@ -123,7 +123,9 @@ def test_explicit_safe_ai_decision_publishes_video(monkeypatch):
 
 def test_uncertain_ai_decision_stays_private_for_human_review(monkeypatch):
     Session, upload_id, _ = setup_video(monkeypatch)
-    monkeypatch.setattr(moderation, "_collect_review_frames", lambda row: [b"frame-data"])
+    monkeypatch.setattr(
+        moderation, "_collect_review_frames", lambda provider_uid, duration: [b"frame-data"]
+    )
     monkeypatch.setattr(
         moderation,
         "_ai_decision",
@@ -143,7 +145,7 @@ def test_uncertain_ai_decision_stays_private_for_human_review(monkeypatch):
 def test_ai_or_provider_outage_fails_closed(monkeypatch):
     Session, upload_id, _ = setup_video(monkeypatch)
 
-    def unavailable(row):
+    def unavailable(provider_uid, duration):
         raise RuntimeError("provider unavailable")
 
     monkeypatch.setattr(moderation, "_collect_review_frames", unavailable)
@@ -157,3 +159,54 @@ def test_ai_or_provider_outage_fails_closed(monkeypatch):
         assert row.moderation_reason == (
             "Automated safety review unavailable; waiting for human review."
         )
+
+
+def test_network_review_inputs_are_detached_from_database_session(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    observed = {}
+
+    def collect(provider_uid, duration_seconds):
+        observed["provider_uid"] = provider_uid
+        observed["duration_seconds"] = duration_seconds
+        with Session() as db:
+            row = db.get(CreatorVideoUpload, upload_id)
+            assert row.moderation_status == "reviewing"
+            row.moderation_reason = "Network work can proceed without the claim session."
+            db.commit()
+        return [b"frame-data"]
+
+    monkeypatch.setattr(moderation, "_collect_review_frames", collect)
+    monkeypatch.setattr(
+        moderation,
+        "_ai_decision",
+        lambda **kwargs: ("review", "Keep private for human review."),
+    )
+
+    moderation.moderate_creator_video(upload_id)
+
+    assert observed == {"provider_uid": "cf-video-1", "duration_seconds": 39}
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+
+
+def test_stale_review_claim_is_returned_to_private_queue(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        row.moderation_status = "reviewing"
+        row.updated_at = NOW - timedelta(minutes=20)
+        db.commit()
+
+    recovered = moderation.recover_stale_creator_video_reviews(
+        observed_at=NOW,
+        stale_after_minutes=10,
+    )
+
+    assert recovered == 1
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+        assert "did not finish" in row.moderation_reason

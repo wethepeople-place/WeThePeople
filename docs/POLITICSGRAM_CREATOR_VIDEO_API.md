@@ -1,7 +1,8 @@
 # PoliticsGram creator video publishing API
 
-Status: pre-launch, feature-gated. The API remains disabled until Cloudflare Stream credentials,
-the database migrations, the webhook, and production acceptance checks are complete.
+Status: controlled production pilot. Direct Cloudflare Stream upload, processing, automated review,
+publication, and signed playback passed live acceptance on December 15, 2026. Broad creator access,
+partner rollout, and the permanent-domain move remain gated.
 
 ## Publishing paths
 
@@ -13,7 +14,11 @@ Creators can publish a video in either of two ways:
    URL. Cloudflare copies it without routing the video bytes through the PoliticsGram API server.
 
 Both paths require a verified creator, rights confirmation, a reviewed issue, processing success,
-human moderation, and signed playback. A remote import never bypasses moderation.
+and signed playback. Submission enters a private pending-review state. The automated gate checks the
+caption and representative private frames; only an explicit safe decision publishes. Uncertain,
+malformed, provider-failed, or model-failed reviews remain private for a different administrator.
+Creators cannot manually approve their own videos. Audio and complete-motion review are not yet
+claimed by this gate, so broad creator and partner access remains disabled until that layer is added.
 
 ## Authentication
 
@@ -73,14 +78,16 @@ finish downloading it.
 2. After Postiz prepares its media, call `POST /v1/creator/videos/imports` with a stable Postiz job ID.
 3. Poll the returned asset through `GET /v1/creator/videos/uploads/{id}` until `upload_status=ready`.
 4. Call `POST /v1/creator/videos/uploads/{id}/submit`.
-5. PoliticsGram moderators approve or reject it. If `scheduled_for` is in the future, approval sets
-   the state to `scheduled`; the publication worker releases it when due.
+5. PoliticsGram runs the fail-closed automated gate. An explicit safe result publishes or schedules
+   the video; uncertain or failed checks remain private for human review. The publication worker
+   releases approved scheduled videos when due and recovers abandoned review claims.
 
 ## Production activation checklist
 
-- Apply Alembic through `canonical_creator_video_imports_025`.
+- Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.
 - Configure Cloudflare Stream API token, webhook secret, account, and customer playback host.
 - Point the Stream webhook at `/creator/videos/webhooks/cloudflare-stream`.
 - Set approved playback origins for `politicsgram.com` and `www.politicsgram.com`.
-- Run direct upload, remote import, moderation, scheduled release, playback, cancellation, and abuse tests.
-- Enable `WTP_CREATOR_VIDEO_UPLOADS_ENABLED=1` only after acceptance passes.
+- Direct upload, pending review, AI-safe publication, and signed playback passed live acceptance.
+- Run a real remote import, scheduled release, cancellation, audio-safety, and abuse-evasion test before broad access.
+- Keep partner credentials least-privilege and revocable; keep the permanent-domain move on hold until all gates pass.
