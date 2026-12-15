@@ -102,6 +102,9 @@ class GovernmentFeedEvent(BaseModel):
         "health_safety_alert",
         "consumer_complaint_spike",
         "major_court_event",
+        "petition_launched",
+        "petition_milestone",
+        "petition_updated",
     ]
     label: str
     headline: str
@@ -387,7 +390,11 @@ def _validate_event_id(event_id: str) -> None:
     phase3_event = prefix in {"trade-batch", "lobbying", "contract", "enforcement"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     phase5_event = prefix in {"reg-comment", "state-bill", "anomaly", "closed-loop"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     phase7_event = prefix in {"insider-trade", "health-alert", "complaint-spike", "court-event"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event):
+    petition_event = prefix == "petition" and re.fullmatch(
+        r"\d+:(?:petition_launched|petition_updated|petition_milestone:(?:25|50|75|100))",
+        value,
+    ) is not None
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -605,7 +612,7 @@ def _published_system_event_query(
     *,
     user: User | None,
     issue_slug: str | None,
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"],
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"],
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
     if feed_type == "votes":
@@ -615,6 +622,7 @@ def _published_system_event_query(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
+            "petition_launched", "petition_milestone", "petition_updated",
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
             "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
             "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
@@ -629,6 +637,8 @@ def _published_system_event_query(
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
+    elif feed_type == "petitions":
+        query = query.filter(SystemEvent.event_type.in_(("petition_launched", "petition_milestone", "petition_updated")))
     elif feed_type == "accountability":
         query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch", "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop", "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event")))
     elif feed_type == "all":
@@ -643,7 +653,7 @@ def _published_system_event_query(
 def list_admin_system_events(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"] = Query("all"),
     event_type: str | None = Query(None, min_length=1, max_length=80),
     source_type: str | None = Query(None, min_length=1, max_length=80),
     publish_state: Literal["pending", "published", "suppressed"] | None = Query(None),
@@ -662,6 +672,7 @@ def list_admin_system_events(
             "member_vote", "roll_call_vote", "political_donation", "donation_batch",
             "forecast_opened", "forecast_resolved", "forecast_movement",
             "promise_created", "promise_evidence_added", "promise_status_changed",
+            "petition_launched", "petition_milestone", "petition_updated",
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
             "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
             "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
@@ -675,6 +686,8 @@ def list_admin_system_events(
         query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
     elif feed_type == "promises":
         query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
+    elif feed_type == "petitions":
+        query = query.filter(SystemEvent.event_type.in_(("petition_launched", "petition_milestone", "petition_updated")))
     elif feed_type == "accountability":
         query = query.filter(SystemEvent.event_type.in_((
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report",
@@ -796,7 +809,7 @@ def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "accountability"] = Query("all"),
+    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"] = Query("all"),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
