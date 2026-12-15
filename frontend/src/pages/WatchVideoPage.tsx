@@ -14,6 +14,7 @@ import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
 import PostOptionsMenu from '../components/PostOptionsMenu';
+import UserFollowButton from '../components/UserFollowButton';
 import OfficialFeedCard from '../components/OfficialFeedCard';
 import OfficialCommentsPanel from '../components/OfficialCommentsPanel';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
@@ -227,10 +228,13 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           onDeleted={onDeleted}
         />}
       </div>
-      <div className="mt-2 flex items-center gap-3">
+      <div className="mt-2 flex items-center gap-2">
         {item.creator_user_id ? <Link to={item.viewer_is_author ? '/account' : `/members/${item.creator_user_id}`} aria-label={`View ${item.creator_label}'s profile`} className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800] outline-none hover:ring-2 hover:ring-[#F5B800]/40 focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.creator_label.slice(0, 1).toUpperCase()}</Link> : <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">{item.creator_user_id ? <Link to={`/?author=${item.creator_user_id}&name=${encodeURIComponent(item.creator_label)}`} className="truncate text-sm font-bold hover:text-[#F5B800] hover:underline">{item.creator_label}</Link> : <p className="truncate text-sm font-bold">{item.creator_label}</p>}<p className="text-[11px] text-[#94A3B8]">{item.content_origin === 'community' ? 'Shared a video' : 'Reviewed video'} - Posted {postedDate(item.published_at)}</p></div>
-        {isAuthenticated && item.creator_user_id && !item.viewer_is_author && <Link to={newMessagePath(item.creator_user_id, item.creator_label)} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border border-[#475569] px-3 text-xs font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.creator_label}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
+        {item.creator_user_id && !item.viewer_is_author && <div className="flex shrink-0 items-center gap-1.5">
+          <UserFollowButton userId={item.creator_user_id} displayName={item.creator_label} />
+          {isAuthenticated && <Link to={newMessagePath(item.creator_user_id, item.creator_label)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#475569] px-2.5 text-[11px] font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.creator_label}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
+        </div>}
       </div>
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
