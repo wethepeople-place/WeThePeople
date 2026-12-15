@@ -16,6 +16,7 @@ from jobs.load_housing_rent_slice import load_fixture as load_housing
 from jobs.load_watch_fixture import load_fixture as load_watch
 from jobs.migrate_facebook_share_video_links import upgrade as migrate_facebook_share_video_links
 from models.auth_models import User
+from models.creator_video_models import CreatorVideoUpload
 from models.database import Base, get_db
 from models.social_models import (
     DiscussionAttachment,
@@ -179,6 +180,31 @@ def test_community_video_comments_use_the_canonical_post_without_a_second_page()
         assert reply.body == "Keep this with the video."
         assert reply.moderation_status == "published"
     assert client.get(f"/discussions/videos/community-{post_id}").json()["items"][0]["reply_count"] == 1
+
+
+def test_comments_stay_available_before_creator_video_schema_is_installed():
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(
+            author_label="Alice",
+            body="A community video",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="youtube",
+            provider_video_id="abcdefghijk",
+            canonical_url="https://www.youtube.com/watch?v=abcdefghijk",
+        )
+        session.add(post)
+        session.commit()
+        post_id = post.id
+
+    CreatorVideoUpload.__table__.drop(bind=Session.kw["bind"])
+
+    response = client.get(f"/discussions/videos/community-{post_id}")
+    assert response.status_code == 200
+    assert response.json()["items"][0]["native_video"] is None
 
 
 def test_video_comment_requires_auth_and_is_published_before_moderation():

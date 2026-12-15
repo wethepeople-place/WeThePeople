@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import base64
 import binascii
 from io import BytesIO
+from functools import lru_cache
 from typing import Literal, Optional
 from urllib.parse import parse_qs, unquote, urljoin, urlparse
 import re
@@ -15,11 +16,13 @@ from uuid import uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy import and_, func, inspect as sqlalchemy_inspect, or_
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models.auth_models import User
+from models.creator_video_models import CreatorVideoUpload
 from models.database import Bill, get_db
 from models.social_models import (
     DiscussionAttachment,
@@ -330,8 +333,36 @@ def _engagement(row: DiscussionPost, db: Session, user: Optional[User]) -> dict:
     return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
 
 
+@lru_cache(maxsize=8)
+def _creator_video_schema_ready_for_bind(bind: Engine) -> bool:
+    """Fail open for discussions when a gated creator-video table is absent.
+
+    Creator uploads are disabled by default, but all discussion reads serialize
+    the optional relationship. A deploy must not take comments down while the
+    creator-video migration is still pending.
+    """
+
+    try:
+        inspector = sqlalchemy_inspect(bind)
+        if not inspector.has_table(CreatorVideoUpload.__tablename__):
+            return False
+        existing = {
+            column["name"]
+            for column in inspector.get_columns(CreatorVideoUpload.__tablename__)
+        }
+        required = {column.name for column in CreatorVideoUpload.__table__.columns}
+        return required <= existing
+    except SQLAlchemyError:
+        return False
+
+
+def _creator_video_schema_ready(db: Session) -> bool:
+    return _creator_video_schema_ready_for_bind(db.get_bind())
+
+
 def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Optional[User]) -> dict:
     is_demo = bool(row.author and row.author.email.startswith(DEMO_EMAIL_PREFIX))
+    creator_video = row.creator_video if _creator_video_schema_ready(db) else None
     return {
         "id": row.id,
         "author": {"id": row.author_id, "display_name": row.author_label, "is_demo": is_demo},
@@ -347,12 +378,12 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "canonical_url": row.video_link.canonical_url,
         } if row.video_link else None),
         "native_video": ({
-            "upload_id": row.creator_video.id,
-            "playback_api_url": f"/creator/videos/published/{row.creator_video.id}/playback",
-            "duration_seconds": row.creator_video.duration_seconds,
-            "width": row.creator_video.width,
-            "height": row.creator_video.height,
-        } if row.creator_video and row.creator_video.publication_status == "published" else None),
+            "upload_id": creator_video.id,
+            "playback_api_url": f"/creator/videos/published/{creator_video.id}/playback",
+            "duration_seconds": creator_video.duration_seconds,
+            "width": creator_video.width,
+            "height": creator_video.height,
+        } if creator_video and creator_video.publication_status == "published" else None),
         "image": ({
             "url": f"/discussions/images/{row.image.public_id}",
             "alt_text": row.image.alt_text,
@@ -615,13 +646,17 @@ def _social_post_expression():
 
 
 def _base_query(db: Session):
-    return db.query(DiscussionPost).options(
+    options = [
         joinedload(DiscussionPost.author),
         selectinload(DiscussionPost.attachments).joinedload(DiscussionAttachment.source),
         joinedload(DiscussionPost.video_link),
-        joinedload(DiscussionPost.creator_video),
         joinedload(DiscussionPost.image),
-    ).filter(DiscussionPost.moderation_status == "published")
+    ]
+    if _creator_video_schema_ready(db):
+        options.append(joinedload(DiscussionPost.creator_video))
+    return db.query(DiscussionPost).options(*options).filter(
+        DiscussionPost.moderation_status == "published"
+    )
 
 
 def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
