@@ -1,0 +1,1064 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PoliticsGram Private Creator Publishing API",
+    "version": "1.0.0-pilot",
+    "description": "Domain-independent contract for the creator-video lifecycle proven in the controlled Cloudflare Stream pilot."
+  },
+  "servers": [
+    {
+      "url": "/v1/creator/videos",
+      "description": "Relative path on the configured API origin"
+    }
+  ],
+  "x-release-state": "private-pilot",
+  "x-domain-cutover": "blocked-until-remote-import-audio-safety-and-abuse-gates-pass",
+  "x-partner-integrations": [
+    "postiz-private-pilot"
+  ],
+  "x-planned-disabled-capabilities": [
+    "approved-partner-registry",
+    "signed-outbound-webhooks",
+    "oauth-authorization-code-with-pkce"
+  ],
+  "paths": {
+    "/uploads": {
+      "post": {
+        "operationId": "createDirectCreatorUpload",
+        "summary": "Create a short-lived direct Cloudflare TUS upload capability",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "x-idempotency": "client_upload_id",
+        "x-implementation-status": "live-private-pilot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDirectUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listCreatorUploads",
+        "summary": "List the authenticated creator's assets",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUploadList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/imports": {
+      "post": {
+        "operationId": "createRemoteCreatorImport",
+        "summary": "Ask Cloudflare Stream to copy a temporary public HTTPS media URL",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "x-idempotency": "client_upload_id",
+        "x-sensitive-input-policy": "media_url is forwarded to Cloudflare and never logged or persisted",
+        "x-implementation-status": "live-private-pilot-unaccepted",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRemoteImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUpload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{upload_id}": {
+      "get": {
+        "operationId": "getCreatorUpload",
+        "summary": "Read upload, processing, moderation, and publication state",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelCreatorUpload",
+        "summary": "Delete provider media and cancel an unpublished asset",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "responses": {
+          "204": {
+            "description": "Cancelled"
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{upload_id}/refresh": {
+      "post": {
+        "operationId": "refreshCreatorUpload",
+        "summary": "Refresh processing state from Cloudflare Stream",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:upload"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/uploads/{upload_id}/submit": {
+      "post": {
+        "operationId": "submitCreatorUpload",
+        "summary": "Move a ready video into private automated safety review",
+        "security": [
+          {
+            "CreatorApiKey": [
+              "creator:publish"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "x-moderation-policy": {
+          "initial_state": "pending_review",
+          "auto_publish_requires": "explicit allow from caption plus representative private-frame review",
+          "fail_closed": [
+            "uncertain result",
+            "malformed response",
+            "model outage",
+            "provider outage",
+            "unsupported issue",
+            "publication capacity full"
+          ],
+          "human_fallback": true,
+          "creator_self_approval": false,
+          "audio_full_motion_review": "required before broad rollout; not claimed by the pilot gate"
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/published/{upload_id}/playback": {
+      "get": {
+        "operationId": "getPublishedCreatorPlayback",
+        "summary": "Create short-lived signed playback URLs for a published approved video",
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "live-private-pilot",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "CreatorApiKey": {
+        "type": "oauth2",
+        "x-transport": {
+          "type": "apiKey",
+          "in": "header",
+          "name": "X-WTP-API-KEY"
+        },
+        "x-current-private-pilot": true,
+        "description": "Private pilot uses a revocable high-entropy API key in X-WTP-API-KEY. OAuth is a future disabled capability.",
+        "flows": {
+          "clientCredentials": {
+            "tokenUrl": "/disabled-partner-oauth-token",
+            "scopes": {
+              "creator:upload": "Create/import/read/refresh/cancel owned media",
+              "creator:publish": "Submit owned ready media to moderation"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "UploadId": {
+        "name": "upload_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
+    "schemas": {
+      "CreateDirectUploadRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client_upload_id",
+          "size_bytes",
+          "mime_type",
+          "issue_slug",
+          "rights_confirmed"
+        ],
+        "properties": {
+          "client_upload_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "description": "Creator-scoped idempotency key. Reusing it returns the original asset; conflicting reuse returns 409."
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "issue_slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "rights_confirmed": {
+            "const": true
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483648
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "video/mp4",
+              "video/quicktime"
+            ]
+          }
+        }
+      },
+      "CreateRemoteImportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "client_upload_id",
+          "media_url",
+          "issue_slug",
+          "rights_confirmed"
+        ],
+        "properties": {
+          "client_upload_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9._:-]+$",
+            "description": "Creator-scoped idempotency key. Reusing it returns the original asset; conflicting reuse returns 409."
+          },
+          "caption": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "issue_slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "rights_confirmed": {
+            "const": true
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "media_url": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "Temporary public HTTPS URL without embedded credentials or a fragment. The complete URL is never persisted."
+          }
+        }
+      },
+      "CreatorVideoUpload": {
+        "type": "object",
+        "required": [
+          "id",
+          "client_upload_id",
+          "upload_status",
+          "publication_status",
+          "moderation_status",
+          "processing_progress",
+          "ingest_method",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_upload_id": {
+            "type": "string"
+          },
+          "upload_status": {
+            "type": "string",
+            "enum": [
+              "authorizing",
+              "authorized",
+              "uploading",
+              "processing",
+              "ready",
+              "failed",
+              "cancelled",
+              "deleted"
+            ]
+          },
+          "publication_status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_review",
+              "scheduled",
+              "published",
+              "rejected",
+              "cancelled"
+            ]
+          },
+          "moderation_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "reviewing",
+              "approved",
+              "rejected"
+            ]
+          },
+          "processing_progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "failure_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caption": {
+            "type": "string"
+          },
+          "issue_slug": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ingest_method": {
+            "type": "string",
+            "enum": [
+              "direct_upload",
+              "remote_import"
+            ]
+          },
+          "source_host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hostname only. Temporary remote URLs and query credentials are never persisted."
+          },
+          "max_duration_seconds": {
+            "type": "integer",
+            "maximum": 180
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "upload_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ready_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "upload_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "writeOnly": true,
+            "description": "Short-lived Cloudflare TUS capability returned only when a new direct upload must begin. Never persisted."
+          },
+          "upload_protocol": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tus",
+              null
+            ]
+          },
+          "resume_required": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CreatorVideoUploadList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorVideoUpload"
+            }
+          }
+        }
+      },
+      "SubmissionResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "publication_status",
+          "moderation_status",
+          "message"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "publication_status": {
+            "const": "pending_review"
+          },
+          "moderation_status": {
+            "const": "pending"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "PlaybackResponse": {
+        "type": "object",
+        "required": [
+          "hls_url",
+          "dash_url",
+          "iframe_url",
+          "expires_at"
+        ],
+        "properties": {
+          "hls_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "dash_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "iframe_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}
