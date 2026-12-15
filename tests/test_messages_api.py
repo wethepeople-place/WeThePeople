@@ -15,7 +15,7 @@ from services.privacy import export_user_data
 def messaging_users(db_session):
     suffix = uuid.uuid4().hex[:8]
     users = []
-    for label in ("Sender", "Recipient", "Private"):
+    for label in ("Sender", "Recipient", "Private", "Open"):
         user = User(
             email=f"messages-{label.lower()}-{suffix}@example.com",
             hashed_password="not-used",
@@ -94,11 +94,22 @@ def test_message_request_acceptance_delivery_read_and_report(client, db_session,
     assert replay.status_code == 201
     assert replay.json()["id"] == message_id
 
+    # Starting from a profile or feed button must still deliver the typed body
+    # when this pair already has a conversation.
+    sent_from_profile = client.post("/messages", headers=sender_headers, json={
+        "recipient_id": recipient.id,
+        "body": "Here is the source link.",
+        "client_message_id": "sender-existing-conversation-0001",
+    })
+    assert sent_from_profile.status_code == 201, sent_from_profile.text
+    assert sent_from_profile.json()["id"] == conversation_id
+
     detail = client.get(f"/messages/{conversation_id}", headers=sender_headers)
     assert detail.status_code == 200
     assert [message["body"] for message in detail.json()["messages"]] == [
         "Could we compare notes on this proposal?",
         "Yes, send me the source.",
+        "Here is the source link.",
     ]
     assert detail.json()["conversation"]["unread_count"] == 1
 
@@ -126,15 +137,35 @@ def test_message_request_acceptance_delivery_read_and_report(client, db_session,
     assert [item["body"] for item in recipient_export["classified_records"]["direct_messages"]] == [
         "Could we compare notes on this proposal?",
         "Yes, send me the source.",
+        "Here is the source link.",
     ]
     # Being reported does not reveal who filed the confidential safety report.
     assert recipient_export["classified_records"]["direct_message_reports"] == []
 
 
 def test_preferences_follow_gate_search_and_block_enforcement(client, db_session, messaging_users):
-    sender, _, private_user = messaging_users
+    sender, _, private_user, open_user = messaging_users
     sender_headers = _headers(sender)
     private_headers = _headers(private_user)
+    open_headers = _headers(open_user)
+
+    open_preference = client.put(
+        "/messages/preferences",
+        headers=open_headers,
+        json={"policy": "everyone"},
+    )
+    assert open_preference.status_code == 200
+    open_profile = client.get(f"/messages/users/{open_user.id}", headers=sender_headers)
+    assert open_profile.status_code == 200
+    assert open_profile.json()["message_delivery"] == "direct"
+    assert open_profile.json()["can_message"] is True
+    direct = client.post(
+        "/messages",
+        headers=sender_headers,
+        json={"recipient_id": open_user.id, "body": "Direct hello", "client_message_id": "open-direct-01"},
+    )
+    assert direct.status_code == 201
+    assert direct.json()["status"] == "accepted"
 
     preference = client.put(
         "/messages/preferences",
@@ -164,6 +195,8 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
     assert search.status_code == 200
     match = next(item for item in search.json()["items"] if item["id"] == private_user.id)
     assert match["username"] == private_user.username
+    assert match["message_delivery"] == "direct"
+    assert match["can_message"] is True
 
     db_session.add(DiscussionBlock(blocker_id=private_user.id, blocked_id=sender.id))
     db_session.commit()
@@ -175,4 +208,6 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
     assert blocked_send.status_code == 403
     hidden_search = client.get(f"/messages/users?q={private_user.username[1:10]}", headers=sender_headers)
     assert all(item["id"] != private_user.id for item in hidden_search.json()["items"])
+
+
 
