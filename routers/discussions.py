@@ -77,6 +77,7 @@ KNOWN_FACEBOOK_SHARE_VIDEOS = {
     "1F74VrrQ7k": "4568169360103777",
     "1ALhfU2adW": "1343584474559942",
     "1JZJM1kpfQ": "1381393410775584",
+    "1HGnBXSUdL": "1729816401824095",
 }
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
@@ -414,6 +415,7 @@ def _facebook_direct_video(parsed) -> Optional[tuple[str, str, str]]:
 
 
 def _facebook_share_video_id(url: str, user_agent: str, proxies: dict[str, str] | None) -> str | None:
+    is_video_share = urlparse(url).path.startswith("/share/v/")
     for _ in range(4):
         with requests.get(
             url,
@@ -433,6 +435,12 @@ def _facebook_share_video_id(url: str, user_agent: str, proxies: dict[str, str] 
                 normalized = _facebook_direct_video(target)
                 if normalized:
                     return normalized[1]
+                # Mobile video shares can redirect to a story before the login wall.
+                # The separate "id" parameter identifies the page, not the video.
+                if is_video_share and target.path == "/story.php":
+                    story_ids = parse_qs(target.query).get("story_fbid", [])
+                    if len(story_ids) == 1 and re.fullmatch(r"[0-9]{5,30}", story_ids[0]):
+                        return story_ids[0]
                 continue
 
             # Facebook sometimes returns an interstitial with an escaped reel URL.
@@ -539,6 +547,8 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
     video_id: Optional[str] = None
     if host == "youtu.be":
         video_id = parts[0] if len(parts) == 1 else None
+        if video_id and YOUTUBE_ID.fullmatch(video_id):
+            return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
     elif host in {"youtube.com", "www.youtube.com", "m.youtube.com"}:
         if parsed.path == "/watch":
             video_id = parse_qs(parsed.query).get("v", [None])[0]
@@ -971,7 +981,8 @@ def list_discussion_continuation(
         {**_serialize_video(row, _video_interaction_state(db, row, user)), "content_origin": "reviewed"}
         for row in reviewed_rows
     ]
-    agenda = list_issue_agenda(db)
+    # This is an internal direct call, outside FastAPI dependency injection.
+    agenda = list_issue_agenda(db, viewer=None)
     bill_query = db.query(Bill).order_by(Bill.latest_action_date.desc(), Bill.bill_id.asc())
     bill_total = bill_query.count()
     bills = bill_query.offset(bill_offset).limit(bill_limit).all()
@@ -1422,7 +1433,6 @@ def block_user(
         db.add(DiscussionBlock(blocker_id=user.id, blocked_id=blocked_user_id))
         db.commit()
     return {"status": "blocked"}
-
 
 
 
