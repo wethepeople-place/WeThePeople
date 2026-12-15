@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
@@ -87,6 +87,25 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByRole('link', { name: 'Messages' }).getAttribute('aria-current')).toBe('page');
   });
 
+
+  it('shows Petitions directly after ACT and links to the petition directory', () => {
+    render(
+      <MemoryRouter initialEntries={['/act/petitions']}>
+        <PoliticsDesktopShell><main>Petitions</main></PoliticsDesktopShell>
+      </MemoryRouter>,
+    );
+
+    const menu = screen.getByRole('navigation', { name: 'Politics menu' });
+    const links = within(menu).getAllByRole('link');
+    const actIndex = links.findIndex((link) => link.textContent === 'ACT');
+    const petitionsIndex = links.findIndex((link) => link.textContent === 'Petitions');
+    const petitions = within(menu).getByRole('link', { name: 'Petitions' });
+
+    expect(petitionsIndex).toBe(actIndex + 1);
+    expect(petitions.getAttribute('href')).toBe('/act/petitions');
+    expect(petitions.getAttribute('aria-current')).toBe('page');
+    expect(within(menu).getByRole('link', { name: 'ACT' }).getAttribute('aria-current')).toBeNull();
+  });
 
   it('highlights a named Finance section instead of treating it as an institution profile', () => {
     render(

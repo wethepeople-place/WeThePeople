@@ -417,6 +417,7 @@ export const POLITICS_LINKS: NavLink[] = [
   { label: 'Agenda', to: '/agenda' },
   { label: 'Jobs', to: '/jobs' },
   { label: 'ACT', to: '/act' },
+  { label: 'Petitions', to: '/act/petitions' },
   { label: 'People', to: '/politics/people' },
   { label: 'Legislation', to: '/politics/legislation' },
   { label: 'Committees', to: '/politics/committees' },

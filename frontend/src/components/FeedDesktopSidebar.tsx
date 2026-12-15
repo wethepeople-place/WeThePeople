@@ -6,6 +6,7 @@ import {
   BrainCircuit,
   BriefcaseBusiness,
   Building2,
+  ClipboardPenLine,
   FileText,
   Gauge,
   Landmark,
@@ -32,6 +33,7 @@ const ICONS = {
   Agenda: ScrollText,
   Jobs: BriefcaseBusiness,
   ACT: Megaphone,
+  Petitions: ClipboardPenLine,
   People: Users,
   Legislation: Landmark,
   Committees: Building2,
@@ -112,13 +114,19 @@ export default function FeedDesktopSidebar({
               );
             }
             const to = item.label === 'Feed' ? '/' : item.to;
+            const shadowedByMoreSpecificLink = links.some((candidate) =>
+              candidate !== item &&
+              candidate.to.startsWith(`${item.to}/`) &&
+              (pathname === candidate.to || pathname === `${candidate.to}/` || pathname.startsWith(`${candidate.to}/`)),
+            );
             const active = item === entityLink && entityDetailActive
               ? true
               : item.label === 'Agenda' && pathname.startsWith('/issues/')
                 ? true
                 : to === '/' || item.label === 'Dashboard'
                   ? pathname === to || pathname === `${to}/`
-                  : pathname === to || pathname === `${to}/` || pathname.startsWith(`${to}/`);
+                  : !shadowedByMoreSpecificLink &&
+                    (pathname === to || pathname === `${to}/` || pathname.startsWith(`${to}/`));
             return (
               <Link
                 key={item.label}
