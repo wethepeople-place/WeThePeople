@@ -32,6 +32,7 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     throw new Error(err.detail || res.statusText);
   }
+  if (res.status === 204) return undefined as T;
   return res.json();
 }
 
@@ -737,6 +738,98 @@ export function rsvpCivicActivity(activityId: number) {
   return apiFetch<{ status: 'going'; attendee_identity_is_public: false }>(`/act/activities/${activityId}/rsvp`, { method: 'PUT' });
 }
 
+export type PetitionStatus = 'open' | 'delivered' | 'response_received' | 'won' | 'partially_won' | 'closed';
+
+export interface PublicPetition {
+  id: number;
+  title: string;
+  summary: string;
+  description: string;
+  requested_action: string;
+  target_name: string;
+  target_kind: 'official' | 'agency' | 'government_body' | 'institution' | 'company' | 'other';
+  target_url: string | null;
+  issue_slug: string | null;
+  geography: string | null;
+  scope: 'local' | 'state' | 'federal' | 'national';
+  signature_goal: number;
+  signature_count: number;
+  organizer_count: number;
+  deadline: string | null;
+  video_url: string | null;
+  status: PetitionStatus;
+  moderation_status: 'pending' | 'published' | 'hidden';
+  organizer: { display_name: string };
+  viewer_signed: boolean;
+  viewer_organizer_status: string | null;
+  viewer_can_manage: boolean;
+  viewer_can_manage_organizers: boolean;
+  delivered_at: string | null;
+  closed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  signature_policy: {
+    verified_account_required: true;
+    signer_identities_public: false;
+    official_filing_signature: false;
+    notice: string;
+  };
+  updates?: Array<{ id: number; kind: 'organizer_update' | 'delivery' | 'response' | 'outcome'; title: string; body: string; evidence_url: string | null; created_at: string }>;
+  organizer_memberships?: Array<{ user_id: number; display_name: string; status: 'pending' | 'active'; created_at: string }>;
+}
+
+export type PetitionCreateInput = {
+  title: string;
+  summary: string;
+  description: string;
+  requested_action: string;
+  target_name: string;
+  target_kind: PublicPetition['target_kind'];
+  target_url?: string;
+  issue_slug?: string;
+  geography?: string;
+  scope: PublicPetition['scope'];
+  signature_goal: number;
+  deadline?: string;
+  video_url?: string;
+};
+
+export function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }) {
+  return apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>('/act/petitions', { params: params || {} });
+}
+
+export function fetchPetition(petitionId: number) {
+  return apiFetch<PublicPetition>(`/act/petitions/${petitionId}`);
+}
+
+export function createPetition(data: PetitionCreateInput) {
+  return apiFetch<{ id: number; moderation_status: 'pending'; message: string }>('/act/petitions', { method: 'POST', body: data });
+}
+
+export function setPetitionSignature(petitionId: number, signed: boolean) {
+  return signed
+    ? apiFetch<{ signed: true; signature_count: number; signer_identity_public: false }>(`/act/petitions/${petitionId}/signature`, { method: 'PUT', body: { display_publicly: false } })
+    : apiFetch<void>(`/act/petitions/${petitionId}/signature`, { method: 'DELETE' });
+}
+
+export function joinPetitionOrganizers(petitionId: number) {
+  return apiFetch<{ status: string; organizer_identity_public: false }>(`/act/petitions/${petitionId}/organizer-membership`, { method: 'PUT' });
+}
+
+export function decidePetitionOrganizerMembership(petitionId: number, userId: number, status: 'active' | 'declined' | 'removed') {
+  return apiFetch<{ user_id: number; status: string }>(`/act/petitions/${petitionId}/organizer-memberships/${userId}`, { method: 'PATCH', body: { status } });
+}
+
+export function createPetitionUpdate(petitionId: number, data: {
+  kind: 'organizer_update' | 'delivery' | 'response' | 'outcome';
+  title: string;
+  body: string;
+  evidence_url?: string;
+  petition_status?: PetitionStatus;
+}) {
+  return apiFetch<{ id: number; status: PetitionStatus; message: string }>(`/act/petitions/${petitionId}/updates`, { method: 'POST', body: data });
+}
+
 export type ElectionLocation = {
   name: string | null;
   address: Record<string, string>;
@@ -787,7 +880,7 @@ export function lookupElectionInformation(address: string, electionId?: string) 
 }
 
 export type ActModerationItem = {
-  kind: 'circle' | 'activity'; id: number; moderation_status: string;
+  kind: 'circle' | 'activity' | 'petition'; id: number; moderation_status: string;
   organizer: { display_name: string }; created_at: string; updated_at: string;
   name?: string; title?: string; objective?: string; description: string;
   target_type?: string; target_id?: string; geography?: string | null;
@@ -795,14 +888,18 @@ export type ActModerationItem = {
   circle_id?: number | null; host_type?: string; format?: string; starts_at?: string;
   ends_at?: string | null; timezone?: string; public_location?: string | null;
   public_url?: string | null; accessibility?: string | null; capacity?: number | null;
+  summary?: string; requested_action?: string; target_name?: string; target_kind?: string;
+  target_url?: string | null; issue_slug?: string | null; scope?: string;
+  signature_goal?: number; signature_count?: number; organizer_count?: number;
+  deadline?: string | null; video_url?: string | null; status?: string;
 };
 
 export function fetchActModerationQueue(status = 'pending') {
-  return apiFetch<{ total: number; counts: { circles: number; activities: number }; items: ActModerationItem[] }>('/act/admin/moderation', { params: { status } });
+  return apiFetch<{ total: number; counts: { circles: number; activities: number; petitions: number }; items: ActModerationItem[] }>('/act/admin/moderation', { params: { status } });
 }
 
 export function moderateActItem(item: ActModerationItem, status: string, reason: string) {
-  const collection = item.kind === 'circle' ? 'circles' : 'activities';
+  const collection = item.kind === 'circle' ? 'circles' : item.kind === 'petition' ? 'petitions' : 'activities';
   return apiFetch<ActModerationItem>(`/act/admin/${collection}/${item.id}`, { method: 'PATCH', body: { status, reason } });
 }
 
