@@ -103,6 +103,13 @@ export function fetchCreatorVideoReviewPlayback(uploadId: string) {
   );
 }
 
+export function autoReviewCreatorVideo(uploadId: string) {
+  return apiRequest<{ id: string; moderation_status: 'pending' | 'reviewing'; message: string }>(
+    `/creator/videos/admin/uploads/${encodeURIComponent(uploadId)}/auto-review`,
+    { method: 'POST' },
+  );
+}
+
 export function moderateCreatorVideo(uploadId: string, decision: 'approved' | 'rejected', reason: string) {
   return apiRequest<{ id: string; moderation_status: string; publication_status: string; discussion_post_id: number | null }>(
     `/creator/videos/admin/uploads/${encodeURIComponent(uploadId)}/moderate`,
