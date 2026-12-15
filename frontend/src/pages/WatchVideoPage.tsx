@@ -21,6 +21,7 @@ import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
 import { getOfficialEmbedUrl } from '../features/watch/providers';
+import useStableFeedScroll from '../hooks/useStableFeedScroll';
 
 type Delivery = {
   mode: 'official_embed' | 'hosted_video' | 'link_out'; provider: string | null;
@@ -121,8 +122,10 @@ function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }
 }
 
 function FeedPageFrame({ children }: { children: ReactNode }) {
+  const feedRef = useRef<HTMLDivElement>(null);
+  useStableFeedScroll(feedRef);
   return <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
+    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
       {children}
     </div>
   </main>;
@@ -242,11 +245,12 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
       {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div
         data-video-autoplay-id={item.video_id}
         data-video-layout={isPortrait ? 'portrait' : 'landscape'}
+        data-feed-scroll-anchor
         className={isPortrait
-          ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black'
-          : 'relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black'}
+          ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]'
+          : 'relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]'}
       >
-        {showFacebookPreview ? <iframe data-facebook-preview className="absolute inset-0 h-full w-full" src={facebookPreviewUrl || undefined} title={`${item.caption} - Facebook preview`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen /> : embedAllowed && playRequested && active && !mediaFailed ? isFacebook ? <FacebookVideoPlayer canonicalUrl={delivery?.canonical_url || item.source.url} title={`${item.caption} - Facebook`} onError={() => setMediaFailed(true)} /> : <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
+        {showFacebookPreview ? <iframe data-facebook-preview className="absolute inset-0 h-full w-full" src={facebookPreviewUrl || undefined} title={`${item.caption} - Facebook preview`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen /> : embedAllowed && playRequested && active && !mediaFailed ? isFacebook ? <FacebookVideoPlayer canonicalUrl={delivery?.canonical_url || item.source.url} title={`${item.caption} - Facebook`} onError={() => setMediaFailed(true)} /> : <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
           {posterUrl && !posterFailed && <img src={posterUrl} alt="" className={`absolute inset-0 h-full w-full ${isPortrait ? 'object-contain' : 'object-cover'}`} onError={() => setPosterFailed(true)} />}
           <span className="absolute inset-0 bg-black/35" />
           <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl"><Play className="h-6 w-6 fill-current" /></span>
