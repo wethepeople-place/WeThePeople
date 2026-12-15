@@ -20,7 +20,7 @@ from models.social_models import SystemEvent
 
 PHASE6_RELEASE_REASON = "batch_density_limit"
 PHASE6_MAX_RELEASES_PER_RUN = 5
-PHASE6_MAX_RELEASES_PER_DAY = 5
+PHASE6_MAX_RELEASES_PER_DAY = 24
 
 
 @dataclass(frozen=True)
