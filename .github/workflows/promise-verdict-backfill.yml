@@ -1,0 +1,102 @@
+name: Backfill reviewed promise verdicts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/promise-verdict-backfill.yml"
+      - "jobs/backfill_promise_verdicts.py"
+      - "tests/test_promise_verdict_backfill.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promise-verdict-backfill
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    name: Review and apply conservative verdicts
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for verdict code to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..60}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "docker exec wtp-api python -c 'from jobs.backfill_promise_verdicts import BACKFILL_REVISION; assert BACKFILL_REVISION == \"2026-12-15-conservative-verdict-v1\"'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/60)"
+            sleep 10
+          done
+          test "${ready}" = true
+
+      - name: Build immutable review plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_plan="/tmp/wtp-promise-verdict-plan-${GITHUB_RUN_ID}.json"
+          container_plan="/tmp/promise-verdict-plan-${GITHUB_RUN_ID}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec wtp-api python jobs/backfill_promise_verdicts.py --limit 50 --output '${container_plan}' && docker cp 'wtp-api:${container_plan}' '${host_plan}' && docker exec wtp-api rm -f '${container_plan}' && chmod 600 '${host_plan}'"
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${host_plan}" "${RUNNER_TEMP}/promise-verdict-plan.json"
+
+      - name: Validate and apply exact plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="${RUNNER_TEMP}/promise-verdict-plan.json"
+          digest="$(python - "${plan}" <<'PY'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["revision"] == "2026-12-15-conservative-verdict-v1"
+          assert 0 <= payload["proposal_count"] <= 50
+          assert payload["proposal_count"] == len(payload["proposals"])
+          assert sum(payload["status_counts"].values()) == payload["proposal_count"]
+          assert all(row["previous_status"] == "pending" for row in payload["proposals"])
+          print(payload["digest"])
+          PY
+          )"
+          host_plan="/tmp/wtp-promise-verdict-plan-${GITHUB_RUN_ID}.json"
+          container_plan="/tmp/promise-verdict-plan-${GITHUB_RUN_ID}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker cp '${host_plan}' 'wtp-api:${container_plan}' && docker exec wtp-api python jobs/backfill_promise_verdicts.py --apply '${container_plan}' --expected-digest '${digest}' && docker exec wtp-api rm -f '${container_plan}' && rm -f '${host_plan}'"
+
+      - name: Verify exact production results
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="${RUNNER_TEMP}/promise-verdict-plan.json"
+          encoded="$(base64 -w0 "${plan}")"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "docker exec -e VERDICT_PLAN_B64='${encoded}' wtp-api python -c 'import base64,json,os; from models.civic_models import Promise; from models.database import SessionLocal; p=json.loads(base64.b64decode(os.environ[\"VERDICT_PLAN_B64\"])); db=SessionLocal(); rows={r.id:r for r in db.query(Promise).filter(Promise.id.in_([x[\"promise_id\"] for x in p[\"proposals\"]])).all()}; assert all(rows[x[\"promise_id\"]].status==x[\"proposed_status\"] and rows[x[\"promise_id\"]].progress==x[\"proposed_progress\"] for x in p[\"proposals\"]); db.close(); print(f\"Verified {len(rows)} exact promise verdicts\")'"
+
+      - name: Upload review plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: promise-verdict-backfill-plan
+          path: ${{ runner.temp }}/promise-verdict-plan.json
+          if-no-files-found: error
+          retention-days: 90
+
