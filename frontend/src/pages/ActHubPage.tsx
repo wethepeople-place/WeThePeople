@@ -1,4 +1,4 @@
-import { ArrowDown, Flag, Users, Vote } from 'lucide-react';
+import { ArrowDown, Flag, Signature, Users, Vote } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -53,7 +53,7 @@ export default function ActHubPage() {
               <span className="block text-[#F2B84B]">Change who gets to decide.</span>
             </p>
             <p className="mt-6 max-w-2xl text-lg font-semibold leading-7 text-[#F8FAFC] sm:text-xl sm:leading-8">If their agenda doesn&rsquo;t align with yours, vote them out.</p>
-            <p className="mt-3 max-w-2xl text-base leading-7 text-[#A8B4C7]">Plan your vote. Contact your representatives. Make your voice count. You stay in control; nothing is sent without your say.</p>
+            <p className="mt-3 max-w-2xl text-base leading-7 text-[#A8B4C7]">Start or sign a petition. Contact your representatives. Plan your vote. You stay in control; nothing is sent without your say.</p>
             <Link to="/run-for-office" className="mt-7 inline-flex min-h-12 items-center gap-3 rounded-xl bg-[#F2B84B] px-5 text-sm font-black text-[#070B14] transition hover:-translate-y-0.5 hover:bg-[#FFD37B] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25">
               <Flag className="h-5 w-5" aria-hidden="true" /> Run for Office
             </Link>
@@ -74,6 +74,13 @@ export default function ActHubPage() {
           </figure>
         </div>
       </header>
+
+      <section id="act-option-petitions" aria-labelledby="petitions-heading" className="mt-9 overflow-hidden rounded-2xl border border-[#745A22] bg-[linear-gradient(135deg,#171D2A,#241E12)] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:p-7">
+        <div className="grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
+          <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p><h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Petitions that lead to action</h2><p className="mt-2 max-w-2xl leading-7 text-[#BCC7D8]">Propose a clear demand, gather verified signatures, build an organizing team, deliver it, and track the response publicly.</p></div></div>
+          <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-1"><Link to="/act/petitions" className="inline-flex min-h-12 items-center justify-center rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]">Find a petition</Link><Link to="/act/petitions/new" className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#F2B84B]/50 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a petition</Link></div>
+        </div>
+      </section>
 
       <div aria-label="ACT options" className="mt-9 sm:mt-12">
         <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">

@@ -38,7 +38,10 @@ export type GovernmentFeedEvent = {
     | 'major_insider_trade'
     | 'health_safety_alert'
     | 'consumer_complaint_spike'
-    | 'major_court_event';
+    | 'major_court_event'
+    | 'petition_launched'
+    | 'petition_milestone'
+    | 'petition_updated';
   label: string;
   headline: string;
   summary: string;
@@ -128,6 +131,13 @@ export type GovernmentFeedEvent = {
   promise_evidence_title?: string | null;
   promise_evidence_status?: string | null;
   promise_path?: string | null;
+  petition_id?: number | null;
+  petition_path?: string | null;
+  petition_status?: string | null;
+  petition_signature_count?: number | null;
+  petition_signature_goal?: number | null;
+  petition_target_name?: string | null;
+  petition_scope?: string | null;
   recall_agency?: string | null;
   recall_number?: string | null;
   recall_classification?: string | null;
@@ -240,7 +250,7 @@ export type GovernmentFeedEvent = {
   saved?: boolean;
 };
 
-export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'accountability';
+export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability';
 
 export type GovernmentFeedComment = {
   id: number;
