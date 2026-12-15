@@ -1,11 +1,25 @@
-import { render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ActHubPage from '../pages/ActHubPage'
 
+const { fetchPetitionsMock } = vi.hoisted(() => ({ fetchPetitionsMock: vi.fn() }))
+
+vi.mock('../api/civic', () => ({
+  fetchPetitions: fetchPetitionsMock,
+}))
+
 describe('ActHubPage', () => {
-  afterEach(() => window.history.replaceState({}, '', '/'))
+  beforeEach(() => {
+    fetchPetitionsMock.mockReset()
+    fetchPetitionsMock.mockResolvedValue({ enabled: true, total: 0, items: [] })
+  })
+
+  afterEach(() => {
+    cleanup()
+    window.history.replaceState({}, '', '/')
+  })
 
   it('offers supported action destinations and keeps unfinished community features hidden', () => {
     render(<MemoryRouter><ActHubPage /></MemoryRouter>)
@@ -30,17 +44,28 @@ describe('ActHubPage', () => {
     expect(screen.queryByText('Activities')).toBeNull()
     expect(screen.queryByText('About future legal pathways')).toBeNull()
     expect(screen.queryByText(/Explore civic forecasts/)).toBeNull()
+    expect(screen.getByRole('textbox', { name: 'Search petitions' })).toBeTruthy()
+    expect(fetchPetitionsMock).not.toHaveBeenCalled()
   })
 
   it('scrolls direct voting links to the plan-my-vote section', () => {
     const scrollIntoView = vi.fn()
-    window.history.replaceState({}, '', '/act#act-option-vote')
     Element.prototype.scrollIntoView = scrollIntoView
 
-    render(<MemoryRouter><ActHubPage /></MemoryRouter>)
+    render(<MemoryRouter initialEntries={['/act#act-option-vote']}><ActHubPage /></MemoryRouter>)
 
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
   })
+
+  it('searches the feed topic inside the ACT petition section', async () => {
+    render(<MemoryRouter initialEntries={['/act?topic=hemp-cannabis&q=Hemp+%26+Cannabis#act-option-petitions']}><ActHubPage /></MemoryRouter>)
+
+    expect((screen.getByRole('textbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis')
+    await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }))
+    expect((await screen.findByRole('link', { name: 'Start a Hemp & Cannabis petition' })).getAttribute('href'))
+      .toBe('/act/petitions/new?topic=hemp-cannabis&q=Hemp+%26+Cannabis')
+  })
+
 })
 
 
