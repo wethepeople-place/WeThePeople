@@ -10,6 +10,7 @@ export interface PetitionGuideAnswers {
   idea: string;
   scope: PetitionGuideScope;
   geography?: string;
+  issueSlug?: string;
   decisionMakers: PetitionDecisionMaker[];
   primaryDecisionMaker: PetitionDecisionMaker;
   audiences: PetitionAudience[];
@@ -26,6 +27,7 @@ export function guideAnswersFromAnalysis(idea: string, analysis: PetitionIdeaAna
     idea: tidy(idea),
     scope: analysis.scope,
     geography: analysis.geography || undefined,
+    issueSlug: analysis.issue_slug || undefined,
     decisionMakers: analysis.decision_makers,
     primaryDecisionMaker: analysis.primary_decision_maker,
     audiences: analysis.audiences,
@@ -179,6 +181,7 @@ export function buildPetitionGuideDraft(answers: PetitionGuideAnswers): Petition
     target_kind: target.target_kind,
     scope: answers.scope,
     geography: geography || undefined,
+    issue_slug: answers.issueSlug || undefined,
     signature_goal: answers.scope === 'local' ? 100 : answers.scope === 'state' ? 500 : 1000,
     targetExplanation,
   };

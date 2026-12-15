@@ -894,6 +894,7 @@ export type PetitionClarification = { question: string; answer: string };
 export type PetitionIdeaAnalysis = {
   scope: PetitionCreateInput['scope'];
   geography: string | null;
+  issue_slug: string | null;
   decision_makers: Array<'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure'>;
   primary_decision_maker: 'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure';
   audiences: Array<'everyone' | 'workers' | 'families' | 'young_people' | 'patients' | 'local_community'>;

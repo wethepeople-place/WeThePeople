@@ -229,6 +229,12 @@ export default function NewPetitionPage() {
         {(guide.scope === 'local' || guide.scope === 'state') && <label className="mt-5 block text-sm font-bold">Which place? <span className="font-normal text-[#8998AE]">(recommended)</span>
           <input maxLength={120} value={guide.geography || ''} onChange={(event) => choose('geography', event.target.value)} placeholder="Example: Maryland or Baltimore County, Maryland" className="mt-2 min-h-12 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 outline-none focus:border-[#F2B84B]" />
         </label>}
+        <label className="mt-5 block text-sm font-bold">Suggested agenda topic
+          <select value={guide.issueSlug || ''} onChange={(event) => choose('issueSlug', event.target.value || undefined)} className="mt-2 min-h-12 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 outline-none focus:border-[#F2B84B]">
+            <option value="">Choose a topic</option>
+            {topics.map((topic) => <option key={topic.slug} value={topic.slug}>{topic.title}</option>)}
+          </select>
+        </label>
         <GuideQuestion number="2" title="Who probably has the power to change it?" help="Pick all that apply, up to three.">
           <MultiChoiceGroup values={guide.decisionMakers} options={decisionOptions} alwaysEnabledValues={['unsure']} onChange={toggleDecisionMaker} />
         </GuideQuestion>
