@@ -197,6 +197,10 @@ jobs:
           GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
           GITHUB_OAUTH_CLIENT_ID: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_ID }}
           GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.WTP_GITHUB_OAUTH_CLIENT_SECRET }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_STREAM_CUSTOMER_HOST: ${{ vars.CLOUDFLARE_STREAM_CUSTOMER_HOST }}
+          CLOUDFLARE_STREAM_API_TOKEN: ${{ secrets.CLOUDFLARE_STREAM_API_TOKEN }}
+          WTP_CREATOR_VIDEO_UPLOADS_ENABLED: ${{ vars.WTP_CREATOR_VIDEO_UPLOADS_ENABLED || '0' }}
         run: |
           set -euo pipefail
           test -n "$LDA_API_KEY"
@@ -210,6 +214,10 @@ jobs:
           test -n "$GOOGLE_OAUTH_CLIENT_SECRET"
           test -n "$GITHUB_OAUTH_CLIENT_ID"
           test -n "$GITHUB_OAUTH_CLIENT_SECRET"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$CLOUDFLARE_STREAM_CUSTOMER_HOST"
+          test -n "$CLOUDFLARE_STREAM_API_TOKEN"
+          [[ "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" = "0" || "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" = "1" ]]
           if { [ -n "$WEBSHARE_PROXY_USERNAME" ] && [ -z "$WEBSHARE_PROXY_PASSWORD" ]; } || { [ -z "$WEBSHARE_PROXY_USERNAME" ] && [ -n "$WEBSHARE_PROXY_PASSWORD" ]; }; then
             echo "Both Webshare proxy credentials must be configured together" >&2
             exit 1
@@ -227,8 +235,14 @@ jobs:
           google_oauth_secret_file="$(mktemp)"
           github_oauth_id_file="$(mktemp)"
           github_oauth_secret_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file"
+          cloudflare_token_file="$(mktemp)"
+          cloudflare_webhook_secret_file="$(mktemp)"
+          cloudflare_account_file="$(mktemp)"
+          cloudflare_customer_host_file="$(mktemp)"
+          creator_video_enabled_file="$(mktemp)"
+          cloudflare_response_file="$(mktemp)"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
           printf '%s' "$CONGRESS_API_KEY" > "$congress_key_file"
@@ -242,6 +256,111 @@ jobs:
           printf '%s' "$GOOGLE_OAUTH_CLIENT_SECRET" > "$google_oauth_secret_file"
           printf '%s' "$GITHUB_OAUTH_CLIENT_ID" > "$github_oauth_id_file"
           printf '%s' "$GITHUB_OAUTH_CLIENT_SECRET" > "$github_oauth_secret_file"
+
+          webhook_url="https://api.wethepeople.place/creator/videos/webhooks/cloudflare-stream"
+          webhook_api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/stream/webhook"
+          webhook_status="$(curl --silent --show-error --output "$cloudflare_response_file" --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CLOUDFLARE_STREAM_API_TOKEN" \
+            --header "Content-Type: application/json" \
+            "$webhook_api")"
+          current_url=""
+          if [ "$webhook_status" = "200" ]; then
+            current_url="$(jq -r '.result.notificationUrl // empty' "$cloudflare_response_file")"
+          fi
+          if [ "$current_url" != "$webhook_url" ]; then
+            webhook_status="$(curl --silent --show-error --output "$cloudflare_response_file" --write-out '%{http_code}' \
+              --request PUT \
+              --header "Authorization: Bearer $CLOUDFLARE_STREAM_API_TOKEN" \
+              --header "Content-Type: application/json" \
+              --data '{"notificationUrl":"https://api.wethepeople.place/creator/videos/webhooks/cloudflare-stream"}' \
+              "$webhook_api")"
+          fi
+          if [ "$webhook_status" != "200" ]; then
+            echo "Cloudflare Stream webhook configuration failed with HTTP $webhook_status" >&2
+            exit 1
+          fi
+          webhook_secret="$(jq -er 'select(.success == true) | .result.secret | select(type == "string" and length > 0)' "$cloudflare_response_file")"
+          if [[ "$webhook_secret" == * -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cicero_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cicero-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-secret"
+
+      - name: Fast-forward production and restart services
+        shell: bash
+        env:
+          HETZNER_USER: ${{ vars.HETZNER_USER }}
+          HETZNER_HOST: ${{ vars.HETZNER_HOST }}
+        run: bash .github/scripts/deploy-backend.sh
+
+      - name: Verify the public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             https://api.wethepeople.place/health > /dev/null
+          curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             "https://api.wethepeople.place/forecasts/community/similar?question=Will%20Congress%20pass%20a%20federal%20bill%20in%202027%3F" > /dev/null
+
+  sync-market:
+    needs: deploy
+    if: needs.deploy.outputs.market_job_changed == 'true'
+    uses: ./.github/workflows/sync-stock-fundamentals.yml
+    secrets: inherit
+
+
+\n'* || "$webhook_secret" == * -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cicero_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cicero-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$usajobs_email_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-usajobs-email"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_username_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-username"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$webshare_password_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-webshare-password"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-secret"
+
+      - name: Fast-forward production and restart services
+        shell: bash
+        env:
+          HETZNER_USER: ${{ vars.HETZNER_USER }}
+          HETZNER_HOST: ${{ vars.HETZNER_HOST }}
+        run: bash .github/scripts/deploy-backend.sh
+
+      - name: Verify the public API
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             https://api.wethepeople.place/health > /dev/null
+          curl --fail --silent --show-error             --retry 12 --retry-delay 5 --retry-all-errors             "https://api.wethepeople.place/forecasts/community/similar?question=Will%20Congress%20pass%20a%20federal%20bill%20in%202027%3F" > /dev/null
+
+  sync-market:
+    needs: deploy
+    if: needs.deploy.outputs.market_job_changed == 'true'
+    uses: ./.github/workflows/sync-stock-fundamentals.yml
+    secrets: inherit
+
+
+\r'* ]]; then
+            echo "Cloudflare Stream webhook secret contains unsupported newlines" >&2
+            exit 1
+          fi
+          echo "::add-mask::$webhook_secret"
+          printf '%s' "$CLOUDFLARE_STREAM_API_TOKEN" > "$cloudflare_token_file"
+          printf '%s' "$webhook_secret" > "$cloudflare_webhook_secret_file"
+          printf '%s' "$CLOUDFLARE_ACCOUNT_ID" > "$cloudflare_account_file"
+          printf '%s' "$CLOUDFLARE_STREAM_CUSTOMER_HOST" > "$cloudflare_customer_host_file"
+          printf '%s' "$WTP_CREATOR_VIDEO_UPLOADS_ENABLED" > "$creator_video_enabled_file"
+
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
@@ -255,6 +374,11 @@ jobs:
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$google_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-google-oauth-client-secret"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_id_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-id"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$github_oauth_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-github-oauth-client-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_token_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-api-token"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_webhook_secret_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-webhook-secret"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_account_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-account-id"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cloudflare_customer_host_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cloudflare-stream-customer-host"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$creator_video_enabled_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-creator-video-enabled"
 
       - name: Fast-forward production and restart services
         shell: bash
