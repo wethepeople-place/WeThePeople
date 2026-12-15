@@ -32,7 +32,7 @@ import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
 import PoliticsDesktopShell from "./components/PoliticsDesktopShell";
 
-// �� Lazy-loaded pages ��
+// ?? Lazy-loaded pages ??
 
 const SectorsPage = React.lazy(() => import("./pages/SectorsPage"));
 const SearchPage = React.lazy(() => import("./pages/SearchPage"));
@@ -165,6 +165,7 @@ const ForgotPasswordPage = React.lazy(() => import("./pages/ForgotPasswordPage")
 const ResetPasswordPage = React.lazy(() => import("./pages/ResetPasswordPage"));
 const AccountPage = React.lazy(() => import("./pages/AccountPage"));
 const MessagesPage = React.lazy(() => import("./pages/MessagesPage"));
+const MemberProfilePage = React.lazy(() => import("./pages/MemberProfilePage"));
 const ZipLookupPage = React.lazy(() => import("./pages/ZipLookupPage"));
 // Stories moved to the Journal site - routes redirect via MovedToJournalPage
 const MovedToJournalPage = React.lazy(() => import("./pages/MovedToJournalPage"));
@@ -470,6 +471,7 @@ const App: React.FC = () => (
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/messages" element={<MessagesPage />} />
+          <Route path="/members/:memberId" element={<MemberProfilePage />} />
           <Route path="/saved" element={<SavedVideosPage />} />
 
           {/* Legal / Info pages */}
@@ -505,5 +507,7 @@ const App: React.FC = () => (
 );
 
 export default App;
+
+
 
 

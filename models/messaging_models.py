@@ -99,7 +99,7 @@ class DirectMessagePreference(Base):
     __tablename__ = "direct_message_preferences"
     __table_args__ = (
         CheckConstraint(
-            "policy IN ('requests','following','nobody')",
+            "policy IN ('everyone','requests','following','nobody')",
             name="ck_direct_message_preference_policy",
         ),
     )
@@ -132,4 +132,6 @@ class DirectMessageReport(Base):
     status = Column(String(20), nullable=False, server_default="open", index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     resolved_at = Column(DateTime(timezone=True), nullable=True)
+
+
 
