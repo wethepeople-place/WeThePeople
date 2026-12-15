@@ -216,6 +216,7 @@ def _serialize(row: Video, interaction: dict | None = None) -> dict:
     return {
         "video_id": row.video_id,
         "creator_label": row.creator_label,
+        "creator_user_id": None,
         "caption": row.caption,
         "transcript": row.transcript,
         "captions_url": row.captions_url,
@@ -293,6 +294,7 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
         "video_id": video_id,
         "content_origin": "community",
         "creator_label": post.author_label,
+        "creator_user_id": post.author_id,
         "caption": _community_caption(post, provider_label, issue),
         "transcript": None,
         "captions_url": None,
