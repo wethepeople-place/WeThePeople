@@ -43,6 +43,8 @@ def test_act_hub_exposes_truthful_voting_and_representative_tools():
         "See my next election",
         "nothing is sent without your say",
         "Start with county, city, school-board, and state officials",
+        "Petitions that lead to action",
+        "Start a petition",
     ):
         assert anchor in HUB
     assert 'src="/elections?embed=1"' in HUB
