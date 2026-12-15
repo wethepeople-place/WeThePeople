@@ -79,7 +79,7 @@ def _collect_review_frames(row: CreatorVideoUpload) -> list[bytes]:
     for position in _sample_times(row.duration_seconds):
         response = requests.get(
             base,
-            params={"time": f"{position:.1f}s", "height": "360", "fit": "scale-down"},
+            params={"time": f"{position:.1f}s", "height": "360", "fit": "clip"},
             timeout=(3, 15),
         )
         response.raise_for_status()
