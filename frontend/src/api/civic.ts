@@ -512,8 +512,8 @@ export interface PublicDiscussionPost {
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
 
-export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), offset, limit }, signal });
+export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false) {
+  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), offset, limit }, signal });
 }
 
 export type DiscussionContinuation = {
@@ -979,6 +979,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 

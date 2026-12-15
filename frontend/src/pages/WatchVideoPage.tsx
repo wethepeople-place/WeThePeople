@@ -1,14 +1,15 @@
-import { ArrowRight, BriefcaseBusiness, ExternalLink, Image as ImageIcon, Mail, Play, SquarePen, Video as VideoIcon, Vote, Zap } from 'lucide-react';
+import { ArrowRight, BriefcaseBusiness, ExternalLink, Image as ImageIcon, Mail, Play, SlidersHorizontal, SquarePen, Video as VideoIcon, Vote, Zap } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
 import { fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
-import { fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
+import { DEFAULT_FEED_PREFERENCES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
 import FeedCommentPreview from '../components/FeedCommentPreview';
+import FeedPreferencesPanel, { readGuestFeedPreferences, writeGuestFeedPreferences } from '../components/FeedPreferencesPanel';
 import FeedTopicPicker from '../components/FeedTopicPicker';
 import PostCommentsPanel from '../components/PostCommentsPanel';
 import PostComposerModal, { type ComposerAction, type PublishedPostKind } from '../components/PostComposerModal';
@@ -315,8 +316,32 @@ export default function WatchVideoPage() {
   const [commentsGovernmentId, setCommentsGovernmentId] = useState('');
   const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
   const [composerAction, setComposerAction] = useState<ComposerAction>('');
+  const [feedPreferences, setFeedPreferences] = useState<FeedPreferences>(DEFAULT_FEED_PREFERENCES);
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const hiddenFeedTypes = useMemo(() => new Set(feedPreferences.hidden_types), [feedPreferences.hidden_types]);
+  const communityEnabled = selectedFeedType === 'all' && !hiddenFeedTypes.has('community');
+  const governmentEnabled = selectedFeedType !== 'all' || !hiddenFeedTypes.has('system');
+  const legislationEnabled = !hiddenFeedTypes.has('system') && !hiddenFeedTypes.has('legislation');
+  const followingOnly = communityEnabled && isAuthenticated && feedPreferences.community_scope === 'following';
+  const guestHiddenTypes = isAuthenticated ? undefined : feedPreferences.hidden_types;
   const continuationInFlight = useRef(false);
   const continuationSentinel = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    setPreferencesLoaded(false);
+    if (!isAuthenticated) {
+      setFeedPreferences(readGuestFeedPreferences());
+      setPreferencesLoaded(true);
+      return () => { active = false; };
+    }
+    void fetchFeedPreferences(authedFetch)
+      .then((preferences) => { if (active) setFeedPreferences(preferences); })
+      .catch(() => { if (active) setFeedPreferences(DEFAULT_FEED_PREFERENCES); })
+      .finally(() => { if (active) setPreferencesLoaded(true); });
+    return () => { active = false; };
+  }, [authedFetch, isAuthenticated]);
 
   useEffect(() => {
     if (new URLSearchParams(location.search).get('compose') === '1') {
@@ -324,6 +349,22 @@ export default function WatchVideoPage() {
       setComposerOpen(true);
     }
   }, [location.search]);
+
+  const saveFeedPreferences = async (preferences: FeedPreferences) => {
+    const saved = isAuthenticated
+      ? await updateFeedPreferences(authedFetch, preferences)
+      : writeGuestFeedPreferences(preferences);
+    setFeedPreferences(saved);
+    setFeedRevision((value) => value + 1);
+  };
+
+  const hideOfficialType = async (type: Exclude<GovernmentFeedType, 'all'>) => {
+    const preferences = {
+      ...feedPreferences,
+      hidden_types: Array.from(new Set([...feedPreferences.hidden_types, type])),
+    };
+    await saveFeedPreferences(preferences);
+  };
 
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
   const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
@@ -382,13 +423,15 @@ export default function WatchVideoPage() {
   useEffect(() => {
     const controller = new AbortController();
     const loadFeed = async () => {
+      if (!preferencesLoaded) return;
       resetFeedScroll();
       setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
       const [feedResponse, community, government] = await Promise.all([
-        selectedFeedType === 'all' ? authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}`, { signal: controller.signal }) : Promise.resolve(new Response(JSON.stringify({ videos: [], next_cursor: null, has_more: false }), { status: 200 })),
-        selectedFeedType === 'all' ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, 'discussions').catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, items: [] as PublicDiscussionPost[] }),
-        fetchGovernmentFeed(authedFetch, { limit: GOVERNMENT_PAGE_SIZE, issueSlug: selectedIssueSlug || undefined, feedType: selectedFeedType, signal: controller.signal }).catch(() => ({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false })),
+        communityEnabled ? authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}${followingOnly ? '&following=true' : ''}`, { signal: controller.signal }) : Promise.resolve(new Response(JSON.stringify({ videos: [], next_cursor: null, has_more: false }), { status: 200 })),
+        communityEnabled ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, 'discussions', controller.signal, followingOnly).catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, items: [] as PublicDiscussionPost[] }),
+        governmentEnabled ? fetchGovernmentFeed(authedFetch, { limit: GOVERNMENT_PAGE_SIZE, issueSlug: selectedIssueSlug || undefined, feedType: selectedFeedType, hiddenTypes: guestHiddenTypes, signal: controller.signal }).catch(() => ({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false })) : Promise.resolve({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false }),
+
       ]);
       if (!feedResponse.ok) throw new Error('Feed could not load');
       const feed = await feedResponse.json() as Feed;
@@ -408,15 +451,15 @@ export default function WatchVideoPage() {
       continuationBatchCounter.current = 0;
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems); setGovernmentEvents(governmentItems);
       setCommunityOffset(communityItems.length);
-      setCommunityCatalogExhausted(communityItems.length === 0 || communityItems.length >= community.total);
+      setCommunityCatalogExhausted(!communityEnabled || communityItems.length === 0 || communityItems.length >= community.total);
       setGovernmentOffset(government.next_offset ?? governmentItems.length);
-      setGovernmentCatalogExhausted(!government.has_more);
-      setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!feed.has_more || !feed.next_cursor);
+      setGovernmentCatalogExhausted(!governmentEnabled || !government.has_more);
+      setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!communityEnabled || !feed.has_more || !feed.next_cursor);
       setActiveId(requestedId || items[0]?.video_id || ''); setLoaded(true);
     };
     void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authedFetch, feedRevision, retryKey, selectedFeedType, selectedIssueSlug]);
+  }, [authedFetch, communityEnabled, feedRevision, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, selectedFeedType, selectedIssueSlug]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -447,10 +490,10 @@ export default function WatchVideoPage() {
     const continuationBatch = ++continuationBatchCounter.current;
     try {
       const realContentRequests: Array<Promise<void>> = [];
-      if (selectedFeedType === 'all' && !videoCatalogExhausted && nextVideoCursor) {
+      if (communityEnabled && !videoCatalogExhausted && nextVideoCursor) {
         realContentRequests.push((async () => {
           const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-          const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}`, { signal }));
+          const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}${followingOnly ? '&following=true' : ''}`, { signal }));
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
           appendUniqueVideos(page.videos, continuationBatch);
@@ -459,9 +502,9 @@ export default function WatchVideoPage() {
           setVideoCatalogExhausted(!page.has_more || stalledCursor);
         })());
       }
-      if (selectedFeedType === 'all' && !communityCatalogExhausted) {
+      if (communityEnabled && !communityCatalogExhausted) {
         realContentRequests.push((async () => {
-          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, 'discussions', signal));
+          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, 'discussions', signal, followingOnly));
           const items = Array.isArray(page.items) ? page.items : [];
           appendUniquePosts(items, continuationBatch);
           const pageOffset = Number.isFinite(page.offset) ? page.offset : communityOffset;
@@ -470,13 +513,14 @@ export default function WatchVideoPage() {
           setCommunityCatalogExhausted(items.length === 0 || nextOffset >= page.total);
         })());
       }
-      if (!governmentCatalogExhausted) {
+      if (governmentEnabled && !governmentCatalogExhausted) {
         realContentRequests.push((async () => {
           const page = await fetchFeedContinuation((signal) => fetchGovernmentFeed(authedFetch, {
             limit: GOVERNMENT_PAGE_SIZE,
             offset: governmentOffset,
             issueSlug: selectedIssueSlug || undefined,
             feedType: selectedFeedType,
+            hiddenTypes: guestHiddenTypes,
             signal,
           }));
           appendUniqueGovernmentEvents(page.items, continuationBatch);
@@ -491,7 +535,7 @@ export default function WatchVideoPage() {
         if (failed) throw failed.reason;
         return;
       }
-      if (selectedFeedType !== 'all') return;
+      if (selectedFeedType !== 'all' || !legislationEnabled) return;
       if (!agendaLoaded) {
         const response = await authedFetch(`${getApiBaseUrl()}/issues`);
         if (!response.ok) throw new Error('Civic issue context is temporarily unavailable.');
@@ -508,7 +552,7 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityOffset, governmentCatalogExhausted, governmentOffset, nextVideoCursor, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityEnabled, communityOffset, followingOnly, governmentCatalogExhausted, governmentEnabled, governmentOffset, guestHiddenTypes, legislationEnabled, nextVideoCursor, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !governmentEvents.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, governmentEvents.length, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
@@ -676,9 +720,12 @@ export default function WatchVideoPage() {
   const commentsGovernment = governmentEvents.find((item) => item.id === commentsGovernmentId) || null;
   return <>
     <FeedPageFrame>
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
+        </div>
         <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         {mixedItems.map((entry) => entry.kind === 'government'
-          ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} />
+          ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
           : entry.kind === 'post'
             ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
             : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
@@ -689,9 +736,11 @@ export default function WatchVideoPage() {
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
     {commentsGovernment && <OfficialCommentsPanel item={commentsGovernment} open onClose={() => setCommentsGovernmentId('')} onComment={(commentCount) => updateGovernment({ ...commentsGovernment, comment_count: commentCount })} />}
+    <FeedPreferencesPanel open={preferencesOpen} authenticated={isAuthenticated} value={feedPreferences} onClose={() => setPreferencesOpen(false)} onSave={saveFeedPreferences} />
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
+
 
 
 

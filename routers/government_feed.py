@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import case, func, or_
+from sqlalchemy import case, false, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User
@@ -28,6 +28,7 @@ from models.social_models import (
     GovernmentFeedReaction,
     SystemEvent,
     SystemEventSourceControl,
+    UserFeedPreference,
 )
 from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
 from services.government_system_events import (
@@ -51,6 +52,103 @@ class FeedIssue(BaseModel):
 
 
 LEGISLATION_ISSUE = FeedIssue(slug="legislation", title="Legislation")
+
+FEED_PREFERENCE_KEYS = {
+    "community", "system", "legislation", "votes", "money", "forecasts", "promises", "accountability", "petitions",
+    "money.donations", "money.trades", "money.lobbying", "money.contracts", "money.enforcement",
+    "accountability.recalls", "accountability.sanctions", "accountability.sec_filings",
+    "accountability.emissions", "accountability.fara", "accountability.regulatory_comments",
+    "accountability.state_bills", "accountability.anomalies", "accountability.influence_loops",
+    "accountability.insider_trades", "accountability.fda_safety",
+    "accountability.cfpb_complaints", "accountability.courts",
+}
+
+LEGISLATION_EVENT_TYPES = {
+    "bill_introduced", "bill_committee", "bill_passed_house", "bill_passed_senate",
+    "bill_passed_congress", "bill_sent_to_president", "bill_enacted", "bill_vetoed",
+    "member_sponsored",
+}
+PREFERENCE_EVENT_TYPES = {
+    "legislation": LEGISLATION_EVENT_TYPES,
+    "votes": {"roll_call_vote"},
+    "money": {
+        "donation_batch", "congressional_trade_batch", "lobbying_filing",
+        "government_contract_award", "enforcement_action",
+    },
+    "forecasts": {"forecast_opened", "forecast_resolved", "forecast_movement"},
+    "promises": {"promise_created", "promise_evidence_added", "promise_status_changed"},
+    "petitions": {"petition_launched", "petition_milestone", "petition_updated"},
+    "accountability": {
+        "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report",
+        "fara_registration_batch", "regulatory_comment", "state_bill_update",
+        "anomaly_detected", "closed_influence_loop", "major_insider_trade",
+        "health_safety_alert", "consumer_complaint_spike", "major_court_event",
+    },
+    "money.donations": {"donation_batch"},
+    "money.trades": {"congressional_trade_batch"},
+    "money.lobbying": {"lobbying_filing"},
+    "money.contracts": {"government_contract_award"},
+    "money.enforcement": {"enforcement_action"},
+    "accountability.recalls": {"product_recall"},
+    "accountability.sanctions": {"sanctions_match"},
+    "accountability.sec_filings": {"sec_filing_batch"},
+    "accountability.emissions": {"emissions_report"},
+    "accountability.fara": {"fara_registration_batch"},
+    "accountability.regulatory_comments": {"regulatory_comment"},
+    "accountability.state_bills": {"state_bill_update"},
+    "accountability.anomalies": {"anomaly_detected"},
+    "accountability.influence_loops": {"closed_influence_loop"},
+    "accountability.insider_trades": {"major_insider_trade"},
+    "accountability.fda_safety": {"health_safety_alert"},
+    "accountability.cfpb_complaints": {"consumer_complaint_spike"},
+    "accountability.courts": {"major_court_event"},
+}
+
+
+class FeedPreferenceResponse(BaseModel):
+    hidden_types: list[str]
+    community_scope: Literal["everyone", "following"]
+
+
+class FeedPreferenceUpdate(BaseModel):
+    hidden_types: list[str] = Field(default_factory=list, max_length=32)
+    community_scope: Literal["everyone", "following"] = "everyone"
+
+
+def _normalize_hidden_types(values: list[str]) -> list[str]:
+    invalid = sorted(set(values) - FEED_PREFERENCE_KEYS)
+    if invalid:
+        raise HTTPException(status_code=422, detail=f"Unknown feed preference: {invalid[0]}")
+    return sorted(set(values))
+
+
+def _feed_preference_payload(db: Session, user_id: int) -> dict[str, Any]:
+    row = db.get(UserFeedPreference, user_id)
+    if row is None:
+        return {"hidden_types": [], "community_scope": "everyone"}
+    try:
+        hidden = json.loads(row.hidden_types_json)
+    except (TypeError, ValueError):
+        hidden = []
+    if not isinstance(hidden, list):
+        hidden = []
+    return {
+        "hidden_types": [value for value in hidden if value in FEED_PREFERENCE_KEYS],
+        "community_scope": row.community_scope if row.community_scope in {"everyone", "following"} else "everyone",
+    }
+
+
+def _apply_feed_preferences(query, hidden_types: list[str]):
+    hidden = set(hidden_types)
+    if "system" in hidden:
+        return query.filter(false())
+    excluded: set[str] = set()
+    for key in hidden:
+        excluded.update(PREFERENCE_EVENT_TYPES.get(key, set()))
+    if excluded:
+        query = query.filter(SystemEvent.event_type.notin_(sorted(excluded)))
+    return query
+
 
 
 class FeedPerson(BaseModel):
@@ -645,6 +743,7 @@ def _published_system_event_query(
     user: User | None,
     issue_slug: str | None,
     feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"],
+    guest_hidden_types: list[str] | None = None,
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
     if feed_type == "votes":
@@ -676,9 +775,41 @@ def _published_system_event_query(
     elif feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
 
+    if feed_type == "all":
+        if user is not None:
+            query = _apply_feed_preferences(query, _feed_preference_payload(db, user.id)["hidden_types"])
+        elif guest_hidden_types:
+            query = _apply_feed_preferences(query, guest_hidden_types)
+
     if issue_slug and issue_slug != LEGISLATION_ISSUE.slug:
         query = query.filter(SystemEvent.issue_slug == issue_slug)
     return query
+
+
+@router.get("/preferences", response_model=FeedPreferenceResponse)
+def get_feed_preferences(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return _feed_preference_payload(db, user.id)
+
+
+@router.put("/preferences", response_model=FeedPreferenceResponse)
+def update_feed_preferences(
+    request: FeedPreferenceUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    hidden = _normalize_hidden_types(request.hidden_types)
+    row = db.get(UserFeedPreference, user.id)
+    if row is None:
+        row = UserFeedPreference(user_id=user.id)
+        db.add(row)
+    row.hidden_types_json = json.dumps(hidden, separators=(",", ":"))
+    row.community_scope = request.community_scope
+    db.commit()
+    db.refresh(row)
+    return _feed_preference_payload(db, user.id)
 
 
 @router.get("/admin/posts", response_model=AdminSystemEventResponse)
@@ -842,6 +973,7 @@ def list_government_feed(
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
     feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"] = Query("all"),
+    hidden_types: str | None = Query(None, max_length=800),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -859,6 +991,7 @@ def list_government_feed(
         user=user,
         issue_slug=issue_slug,
         feed_type=feed_type,
+        guest_hidden_types=_normalize_hidden_types([value for value in (hidden_types or "").split(",") if value]) if user is None else None,
     ).order_by(
         SystemEvent.occurred_at.desc(),
         SystemEvent.importance.desc(),
@@ -1020,3 +1153,4 @@ def set_government_feed_comment_bookmark(
         db.delete(row)
     db.commit()
     return _government_comment_item(comment, db, user)
+

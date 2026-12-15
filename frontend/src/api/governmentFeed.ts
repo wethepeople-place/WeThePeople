@@ -252,6 +252,27 @@ export type GovernmentFeedEvent = {
 
 export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability';
 
+export const FEED_PREFERENCE_KEYS = [
+  'community', 'system', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'accountability', 'petitions',
+  'money.donations', 'money.trades', 'money.lobbying', 'money.contracts', 'money.enforcement',
+  'accountability.recalls', 'accountability.sanctions', 'accountability.sec_filings',
+  'accountability.emissions', 'accountability.fara', 'accountability.regulatory_comments',
+  'accountability.state_bills', 'accountability.anomalies', 'accountability.influence_loops',
+  'accountability.insider_trades', 'accountability.fda_safety',
+  'accountability.cfpb_complaints', 'accountability.courts',
+] as const;
+
+export type FeedPreferenceKey = typeof FEED_PREFERENCE_KEYS[number];
+export type FeedPreferences = {
+  hidden_types: FeedPreferenceKey[];
+  community_scope: 'everyone' | 'following';
+};
+
+export const DEFAULT_FEED_PREFERENCES: FeedPreferences = {
+  hidden_types: [],
+  community_scope: 'everyone',
+};
+
 export type GovernmentFeedComment = {
   id: number;
   body: string;
@@ -337,7 +358,7 @@ type FeedFetcher = (input: RequestInfo, init?: RequestInit) => Promise<Response>
 
 export async function fetchGovernmentFeed(
   fetcher: FeedFetcher,
-  options: { limit: number; offset?: number; issueSlug?: string; feedType?: GovernmentFeedType; signal?: AbortSignal },
+  options: { limit: number; offset?: number; issueSlug?: string; feedType?: GovernmentFeedType; hiddenTypes?: FeedPreferenceKey[]; signal?: AbortSignal },
 ): Promise<GovernmentFeedPage> {
   const params = new URLSearchParams({
     limit: String(options.limit),
@@ -345,6 +366,7 @@ export async function fetchGovernmentFeed(
   });
   if (options.issueSlug) params.set('issue_slug', options.issueSlug);
   if (options.feedType && options.feedType !== 'all') params.set('feed_type', options.feedType);
+  if (options.hiddenTypes?.length) params.set('hidden_types', options.hiddenTypes.join(','));
   const response = await fetcher(`${getApiBaseUrl()}/feed/government?${params.toString()}`, { signal: options.signal });
   if (!response.ok) throw new Error('Official congressional updates are temporarily unavailable.');
   const payload = await response.json() as Partial<GovernmentFeedPage>;
@@ -353,6 +375,29 @@ export async function fetchGovernmentFeed(
     next_offset: Number.isInteger(payload.next_offset) ? payload.next_offset as number : null,
     has_more: payload.has_more === true,
   };
+}
+
+export async function fetchFeedPreferences(fetcher: FeedFetcher): Promise<FeedPreferences> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/preferences`);
+  if (!response.ok) throw new Error('Your feed preferences could not be loaded.');
+  const payload = await response.json() as Partial<FeedPreferences>;
+  const hidden = Array.isArray(payload.hidden_types)
+    ? payload.hidden_types.filter((value): value is FeedPreferenceKey => FEED_PREFERENCE_KEYS.includes(value as FeedPreferenceKey))
+    : [];
+  return {
+    hidden_types: Array.from(new Set(hidden)),
+    community_scope: payload.community_scope === 'following' ? 'following' : 'everyone',
+  };
+}
+
+export async function updateFeedPreferences(fetcher: FeedFetcher, preferences: FeedPreferences): Promise<FeedPreferences> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/preferences`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preferences),
+  });
+  if (!response.ok) throw new Error('Your feed preferences could not be saved.');
+  return await response.json() as FeedPreferences;
 }
 
 export async function fetchAdminSystemEvents(
@@ -486,4 +531,5 @@ export async function setGovernmentFeedCommentBookmark(fetcher: FeedFetcher, com
   if (!response.ok) throw new Error('Saved comment could not be updated.');
   return response.json();
 }
+
 
