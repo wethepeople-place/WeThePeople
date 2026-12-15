@@ -2,12 +2,64 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ImagePlus, MessageCircle, Send, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import { createDiscussionReply, fetchPublicDiscussion, type PublicDiscussionDetail, type PublicDiscussionPost } from '../api/civic';
+import { createDiscussion, createDiscussionReply, fetchPublicDiscussion, setDiscussionReplyBookmark, setDiscussionReplyReaction, type DiscussionReaction, type PublicDiscussionDetail, type PublicDiscussionPost } from '../api/civic';
 import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import CommentActionBar from './CommentActionBar';
 
 type Props = { post: PublicDiscussionPost; open: boolean; onClose: () => void; onReply?: () => void };
 const publicImageUrl = (value?: string) => value?.startsWith('/') ? `${getApiBaseUrl()}${value}` : value;
+
+function PostReply({ reply, postId }: { reply: PublicDiscussionDetail['replies'][number]; postId: number }) {
+  const [reactions, setReactions] = useState(reply.reactions || { like: 0, insightful: 0, disagree: 0 });
+  const [viewerReactions, setViewerReactions] = useState<DiscussionReaction[]>(reply.viewer_reactions || []);
+  const [saved, setSaved] = useState(Boolean(reply.viewer_bookmarked));
+  const shareUrl = `${window.location.origin}/?post=${postId}&comment=${reply.id}`;
+
+  useEffect(() => {
+    setReactions(reply.reactions || { like: 0, insightful: 0, disagree: 0 });
+    setViewerReactions(reply.viewer_reactions || []);
+    setSaved(Boolean(reply.viewer_bookmarked));
+  }, [reply.reactions, reply.viewer_bookmarked, reply.viewer_reactions]);
+
+  const react = async (reaction: 'like' | 'disagree', enabled: boolean) => {
+    const result = await setDiscussionReplyReaction(reply.id, reaction, enabled);
+    setReactions(result.reactions);
+    setViewerReactions((current) => enabled
+      ? [...current.filter((value) => value !== reaction && value !== (reaction === 'like' ? 'disagree' : 'like')), reaction]
+      : current.filter((value) => value !== reaction));
+  };
+
+  const repost = async () => {
+    const quote = reply.body.length > 9000 ? `${reply.body.slice(0, 9000)}...` : reply.body;
+    await createDiscussion({ body: `Reposted a comment from ${reply.author.display_name}:\n\n"${quote}"\n\n${shareUrl}` });
+  };
+
+  return <article className="border-b border-white/10 px-5 py-5">
+    <div className="flex gap-3">
+      <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{reply.author.display_name.slice(0, 1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{reply.author.display_name}</p>
+        <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{reply.body}</p>
+        {reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-72 w-full rounded-2xl bg-black object-contain" />}
+        <CommentActionBar
+          authorName={reply.author.display_name}
+          body={reply.body}
+          shareUrl={shareUrl}
+          loveCount={reactions.like || 0}
+          dislikeCount={reactions.disagree || 0}
+          loved={viewerReactions.includes('like')}
+          disliked={viewerReactions.includes('disagree')}
+          saved={saved}
+          onLove={(active) => react('like', active)}
+          onDislike={(active) => react('disagree', active)}
+          onSave={async (active) => { await setDiscussionReplyBookmark(reply.id, active); setSaved(active); }}
+          onRepost={repost}
+        />
+      </div>
+    </div>
+  </article>;
+}
 
 export default function PostCommentsPanel({ post, open, onClose, onReply }: Props) {
   const { isAuthenticated } = useAuth();
@@ -67,7 +119,7 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
         {error && <p role="alert" className="m-5 rounded-2xl border border-rose-400/30 bg-rose-400/10 p-4 text-rose-200">{error}</p>}
         {!loading && !error && replies.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond to this post.</p></div>}
-        {replies.map((reply) => <article key={reply.id} className="border-b border-white/10 px-5 py-5"><div className="flex gap-3"><div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{reply.author.display_name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="font-semibold">{reply.author.display_name}</p><p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{reply.body}</p>{reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-72 w-full rounded-2xl bg-black object-contain" />}</div></div></article>)}
+        {replies.map((reply) => <PostReply key={reply.id} reply={reply} postId={post.id} />)}
       </div>
       <footer className="border-t border-white/10 bg-[#090d16] p-4">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}
@@ -76,6 +128,7 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
     </aside>
   </div>;
 }
+
 
 
 

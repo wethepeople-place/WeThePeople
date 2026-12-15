@@ -456,7 +456,15 @@ export function reviseSolution(solutionId: number, data: { title: string; summar
 export interface PublicDiscussionDetail {
   id: number; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string;
   reply_count: number; reply_total: number;
-  replies: Array<{ id: number; parent_reply_id: number | null; body: string; author: { id: number | null; display_name: string; is_demo?: boolean }; created_at: string; image?: { url: string; alt_text: string | null; width: number; height: number } | null }>;
+  replies: Array<{
+    id: number; parent_reply_id: number | null; body: string;
+    author: { id: number | null; display_name: string; is_demo?: boolean };
+    created_at: string;
+    image?: { url: string; alt_text: string | null; width: number; height: number } | null;
+    reactions: Record<'like' | 'insightful' | 'disagree', number>;
+    viewer_reactions: Array<'like' | 'insightful' | 'disagree'>;
+    viewer_bookmarked: boolean;
+  }>;
   attachments: Array<{
     type: 'video' | 'issue' | 'bill' | 'politician' | 'solution' | 'source';
     reference_id: string;
@@ -911,6 +919,14 @@ export function setDiscussionReaction(postId: number, reaction: DiscussionReacti
 
 export function setDiscussionBookmark(postId: number, bookmarked: boolean) {
   return apiFetch<{ bookmarked: boolean }>(`/discussions/${postId}/bookmark`, { method: bookmarked ? 'PUT' : 'DELETE' });
+}
+
+export function setDiscussionReplyReaction(replyId: number, reaction: DiscussionReaction, enabled: boolean) {
+  return apiFetch<{ reaction: DiscussionReaction; enabled: boolean; reactions: PublicDiscussionPost['reactions'] }>(`/discussions/replies/${replyId}/reactions/${reaction}`, { method: enabled ? 'PUT' : 'DELETE' });
+}
+
+export function setDiscussionReplyBookmark(replyId: number, bookmarked: boolean) {
+  return apiFetch<{ bookmarked: boolean }>(`/discussions/replies/${replyId}/bookmark`, { method: bookmarked ? 'PUT' : 'DELETE' });
 }
 
 export function getDiscussionUserFollow(userId: number) {

@@ -2,10 +2,49 @@ import { MessageCircle, Send, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
-import { createGovernmentFeedComment, fetchGovernmentFeedComments, type GovernmentFeedComment, type GovernmentFeedEvent } from '../api/governmentFeed';
+import { createGovernmentFeedComment, fetchGovernmentFeedComments, setGovernmentFeedCommentBookmark, setGovernmentFeedCommentReaction, type GovernmentFeedComment, type GovernmentFeedEvent } from '../api/governmentFeed';
+import { createDiscussion } from '../api/civic';
 import { useAuth } from '../contexts/AuthContext';
+import CommentActionBar from './CommentActionBar';
 
 type Props = { item: GovernmentFeedEvent; open: boolean; onClose: () => void; onComment: (count: number) => void };
+
+function OfficialCommentItem({ comment, eventId }: { comment: GovernmentFeedComment; eventId: string }) {
+  const { authedFetch } = useAuth();
+  const [current, setCurrent] = useState(comment);
+  const shareUrl = `${window.location.origin}/?official=${encodeURIComponent(eventId)}&comment=${comment.id}`;
+
+  useEffect(() => setCurrent(comment), [comment]);
+
+  const repost = async () => {
+    const quote = current.body.length > 9000 ? `${current.body.slice(0, 9000)}...` : current.body;
+    await createDiscussion({ body: `Reposted a comment from ${current.author.display_name}:\n\n"${quote}"\n\n${shareUrl}` });
+  };
+
+  return <article className="border-b border-white/10 px-5 py-5">
+    <div className="flex gap-3">
+      <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{current.author.display_name.slice(0, 1).toUpperCase()}</div>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold">{current.author.display_name}</p>
+        <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{current.body}</p>
+        <CommentActionBar
+          authorName={current.author.display_name}
+          body={current.body}
+          shareUrl={shareUrl}
+          loveCount={current.reactions?.like || 0}
+          dislikeCount={current.reactions?.disagree || 0}
+          loved={current.viewer_reactions?.includes('like') || false}
+          disliked={current.viewer_reactions?.includes('disagree') || false}
+          saved={Boolean(current.viewer_bookmarked)}
+          onLove={async (active) => setCurrent(await setGovernmentFeedCommentReaction(authedFetch, current.id, 'like', active))}
+          onDislike={async (active) => setCurrent(await setGovernmentFeedCommentReaction(authedFetch, current.id, 'disagree', active))}
+          onSave={async (active) => setCurrent(await setGovernmentFeedCommentBookmark(authedFetch, current.id, active))}
+          onRepost={repost}
+        />
+      </div>
+    </div>
+  </article>;
+}
 
 export default function OfficialCommentsPanel({ item, open, onClose, onComment }: Props) {
   const { authedFetch, isAuthenticated } = useAuth();
@@ -63,9 +102,10 @@ export default function OfficialCommentsPanel({ item, open, onClose, onComment }
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
         {error && <p role="alert" className="m-5 rounded-2xl border border-rose-400/30 bg-rose-400/10 p-4 text-rose-200">{error}</p>}
         {!loading && !error && comments.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to discuss this official update.</p></div>}
-        {comments.map((comment) => <article key={comment.id} className="border-b border-white/10 px-5 py-5"><div className="flex gap-3"><div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{comment.author.display_name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><p className="font-semibold">{comment.author.display_name}</p><p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{comment.body}</p></div></div></article>)}
+        {comments.map((comment) => <OfficialCommentItem key={comment.id} comment={comment} eventId={item.id} />)}
       </div>
       <footer className="border-t border-white/10 bg-[#090d16] p-4">{isAuthenticated ? <form onSubmit={submit} className="flex items-end gap-2"><label className="sr-only" htmlFor={`official-comment-${item.id}`}>Add a comment</label><textarea id={`official-comment-${item.id}`} maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Add a comment." /><button disabled={submitting || !body.trim()} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 disabled:opacity-50" aria-label="Post comment"><Send className="h-5 w-5" /></button></form> : <Link className="block rounded-full bg-amber-300 px-5 py-3 text-center font-bold text-slate-950" to={`/login?next=${encodeURIComponent('/videos')}`}>Sign in to comment</Link>}</footer>
     </aside>
   </div>;
 }
+

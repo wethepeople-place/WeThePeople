@@ -1,20 +1,25 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, ChevronUp, Heart, ImagePlus, MessageCircle, Send, ThumbsDown, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, ImagePlus, MessageCircle, Send, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import {
   createDiscussionReply,
+  createDiscussion,
   createVideoComment,
   fetchPublicDiscussion,
   fetchVideoComments,
   setDiscussionReaction,
+  setDiscussionBookmark,
+  setDiscussionReplyBookmark,
+  setDiscussionReplyReaction,
   type DiscussionReaction,
   type PublicDiscussionDetail,
   type PublicDiscussionPost,
 } from '../api/civic';
 import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+import CommentActionBar from './CommentActionBar';
 
 type Props = {
   videoId: string;
@@ -26,6 +31,52 @@ type Props = {
 };
 
 const publicImageUrl = (value?: string) => value?.startsWith('/') ? `${getApiBaseUrl()}${value}` : value;
+
+function repostComment(authorName: string, body: string, sourceUrl: string) {
+  const quote = body.length > 9000 ? `${body.slice(0, 9000)}...` : body;
+  return createDiscussion({ body: `Reposted a comment from ${authorName}:\n\n"${quote}"\n\n${sourceUrl}` }).then(() => undefined);
+}
+
+function ReplyItem({ reply, videoId }: { reply: PublicDiscussionDetail['replies'][number]; videoId: string }) {
+  const [reactions, setReactions] = useState(reply.reactions || { like: 0, insightful: 0, disagree: 0 });
+  const [viewerReactions, setViewerReactions] = useState<DiscussionReaction[]>(reply.viewer_reactions || []);
+  const [saved, setSaved] = useState(Boolean(reply.viewer_bookmarked));
+  const shareUrl = `${window.location.origin}/watch/${encodeURIComponent(videoId)}?comments=1&comment=${reply.id}`;
+
+  useEffect(() => {
+    setReactions(reply.reactions || { like: 0, insightful: 0, disagree: 0 });
+    setViewerReactions(reply.viewer_reactions || []);
+    setSaved(Boolean(reply.viewer_bookmarked));
+  }, [reply.reactions, reply.viewer_bookmarked, reply.viewer_reactions]);
+
+  const react = async (reaction: 'like' | 'disagree', enabled: boolean) => {
+    const result = await setDiscussionReplyReaction(reply.id, reaction, enabled);
+    setReactions(result.reactions);
+    setViewerReactions((current) => enabled
+      ? [...current.filter((value) => value !== reaction && value !== (reaction === 'like' ? 'disagree' : 'like')), reaction]
+      : current.filter((value) => value !== reaction));
+  };
+
+  return <div className="rounded-2xl bg-white/5 px-4 py-3">
+    <p className="text-sm font-semibold text-white">{reply.author.display_name}</p>
+    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-200">{reply.body}</p>
+    {reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-64 w-full rounded-xl bg-black object-contain" />}
+    <CommentActionBar
+      authorName={reply.author.display_name}
+      body={reply.body}
+      shareUrl={shareUrl}
+      loveCount={reactions.like || 0}
+      dislikeCount={reactions.disagree || 0}
+      loved={viewerReactions.includes('like')}
+      disliked={viewerReactions.includes('disagree')}
+      saved={saved}
+      onLove={(active) => react('like', active)}
+      onDislike={(active) => react('disagree', active)}
+      onSave={async (active) => { await setDiscussionReplyBookmark(reply.id, active); setSaved(active); }}
+      onRepost={() => repostComment(reply.author.display_name, reply.body, shareUrl)}
+    />
+  </div>;
+}
 
 function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refreshRevision, autoExpand = false }: { post: PublicDiscussionPost; videoId: string; onReplyCreated: () => void; onReplyCountChange: (postId: number, count: number) => void; refreshRevision: number; autoExpand?: boolean }) {
   const { isAuthenticated } = useAuth();
@@ -39,10 +90,14 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
   const [imageAlt, setImageAlt] = useState('');
   const [reactions, setReactions] = useState(post.reactions || { like: 0, insightful: 0, disagree: 0 });
   const [viewerReactions, setViewerReactions] = useState<DiscussionReaction[]>(post.viewer_reactions || []);
-  const [reactionBusy, setReactionBusy] = useState('');
-  const loginUrl = `/login?next=${encodeURIComponent(`/videos/${videoId}?comments=1`)}`;
+  const [bookmarked, setBookmarked] = useState(Boolean(post.viewer_bookmarked));
 
   useEffect(() => () => { if (imagePreview) URL.revokeObjectURL(imagePreview); }, [imagePreview]);
+  useEffect(() => {
+    setReactions(post.reactions || { like: 0, insightful: 0, disagree: 0 });
+    setViewerReactions(post.viewer_reactions || []);
+    setBookmarked(Boolean(post.viewer_bookmarked));
+  }, [post.reactions, post.viewer_bookmarked, post.viewer_reactions]);
   useEffect(() => {
     if (!autoExpand) return;
     setExpanded(true);
@@ -61,15 +116,12 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
     setImagePreview(file ? URL.createObjectURL(file) : '');
   };
 
-  const toggleReaction = async (reaction: DiscussionReaction) => {
-    const enabled = !viewerReactions.includes(reaction);
-    setReactionBusy(reaction); setError('');
-    try {
-      const result = await setDiscussionReaction(post.id, reaction, enabled);
-      setReactions(result.reactions);
-      setViewerReactions((current) => enabled ? [...current, reaction] : current.filter((value) => value !== reaction));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Reaction could not be saved.'); }
-    finally { setReactionBusy(''); }
+  const toggleReactionState = async (reaction: DiscussionReaction, enabled: boolean) => {
+    const result = await setDiscussionReaction(post.id, reaction, enabled);
+    setReactions(result.reactions);
+    setViewerReactions((current) => enabled
+      ? [...current.filter((value) => value !== reaction && value !== (reaction === 'like' ? 'disagree' : reaction === 'disagree' ? 'like' : '')), reaction]
+      : current.filter((value) => value !== reaction));
   };
 
   const toggle = async () => {
@@ -106,18 +158,30 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
         <p className="font-semibold text-white">{post.author.display_name}{post.author.is_demo && <span className="ml-2 rounded-full border border-amber-300/50 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">Demo data</span>}</p>
         <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{post.body}</p>
         {post.image && <img src={publicImageUrl(post.image.url)} alt={post.image.alt_text || ''} width={post.image.width} height={post.image.height} className="mt-3 max-h-72 w-full rounded-2xl bg-black object-contain" />}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex items-center">
           <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-sm font-semibold text-slate-300 outline-none hover:text-white focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-expanded={expanded} onClick={() => void toggle()}>
             {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             {post.reply_count ? `${post.reply_count} ${post.reply_count === 1 ? 'reply' : 'replies'}` : 'Reply'}
           </button>
-          {isAuthenticated ? <button type="button" disabled={Boolean(reactionBusy)} aria-pressed={viewerReactions.includes('like')} onClick={() => void toggleReaction('like')} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm ${viewerReactions.includes('like') ? 'text-amber-300' : 'text-slate-300'}`} aria-label={`Like comment, ${reactions.like || 0}`}><Heart className={`h-4 w-4 ${viewerReactions.includes('like') ? 'fill-current' : ''}`} />{reactions.like || 0}</button> : <Link to={loginUrl} className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-slate-300" aria-label="Sign in to like comment"><Heart className="h-4 w-4" />{reactions.like || 0}</Link>}
-          {isAuthenticated ? <button type="button" disabled={Boolean(reactionBusy)} aria-pressed={viewerReactions.includes('disagree')} onClick={() => void toggleReaction('disagree')} className={`inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-sm ${viewerReactions.includes('disagree') ? 'text-amber-300' : 'text-slate-300'}`} aria-label={`Disagree with comment, ${reactions.disagree || 0}`}><ThumbsDown className="h-4 w-4" />{reactions.disagree || 0}</button> : <Link to={loginUrl} className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-slate-300" aria-label="Sign in to disagree with comment"><ThumbsDown className="h-4 w-4" />{reactions.disagree || 0}</Link>}
         </div>
+        <CommentActionBar
+          authorName={post.author.display_name}
+          body={post.body}
+          shareUrl={`${window.location.origin}/watch/${encodeURIComponent(videoId)}?comments=1&comment=${post.id}`}
+          loveCount={reactions.like || 0}
+          dislikeCount={reactions.disagree || 0}
+          loved={viewerReactions.includes('like')}
+          disliked={viewerReactions.includes('disagree')}
+          saved={bookmarked}
+          onLove={(active) => toggleReactionState('like', active)}
+          onDislike={(active) => toggleReactionState('disagree', active)}
+          onSave={async (active) => { await setDiscussionBookmark(post.id, active); setBookmarked(active); }}
+          onRepost={() => repostComment(post.author.display_name, post.body, `${window.location.origin}/watch/${encodeURIComponent(videoId)}?comments=1&comment=${post.id}`)}
+        />
       </div>
     </div>
     {expanded && <div className="ml-12 mt-3 space-y-3">
-      {detail?.replies.map((reply) => <div key={reply.id} className="rounded-2xl bg-white/5 px-4 py-3"><p className="text-sm font-semibold text-white">{reply.author.display_name}</p><p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-200">{reply.body}</p>{reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-64 w-full rounded-xl bg-black object-contain" />}</div>)}
+      {detail?.replies.map((reply) => <ReplyItem key={reply.id} reply={reply} videoId={videoId} />)}
       {post.reply_count > 0 && !detail && !error && <p className="text-sm text-slate-400">Loading replies.</p>}
       {imagePreview && <div className="relative max-w-40"><img src={imagePreview} alt="Selected comment attachment" className="max-h-32 rounded-xl object-cover" /><button type="button" onClick={() => chooseImage()} aria-label="Remove selected image" className="absolute -right-2 -top-2 grid h-8 w-8 place-content-center rounded-full bg-slate-800"><X className="h-4 w-4" /></button></div>}
       {image && <input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-black/30 px-3 text-sm text-white" />}
@@ -225,5 +289,6 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
   if (embedded) return panel;
   return <div className="fixed inset-0 z-[90] flex items-end justify-end bg-black/70 md:items-stretch" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>{panel}</div>;
 }
+
 
 
