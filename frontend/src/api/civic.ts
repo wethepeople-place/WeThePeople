@@ -512,6 +512,53 @@ export interface PublicDiscussionPost {
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
 
+const COMMENT_CACHE_TTL_MS = 60_000;
+type CommentCacheEntry<T> = { value: T; expiresAt: number };
+type VideoCommentsResponse = { total: number; limit: number; offset: number; items: PublicDiscussionPost[] };
+
+const discussionDetailCache = new Map<string, CommentCacheEntry<PublicDiscussionDetail>>();
+const discussionDetailRequests = new Map<string, Promise<PublicDiscussionDetail>>();
+const videoCommentsCache = new Map<string, CommentCacheEntry<VideoCommentsResponse>>();
+const videoCommentsRequests = new Map<string, Promise<VideoCommentsResponse>>();
+
+function commentViewerKey() {
+  if (typeof window === 'undefined') return 'server';
+  return window.localStorage.getItem('wtp_access_token') || 'anonymous';
+}
+
+function detailCacheKey(postId: number, preview: boolean) {
+  return `${commentViewerKey()}:detail:${postId}:${preview ? 'preview' : 'full'}`;
+}
+
+function videoCommentsCacheKey(videoId: string, preview: boolean) {
+  return `${commentViewerKey()}:video:${videoId}:${preview ? 'preview' : 'full'}`;
+}
+
+function freshCacheValue<T>(entry?: CommentCacheEntry<T>) {
+  if (!entry || entry.expiresAt <= Date.now()) return null;
+  return entry.value;
+}
+
+export function getCachedPublicDiscussion(postId: number) {
+  return freshCacheValue(discussionDetailCache.get(detailCacheKey(postId, false)))
+    || freshCacheValue(discussionDetailCache.get(detailCacheKey(postId, true)));
+}
+
+export function getCachedVideoComments(videoId: string) {
+  return freshCacheValue(videoCommentsCache.get(videoCommentsCacheKey(videoId, false)))
+    || freshCacheValue(videoCommentsCache.get(videoCommentsCacheKey(videoId, true)));
+}
+
+export function invalidatePublicDiscussion(postId: number) {
+  const marker = `:detail:${postId}:`;
+  for (const key of discussionDetailCache.keys()) if (key.includes(marker)) discussionDetailCache.delete(key);
+}
+
+export function invalidateVideoComments(videoId: string) {
+  const marker = `:video:${videoId}:`;
+  for (const key of videoCommentsCache.keys()) if (key.includes(marker)) videoCommentsCache.delete(key);
+}
+
 export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number) {
   return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), ...(authorId ? { author_id: authorId } : {}), offset, limit }, signal });
 }
@@ -531,8 +578,25 @@ export function fetchDiscussionContinuation() {
   return apiFetch<DiscussionContinuation>('/discussions/continuation');
 }
 
-export function fetchPublicDiscussion(postId: number, preview = false) {
-  return apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, { cache: 'no-store', ...(preview ? { params: { reply_limit: 3, reply_order: 'recent' } } : {}) });
+export function fetchPublicDiscussion(postId: number, preview = false, force = false) {
+  const key = detailCacheKey(postId, preview);
+  const pending = discussionDetailRequests.get(key);
+  if (pending) return pending;
+  if (!force) {
+    const cached = preview ? getCachedPublicDiscussion(postId) : freshCacheValue(discussionDetailCache.get(key));
+    if (cached) return Promise.resolve(cached);
+  }
+  const request = apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, {
+    cache: 'no-store',
+    ...(preview ? { params: { reply_limit: 3, reply_order: 'recent' } } : {}),
+  }).then((value) => {
+    const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    discussionDetailCache.set(key, entry);
+    if (!preview) discussionDetailCache.set(detailCacheKey(postId, true), entry);
+    return value;
+  }).finally(() => discussionDetailRequests.delete(key));
+  discussionDetailRequests.set(key, request);
+  return request;
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {
@@ -648,8 +712,25 @@ export function suggestDiscussionIssue(videoUrl: string) {
   });
 }
 
-export function fetchVideoComments(videoId: string, preview = false) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>(`/discussions/videos/${encodeURIComponent(videoId)}`, { cache: 'no-store', ...(preview ? { params: { limit: 3 } } : {}) });
+export function fetchVideoComments(videoId: string, preview = false, force = false) {
+  const key = videoCommentsCacheKey(videoId, preview);
+  const pending = videoCommentsRequests.get(key);
+  if (pending) return pending;
+  if (!force) {
+    const cached = preview ? getCachedVideoComments(videoId) : freshCacheValue(videoCommentsCache.get(key));
+    if (cached) return Promise.resolve(cached);
+  }
+  const request = apiFetch<VideoCommentsResponse>(`/discussions/videos/${encodeURIComponent(videoId)}`, {
+    cache: 'no-store',
+    ...(preview ? { params: { limit: 3 } } : {}),
+  }).then((value) => {
+    const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    videoCommentsCache.set(key, entry);
+    if (!preview) videoCommentsCache.set(videoCommentsCacheKey(videoId, true), entry);
+    return value;
+  }).finally(() => videoCommentsRequests.delete(key));
+  videoCommentsRequests.set(key, request);
+  return request;
 }
 
 type CommentImage = { file: File; altText?: string };
@@ -667,14 +748,20 @@ async function commentPayload(body: string, image?: CommentImage) {
 }
 
 export async function createVideoComment(videoId: string, body: string, image?: CommentImage) {
-  return apiFetch<{ id: number; moderation_status: 'published'; message: string }>(`/discussions/videos/${encodeURIComponent(videoId)}/comments`, { method: 'POST', body: await commentPayload(body, image) });
+  const result = await apiFetch<{ id: number; moderation_status: 'published'; message: string }>(`/discussions/videos/${encodeURIComponent(videoId)}/comments`, { method: 'POST', body: await commentPayload(body, image) });
+  invalidateVideoComments(videoId);
+  const communityPostId = /^community-([1-9][0-9]*)$/.exec(videoId)?.[1];
+  if (communityPostId) invalidatePublicDiscussion(Number(communityPostId));
+  return result;
 }
 
 export async function createDiscussionReply(postId: number, body: string, parentReplyId?: number, image?: CommentImage) {
-  return apiFetch<{ id: number; post_id: number; moderation_status: 'published' }>(`/discussions/${postId}/replies`, {
+  const result = await apiFetch<{ id: number; post_id: number; moderation_status: 'published' }>(`/discussions/${postId}/replies`, {
     method: 'POST',
     body: { ...(await commentPayload(body, image)), ...(parentReplyId ? { parent_reply_id: parentReplyId } : {}) },
   });
+  invalidatePublicDiscussion(postId);
+  return result;
 }
 
 export interface RepresentativeActOptions {

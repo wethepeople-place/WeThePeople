@@ -321,38 +321,81 @@ def _attachment(row: DiscussionAttachment) -> dict:
     return payload
 
 
+def _empty_engagement() -> dict:
+    return {
+        "reactions": {"like": 0, "insightful": 0, "disagree": 0},
+        "viewer_reactions": [],
+        "viewer_bookmarked": False,
+    }
+
+
+def _engagement_map(
+    target_type: Literal["post", "reply"],
+    target_ids: list[int],
+    db: Session,
+    user: Optional[User],
+) -> dict[int, dict]:
+    """Load reaction totals and viewer state in bounded queries, not per item."""
+
+    ids = sorted(set(target_ids))
+    result = {target_id: _empty_engagement() for target_id in ids}
+    if not ids:
+        return result
+
+    for target_id, reaction, count in db.query(
+        DiscussionReaction.target_id,
+        DiscussionReaction.reaction,
+        func.count(DiscussionReaction.id),
+    ).filter(
+        DiscussionReaction.target_type == target_type,
+        DiscussionReaction.target_id.in_(ids),
+    ).group_by(
+        DiscussionReaction.target_id,
+        DiscussionReaction.reaction,
+    ).all():
+        result[target_id]["reactions"][reaction] = count
+
+    if user is None:
+        return result
+
+    for target_id, reaction in db.query(
+        DiscussionReaction.target_id,
+        DiscussionReaction.reaction,
+    ).filter(
+        DiscussionReaction.user_id == user.id,
+        DiscussionReaction.target_type == target_type,
+        DiscussionReaction.target_id.in_(ids),
+    ).order_by(
+        DiscussionReaction.target_id.asc(),
+        DiscussionReaction.reaction.asc(),
+    ).all():
+        result[target_id]["viewer_reactions"].append(reaction)
+
+    if target_type == "post":
+        bookmarked_ids = {
+            post_id for post_id, in db.query(DiscussionBookmark.post_id).filter(
+                DiscussionBookmark.user_id == user.id,
+                DiscussionBookmark.post_id.in_(ids),
+            ).all()
+        }
+    else:
+        bookmarked_ids = {
+            reply_id for reply_id, in db.query(DiscussionReplyBookmark.reply_id).filter(
+                DiscussionReplyBookmark.user_id == user.id,
+                DiscussionReplyBookmark.reply_id.in_(ids),
+            ).all()
+        }
+    for target_id in bookmarked_ids:
+        result[target_id]["viewer_bookmarked"] = True
+    return result
+
+
 def _engagement(row: DiscussionPost, db: Session, user: Optional[User]) -> dict:
-    counts = {"like": 0, "insightful": 0, "disagree": 0}
-    for reaction, count in db.query(DiscussionReaction.reaction, func.count(DiscussionReaction.id)).filter_by(
-        target_type="post", target_id=row.id
-    ).group_by(DiscussionReaction.reaction).all():
-        counts[reaction] = count
-    viewer_reactions: list[str] = []
-    viewer_bookmarked = False
-    if user:
-        viewer_reactions = [value for value, in db.query(DiscussionReaction.reaction).filter_by(
-            user_id=user.id, target_type="post", target_id=row.id
-        ).order_by(DiscussionReaction.reaction.asc()).all()]
-        viewer_bookmarked = db.query(DiscussionBookmark.id).filter_by(user_id=user.id, post_id=row.id).first() is not None
-    return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
+    return _engagement_map("post", [row.id], db, user)[row.id]
 
 
 def _reply_engagement(reply_id: int, db: Session, user: Optional[User]) -> dict:
-    counts = {"like": 0, "insightful": 0, "disagree": 0}
-    for reaction, count in db.query(DiscussionReaction.reaction, func.count(DiscussionReaction.id)).filter_by(
-        target_type="reply", target_id=reply_id
-    ).group_by(DiscussionReaction.reaction).all():
-        counts[reaction] = count
-    viewer_reactions: list[str] = []
-    viewer_bookmarked = False
-    if user:
-        viewer_reactions = [value for value, in db.query(DiscussionReaction.reaction).filter_by(
-            user_id=user.id, target_type="reply", target_id=reply_id
-        ).order_by(DiscussionReaction.reaction.asc()).all()]
-        viewer_bookmarked = db.query(DiscussionReplyBookmark.id).filter_by(
-            user_id=user.id, reply_id=reply_id
-        ).first() is not None
-    return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
+    return _engagement_map("reply", [reply_id], db, user)[reply_id]
 
 
 @lru_cache(maxsize=8)
@@ -382,7 +425,13 @@ def _creator_video_schema_ready(db: Session) -> bool:
     return _creator_video_schema_ready_for_bind(db.get_bind())
 
 
-def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Optional[User]) -> dict:
+def _post(
+    row: DiscussionPost,
+    published_reply_count: int,
+    db: Session,
+    user: Optional[User],
+    engagement: Optional[dict] = None,
+) -> dict:
     is_demo = bool(row.author and row.author.email.startswith(DEMO_EMAIL_PREFIX))
     creator_video = row.creator_video if _creator_video_schema_ready(db) else None
     return {
@@ -413,7 +462,7 @@ def _post(row: DiscussionPost, published_reply_count: int, db: Session, user: Op
             "height": row.image.height,
         } if row.image else None),
         "viewer_is_author": bool(user and row.author_id == user.id),
-        **_engagement(row, db, user),
+        **(engagement if engagement is not None else _engagement(row, db, user)),
     }
 
 
@@ -954,12 +1003,25 @@ def list_discussions(
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
     total = query.count()
     rows = query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).offset(offset).limit(limit).all()
-    items = []
-    for row in rows:
-        reply_count = db.query(DiscussionReply).filter_by(post_id=row.id, moderation_status="published").filter(
-            (DiscussionReply.author_id.notin_(blocked)) if blocked else True
-        ).count()
-        items.append(_post(row, reply_count, db, user))
+    post_ids = [row.id for row in rows]
+    reply_counts_query = db.query(
+        DiscussionReply.post_id,
+        func.count(DiscussionReply.id),
+    ).filter(
+        DiscussionReply.post_id.in_(post_ids),
+        DiscussionReply.moderation_status == "published",
+    )
+    if blocked:
+        reply_counts_query = reply_counts_query.filter(~DiscussionReply.author_id.in_(blocked))
+    reply_counts = {
+        post_id: count
+        for post_id, count in reply_counts_query.group_by(DiscussionReply.post_id).all()
+    }
+    engagement = _engagement_map("post", post_ids, db, user)
+    items = [
+        _post(row, reply_counts.get(row.id, 0), db, user, engagement[row.id])
+        for row in rows
+    ]
     return {"total": total, "limit": limit, "offset": offset, "items": items}
 
 
@@ -985,7 +1047,13 @@ def list_video_comments(
         reply_count = db.query(DiscussionReply).filter_by(post_id=row.id, moderation_status="published").filter(
             (DiscussionReply.author_id.notin_(blocked)) if blocked else True
         ).count()
-        return {"total": 1, "limit": limit, "offset": offset, "items": [] if offset else [_post(row, reply_count, db, user)]}
+        engagement = _engagement_map("post", [row.id], db, user)[row.id]
+        return {
+            "total": 1,
+            "limit": limit,
+            "offset": offset,
+            "items": [] if offset else [_post(row, reply_count, db, user, engagement)],
+        }
     if db.get(Video, video_id) is None:
         raise HTTPException(status_code=404, detail="Video not found")
     return list_discussions(
@@ -1127,8 +1195,10 @@ def get_discussion(
     total = replies_query.count()
     ordering = (DiscussionReply.created_at.desc(), DiscussionReply.id.desc()) if reply_order == "recent" else (DiscussionReply.created_at.asc(), DiscussionReply.id.asc())
     replies = replies_query.order_by(*ordering).offset(reply_offset).limit(reply_limit).all()
+    post_engagement = _engagement_map("post", [row.id], db, user)[row.id]
+    reply_engagement = _engagement_map("reply", [reply.id for reply in replies], db, user)
     return {
-        **_post(row, total, db, user),
+        **_post(row, total, db, user, post_engagement),
         "replies": [{
             "id": reply.id,
             "parent_reply_id": reply.parent_reply_id,
@@ -1147,7 +1217,7 @@ def get_discussion(
                 "width": reply.image.width,
                 "height": reply.image.height,
             } if reply.image else None),
-            **_reply_engagement(reply.id, db, user),
+            **reply_engagement[reply.id],
         } for reply in replies],
         "reply_limit": reply_limit,
         "reply_offset": reply_offset,

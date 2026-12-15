@@ -7,7 +7,7 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -180,6 +180,63 @@ def test_community_video_comments_use_the_canonical_post_without_a_second_page()
         assert reply.body == "Keep this with the video."
         assert reply.moderation_status == "published"
     assert client.get(f"/discussions/videos/community-{post_id}").json()["items"][0]["reply_count"] == 1
+
+
+def test_discussion_detail_batches_reply_engagement_queries():
+    app, client, Session = _environment()
+    alice_id, bob_id = _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(
+            author_id=alice_id,
+            author_label="Alice",
+            body="A busy community video",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="youtube",
+            provider_video_id="abcdefghijk",
+            canonical_url="https://www.youtube.com/watch?v=abcdefghijk",
+        )
+        session.add(post)
+        session.flush()
+        for index in range(20):
+            reply = DiscussionReply(
+                post_id=post.id,
+                author_id=bob_id,
+                body=f"Reply {index}",
+                moderation_status="published",
+            )
+            session.add(reply)
+            session.flush()
+            session.add(DiscussionReaction(
+                user_id=alice_id,
+                target_type="reply",
+                target_id=reply.id,
+                reaction="like",
+            ))
+        session.commit()
+        post_id = post.id
+
+    _as_user(app, Session, alice_id)
+    assert client.get(f"/discussions/{post_id}").status_code == 200
+
+    selects = []
+    engine = Session.kw["bind"]
+
+    def count_selects(_connection, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count_selects)
+    try:
+        response = client.get(f"/discussions/{post_id}")
+    finally:
+        event.remove(engine, "before_cursor_execute", count_selects)
+
+    assert response.status_code == 200
+    assert len(response.json()["replies"]) == 20
+    assert all(reply["viewer_reactions"] == ["like"] for reply in response.json()["replies"])
+    assert len(selects) <= 15
 
 
 def test_comments_stay_available_before_creator_video_schema_is_installed():
