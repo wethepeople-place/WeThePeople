@@ -619,7 +619,12 @@ export default function WatchVideoPage() {
       const selected = anchored || visible.sort((a, b) => Math.abs(a.rect.top - anchor) - Math.abs(b.rect.top - anchor))[0];
       const node = selected?.node;
       if (!node) return;
-      if (node.dataset.feedPostId || node.dataset.officialEventId) { setActiveId(''); return; }
+      if (node.dataset.officialEventId) { setActiveId(''); return; }
+      if (node.dataset.feedPostId) {
+        const postId = node.dataset.feedPostId;
+        setActiveId((current) => current === `post:${postId}` ? current : `post:${postId}`);
+        return;
+      }
       const id = node.dataset.videoId || '';
       if (id) setActiveId((current) => current === id ? current : id);
     };
@@ -753,7 +758,7 @@ export default function WatchVideoPage() {
         {mixedItems.map((entry) => entry.kind === 'government'
           ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
           : entry.kind === 'post'
-            ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
+            ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
             : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[#94A3B8]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
