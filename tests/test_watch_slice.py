@@ -154,8 +154,10 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
     with Session() as session:
         load_housing(housing_fixture(), session)
         load_fixture(_watch_fixture(), session)
-        published = DiscussionPost(author_label="Community member", body="Shared a YouTube video.", moderation_status="published")
-        hidden = DiscussionPost(author_label="Community member", body="Hidden provider video", moderation_status="hidden")
+        author = User(email="video-author@example.test", hashed_password="unused", username="video_author")
+        session.add(author); session.flush()
+        published = DiscussionPost(author_id=author.id, author_label="Community member", body="Shared a YouTube video.", moderation_status="published")
+        hidden = DiscussionPost(author_id=author.id, author_label="Community member", body="Hidden provider video", moderation_status="hidden")
         session.add_all((published, hidden)); session.flush()
         session.add_all((
             DiscussionAttachment(post_id=published.id, attachment_type="issue", issue_slug="housing-rent", label="Housing & Rent"),
@@ -165,6 +167,7 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
         ))
         session.commit()
         post_id = published.id
+        author_id = author.id
 
     feed = client.get("/videos").json()
     assert feed["total"] == 2
@@ -172,6 +175,7 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
     assert item["video_id"] == f"community-{post_id}"
     assert item["content_origin"] == "community"
     assert item["creator_label"] == "Community member"
+    assert item["creator_user_id"] == author_id
     assert item["caption"] == "YouTube video about Housing & Rent"
     assert item["issue"] == {"slug": "housing-rent", "title": "Housing & Rent"}
     assert item["delivery"]["poster_url"] == f"/videos/community/{post_id}/poster"
