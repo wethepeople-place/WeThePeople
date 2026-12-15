@@ -18,7 +18,7 @@ jobs:
       ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       STREAM_TOKEN: ${{ secrets.CLOUDFLARE_STREAM_API_TOKEN }}
     steps:
-      - name: Probe direct TUS authorization safely
+      - name: Probe direct TUS response safely
         shell: bash
         run: |
           set -euo pipefail
@@ -49,12 +49,16 @@ jobs:
             echo "$label status=$status"
             if [ "$status" = "201" ]; then
               location="$(awk 'BEGIN{IGNORECASE=1} /^location:/{sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers_file")"
-              uid="${location##*/}"
-              if [[ "$location" != https://upload.videodelivery.net/* ]] || [[ ! "$uid" =~ ^[A-Za-z0-9_-]{8,128}$ ]]; then
-                echo "$label returned an invalid upload location" >&2
-                exit 1
+              media_id="$(awk 'BEGIN{IGNORECASE=1} /^stream-media-id:/{sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers_file")"
+              location_host="$(printf '%s' "$location" | sed -E 's#^https://([^/]+).*$#\1#')"
+              path_part="$(printf '%s' "$location" | sed -E 's#^https://[^/]+/?##; s#[?].*$##')"
+              segment_count="$(printf '%s' "$path_part" | awk -F/ '{print NF}')"
+              echo "$label location_host=$location_host path_segments=$segment_count media_id_present=$([ -n "$media_id" ] && echo true || echo false)"
+              if [[ ! "$media_id" =~ ^[A-Za-z0-9_-]{8,128}$ ]]; then
+                echo "$label returned no usable Stream-Media-ID" >&2
+                return 1
               fi
-              cleanup_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --request DELETE --header "Authorization: Bearer $STREAM_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/$uid")"
+              cleanup_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --request DELETE --header "Authorization: Bearer $STREAM_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/$media_id")"
               echo "$label cleanup_status=$cleanup_status"
             else
               jq -c '{success, errors: [.errors[]? | {code, message}], messages: [.messages[]? | {code, message}]}' "$body_file" || true
