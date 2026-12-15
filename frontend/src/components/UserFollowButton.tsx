@@ -10,10 +10,11 @@ type Props = {
   displayName: string;
 };
 
-const followState = new Map<string, { following: boolean; updatedAt: number }>();
+// Keep one authoritative state per viewer/creator for the lifetime of the page.
+// A hard reload revalidates with the API; mounting another card must not.
+const followState = new Map<string, boolean>();
 const followRequests = new Map<string, Promise<boolean>>();
 const followListeners = new Map<string, Set<(following: boolean) => void>>();
-const FOLLOW_CACHE_MS = 5_000;
 
 function keyFor(viewerId: number, userId: number) {
   return `${viewerId}:${userId}`;
@@ -24,7 +25,7 @@ function loadFollowState(key: string, userId: number) {
   if (existing) return existing;
   const request = getDiscussionUserFollow(userId)
     .then((result) => {
-      followState.set(key, { following: result.following, updatedAt: Date.now() });
+      followState.set(key, result.following);
       return result.following;
     })
     .finally(() => followRequests.delete(key));
@@ -33,7 +34,7 @@ function loadFollowState(key: string, userId: number) {
 }
 
 function publishFollowState(key: string, following: boolean) {
-  followState.set(key, { following, updatedAt: Date.now() });
+  followState.set(key, following);
   followListeners.get(key)?.forEach((listener) => listener(following));
 }
 
@@ -44,9 +45,8 @@ export default function UserFollowButton({ userId, displayName }: Props) {
   const viewerId = user?.id;
   const stateKey = viewerId ? keyFor(viewerId, userId) : '';
   const cached = stateKey ? followState.get(stateKey) : undefined;
-  const cacheIsFresh = Boolean(cached && Date.now() - cached.updatedAt < FOLLOW_CACHE_MS);
-  const [following, setFollowing] = useState(cacheIsFresh ? cached?.following ?? false : false);
-  const [loading, setLoading] = useState(Boolean(isAuthenticated && viewerId && !cacheIsFresh));
+  const [following, setFollowing] = useState(cached ?? false);
+  const [loading, setLoading] = useState(Boolean(isAuthenticated && viewerId && cached === undefined));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -59,8 +59,8 @@ export default function UserFollowButton({ userId, displayName }: Props) {
     followListeners.set(key, listeners);
 
     const current = followState.get(key);
-    if (current && Date.now() - current.updatedAt < FOLLOW_CACHE_MS) {
-      setFollowing(current.following);
+    if (current !== undefined) {
+      setFollowing(current);
       setLoading(false);
     } else {
       setFollowing(false);
@@ -86,13 +86,17 @@ export default function UserFollowButton({ userId, displayName }: Props) {
 
   const toggleFollow = async () => {
     if (busy || loading) return;
+    const key = keyFor(viewerId, userId);
+    const previous = following;
     const next = !following;
     setBusy(true);
     setError('');
+    publishFollowState(key, next);
     try {
       const result = await setDiscussionUserFollow(userId, next);
-      publishFollowState(keyFor(viewerId, userId), result.following);
+      publishFollowState(key, result.following);
     } catch (reason) {
+      publishFollowState(key, previous);
       setError(reason instanceof Error ? reason.message : 'Follow preference could not be saved.');
     } finally {
       setBusy(false);
@@ -104,11 +108,12 @@ export default function UserFollowButton({ userId, displayName }: Props) {
       type="button"
       disabled={busy || loading}
       onClick={() => void toggleFollow()}
+      aria-busy={busy}
       aria-pressed={following}
       aria-label={`${following ? 'Unfollow' : 'Follow'} ${displayName}`}
       className={`${baseClass} ${following ? 'border-[#F5B800] bg-[#F5B800]/10 text-[#F5B800] hover:bg-[#F5B800]/20' : 'border-[#475569] text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]'}`}
     >
-      {busy || loading ? <Loader2 className="h-4 w-4 animate-spin" /> : following ? <UserRoundCheck className="h-4 w-4" /> : <UserRoundPlus className="h-4 w-4" />}
+      {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : following ? <UserRoundCheck className="h-4 w-4" /> : <UserRoundPlus className="h-4 w-4" />}
       <span>{following ? 'Following' : 'Follow'}</span>
     </button>
     {error && <span role="alert" className="sr-only">{error}</span>}
