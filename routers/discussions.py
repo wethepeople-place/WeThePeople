@@ -909,6 +909,7 @@ def get_discussion_image(image_id: str, db: Session = Depends(get_db)):
 def list_discussions(
     issue_slug: Optional[str] = Query(default=None, min_length=1, max_length=100),
     video_id: Optional[str] = Query(default=None, min_length=1, max_length=100),
+    author_id: Optional[int] = Query(default=None, ge=1),
     content: Literal["all", "discussions", "proposals", "videos"] = Query(default="all"),
     following: bool = Query(default=False),
     limit: int = Query(20, ge=1, le=50),
@@ -918,6 +919,8 @@ def list_discussions(
 ):
     blocked = _blocked_ids(user, db)
     query = _base_query(db)
+    if isinstance(author_id, int) and not isinstance(author_id, bool):
+        query = query.filter(DiscussionPost.author_id == author_id)
     # FastAPI may preserve the Query descriptor while dispatching nested
     # ``/discussions/...`` routes; only the parsed boolean should activate this.
     if following is True:

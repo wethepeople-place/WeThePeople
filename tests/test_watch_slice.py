@@ -194,6 +194,13 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
         "total": 0, "videos": [], "next_cursor": None, "has_more": False,
     }
 
+    author_feed = client.get("/videos", params={"author_id": author_id}).json()
+    assert author_feed["total"] == 1
+    assert [video["video_id"] for video in author_feed["videos"]] == [f"community-{post_id}"]
+    assert client.get("/videos", params={"author_id": author_id + 1000}).json() == {
+        "total": 0, "videos": [], "next_cursor": None, "has_more": False,
+    }
+
     class ThumbnailResponse:
         content = b"jpeg-thumbnail"
         headers = {"Content-Type": "image/jpeg"}

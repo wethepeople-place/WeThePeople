@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, MessageCircle, UserRound, UserRoundCheck, UserRoundPlus } from 'lucide-react';
+import { ArrowLeft, ListVideo, MessageCircle, UserRound, UserRoundCheck, UserRoundPlus } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 
 import { getDiscussionUserFollow, setDiscussionUserFollow } from '../api/civic';
@@ -63,6 +63,7 @@ export default function MemberProfilePage() {
             <p className="mt-1 text-base font-semibold text-text-2">@{member.username}</p>
           </div>
           <div className="mt-7 flex flex-wrap gap-3">
+            <Link to={`/?author=${member.id}&name=${encodeURIComponent(`@${member.username}`)}`} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-bold text-white shadow-sm hover:brightness-95"><ListVideo className="h-5 w-5" />Posts &amp; videos</Link>
             {member.can_message ? <Link to={member.conversation_id ? `/messages?conversation=${member.conversation_id}` : newMessagePath(member.id, member.display_name)} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-accent px-6 font-bold text-white shadow-sm hover:brightness-95"><MessageCircle className="h-5 w-5" />Message</Link> : <span className="inline-flex min-h-12 items-center gap-2 rounded-full border border-border bg-bg px-5 font-semibold text-text-3"><UserRound className="h-5 w-5" />Not accepting messages</span>}
             <button type="button" disabled={busy} onClick={() => void toggleFollow()} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-border px-6 font-bold hover:bg-bg disabled:opacity-50">{following ? <UserRoundCheck className="h-5 w-5" /> : <UserRoundPlus className="h-5 w-5" />}{following ? 'Following' : 'Follow'}</button>
           </div>

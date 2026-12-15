@@ -54,3 +54,40 @@ def test_following_feed_returns_only_posts_from_followed_members(client, db_sess
 
     assert response.status_code == 200
     assert [item["author"]["display_name"] for item in response.json()["items"]] == ["Bob"]
+
+
+def test_author_feed_returns_only_posts_from_selected_member(client, db_session):
+    bob = User(
+        email="author-feed-bob@example.test",
+        hashed_password="not-used",
+        display_name="Bob",
+        role="free",
+    )
+    charlie = User(
+        email="author-feed-charlie@example.test",
+        hashed_password="not-used",
+        display_name="Charlie",
+        role="free",
+    )
+    db_session.add_all((bob, charlie))
+    db_session.flush()
+    db_session.add_all((
+        DiscussionPost(
+            author_id=bob.id,
+            author_label="Bob",
+            body="A public post from Bob.",
+            moderation_status="published",
+        ),
+        DiscussionPost(
+            author_id=charlie.id,
+            author_label="Charlie",
+            body="A public post from Charlie.",
+            moderation_status="published",
+        ),
+    ))
+    db_session.commit()
+
+    response = client.get("/discussions", params={"author_id": bob.id})
+
+    assert response.status_code == 200
+    assert [item["author"]["display_name"] for item in response.json()["items"]] == ["Bob"]
