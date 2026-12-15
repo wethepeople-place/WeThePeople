@@ -1,34 +1,88 @@
-
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 
+import {
+  invalidatePublicDiscussion,
+  invalidateVideoComments,
+} from '../api/civic';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: true }) }));
 
-afterEach(() => vi.unstubAllGlobals());
+const post = (id: number, body = 'Housing video') => ({
+  id,
+  body,
+  author: { id: 3, display_name: 'Resident' },
+  moderation_status: 'published',
+  reply_count: 0,
+  created_at: '2026-12-04T00:00:00Z',
+  updated_at: '2026-12-04T00:00:00Z',
+  attachments: [],
+  video_link: null,
+  native_video: null,
+  image: null,
+  reactions: { like: 0, insightful: 0, disagree: 0 },
+  viewer_reactions: [],
+  viewer_bookmarked: false,
+});
 
-it('shows a posted video comment immediately and keeps the panel open', async () => {
+afterEach(() => {
+  for (const id of [42, 43, 44, 45]) {
+    invalidatePublicDiscussion(id);
+    invalidateVideoComments(`community-${id}`);
+    invalidateVideoComments(`reviewed-${id}`);
+  }
+  vi.unstubAllGlobals();
+});
+
+it('loads a community video in one request and keeps a posted comment in the open panel', async () => {
   const onClose = vi.fn();
   let posted = false;
-  const post = { id: 7, body: 'Housing video', author: { id: 3, display_name: 'Resident' }, moderation_status: 'published', reply_count: 0, created_at: '2026-12-04T00:00:00Z', updated_at: '2026-12-04T00:00:00Z', attachments: [], video_link: null, image: null, reactions: { like: 0, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false };
+  const item = post(42);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (init?.method === 'POST' && url.includes('/discussions/videos/community-42/comments')) {
       posted = true;
       return { ok: true, json: async () => ({ id: 14, moderation_status: 'published', message: 'Posted' }) };
     }
-    if (url.endsWith('/discussions/7')) return { ok: true, json: async () => ({ ...post, reply_count: posted ? 1 : 0, reply_total: posted ? 1 : 0, replies: posted ? [{ id: 14, parent_reply_id: null, body: 'A useful reply.', author: { id: 3, display_name: 'Resident' }, moderation_status: 'published', created_at: '2026-12-04T00:00:01Z', updated_at: '2026-12-04T00:00:01Z', image: null }] : [] }) };
-    return { ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [{ ...post, reply_count: posted ? 1 : 0 }] }) };
+    if (url.endsWith('/discussions/42')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ...item,
+          reply_count: posted ? 1 : 0,
+          reply_total: posted ? 1 : 0,
+          replies: posted ? [{
+            id: 14,
+            parent_reply_id: null,
+            body: 'A useful reply.',
+            author: { id: 3, display_name: 'Resident' },
+            moderation_status: 'published',
+            created_at: '2026-12-04T00:00:01Z',
+            updated_at: '2026-12-04T00:00:01Z',
+            image: null,
+            reactions: { like: 0, insightful: 0, disagree: 0 },
+            viewer_reactions: [],
+            viewer_bookmarked: false,
+          }] : [],
+        }),
+      };
+    }
+    throw new Error(`Unexpected request: ${url}`);
   }));
 
   const { container } = render(<MemoryRouter><VideoCommentsPanel videoId="community-42" videoCaption="Housing video" open onClose={onClose} /></MemoryRouter>);
 
   expect(container.firstElementChild?.className).toContain('z-[90]');
-
   const comment = await screen.findByRole('textbox', { name: 'Add a comment' });
-  expect(comment.closest('form')?.className).toContain('items-center');
+  await waitFor(() => {
+    const gets = vi.mocked(fetch).mock.calls.filter(([, init]) => !init?.method || init.method === 'GET');
+    expect(gets).toHaveLength(1);
+    expect(String(gets[0][0])).toContain('/discussions/42');
+    expect(String(gets[0][0])).not.toContain('/discussions/videos/');
+  });
+
   fireEvent.change(comment, { target: { value: 'A useful reply.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
 
@@ -40,47 +94,63 @@ it('shows a posted video comment immediately and keeps the panel open', async ()
   expect(screen.getAllByLabelText('Add image')[0].className).toContain('h-12');
   expect(screen.getByRole('button', { name: 'Post comment' }).className).toContain('h-12');
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
-  vi.mocked(fetch).mock.calls.filter(([, init]) => !init?.method || init.method === 'GET').forEach(([, init]) => expect(init).toMatchObject({ cache: 'no-store' }));
+  const gets = vi.mocked(fetch).mock.calls.filter(([, init]) => !init?.method || init.method === 'GET');
+  expect(gets).toHaveLength(2);
+  gets.forEach(([, init]) => expect(init).toMatchObject({ cache: 'no-store' }));
 });
 
-it('keeps the panel open and refreshes the thread after a reply is posted', async () => {
+it('refreshes a community thread once after a reply is posted', async () => {
   const onClose = vi.fn();
-  const post = {
-    id: 7,
-    body: 'Original comment',
-    author: { id: 1, display_name: 'Alice' },
-    moderation_status: 'published',
-    reply_count: 0,
-    created_at: '2026-11-11T00:00:00Z',
-    updated_at: '2026-11-11T00:00:00Z',
-    attachments: [],
-    reactions: { like: 0, insightful: 0, disagree: 0 },
-    viewer_reactions: [],
-    viewer_bookmarked: false,
-  };
-  vi.stubGlobal('fetch', vi.fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [post] }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...post, reply_total: 0, replies: [] }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ id: 8, post_id: 7, moderation_status: 'published' }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ ...post, reply_count: 1, reply_total: 1, replies: [{ id: 8, parent_reply_id: null, body: 'New reply', author: { id: 2, display_name: 'Bob' }, created_at: '2026-11-11T00:01:00Z' }] }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [{ ...post, reply_count: 1 }] }) }));
+  let replied = false;
+  const item = post(43, 'Original comment');
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST' && url.endsWith('/discussions/43/replies')) {
+      replied = true;
+      return { ok: true, json: async () => ({ id: 8, post_id: 43, moderation_status: 'published' }) };
+    }
+    if (url.endsWith('/discussions/43')) {
+      return {
+        ok: true,
+        json: async () => ({
+          ...item,
+          reply_count: replied ? 1 : 0,
+          reply_total: replied ? 1 : 0,
+          replies: replied ? [{
+            id: 8,
+            parent_reply_id: null,
+            body: 'New reply',
+            author: { id: 2, display_name: 'Bob' },
+            moderation_status: 'published',
+            created_at: '2026-11-11T00:01:00Z',
+            updated_at: '2026-11-11T00:01:00Z',
+            image: null,
+            reactions: { like: 0, insightful: 0, disagree: 0 },
+            viewer_reactions: [],
+            viewer_bookmarked: false,
+          }] : [],
+        }),
+      };
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  }));
 
-  render(<MemoryRouter><VideoCommentsPanel videoId="community-42" videoCaption="Housing video" open onClose={onClose} /></MemoryRouter>);
+  render(<MemoryRouter><VideoCommentsPanel videoId="community-43" videoCaption="Housing video" open onClose={onClose} /></MemoryRouter>);
 
-  const reply = await screen.findByRole('textbox', { name: 'Reply to Alice' });
+  const reply = await screen.findByRole('textbox', { name: 'Reply to Resident' });
   fireEvent.change(reply, { target: { value: 'New reply' } });
   fireEvent.click(screen.getByRole('button', { name: 'Post reply' }));
 
   expect(await screen.findByText('New reply')).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: 'Comments for Housing video' })).toBeTruthy();
-  expect(vi.mocked(fetch).mock.calls[2][1]).toMatchObject({ method: 'POST' });
+  expect(vi.mocked(fetch).mock.calls.filter(([, init]) => !init?.method || init.method === 'GET')).toHaveLength(2);
 });
 
 it('reserves header space for the dialog close button when embedded', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) }));
 
-  const { container } = render(<MemoryRouter><VideoCommentsPanel embedded videoId="community-42" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
+  const { container } = render(<MemoryRouter><VideoCommentsPanel embedded videoId="reviewed-44" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
   await screen.findByText('No comments yet');
 
   const panel = container.querySelector('aside');
@@ -96,7 +166,7 @@ it('reserves header space for the dialog close button when embedded', async () =
 it('uses the full mobile viewport when requested', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) }));
 
-  render(<MemoryRouter><VideoCommentsPanel fullScreenOnMobile videoId="community-42" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
+  render(<MemoryRouter><VideoCommentsPanel fullScreenOnMobile videoId="reviewed-45" videoCaption="Housing video" open onClose={vi.fn()} /></MemoryRouter>);
   await screen.findByText('No comments yet');
 
   const dialog = screen.getByRole('dialog', { name: 'Comments for Housing video' });

@@ -139,6 +139,12 @@ class DiscussionReply(Base):
             name="ck_discussion_reply_moderation_status",
         ),
         CheckConstraint("length(body) BETWEEN 1 AND 10000", name="ck_discussion_reply_body_length"),
+        Index(
+            "ix_discussion_replies_post_status_created",
+            "post_id",
+            "moderation_status",
+            "created_at",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
@@ -201,6 +207,12 @@ class DiscussionReaction(Base):
         UniqueConstraint("user_id", "target_type", "target_id", "reaction", name="uq_discussion_reaction"),
         CheckConstraint("target_type IN ('post','reply')", name="ck_discussion_reaction_target"),
         CheckConstraint("reaction IN ('like','insightful','disagree')", name="ck_discussion_reaction_value"),
+        Index(
+            "ix_discussion_reactions_target_reaction",
+            "target_type",
+            "target_id",
+            "reaction",
+        ),
     )
 
     id = Column(Integer, primary_key=True)
