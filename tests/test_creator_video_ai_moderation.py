@@ -249,7 +249,7 @@ def test_ai_or_provider_outage_fails_closed(monkeypatch):
         assert row.publication_status == "pending_review"
         assert row.discussion_post_id is None
         assert row.moderation_reason == (
-            "Automated safety review unavailable; waiting for human review."
+            "Automated safety review unavailable; waiting for human review or retry."
         )
 
 
