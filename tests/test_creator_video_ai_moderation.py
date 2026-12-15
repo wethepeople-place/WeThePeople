@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 from sqlalchemy import create_engine
@@ -56,6 +57,44 @@ def setup_video(monkeypatch):
         db.add(row)
         db.commit()
         return Session, row.id, user.id
+
+
+def test_private_thumbnail_samples_use_supported_cloudflare_parameters(monkeypatch):
+    class FakeProvider:
+        def create_playback_token(self, provider_uid, *, expires_in_seconds):
+            assert provider_uid == "cf-video-1"
+            assert expires_in_seconds == 300
+            return SimpleNamespace(token="signed-token")
+
+    class FakeResponse:
+        headers = {"Content-Type": "image/jpeg"}
+        content = b"x" * 200
+
+        def raise_for_status(self):
+            return None
+
+    calls = []
+
+    def fake_get(url, *, params, timeout):
+        calls.append((url, params, timeout))
+        return FakeResponse()
+
+    monkeypatch.setattr(
+        moderation.CloudflareStreamClient,
+        "from_environment",
+        classmethod(lambda cls: FakeProvider()),
+    )
+    monkeypatch.setattr(moderation, "_playback_host", lambda: "customer-example.cloudflarestream.com")
+    monkeypatch.setattr(moderation.requests, "get", fake_get)
+
+    frames = moderation._collect_review_frames(
+        SimpleNamespace(provider_uid="cf-video-1", duration_seconds=39)
+    )
+
+    assert len(frames) == 5
+    assert all(call[1]["fit"] == "clip" for call in calls)
+    assert all(call[1]["height"] == "360" for call in calls)
+    assert all(call[0].endswith("/signed-token/thumbnails/thumbnail.jpg") for call in calls)
 
 
 def test_explicit_safe_ai_decision_publishes_video(monkeypatch):
