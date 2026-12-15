@@ -54,6 +54,21 @@ describe('FeedActionBar', () => {
     expect(within(bar).getByRole('button', { name: 'Share this post' }).className).toContain('md:flex-none');
   });
 
+  it('gives every mobile action a forgiving touch target', () => {
+    render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
+
+    const bar = screen.getByLabelText('Post actions');
+    for (const button of within(bar).getAllByRole('button')) {
+      expect(button.className).toContain('min-h-12');
+      expect(button.className).toContain('touch-manipulation');
+      expect(button.className).toContain('md:min-h-11');
+    }
+
+    for (const label of ['Like post, 4 likes', 'Dislike post, 2 dislikes', 'Comments, 3', 'Save post', 'Share this post']) {
+      expect(within(bar).getByRole('button', { name: label }).querySelector('svg')?.getAttribute('class')).toContain('h-5');
+    }
+  });
+
   it('uses the same left-aligned controls for video cards', () => {
     render(<FeedActionBar contentType="video" likeCount={8} dislikeCount={1} commentCount={5} liked disliked saved {...actions} shareUrl="https://wethepeople.place/videos/community-42" shareTitle="Civic video" shareText="Civic video" />);
 
@@ -64,4 +79,5 @@ describe('FeedActionBar', () => {
     expect(within(bar).getByRole('button', { name: 'Remove video from saved' }).textContent).toContain('Saved');
   });
 });
+
 
