@@ -283,6 +283,7 @@ values = [
         "CLOUDFLARE_STREAM_WEBHOOK_SECRET=",
         "CLOUDFLARE_STREAM_CUSTOMER_HOST=",
         "WTP_CREATOR_VIDEO_UPLOADS_ENABLED=",
+        "WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS=",
     ))
 ]
 values.append(
@@ -316,6 +317,12 @@ values.append(f"CLOUDFLARE_STREAM_API_TOKEN={cloudflare_token}")
 values.append(f"CLOUDFLARE_STREAM_WEBHOOK_SECRET={cloudflare_webhook_secret}")
 values.append(f"CLOUDFLARE_STREAM_CUSTOMER_HOST={cloudflare_customer_host}")
 values.append(f"WTP_CREATOR_VIDEO_UPLOADS_ENABLED={creator_video_enabled}")
+values.append(
+    "WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS="
+    "https://wethepeople.place,"
+    "https://www.wethepeople.place,"
+    "https://app.wethepeople.place"
+)
 if webshare_username:
     values = [
         value for value in values
