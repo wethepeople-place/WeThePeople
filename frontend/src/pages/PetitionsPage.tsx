@@ -58,7 +58,7 @@ export default function PetitionsPage() {
   return <main className="min-h-screen bg-[#070B14] px-4 pb-28 pt-8 text-white sm:px-8 sm:pt-12">
     <div className="mx-auto max-w-6xl">
       <header className="grid gap-6 border-b border-[#2A3A52] pb-8 md:grid-cols-[1fr_auto] md:items-end">
-        <div><p className="text-xs font-black uppercase tracking-[0.2em] text-[#F2B84B]">ACT � Community petitions</p><h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">{contextualSearch ? `Petitions for ${searchState.query || searchState.topicSlug}` : 'Turn support into pressure.'}</h1><p className="mt-4 max-w-3xl text-lg leading-8 text-[#A8B4C7]">Propose a clear action, gather verified support, organize neighbors, deliver it to the target, and document what happens next.</p></div>
+        <div><p className="text-xs font-black uppercase tracking-[0.2em] text-[#F2B84B]">ACT &middot; Community petitions</p><h1 className="mt-3 text-4xl font-black tracking-tight sm:text-5xl">{contextualSearch ? `Petitions for ${searchState.query || searchState.topicSlug}` : 'Turn support into pressure.'}</h1><p className="mt-4 max-w-3xl text-lg leading-8 text-[#A8B4C7]">Propose a clear action, gather verified support, organize neighbors, deliver it to the target, and document what happens next.</p></div>
         <Link to={newPetitionPath(searchState.topicSlug, searchState.query)} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]"><Users className="h-5 w-5" />Start a petition</Link>
       </header>
 

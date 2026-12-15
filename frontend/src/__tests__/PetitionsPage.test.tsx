@@ -19,13 +19,11 @@ describe('PetitionsPage topic search', () => {
   it('loads the feed topic immediately and shows it in the petition search', async () => {
     render(<MemoryRouter initialEntries={['/act/petitions?topic=hemp-cannabis&q=Hemp+%26+Cannabis']}><PetitionsPage /></MemoryRouter>);
 
-    expect(screen.getByRole('searchbox', { name: 'Search petitions' })).toHaveValue('Hemp & Cannabis');
+    expect((screen.getByRole('searchbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis');
     expect(screen.getByRole('heading', { name: 'Petitions for Hemp & Cannabis' })).toBeTruthy();
     await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }));
-    expect(await screen.findByRole('link', { name: 'Start a Hemp & Cannabis petition' })).toHaveAttribute(
-      'href',
-      '/act/petitions/new?topic=hemp-cannabis&q=Hemp+%26+Cannabis',
-    );
+    expect((await screen.findByRole('link', { name: 'Start a Hemp & Cannabis petition' })).getAttribute('href'))
+      .toBe('/act/petitions/new?topic=hemp-cannabis&q=Hemp+%26+Cannabis');
   });
 
   it('switches from the topic filter to a new keyword when the user searches', async () => {
