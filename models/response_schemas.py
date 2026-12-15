@@ -548,6 +548,7 @@ class VideoItem(BaseModel):
     video_id: str
     content_origin: Literal["reviewed", "community"] = "reviewed"
     creator_label: str
+    creator_user_id: Optional[int] = None
     caption: str
     transcript: Optional[str] = None
     captions_url: Optional[str] = None

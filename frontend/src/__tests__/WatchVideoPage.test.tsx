@@ -5,10 +5,12 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import EcosystemNav from '../components/EcosystemNav';
 import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
 
-vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false, authedFetch: fetch }) }));
+let mockAuthenticated = false;
+let mockUser: { id: number } | null = null;
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: mockAuthenticated, user: mockUser, authedFetch: fetch }) }));
 
 const makeVideo = (overrides: Record<string, unknown> = {}) => ({
-  video_id: 'community-42', content_origin: 'community', creator_label: 'PBS NewsHour',
+  video_id: 'community-42', content_origin: 'community', creator_label: 'PBS NewsHour', creator_user_id: 3, viewer_is_author: false,
   caption: 'A civic video about housing policy', transcript: null,
   media_url: 'https://www.youtube.com/watch?v=maODCSHgPww', published_at: '2026-11-10T00:00:00Z',
   delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'maODCSHgPww', canonical_url: 'https://www.youtube.com/watch?v=maODCSHgPww', source_label: 'PBS NewsHour', poster_url: '/videos/community/42/poster', development_only: false },
@@ -59,6 +61,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   beforeEach(() => {
+    mockAuthenticated = false;
+    mockUser = null;
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -133,6 +137,25 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.className).not.toContain('text-[#86EFAC]');
     }
     expect(screen.queryByText('View Agenda')).toBeNull();
+  });
+
+  it('shows profile and Message actions beside every member-authored live-feed item', async () => {
+    mockAuthenticated = true;
+    mockUser = { id: 99 };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    expect((await screen.findByRole('link', { name: 'Message PBS NewsHour' })).getAttribute('href')).toBe('/messages?new=3');
+    expect(screen.getByRole('link', { name: "View PBS NewsHour's profile" }).getAttribute('href')).toBe('/members/3');
+    expect(screen.getByRole('link', { name: 'Message Elena Morales' }).getAttribute('href')).toBe('/messages?new=2');
+    expect(screen.getByRole('link', { name: "View Elena Morales's profile" }).getAttribute('href')).toBe('/members/2');
   });
 
   it('shows a shared X post in the unified feed as a link card', async () => {
