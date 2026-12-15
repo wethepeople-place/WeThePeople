@@ -302,6 +302,7 @@ def test_petition_idea_analysis_requires_auth_uses_ai_and_has_safe_fallback(monk
     suggestion = act_router_module.PetitionIdeaSuggestion(
         scope="federal",
         geography=None,
+        issue_slug="hemp-cannabis",
         decision_makers=["lawmakers", "agency"],
         primary_decision_maker="lawmakers",
         audiences=["workers", "patients"],
@@ -311,16 +312,17 @@ def test_petition_idea_analysis_requires_auth_uses_ai_and_has_safe_fallback(monk
         rationale="A ban may involve federal lawmakers and an implementing agency, but the jurisdiction needs confirmation.",
         clarification_questions=["Is this a federal ban or a specific state policy?"],
     )
-    monkeypatch.setattr(act_router_module, "_call_petition_ai", lambda request: suggestion)
+    monkeypatch.setattr(act_router_module, "_call_petition_ai", lambda request, agenda_topics: suggestion)
     analyzed = client.post("/act/petitions/analyze", json=body)
     assert analyzed.status_code == 200
     payload = analyzed.json()
     assert payload["source"] == "ai"
     assert payload["decision_makers"] == ["lawmakers", "agency"]
     assert payload["primary_decision_maker"] == "lawmakers"
+    assert payload["issue_slug"] == "hemp-cannabis"
     assert payload["clarification_questions"] == ["Is this a federal ban or a specific state policy?"]
 
-    def unavailable(_request):
+    def unavailable(_request, _agenda_topics):
         raise ValueError("provider unavailable")
 
     monkeypatch.setattr(act_router_module, "_call_petition_ai", unavailable)
@@ -363,6 +365,7 @@ def test_petition_ai_retries_with_json_mode_when_strict_schema_is_rejected(monke
     ai_result = {
         "scope": "federal",
         "geography": None,
+        "issue_slug": "hemp-cannabis",
         "decision_makers": ["lawmakers", "agency"],
         "primary_decision_maker": "lawmakers",
         "audiences": ["workers", "patients"],
@@ -388,14 +391,27 @@ def test_petition_ai_retries_with_json_mode_when_strict_schema_is_rejected(monke
         act_router_module.PetitionIdeaAnalysisRequest(
             idea="Immediate reversal of the hemp ban",
             clarifications=[],
-        )
+        ),
+        [{"slug": "hemp-cannabis", "title": "Hemp & Cannabis"}],
     )
 
     assert len(calls) == 2
     assert calls[0]["response_format"]["type"] == "json_schema"
     assert calls[1]["response_format"] == {"type": "json_object"}
     assert result.scope == "federal"
+    assert result.issue_slug == "hemp-cannabis"
     assert result.decision_makers == ["lawmakers", "agency"]
+
+
+def test_petition_fallback_matches_the_closest_available_agenda_topic():
+    result = act_router_module._fallback_petition_analysis(
+        "Immediate reversal of the hemp ban",
+        agenda_topics=[
+            {"slug": "housing-rent", "title": "Housing & Rent"},
+            {"slug": "hemp-cannabis", "title": "Hemp & Cannabis"},
+        ],
+    )
+    assert result.issue_slug == "hemp-cannabis"
 
 
 def test_act_moderation_is_admin_only_transition_safe_and_audited():
