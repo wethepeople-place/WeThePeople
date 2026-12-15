@@ -15,7 +15,7 @@ const labels: Record<GovernmentFeedType, string> = {
   accountability: 'Accountability',
 };
 
-export default function FeedTypePicker({ currentType }: { currentType: Exclude<GovernmentFeedType, 'all'> }) {
+export default function FeedTypePicker({ currentType, onHideType }: { currentType: Exclude<GovernmentFeedType, 'all'>; onHideType?: (type: Exclude<GovernmentFeedType, 'all'>) => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -63,7 +63,9 @@ export default function FeedTypePicker({ currentType }: { currentType: Exclude<G
     </button>
     {open && <div role="listbox" aria-label="Feed types" className="absolute left-0 top-full z-[70] mt-1 w-48 rounded-lg border border-[#334155] bg-[#080E1A] p-1.5 text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl">
       {(['all', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'petitions', 'accountability'] as GovernmentFeedType[]).map((type) => <button key={type} type="button" role="option" aria-selected={false} onClick={() => choose(type)} className="flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold hover:bg-[#1D2433] focus:bg-[#1D2433] focus:outline-none">{labels[type]}</button>)}
+      {onHideType && <button type="button" onClick={() => { setOpen(false); onHideType(currentType); }} className="mt-1 flex min-h-10 w-full items-center border-t border-[#334155] px-3 pt-2 text-left font-semibold text-[#FCA5A5] hover:text-white focus:outline-none">Hide {labels[currentType]} from Home</button>}
     </div>}
   </div>;
 }
+
 

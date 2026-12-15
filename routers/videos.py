@@ -23,7 +23,7 @@ from models.database import get_db
 from models.auth_models import User
 from models.issue_models import Issue, Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.response_schemas import VideoInteractionState, VideoInteractionUpdate, VideoItem, VideoSharePreview, VideosResponse
-from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
+from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionFollow, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
 from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
 from services.jwt_auth import get_current_user, get_optional_user
@@ -337,12 +337,18 @@ def list_videos(
     cursor: str | None = None,
     limit: int = Query(25, ge=1, le=100),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
+    following: bool = Query(default=False),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
     offset, feed_seed = _decode_cursor(cursor) if cursor else (0, secrets.token_hex(8))
     community_query = _community_query(db)
     reviewed_query = _query(db)
+    if following:
+        if user is None:
+            raise HTTPException(status_code=401, detail="Sign in to view videos from people you follow")
+        followed_ids = db.query(DiscussionFollow.followed_id).filter(DiscussionFollow.follower_id == user.id)
+        community_query = community_query.filter(DiscussionPost.author_id.in_(followed_ids))
     if issue_slug:
         # Both community and reviewed videos already carry a canonical Issue
         # relationship. Filter on that stored identity; never reclassify or
@@ -355,7 +361,7 @@ def list_videos(
         ("community", row)
         for row in community_query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).all()
     ]
-    reviewed = [
+    reviewed = [] if following else [
         ("reviewed", row)
         for row in reviewed_query.order_by(Video.sort_order.asc(), Video.published_at.desc(), Video.video_id.asc()).all()
     ]
@@ -820,4 +826,5 @@ def get_video_share_page(video_id: str, db: Session = Depends(get_db)):
 <meta name="twitter:card" content="summary_large_image"></head><body>
 <main><p>Watch · Housing &amp; Rent</p><h1>{escape(row.caption)}</h1><p>{values["description"]}</p>
 <p>Official source: <a href="{source_url}">{source_publisher}</a></p></main></body></html>''', headers={"Cache-Control": "public, max-age=300"})
+
 

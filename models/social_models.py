@@ -354,6 +354,25 @@ class SystemEvent(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class UserFeedPreference(Base):
+    """Persistent controls for what a member sees in the main feed."""
+
+    __tablename__ = "user_feed_preferences"
+    __table_args__ = (
+        CheckConstraint(
+            "community_scope IN ('everyone','following')",
+            name="ck_user_feed_preference_community_scope",
+        ),
+    )
+
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    hidden_types_json = Column(Text, nullable=False, server_default="[]")
+    community_scope = Column(String(20), nullable=False, server_default="everyone")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    user = relationship("User")
+
+
 class SystemEventSourceControl(Base):
     """Administrator-owned publishing guardrails for one durable event source."""
 
@@ -426,3 +445,4 @@ class DiscussionBlock(Base):
 # Standalone deployment and maintenance jobs often import only social models.
 # Register the reverse creator-video mapper so those jobs can configure the ORM.
 from models.creator_video_models import CreatorVideoUpload as CreatorVideoUpload  # noqa: E402,F401
+

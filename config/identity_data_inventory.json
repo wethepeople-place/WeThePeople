@@ -374,6 +374,13 @@
       "classification": "private_preference",
       "erasure": "delete"
     },
+    "user_feed_preferences": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
     "direct_message_reports": {
       "identity_columns": [
         "reporter_id",
@@ -440,3 +447,4 @@
     }
   }
 }
+

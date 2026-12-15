@@ -56,6 +56,7 @@ async def lifespan(app: FastAPI):
         GovernmentFeedComment,
         GovernmentFeedReaction,
         SystemEvent,
+        UserFeedPreference,
     )
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
@@ -69,6 +70,7 @@ async def lifespan(app: FastAPI):
     GovernmentFeedBookmark.__table__.create(bind=engine, checkfirst=True)
     GovernmentFeedComment.__table__.create(bind=engine, checkfirst=True)
     SystemEvent.__table__.create(bind=engine, checkfirst=True)
+    UserFeedPreference.__table__.create(bind=engine, checkfirst=True)
     CreatorVideoUpload.__table__.create(bind=engine, checkfirst=True)
     Petition.__table__.create(bind=engine, checkfirst=True)
     PetitionSignature.__table__.create(bind=engine, checkfirst=True)
@@ -367,6 +369,7 @@ v1.include_router(bulk_export_router)
 v1.include_router(bulk_router)
 
 app.include_router(v1)
+
 
 
 

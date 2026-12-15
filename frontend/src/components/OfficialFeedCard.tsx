@@ -19,6 +19,7 @@ type Props = {
   onReaction?: (reaction: 'like' | 'disagree', active: boolean) => Promise<void> | void;
   onSave?: (active: boolean) => Promise<void> | void;
   onComments?: () => void;
+  onHideType?: (type: 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability') => void;
 };
 
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
@@ -614,7 +615,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
   </section>;
 }
 
-export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments }: Props) {
+export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType }: Props) {
   const [busy, setBusy] = useState('');
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
@@ -678,7 +679,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     <div className="p-4 sm:p-5">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:flex sm:justify-between sm:gap-3">
         <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
-          <FeedTypePicker currentType={feedType} />
+          <FeedTypePicker currentType={feedType} onHideType={onHideType} />
           <div data-official-card-topic className="col-span-2 row-start-2 min-w-0 sm:block">
             <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
           </div>
@@ -763,4 +764,5 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     </div>
   </article>;
 }
+
 
