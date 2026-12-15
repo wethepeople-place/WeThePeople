@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PetitionsPage from '../pages/PetitionsPage';
 
@@ -11,6 +11,8 @@ vi.mock('../api/civic', () => ({
 }));
 
 describe('PetitionsPage topic search', () => {
+  afterEach(cleanup);
+
   beforeEach(() => {
     fetchPetitionsMock.mockReset();
     fetchPetitionsMock.mockResolvedValue({ enabled: true, total: 0, items: [] });
