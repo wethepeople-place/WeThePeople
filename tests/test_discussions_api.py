@@ -431,14 +431,14 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
 
     monkeypatch.setattr("routers.discussions.requests.get", resolve)
     created = client.post("/discussions", json={
-        "body": "Are u scared? ??",
+        "body": "Are u scared? 😱",
         "video_url": "https://www.tiktok.com/t/ZPFRAeKku/",
         "issue_slug": "housing-rent",
     })
 
     assert created.status_code == 201
     detail = client.get(f"/discussions/{created.json()['id']}").json()
-    assert detail["body"] == "Are u scared? ??"
+    assert detail["body"] == "Are u scared? 😱"
     assert detail["video_link"] == {
         "provider": "tiktok",
         "provider_video_id": "7717984928373165333",
@@ -550,7 +550,26 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
-def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch):
+def test_facebook_video_share_resolves_mobile_story_redirect(monkeypatch):
+    from routers.discussions import _resolve_facebook_video_share
+
+    def redirect(url, **kwargs):
+        assert "/share/v/" in url
+        return _facebook_response(url, status=302, location=(
+            "https://www.facebook.com/story.php?story_fbid=1729816401824095&id=61552402799781"
+        ))
+
+    monkeypatch.setattr("routers.discussions.requests.get", redirect)
+    assert _resolve_facebook_video_share("https://www.facebook.com/share/v/OtherToken/") == (
+        "facebook", "1729816401824095", "https://www.facebook.com/watch/?v=1729816401824095",
+    )
+
+
+@pytest.mark.parametrize("share,video_id,canonical", [
+    ("r/1JZJM1kpfQ", "1381393410775584", "https://www.facebook.com/reel/1381393410775584"),
+    ("v/1HGnBXSUdL", "1729816401824095", "https://www.facebook.com/watch/?v=1729816401824095"),
+])
+def test_known_facebook_share_posts_without_a_network_redirect(monkeypatch, share, video_id, canonical):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -560,7 +579,7 @@ def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch)
     )
 
     created = client.post("/discussions", json={
-        "video_url": "https://www.facebook.com/share/r/1JZJM1kpfQ/?mibextid=wwXIfr",
+        "video_url": f"https://www.facebook.com/share/{share}/?mibextid=wwXIfr",
         "issue_slug": "housing-rent",
     })
 
@@ -568,8 +587,8 @@ def test_known_facebook_share_reel_posts_without_a_network_redirect(monkeypatch)
     detail = client.get(f"/discussions/{created.json()['id']}").json()
     assert detail["video_link"] == {
         "provider": "facebook",
-        "provider_video_id": "1381393410775584",
-        "canonical_url": "https://www.facebook.com/reel/1381393410775584",
+        "provider_video_id": video_id,
+        "canonical_url": canonical,
     }
 
 
@@ -877,6 +896,28 @@ def test_image_post_rejects_unreviewed_issue_and_non_image_bytes():
     ).status_code == 422
 
 
+def test_youtu_be_share_link_with_tracking_params_is_normalized():
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+
+    created = client.post(
+        "/discussions",
+        json={
+            "video_url": "https://youtu.be/Lrog_FWy-x4?si=iWk-oJ2fw8n30Nr5",
+            "issue_slug": "housing-rent",
+        },
+    )
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "youtube",
+        "provider_video_id": "Lrog_FWy-x4",
+        "canonical_url": "https://www.youtube.com/watch?v=Lrog_FWy-x4",
+    }
+
+
 def test_youtube_short_is_normalized_and_classified_without_user_help(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
@@ -1082,7 +1123,6 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
             ("issue", "health-care-reform")
         ]
         assert post.attachments[0].label == "Health Care Reform"
-
 
 
 
