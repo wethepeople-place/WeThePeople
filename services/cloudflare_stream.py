@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Mapping
@@ -205,10 +206,22 @@ class CloudflareStreamClient:
         )
         location = response.headers.get("Location", "").strip()
         parsed_location = urlparse(location)
-        if parsed_location.scheme != "https" or parsed_location.hostname != "upload.videodelivery.net":
+        allowed_upload_hosts = {"upload.cloudflarestream.com", "upload.videodelivery.net"}
+        if (
+            parsed_location.scheme != "https"
+            or parsed_location.hostname not in allowed_upload_hosts
+            or parsed_location.username
+            or parsed_location.password
+        ):
             raise CloudflareStreamUnavailableError("cloudflare_stream_missing_upload_location")
-        provider_uid = parsed_location.path.rstrip("/").split("/")[-1]
-        if not provider_uid or len(provider_uid) > 128:
+
+        # Current Cloudflare TUS responses use upload.cloudflarestream.com and
+        # return the durable video UID separately from the signed upload URL.
+        # Keep the legacy videodelivery.net path fallback for older responses.
+        provider_uid = response.headers.get("Stream-Media-ID", "").strip()
+        if not provider_uid and parsed_location.hostname == "upload.videodelivery.net":
+            provider_uid = parsed_location.path.rstrip("/").split("/")[-1]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", provider_uid):
             raise CloudflareStreamUnavailableError("cloudflare_stream_missing_video_uid")
         return DirectUploadAuthorization(provider_uid, location, expires_at)
 
