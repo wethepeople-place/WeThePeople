@@ -152,7 +152,7 @@ export default function CommunityFeedPost({
 
         {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'
           ? <DiscussionVideoEmbed video={item.video_link} title={`TikTok photo post shared by ${item.author.display_name}`} postId={item.id} />
-          : socialVideo && <a href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+          : socialVideo && <a data-feed-scroll-anchor href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none [contain:layout_paint] [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
           <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl">{socialVideo.kind === 'post' ? <ExternalLink className="h-7 w-7" /> : <Play className="ml-1 h-7 w-7 fill-current" />}</span></span>
@@ -161,7 +161,7 @@ export default function CommunityFeedPost({
 
         {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} active={activeNativeVideo} reducedMotion={reducedMotion} onActive={onNativeVideoActive} />}
 
-        {imageUrl && <figure className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A]">
+        {imageUrl && <figure data-feed-scroll-anchor className="relative mt-4 overflow-hidden rounded-lg border border-[#263042] bg-[#080E1A] [overflow-anchor:none]">
           <img src={imageUrl} alt={item.image?.alt_text || ''} width={item.image?.width} height={item.image?.height} className="max-h-[640px] w-full object-contain" />
           <button type="button" onClick={() => setExpanded(true)} className="absolute bottom-2 right-2 inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#263042] bg-[#161C28]/95 px-3 text-xs font-bold text-[#F1F5F9] shadow-lg outline-none hover:bg-[#242D3F] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><Expand className="h-4 w-4" />Expand</button>
         </figure>}
