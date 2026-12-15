@@ -31,11 +31,12 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
   </a>;
   if (!embedUrl) return <a className="mt-4 inline-flex min-h-11 items-center text-accent-text underline" href={video.canonical_url} target="_blank" rel="noopener noreferrer">Open on {providerLabel}</a>;
   return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#111827] text-white"><div
-    className={isFacebookReel ? 'relative mx-auto aspect-[9/16] w-full max-w-[28rem]' : 'relative aspect-video'}
+    data-feed-scroll-anchor
+    className={isFacebookReel ? 'relative mx-auto aspect-[9/16] w-full max-w-[28rem] [contain:layout_paint] [overflow-anchor:none]' : 'relative aspect-video [contain:layout_paint] [overflow-anchor:none]'}
     data-video-layout={isFacebookReel ? 'portrait' : 'landscape'}
     style={isFacebookReel ? { maxWidth: 'min(28rem, calc(75vh * 9 / 16))' } : undefined}
   >
-    {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
+    {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
       {posterUrl && !posterFailed && <img src={posterUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}
       <div className="absolute inset-0 bg-gradient-to-b from-black/35 via-black/55 to-black/85" />
       <div className="relative z-[1]">
