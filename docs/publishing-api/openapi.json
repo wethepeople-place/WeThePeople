@@ -28,9 +28,7 @@
         "summary": "Create a short-lived direct Cloudflare TUS upload capability",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "x-idempotency": "client_upload_id",
@@ -116,16 +114,17 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       },
       "get": {
         "operationId": "listCreatorUploads",
         "summary": "List the authenticated creator's assets",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "x-implementation-status": "live-private-pilot",
@@ -170,7 +169,10 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       }
     },
     "/imports": {
@@ -179,9 +181,7 @@
         "summary": "Ask Cloudflare Stream to copy a temporary public HTTPS media URL",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "x-idempotency": "client_upload_id",
@@ -278,7 +278,10 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       }
     },
     "/uploads/{upload_id}": {
@@ -287,9 +290,7 @@
         "summary": "Read upload, processing, moderation, and publication state",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "parameters": [
@@ -349,16 +350,17 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       },
       "delete": {
         "operationId": "cancelCreatorUpload",
         "summary": "Delete provider media and cancel an unpublished asset",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "parameters": [
@@ -421,7 +423,10 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       }
     },
     "/uploads/{upload_id}/refresh": {
@@ -430,9 +435,7 @@
         "summary": "Refresh processing state from Cloudflare Stream",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:upload"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "parameters": [
@@ -512,7 +515,10 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:upload"
+        ]
       }
     },
     "/uploads/{upload_id}/submit": {
@@ -521,9 +527,7 @@
         "summary": "Move a ready video into private automated safety review",
         "security": [
           {
-            "CreatorApiKey": [
-              "creator:publish"
-            ]
+            "CreatorApiKey": []
           }
         ],
         "parameters": [
@@ -618,7 +622,10 @@
               }
             }
           }
-        }
+        },
+        "x-required-scopes": [
+          "creator:publish"
+        ]
       }
     },
     "/published/{upload_id}/playback": {
@@ -680,22 +687,14 @@
   "components": {
     "securitySchemes": {
       "CreatorApiKey": {
-        "type": "oauth2",
-        "x-transport": {
-          "type": "apiKey",
-          "in": "header",
-          "name": "X-WTP-API-KEY"
-        },
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-WTP-API-KEY",
+        "description": "Private pilot uses a revocable high-entropy creator-bound API key. OAuth is a future disabled capability.",
         "x-current-private-pilot": true,
-        "description": "Private pilot uses a revocable high-entropy API key in X-WTP-API-KEY. OAuth is a future disabled capability.",
-        "flows": {
-          "clientCredentials": {
-            "tokenUrl": "/disabled-partner-oauth-token",
-            "scopes": {
-              "creator:upload": "Create/import/read/refresh/cancel owned media",
-              "creator:publish": "Submit owned ready media to moderation"
-            }
-          }
+        "x-scopes": {
+          "creator:upload": "Create/import/read/refresh/cancel owned media",
+          "creator:publish": "Submit owned ready media to moderation"
         }
       }
     },
