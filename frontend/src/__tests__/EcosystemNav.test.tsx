@@ -26,7 +26,7 @@ it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
 
   expect(screen.queryByRole('link', { name: 'Civic Hub' })).toBeNull();
-  const quizLink = screen.getByRole('link', { name: 'Take agenda quiz' });
+  const quizLink = screen.getByRole('link', { name: 'Choose priorities' });
   expect(quizLink.getAttribute('href')).toBe('/agenda?quiz=1');
   expect(quizLink.className).toContain('bg-white/[.04]');
   expect(quizLink.className).not.toContain('bg-[#F5B800]');

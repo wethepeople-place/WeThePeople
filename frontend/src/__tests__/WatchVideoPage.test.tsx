@@ -182,7 +182,7 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     expect(await screen.findByRole('heading', { name: 'ilusha42' })).toBeTruthy();
     expect(screen.getByText("Only this member's posts are shown.")).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View all feed' }).getAttribute('href')).toBe('/');
+    expect(screen.getByRole('link', { name: 'Back to main feed' }).getAttribute('href')).toBe('/');
     expect(requests.some((url) => url.includes('/videos?') && url.includes('author_id=3'))).toBe(true);
     expect(requests.some((url) => url.includes('/discussions') && url.includes('author_id=3'))).toBe(true);
     expect(requests.some((url) => url.includes('/feed/government'))).toBe(false);

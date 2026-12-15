@@ -226,39 +226,39 @@ export default function AgendaPreferenceQuiz({ items }: { items: AgendaQuizItem[
   };
 
   return <>
-    <section aria-labelledby="personal-agenda-title" className="mb-8 rounded-xl border border-[#B9C8E0] bg-gradient-to-br from-white to-[#EEF3FB] p-5 shadow-[0_4px_18px_rgba(31,52,88,0.08)] sm:p-6">
+    <section aria-labelledby="personal-agenda-title" className="mb-8 rounded-xl border border-[#314056] bg-gradient-to-br from-[#172131] to-[#111A27] p-5 shadow-[0_8px_28px_rgba(0,0,0,0.24)] sm:p-6">
       {rankedResults.length > 0 ? <>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Your agenda</p>
-            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#182337]">Your top priorities</h2>
-            <p className="mt-1 text-sm text-[#667288]">Your personal ranking is saved on this device.</p>
+            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#F5B800]">Your agenda</p>
+            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#F4F7FB]">Your top priorities</h2>
+            <p className="mt-1 text-sm text-[#AFC0D8]">Your personal ranking is saved on this device.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={openFullAgenda} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#0037B0] px-4 text-sm font-black text-white transition hover:bg-[#002E94] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+            <button type="button" onClick={openFullAgenda} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[#F5B800] px-4 text-sm font-black text-[#111A27] transition hover:bg-[#FFD24A] focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
               View all {rankedResults.length} <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
-            <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#AEBBD0] bg-white px-4 text-sm font-black text-[#0037B0] transition hover:border-[#0037B0] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+            <button type="button" onClick={launchQuiz} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[#42536B] bg-[#0D1521] px-4 text-sm font-black text-[#DCE6F4] transition hover:border-[#F5B800] hover:text-[#F5B800] focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
               <RotateCcw className="h-4 w-4" aria-hidden="true" /> Retake quiz
             </button>
           </div>
         </div>
         <ol className="mt-5 grid gap-3 md:grid-cols-3">
           {rankedResults.slice(0, 3).map((item, index) => <li key={item.slug}>
-            <Link to={`/issues/${item.slug}`} className="group flex min-h-24 items-center gap-3 rounded-lg border border-[#D3DCE9] bg-white p-4 transition hover:border-[#0037B0] hover:shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-200">
+            <Link to={`/issues/${item.slug}`} className="group flex min-h-24 items-center gap-3 rounded-lg border border-[#33435A] bg-[#0D1521] p-4 transition hover:border-[#F5B800] hover:shadow-sm focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
               <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full font-mono text-sm font-black ${index === 0 ? 'bg-[#E5B842] text-[#182337]' : 'bg-[#E8EEFB] text-[#0037B0]'}`}>#{index + 1}</span>
-              <span className="min-w-0 flex-1 font-black text-[#182337]">{item.title}</span>
-              <ArrowRight className="h-4 w-4 shrink-0 text-[#0037B0] transition group-hover:translate-x-1" aria-hidden="true" />
+              <span className="min-w-0 flex-1 font-black text-[#F4F7FB]">{item.title}</span>
+              <ArrowRight className="h-4 w-4 shrink-0 text-[#F5B800] transition group-hover:translate-x-1" aria-hidden="true" />
             </Link>
           </li>)}
         </ol>
       </> : <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-start gap-3">
-          <span className="rounded-lg bg-[#FFF3C8] p-2.5 text-[#8A6400]"><Sparkles className="h-5 w-5" aria-hidden="true" /></span>
+          <span className="rounded-lg border border-[#4A4326] bg-[#2A2619] p-2.5 text-[#F5B800]"><Sparkles className="h-5 w-5" aria-hidden="true" /></span>
           <div>
-            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#0037B0]">Make it personal</p>
-            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#182337]">What matters most to you?</h2>
-            <p className="mt-1 max-w-xl text-sm leading-6 text-[#667288]">Tap through quick groups of three and reveal your personal top priorities.</p>
+            <p className="font-mono text-[11px] font-black uppercase tracking-[.16em] text-[#F5B800]">Make it personal</p>
+            <h2 id="personal-agenda-title" className="mt-1 font-display text-2xl font-black text-[#F4F7FB]">What matters most to you?</h2>
+            <p className="mt-1 max-w-xl text-sm leading-6 text-[#AFC0D8]">Tap through quick groups of three and reveal your personal top priorities.</p>
           </div>
         </div>
         <button type="button" onClick={launchQuiz} className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-md bg-[#E5B842] px-5 font-black text-[#182337] transition hover:bg-[#D6A72A] focus:outline-none focus-visible:ring-4 focus-visible:ring-yellow-200">
