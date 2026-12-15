@@ -69,6 +69,23 @@ def _hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode()).hexdigest()
 
 
+def _api_key_is_expired(expires_at: Optional[datetime]) -> bool:
+    """Compare API-key expiry timestamps without mixing naive/aware values.
+
+    SQLite and PostgreSQL ``TIMESTAMP WITHOUT TIME ZONE`` columns can return a
+    naive datetime even when the application originally stored a UTC-aware
+    value. Treat those persisted values as UTC so a normal expiring key does
+    not turn authentication into a 500 response.
+    """
+    if expires_at is None:
+        return False
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    else:
+        expires_at = expires_at.astimezone(timezone.utc)
+    return expires_at < datetime.now(timezone.utc)
+
+
 def resolve_api_key(
     key: str,
     db: Session,
@@ -92,7 +109,7 @@ def resolve_api_key(
     )
     if record:
         # Check expiry
-        if record.expires_at and record.expires_at < datetime.now(timezone.utc):
+        if _api_key_is_expired(record.expires_at):
             return None
         user = db.query(User).filter(User.id == record.user_id, User.is_active == 1).first()
         return user
@@ -169,7 +186,7 @@ def require_scope(scope: str):
                 .first()
             )
             if record:
-                if record.expires_at and record.expires_at < datetime.now(timezone.utc):
+                if _api_key_is_expired(record.expires_at):
                     raise HTTPException(status_code=401, detail="API key expired")
 
                 try:

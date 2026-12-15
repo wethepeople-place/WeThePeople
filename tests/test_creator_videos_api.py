@@ -301,6 +301,7 @@ def test_external_creator_key_requires_least_privilege_scope(monkeypatch):
     app, client, Session, _, alice_id, _, _ = environment(monkeypatch)
     wrong_key = "wtp_read_only_test_key"
     creator_key = "wtp_creator_upload_test_key"
+    expired_key = "wtp_expired_creator_upload_test_key"
     with Session() as session:
         session.add_all((
             APIKeyRecord(
@@ -314,6 +315,16 @@ def test_external_creator_key_requires_least_privilege_scope(monkeypatch):
                 key_hash=hashlib.sha256(creator_key.encode()).hexdigest(),
                 name="Postiz",
                 scopes=json.dumps(["creator:upload", "creator:publish"]),
+                # Reproduce production DB drivers that deserialize a UTC
+                # timestamp without tzinfo.
+                expires_at=(datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None),
+            ),
+            APIKeyRecord(
+                user_id=alice_id,
+                key_hash=hashlib.sha256(expired_key.encode()).hexdigest(),
+                name="Expired Postiz",
+                scopes=json.dumps(["creator:upload", "creator:publish"]),
+                expires_at=(datetime.now(timezone.utc) - timedelta(days=1)).replace(tzinfo=None),
             ),
         ))
         session.commit()
@@ -332,6 +343,13 @@ def test_external_creator_key_requires_least_privilege_scope(monkeypatch):
         "/creator/videos/imports", json=body, headers={"X-WTP-API-KEY": creator_key}
     )
     assert accepted.status_code == 202, accepted.text
+    expired = client.post(
+        "/creator/videos/imports",
+        json=dict(body, client_upload_id="postiz-scope-expired-0001"),
+        headers={"X-WTP-API-KEY": expired_key},
+    )
+    assert expired.status_code == 401
+    assert expired.json()["detail"] == "API key expired"
 
 
 def test_unverified_creator_and_global_capacity_fail_closed(monkeypatch):
