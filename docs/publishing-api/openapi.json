@@ -895,7 +895,7 @@
               "string",
               "null"
             ],
-            "description": "Hostname only. Temporary remote URLs and query credentials are never persisted."
+            "description": "Hostname only. The complete temporary remote URL and query credentials are never persisted."
           },
           "max_duration_seconds": {
             "type": "integer",
