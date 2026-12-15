@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI
@@ -341,6 +342,60 @@ def test_petition_idea_analysis_requires_auth_uses_ai_and_has_safe_fallback(monk
     assert clarified.status_code == 200
     assert clarified.json()["scope"] == "federal"
     assert clarified.json()["clarification_questions"] == []
+
+
+def test_petition_ai_retries_with_json_mode_when_strict_schema_is_rejected(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-openrouter-key")
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise act_router_module.requests.HTTPError(response=self)
+
+        def json(self):
+            return self._payload
+
+    ai_result = {
+        "scope": "federal",
+        "geography": None,
+        "decision_makers": ["lawmakers", "agency"],
+        "primary_decision_maker": "lawmakers",
+        "audiences": ["workers", "patients"],
+        "reasons": ["jobs", "health", "rights"],
+        "tone": "urgent",
+        "confidence": "medium",
+        "rationale": "The proposal may require lawmakers and an implementing agency.",
+        "clarification_questions": ["Which federal rule do you mean?"],
+    }
+
+    def fake_post(_url, **kwargs):
+        calls.append(kwargs["json"])
+        if len(calls) == 1:
+            return FakeResponse(400)
+        return FakeResponse(200, {
+            "choices": [{"message": {"content": json.dumps(ai_result)}}],
+            "usage": {},
+            "model": "openai/gpt-5-mini",
+        })
+
+    monkeypatch.setattr(act_router_module.requests, "post", fake_post)
+    result = act_router_module._call_petition_ai(
+        act_router_module.PetitionIdeaAnalysisRequest(
+            idea="Immediate reversal of the hemp ban",
+            clarifications=[],
+        )
+    )
+
+    assert len(calls) == 2
+    assert calls[0]["response_format"]["type"] == "json_schema"
+    assert calls[1]["response_format"] == {"type": "json_object"}
+    assert result.scope == "federal"
+    assert result.decision_makers == ["lawmakers", "agency"]
 
 
 def test_act_moderation_is_admin_only_transition_safe_and_audited():

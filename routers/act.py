@@ -686,18 +686,23 @@ _PETITION_ANALYSIS_RESPONSE_FORMAT = {
             "additionalProperties": False,
             "properties": {
                 "scope": {"type": "string", "enum": ["local", "state", "federal", "national"]},
-                "geography": {"type": ["string", "null"]},
+                "geography": {
+                    "anyOf": [
+                        {"type": "string"},
+                        {"type": "null"},
+                    ],
+                },
                 "decision_makers": {
-                    "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True,
+                    "type": "array", "minItems": 1, "maxItems": 3,
                     "items": {"type": "string", "enum": ["lawmakers", "agency", "local_officials", "organization", "unsure"]},
                 },
                 "primary_decision_maker": {"type": "string", "enum": ["lawmakers", "agency", "local_officials", "organization", "unsure"]},
                 "audiences": {
-                    "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True,
+                    "type": "array", "minItems": 1, "maxItems": 3,
                     "items": {"type": "string", "enum": ["everyone", "workers", "families", "young_people", "patients", "local_community"]},
                 },
                 "reasons": {
-                    "type": "array", "minItems": 1, "maxItems": 3, "uniqueItems": True,
+                    "type": "array", "minItems": 1, "maxItems": 3,
                     "items": {"type": "string", "enum": ["fairness", "jobs", "health", "rights", "environment", "community"]},
                 },
                 "tone": {"type": "string", "enum": ["respectful", "urgent", "firm"]},
@@ -762,28 +767,49 @@ def _call_petition_ai(body: PetitionIdeaAnalysisRequest) -> PetitionIdeaSuggesti
         "petition_idea": body.idea,
         "clarifications": [item.model_dump() for item in body.clarifications],
     }
-    response = requests.post(
-        _OPENROUTER_URL,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "HTTP-Referer": "https://wethepeople.place",
-            "X-Title": "WeThePeople Petition Civic Guide",
-        },
-        json={
-            "model": _OPENROUTER_MODEL,
-            "messages": [
-                {"role": "system", "content": _PETITION_ANALYSIS_PROMPT},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-            ],
-            "max_completion_tokens": 900,
-            "reasoning": {"effort": "minimal"},
-            "response_format": _PETITION_ANALYSIS_RESPONSE_FORMAT,
-            "usage": {"include": True},
-        },
-        timeout=_OPENROUTER_TIMEOUT_SECONDS,
-    )
-    response.raise_for_status()
+    payload = {
+        "model": _OPENROUTER_MODEL,
+        "messages": [
+            {"role": "system", "content": _PETITION_ANALYSIS_PROMPT},
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+        ],
+        "max_completion_tokens": 900,
+        "reasoning": {"effort": "minimal"},
+        "response_format": _PETITION_ANALYSIS_RESPONSE_FORMAT,
+        "usage": {"include": True},
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://wethepeople.place",
+        "X-Title": "WeThePeople Petition Civic Guide",
+    }
+
+    try:
+        response = requests.post(
+            _OPENROUTER_URL,
+            headers=headers,
+            json=payload,
+            timeout=_OPENROUTER_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        status = getattr(exc.response, "status_code", None)
+        if status not in (400, 422):
+            raise
+        logger.warning(
+            "Petition strict response schema rejected by provider (status=%s); retrying in JSON mode",
+            status,
+        )
+        retry_payload = {**payload, "response_format": {"type": "json_object"}}
+        response = requests.post(
+            _OPENROUTER_URL,
+            headers=headers,
+            json=retry_payload,
+            timeout=_OPENROUTER_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+
     data = response.json()
     choices = data.get("choices") or []
     message = choices[0].get("message", {}) if choices else {}
