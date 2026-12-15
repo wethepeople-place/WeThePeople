@@ -416,6 +416,27 @@
       ],
       "classification": "public_civic_record",
       "erasure": "retain_with_anonymous_author"
+    },
+    "discussion_reply_bookmarks": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_comment_reactions": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_comment_bookmarks": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
     }
   }
 }
