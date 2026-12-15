@@ -66,6 +66,7 @@ export function getXStatusId(rawUrl: string): string | null {
 export default function XPostEmbed({ canonicalUrl, title }: { canonicalUrl: string; title: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const statusId = getXStatusId(canonicalUrl);
 
   useEffect(() => {
@@ -77,6 +78,7 @@ export default function XPostEmbed({ canonicalUrl, title }: { canonicalUrl: stri
     const host = hostRef.current;
     host.replaceChildren();
     setFailed(false);
+    setLoaded(false);
 
     void loadXWidgets().then((widgets) => widgets.createTweet(statusId, host, {
       align: 'center',
@@ -91,7 +93,13 @@ export default function XPostEmbed({ canonicalUrl, title }: { canonicalUrl: stri
         frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; web-share');
         frame.setAttribute('title', title);
       }
-    }).catch(() => { if (!cancelled) setFailed(true); });
+      setLoaded(true);
+    }).catch(() => {
+      if (!cancelled) {
+        setLoaded(false);
+        setFailed(true);
+      }
+    });
 
     return () => {
       cancelled = true;
@@ -100,7 +108,12 @@ export default function XPostEmbed({ canonicalUrl, title }: { canonicalUrl: stri
   }, [statusId, title]);
 
   return <div className="mt-4 overflow-hidden rounded-card border border-border bg-surface">
-    <div ref={hostRef} className={`mx-auto min-h-44 max-w-[550px] ${failed ? 'hidden' : ''}`} aria-label={title} />
+    <div className={`relative mx-auto max-w-[550px] [overflow-anchor:none] ${failed ? '' : 'min-h-[40rem]'}`}>
+      <div ref={hostRef} className={`${failed ? 'hidden' : 'min-h-[40rem]'}`} aria-label={title} aria-busy={!loaded && !failed} />
+      {!loaded && !failed && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-surface px-5 text-center text-sm font-semibold text-text-2" aria-hidden="true">
+        Loading X post.
+      </div>}
+    </div>
     {failed && <div className="px-5 pt-5 text-sm text-text-2">This X post could not be loaded here.</div>}
     <a className="flex min-h-12 items-center justify-center gap-2 border-t border-border px-4 text-sm font-semibold text-accent-text hover:underline" href={canonicalUrl} target="_blank" rel="noopener noreferrer">
       Open the shared post on X <ExternalLink className="h-4 w-4" aria-hidden="true" />

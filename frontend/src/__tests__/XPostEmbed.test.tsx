@@ -21,14 +21,17 @@ describe('XPostEmbed', () => {
     });
     window.twttr = { widgets: { createTweet } };
 
-    const { getByRole, container } = render(<XPostEmbed
+    const { getByRole, getByLabelText, container } = render(<XPostEmbed
       canonicalUrl="https://x.com/bennyjohnson/status/2131205179735515298?a=test"
       title="X post shared by Civic neighbor"
     />);
 
+    expect(getByLabelText('X post shared by Civic neighbor').getAttribute('aria-busy')).toBe('true');
+    expect(getByLabelText('X post shared by Civic neighbor').className).toContain('min-h-[40rem]');
     await waitFor(() => expect(createTweet).toHaveBeenCalledWith('2131205179735515298', expect.any(HTMLElement), {
       align: 'center', conversation: 'none', dnt: true, theme: 'light',
     }));
+    await waitFor(() => expect(getByLabelText('X post shared by Civic neighbor').getAttribute('aria-busy')).toBe('false'));
     const iframe = container.querySelector('iframe');
     expect(iframe?.getAttribute('allow')).toContain('autoplay');
     expect(iframe?.getAttribute('title')).toBe('X post shared by Civic neighbor');
