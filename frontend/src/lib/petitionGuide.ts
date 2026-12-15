@@ -1,4 +1,4 @@
-import type { PetitionCreateInput } from '../api/civic';
+import type { PetitionCreateInput, PetitionIdeaAnalysis } from '../api/civic';
 
 export type PetitionGuideScope = PetitionCreateInput['scope'];
 export type PetitionDecisionMaker = 'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure';
@@ -19,6 +19,19 @@ export interface PetitionGuideAnswers {
 
 export interface PetitionGuideDraft extends PetitionCreateInput {
   targetExplanation: string;
+}
+
+export function guideAnswersFromAnalysis(idea: string, analysis: PetitionIdeaAnalysis): PetitionGuideAnswers {
+  return {
+    idea: tidy(idea),
+    scope: analysis.scope,
+    geography: analysis.geography || undefined,
+    decisionMakers: analysis.decision_makers,
+    primaryDecisionMaker: analysis.primary_decision_maker,
+    audiences: analysis.audiences,
+    reasons: analysis.reasons,
+    tone: analysis.tone,
+  };
 }
 
 const audienceText: Record<PetitionAudience, string> = {
@@ -170,5 +183,6 @@ export function buildPetitionGuideDraft(answers: PetitionGuideAnswers): Petition
     targetExplanation,
   };
 }
+
 
 
