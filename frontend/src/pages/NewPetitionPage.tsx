@@ -20,7 +20,13 @@ const empty: PetitionCreateInput = {
 };
 
 const initialGuide: PetitionGuideAnswers = {
-  idea: '', scope: 'federal', decisionMaker: 'unsure', audience: 'everyone', reason: 'community', tone: 'respectful',
+  idea: '',
+  scope: 'federal',
+  decisionMakers: ['unsure'],
+  primaryDecisionMaker: 'unsure',
+  audiences: ['everyone'],
+  reasons: ['community'],
+  tone: 'respectful',
 };
 
 const scopeOptions: Array<{ value: PetitionGuideScope; label: string; detail: string }> = [
@@ -79,6 +85,27 @@ export default function NewPetitionPage() {
 
   const set = <K extends keyof PetitionCreateInput>(key: K, value: PetitionCreateInput[K]) => setForm((current) => ({ ...current, [key]: value }));
   const choose = <K extends keyof PetitionGuideAnswers>(key: K, value: PetitionGuideAnswers[K]) => setGuide((current) => ({ ...current, [key]: value }));
+  const toggleMany = <T extends string>(values: T[], value: T, fallback: T, exclusiveFallback = false) => {
+    if (exclusiveFallback && value === fallback) return [fallback];
+    const selectable = exclusiveFallback ? values.filter((item) => item !== fallback) : values;
+    if (selectable.includes(value)) {
+      const next = selectable.filter((item) => item !== value);
+      return next.length > 0 ? next : [fallback];
+    }
+    return selectable.length >= 3 ? values : [...selectable, value];
+  };
+  const toggleDecisionMaker = (value: PetitionDecisionMaker) => {
+    setGuide((current) => {
+      if (value === 'unsure') return { ...current, decisionMakers: ['unsure'], primaryDecisionMaker: 'unsure' };
+      const withoutUnsure = current.decisionMakers.filter((item) => item !== 'unsure');
+      const decisionMakers = withoutUnsure.includes(value)
+        ? withoutUnsure.filter((item) => item !== value)
+        : withoutUnsure.length >= 3 ? withoutUnsure : [...withoutUnsure, value];
+      const next = decisionMakers.length > 0 ? decisionMakers : ['unsure' as PetitionDecisionMaker];
+      const primaryDecisionMaker = next.includes(current.primaryDecisionMaker) ? current.primaryDecisionMaker : next[0];
+      return { ...current, decisionMakers: next, primaryDecisionMaker };
+    });
+  };
   const buildDraft = () => {
     if (guide.idea.trim().length < 10) {
       setError('Give Civic Guide a little more detail in the title so it can build a useful petition.');
@@ -140,14 +167,19 @@ export default function NewPetitionPage() {
         {(guide.scope === 'local' || guide.scope === 'state') && <label className="mt-5 block text-sm font-bold">Which place? <span className="font-normal text-[#8998AE]">(recommended)</span>
           <input maxLength={120} value={guide.geography || ''} onChange={(event) => choose('geography', event.target.value)} placeholder="Example: Maryland or Baltimore County, Maryland" className="mt-2 min-h-12 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 outline-none focus:border-[#F2B84B]" />
         </label>}
-        <GuideQuestion number="2" title="Who probably has the power to change it?">
-          <ChoiceGroup value={guide.decisionMaker} options={decisionOptions} onChange={(value) => choose('decisionMaker', value)} />
+        <GuideQuestion number="2" title="Who probably has the power to change it?" help="Pick all that apply, up to three.">
+          <MultiChoiceGroup values={guide.decisionMakers} options={decisionOptions} alwaysEnabledValues={['unsure']} onChange={toggleDecisionMaker} />
         </GuideQuestion>
-        <GuideQuestion number="3" title="Who is most affected?">
-          <ChoiceGroup value={guide.audience} options={audienceOptions} onChange={(value) => choose('audience', value)} />
+        {guide.decisionMakers.length > 1 && <div className="mt-4 rounded-xl border border-[#34435C] bg-[#070B14] p-4">
+          <p className="text-sm font-black">Who is the primary recipient?</p>
+          <p className="mt-1 text-xs leading-5 text-[#8998AE]">The petition stays focused on one main target. The others will be included as supporting decision-makers.</p>
+          <div className="mt-3"><ChoiceGroup value={guide.primaryDecisionMaker} options={decisionOptions.filter((option) => guide.decisionMakers.includes(option.value))} onChange={(value) => choose('primaryDecisionMaker', value)} /></div>
+        </div>}
+        <GuideQuestion number="3" title="Who is affected?" help="Pick all that apply, up to three.">
+          <MultiChoiceGroup values={guide.audiences} options={audienceOptions} alwaysEnabledValues={['everyone']} onChange={(value) => choose('audiences', toggleMany(guide.audiences, value, 'everyone', true))} />
         </GuideQuestion>
-        <GuideQuestion number="4" title="What is the strongest reason?">
-          <ChoiceGroup value={guide.reason} options={reasonOptions} onChange={(value) => choose('reason', value)} />
+        <GuideQuestion number="4" title="What are the strongest reasons?" help="Pick all that apply, up to three.">
+          <MultiChoiceGroup values={guide.reasons} options={reasonOptions} onChange={(value) => choose('reasons', toggleMany(guide.reasons, value, 'community'))} />
         </GuideQuestion>
         <GuideQuestion number="5" title="How should it sound?">
           <ChoiceGroup value={guide.tone} options={toneOptions} onChange={(value) => choose('tone', value)} />
@@ -184,15 +216,24 @@ function Step({ number, label, active }: { number: string; label: string; active
   return <li className={`rounded-xl border px-4 py-3 font-bold ${active ? 'border-[#F2B84B] bg-[#F2B84B]/10 text-[#F2B84B]' : 'border-[#26344A] bg-[#0D1626] text-[#8998AE]'}`}><span className="mr-2">{number}.</span>{label}</li>;
 }
 
-function GuideQuestion({ number, title, children }: { number: string; title: string; children: ReactElement }) {
-  return <fieldset className="mt-7 border-t border-[#26344A] pt-6"><legend className="text-base font-black"><span className="mr-2 text-[#F2B84B]">{number}.</span>{title}</legend><div className="mt-3">{children}</div></fieldset>;
+function GuideQuestion({ number, title, help, children }: { number: string; title: string; help?: string; children: ReactElement }) {
+  return <fieldset className="mt-7 border-t border-[#26344A] pt-6"><legend className="text-base font-black"><span className="mr-2 text-[#F2B84B]">{number}.</span>{title}</legend>{help && <p className="mt-2 text-xs leading-5 text-[#8998AE]">{help}</p>}<div className="mt-3">{children}</div></fieldset>;
 }
 
 function ChoiceGroup<T extends string>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string; detail?: string }>; onChange: (value: T) => void }) {
   return <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map((option) => <button key={option.value} type="button" aria-pressed={value === option.value} onClick={() => onChange(option.value)} className={`min-h-12 rounded-xl border px-4 py-3 text-left transition ${value === option.value ? 'border-[#F2B84B] bg-[#F2B84B]/15 text-white' : 'border-[#43516A] bg-[#070B14] text-[#C5CEDB] hover:border-[#73829B]'}`}><span className="block font-bold">{option.label}</span>{option.detail && <span className="mt-1 block text-xs text-[#8998AE]">{option.detail}</span>}</button>)}</div>;
 }
 
+function MultiChoiceGroup<T extends string>({ values, options, alwaysEnabledValues = [], onChange }: { values: T[]; options: Array<{ value: T; label: string; detail?: string }>; alwaysEnabledValues?: T[]; onChange: (value: T) => void }) {
+  return <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map((option) => {
+    const selected = values.includes(option.value);
+    const atLimit = values.length >= 3 && !selected && !alwaysEnabledValues.includes(option.value);
+    return <button key={option.value} type="button" aria-pressed={selected} disabled={atLimit} onClick={() => onChange(option.value)} className={`min-h-12 rounded-xl border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-[#F2B84B] bg-[#F2B84B]/15 text-white' : 'border-[#43516A] bg-[#070B14] text-[#C5CEDB] hover:border-[#73829B]'}`}><span className="flex items-center justify-between gap-2 font-bold"><span>{option.label}</span>{selected && <span className="text-[#F2B84B]" aria-hidden="true">�</span>}</span>{option.detail && <span className="mt-1 block text-xs text-[#8998AE]">{option.detail}</span>}</button>;
+  })}</div>;
+}
+
 function Field({ label, help, children }: { label: string; help?: string; children: ReactElement }) {
   return <label className="block text-sm font-bold text-white">{label}{help && <span className="mt-1 block font-normal leading-5 text-[#8998AE]">{help}</span>}<span className="mt-2 block [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-[#34435C] [&_input]:bg-[#0D1626] [&_input]:px-4 [&_textarea]:min-h-28 [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:border-[#34435C] [&_textarea]:bg-[#0D1626] [&_textarea]:p-4 [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-[#34435C] [&_select]:bg-[#0D1626] [&_select]:px-4">{children}</span></label>;
 }
+
 

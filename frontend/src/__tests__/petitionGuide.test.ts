@@ -7,9 +7,10 @@ describe('petitionGuide', () => {
     const draft = buildPetitionGuideDraft({
       idea: 'immideate reversal of hemp ban',
       scope: 'federal',
-      decisionMaker: 'unsure',
-      audience: 'workers',
-      reason: 'jobs',
+      decisionMakers: ['unsure'],
+      primaryDecisionMaker: 'unsure',
+      audiences: ['workers'],
+      reasons: ['jobs'],
       tone: 'urgent',
     });
 
@@ -27,9 +28,10 @@ describe('petitionGuide', () => {
       idea: 'Add safer crossings near our schools',
       scope: 'local',
       geography: 'Baltimore County, Maryland',
-      decisionMaker: 'local_officials',
-      audience: 'families',
-      reason: 'health',
+      decisionMakers: ['local_officials'],
+      primaryDecisionMaker: 'local_officials',
+      audiences: ['families'],
+      reasons: ['health'],
       tone: 'respectful',
     });
 
@@ -39,8 +41,31 @@ describe('petitionGuide', () => {
     expect(draft.summary).toContain('families and caregivers');
   });
 
+  it('combines several affected groups and reasons while keeping one primary recipient', () => {
+    const draft = buildPetitionGuideDraft({
+      idea: 'Protect hemp jobs and patient access',
+      scope: 'federal',
+      decisionMakers: ['agency', 'lawmakers'],
+      primaryDecisionMaker: 'agency',
+      audiences: ['workers', 'patients'],
+      reasons: ['jobs', 'health', 'rights'],
+      tone: 'firm',
+    });
+
+    expect(draft.target_name).toBe('The responsible federal agency');
+    expect(draft.targetExplanation).toContain('United States Congress');
+    expect(draft.summary).toContain('workers, small businesses, and local employers');
+    expect(draft.summary).toContain('patients, caregivers, and health professionals');
+    expect(draft.description).toContain('threatens jobs');
+    expect(draft.description).toContain('protect health and safety');
+    expect(draft.description).toContain('basic freedoms');
+    expect(draft.description).toContain('United States Congress');
+    expect(draft.description).toContain('primary recipient');
+  });
+
   it('polishes extra whitespace and trailing punctuation', () => {
     expect(polishPetitionTitle('  Protect   neighborhood parks!!! ')).toBe('Protect neighborhood parks');
   });
 });
+
 
