@@ -1,8 +1,8 @@
 """Authenticated native-video upload lifecycle for PoliticsGram creators.
 
-This first runtime slice authorizes resumable uploads, tracks processing, and
-accepts a moderation submission. It never publishes a video directly from an
-upload or webhook.
+Uploads remain pending while an independent automated safety reviewer samples
+private provider frames. Only an explicit safe result can publish automatically;
+uncertain results and provider/model outages remain private for human review.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from typing import Literal
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -33,6 +33,7 @@ from services.cloudflare_stream import (
     CloudflareStreamUnavailableError,
     StreamVideoSnapshot,
 )
+from services.creator_video_ai_moderation import moderate_creator_video
 from services.creator_video_publication import as_utc, publish_creator_video
 from services.rate_limit_store import check_rate_limit
 from services.rbac import require_role, require_scope
@@ -183,6 +184,12 @@ class SubmissionResponse(BaseModel):
     id: str
     publication_status: Literal["pending_review"]
     moderation_status: Literal["pending"]
+    message: str
+
+
+class AutomatedReviewResponse(BaseModel):
+    id: str
+    moderation_status: Literal["pending", "reviewing"]
     message: str
 
 
@@ -602,6 +609,7 @@ def refresh_upload(
 @router.post("/uploads/{upload_id}/submit", response_model=SubmissionResponse)
 def submit_upload(
     upload_id: str,
+    background_tasks: BackgroundTasks,
     user: User = Depends(require_scope("creator:publish")),
     db: Session = Depends(get_db),
 ):
@@ -614,12 +622,14 @@ def submit_upload(
         raise HTTPException(status_code=409, detail="This video can no longer be submitted")
     row.publication_status = "pending_review"
     row.moderation_status = "pending"
+    row.moderation_reason = "Waiting for automated safety review."
     db.commit()
+    background_tasks.add_task(moderate_creator_video, row.id)
     return {
         "id": row.id,
         "publication_status": "pending_review",
         "moderation_status": "pending",
-        "message": "Video submitted for review",
+        "message": "Video is pending automated safety review",
     }
 
 
@@ -656,6 +666,39 @@ def review_queue(
             }
             for row in rows
         ]
+    }
+
+
+@router.post(
+    "/admin/uploads/{upload_id}/auto-review",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AutomatedReviewResponse,
+)
+def retry_automated_review(
+    upload_id: str,
+    background_tasks: BackgroundTasks,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    row = db.get(CreatorVideoUpload, upload_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Video upload not found")
+    if row.upload_status != "ready" or row.publication_status != "pending_review":
+        raise HTTPException(status_code=409, detail="Video is not waiting for moderation")
+    if row.moderation_status not in {"pending", "reviewing"}:
+        raise HTTPException(status_code=409, detail="Video already has a moderation decision")
+    if row.moderation_status == "pending":
+        row.moderation_reason = "Waiting for automated safety review."
+        db.commit()
+        background_tasks.add_task(moderate_creator_video, row.id)
+    return {
+        "id": row.id,
+        "moderation_status": row.moderation_status,
+        "message": (
+            "Automated safety review is already running"
+            if row.moderation_status == "reviewing"
+            else "Automated safety review started"
+        ),
     }
 
 
