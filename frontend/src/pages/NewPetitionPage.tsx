@@ -1,5 +1,5 @@
 import { FormEvent, ReactElement, useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 
 import {
   analyzePetitionIdea,
@@ -20,6 +20,7 @@ import {
   type PetitionReason,
   type PetitionTone,
 } from '../lib/petitionGuide';
+import { newPetitionPath, petitionSearchFromParams, petitionSearchPath } from '../lib/petitionSearch';
 
 const empty: PetitionCreateInput = {
   title: '', summary: '', description: '', requested_action: '', target_name: '',
@@ -78,11 +79,14 @@ const toneOptions: Array<{ value: PetitionTone; label: string }> = [
 export default function NewPetitionPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const petitionContext = petitionSearchFromParams(searchParams);
+  const emptyWithTopic: PetitionCreateInput = { ...empty, ...(petitionContext.topicSlug ? { issue_slug: petitionContext.topicSlug } : {}) };
   const [mode, setMode] = useState<'idea' | 'suggestions' | 'review' | 'manual'>('idea');
   const [guide, setGuide] = useState<PetitionGuideAnswers>(initialGuide);
   const [analysis, setAnalysis] = useState<PetitionIdeaAnalysis | null>(null);
   const [clarificationAnswers, setClarificationAnswers] = useState<Record<number, string>>({});
-  const [form, setForm] = useState<PetitionCreateInput>(empty);
+  const [form, setForm] = useState<PetitionCreateInput>(emptyWithTopic);
   const [targetExplanation, setTargetExplanation] = useState('');
   const [topics, setTopics] = useState<AgendaTopic[]>([]);
   const [error, setError] = useState('');
@@ -91,7 +95,7 @@ export default function NewPetitionPage() {
   useEffect(() => { fetchIssueAgenda().then((result) => setTopics(result.items)).catch(() => setTopics([])); }, []);
 
   if (authLoading) return <main className="min-h-screen bg-[#070B14] p-8 text-white">Checking your account.</main>;
-  if (!user) return <Navigate to={`/login?next=${encodeURIComponent('/act/petitions/new')}`} replace />;
+  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(newPetitionPath(petitionContext.topicSlug, petitionContext.query))}`} replace />;
 
   const set = <K extends keyof PetitionCreateInput>(key: K, value: PetitionCreateInput[K]) => setForm((current) => ({ ...current, [key]: value }));
   const choose = <K extends keyof PetitionGuideAnswers>(key: K, value: PetitionGuideAnswers[K]) => setGuide((current) => ({ ...current, [key]: value }));
@@ -146,13 +150,13 @@ export default function NewPetitionPage() {
     }
     const draft = buildPetitionGuideDraft(guide);
     const { targetExplanation: explanation, ...petition } = draft;
-    setForm({ ...empty, ...petition });
+    setForm({ ...empty, ...petition, ...(petitionContext.topicSlug ? { issue_slug: petitionContext.topicSlug } : {}) });
     setTargetExplanation(explanation);
     setError('');
     setMode('review');
   };
   const writeManually = () => {
-    setForm(empty);
+    setForm(emptyWithTopic);
     setTargetExplanation('');
     setAnalysis(null);
     setClarificationAnswers({});
@@ -171,7 +175,7 @@ export default function NewPetitionPage() {
 
   return <main className="min-h-screen bg-[#070B14] px-4 py-10 text-white sm:px-8">
     <div className="mx-auto max-w-4xl">
-      <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to="/act/petitions">← All petitions</Link>
+      <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to={petitionSearchPath(petitionContext.topicSlug, petitionContext.query)}>← All petitions</Link>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <h1 className="text-4xl font-black">Propose a petition</h1>
         <span className="rounded-full border border-[#F2B84B]/40 bg-[#F2B84B]/10 px-3 py-1 text-xs font-black uppercase tracking-wide text-[#F2B84B]">Civic Guide AI</span>
