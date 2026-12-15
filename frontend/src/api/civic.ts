@@ -802,6 +802,22 @@ export type PetitionCreateInput = {
   video_url?: string;
 };
 
+export type PetitionClarification = { question: string; answer: string };
+
+export type PetitionIdeaAnalysis = {
+  scope: PetitionCreateInput['scope'];
+  geography: string | null;
+  decision_makers: Array<'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure'>;
+  primary_decision_maker: 'lawmakers' | 'agency' | 'local_officials' | 'organization' | 'unsure';
+  audiences: Array<'everyone' | 'workers' | 'families' | 'young_people' | 'patients' | 'local_community'>;
+  reasons: Array<'fairness' | 'jobs' | 'health' | 'rights' | 'environment' | 'community'>;
+  tone: 'respectful' | 'urgent' | 'firm';
+  confidence: 'low' | 'medium' | 'high';
+  rationale: string;
+  clarification_questions: string[];
+  source: 'ai' | 'fallback';
+};
+
 export function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }) {
   return apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>('/act/petitions', { params: params || {} });
 }
@@ -812,6 +828,13 @@ export function fetchPetition(petitionId: number) {
 
 export function createPetition(data: PetitionCreateInput) {
   return apiFetch<{ id: number; moderation_status: 'pending'; message: string }>('/act/petitions', { method: 'POST', body: data });
+}
+
+export function analyzePetitionIdea(idea: string, clarifications: PetitionClarification[] = []) {
+  return apiFetch<PetitionIdeaAnalysis>('/act/petitions/analyze', {
+    method: 'POST',
+    body: { idea, clarifications },
+  });
 }
 
 export function setPetitionSignature(petitionId: number, signed: boolean) {
@@ -979,6 +1002,7 @@ export function fetchVerificationStatus() {
 export function verifyResidence(zipCode: string) {
   return apiFetch<{ level: number; state: string; zip: string; message: string }>('/civic/verify/residence', { method: 'POST', body: { zip_code: zipCode } });
 }
+
 
 
 

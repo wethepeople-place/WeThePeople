@@ -1,11 +1,18 @@
 import { FormEvent, ReactElement, useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 
-import { createPetition, type PetitionCreateInput } from '../api/civic';
+import {
+  analyzePetitionIdea,
+  createPetition,
+  type PetitionClarification,
+  type PetitionCreateInput,
+  type PetitionIdeaAnalysis,
+} from '../api/civic';
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
 import {
   buildPetitionGuideDraft,
+  guideAnswersFromAnalysis,
   type PetitionAudience,
   type PetitionDecisionMaker,
   type PetitionGuideAnswers,
@@ -71,12 +78,15 @@ const toneOptions: Array<{ value: PetitionTone; label: string }> = [
 export default function NewPetitionPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<'guide' | 'review' | 'manual'>('guide');
+  const [mode, setMode] = useState<'idea' | 'suggestions' | 'review' | 'manual'>('idea');
   const [guide, setGuide] = useState<PetitionGuideAnswers>(initialGuide);
+  const [analysis, setAnalysis] = useState<PetitionIdeaAnalysis | null>(null);
+  const [clarificationAnswers, setClarificationAnswers] = useState<Record<number, string>>({});
   const [form, setForm] = useState<PetitionCreateInput>(empty);
   const [targetExplanation, setTargetExplanation] = useState('');
   const [topics, setTopics] = useState<AgendaTopic[]>([]);
   const [error, setError] = useState('');
+  const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   useEffect(() => { fetchIssueAgenda().then((result) => setTopics(result.items)).catch(() => setTopics([])); }, []);
 
@@ -106,6 +116,29 @@ export default function NewPetitionPage() {
       return { ...current, decisionMakers: next, primaryDecisionMaker };
     });
   };
+  const analyzeIdea = async (includeClarifications = false) => {
+    const idea = guide.idea.trim();
+    if (idea.length < 10) {
+      setError('Give Civic Guide a little more detail so it can analyze the idea.');
+      return;
+    }
+    const clarifications: PetitionClarification[] = includeClarifications && analysis
+      ? analysis.clarification_questions.map((question, index) => ({ question, answer: (clarificationAnswers[index] || '').trim() })).filter((item) => item.answer)
+      : [];
+    setAnalyzing(true);
+    setError('');
+    try {
+      const result = await analyzePetitionIdea(idea, clarifications);
+      setGuide(guideAnswersFromAnalysis(idea, result));
+      setAnalysis(result);
+      setClarificationAnswers({});
+      setMode('suggestions');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Civic Guide could not analyze the idea. Please try again.');
+    } finally {
+      setAnalyzing(false);
+    }
+  };
   const buildDraft = () => {
     if (guide.idea.trim().length < 10) {
       setError('Give Civic Guide a little more detail in the title so it can build a useful petition.');
@@ -121,6 +154,8 @@ export default function NewPetitionPage() {
   const writeManually = () => {
     setForm(empty);
     setTargetExplanation('');
+    setAnalysis(null);
+    setClarificationAnswers({});
     setError('');
     setMode('manual');
   };
@@ -136,7 +171,7 @@ export default function NewPetitionPage() {
 
   return <main className="min-h-screen bg-[#070B14] px-4 py-10 text-white sm:px-8">
     <div className="mx-auto max-w-4xl">
-      <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to="/act/petitions"> All petitions</Link>
+      <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to="/act/petitions">← All petitions</Link>
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <h1 className="text-4xl font-black">Propose a petition</h1>
         <span className="rounded-full border border-[#F2B84B]/40 bg-[#F2B84B]/10 px-3 py-1 text-xs font-black uppercase tracking-wide text-[#F2B84B]">Civic Guide AI</span>
@@ -144,22 +179,45 @@ export default function NewPetitionPage() {
       <p className="mt-3 max-w-2xl leading-7 text-[#A8B4C7]">Start with one rough idea. Civic Guide will suggest who should receive it and write a complete draft. You review every word before anything is submitted.</p>
 
       <ol className="mt-6 grid gap-2 text-sm sm:grid-cols-3" aria-label="Petition creation steps">
-        <Step number="1" label="Tell us the idea" active={mode === 'guide'} />
-        <Step number="2" label="Civic Guide writes" active={mode === 'review'} />
-        <Step number="3" label="Review and submit" active={mode !== 'guide'} />
+        <Step number="1" label="Tell us the idea" active={mode === 'idea'} />
+        <Step number="2" label="AI suggestions" active={mode === 'suggestions'} />
+        <Step number="3" label="Review and submit" active={mode === 'review' || mode === 'manual'} />
       </ol>
 
       {!user.email_verified && <p role="alert" className="mt-6 rounded-xl border border-amber-400/30 bg-amber-400/10 p-4 text-amber-100">You can build and review a draft now. Verify your email from Profile before submitting it for moderation.</p>}
       {error && <p role="alert" className="mt-6 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-red-200">{error}</p>}
 
-      {mode === 'guide' ? <section className="mt-8 rounded-2xl border border-[#34435C] bg-[#0D1626] p-5 shadow-2xl sm:p-7" aria-labelledby="civic-guide-title">
+      {mode === 'idea' ? <section className="mt-8 rounded-2xl border border-[#34435C] bg-[#0D1626] p-5 shadow-2xl sm:p-7" aria-labelledby="civic-guide-title">
         <div className="flex items-start gap-4">
           <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#F2B84B] text-xl text-[#070B14]" aria-hidden="true">?</div>
-          <div><h2 id="civic-guide-title" className="text-2xl font-black">What should change?</h2><p className="mt-1 text-sm leading-6 text-[#A8B4C7]">A rough title is enough. Spelling does not have to be perfect.</p></div>
+          <div><h2 id="civic-guide-title" className="text-2xl font-black">What should change?</h2><p className="mt-1 text-sm leading-6 text-[#A8B4C7]">A rough idea is enough. Civic Guide will analyze it and suggest the choices you may not know.</p></div>
         </div>
         <label className="mt-6 block text-sm font-bold">Petition idea
-          <input autoFocus minLength={10} maxLength={180} value={guide.idea} onChange={(event) => choose('idea', event.target.value)} placeholder="Example: immediate reversal of the hemp ban" className="mt-2 min-h-14 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 text-base outline-none focus:border-[#F2B84B]" />
+          <input autoFocus minLength={10} maxLength={180} value={guide.idea} onChange={(event) => choose('idea', event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !analyzing) { event.preventDefault(); void analyzeIdea(); } }} placeholder="Example: immediate reversal of the hemp ban" className="mt-2 min-h-14 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 text-base outline-none focus:border-[#F2B84B]" />
         </label>
+        <p className="mt-3 text-xs leading-5 text-[#8998AE]">The AI makes preliminary suggestions only. You approve or change every choice before it writes the petition.</p>
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+          <button type="button" onClick={() => void analyzeIdea()} disabled={analyzing || guide.idea.trim().length < 10} className="min-h-13 flex-1 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] disabled:cursor-not-allowed disabled:opacity-40">{analyzing ? 'Analyzing your idea.' : 'Analyze my idea'}</button>
+          <button type="button" onClick={writeManually} className="min-h-13 rounded-xl border border-[#52627B] px-5 font-bold text-[#D8E0EC] hover:border-[#F2B84B]">I prefer to write it myself</button>
+        </div>
+      </section> : mode === 'suggestions' ? <section className="mt-8 rounded-2xl border border-[#34435C] bg-[#0D1626] p-5 shadow-2xl sm:p-7" aria-labelledby="civic-guide-suggestions">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div><h2 id="civic-guide-suggestions" className="text-2xl font-black">Review the AI suggestions</h2><p className="mt-1 text-sm leading-6 text-[#A8B4C7]">Civic Guide made preliminary choices. Tap anything you want to change.</p></div>
+          {analysis && <span className={`rounded-full border px-3 py-1 text-xs font-black uppercase tracking-wide ${analysis.confidence === 'high' ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200' : analysis.confidence === 'medium' ? 'border-amber-300/40 bg-amber-300/10 text-amber-100' : 'border-orange-400/40 bg-orange-400/10 text-orange-100'}`}>{analysis.confidence} confidence</span>}
+        </div>
+        {analysis && <div className={`mt-5 rounded-xl border p-4 ${analysis.source === 'ai' ? 'border-blue-400/25 bg-blue-400/10' : 'border-amber-400/30 bg-amber-400/10'}`}>
+          <p className="text-sm font-black">{analysis.source === 'ai' ? 'Why Civic Guide selected these' : 'AI was temporarily unavailable'}</p>
+          <p className="mt-2 text-sm leading-6 text-[#C8D2E1]">{analysis.rationale}</p>
+          {analysis.source === 'fallback' && <p className="mt-2 text-xs leading-5 text-amber-100">These are conservative starter choices, not AI conclusions. Please check them carefully.</p>}
+        </div>}
+
+        {analysis && analysis.clarification_questions.length > 0 && <div className="mt-5 rounded-xl border border-[#F2B84B]/35 bg-[#F2B84B]/10 p-4">
+          <h3 className="font-black text-[#F7CC78]">A little more information would improve the suggestions</h3>
+          <div className="mt-4 grid gap-4">{analysis.clarification_questions.map((question, index) => <label key={question} className="text-sm font-bold">{question}
+            <input value={clarificationAnswers[index] || ''} onChange={(event) => setClarificationAnswers((current) => ({ ...current, [index]: event.target.value }))} maxLength={500} placeholder="Type what you know, or leave it blank" className="mt-2 min-h-12 w-full rounded-xl border border-[#52627B] bg-[#070B14] px-4 font-normal outline-none focus:border-[#F2B84B]" />
+          </label>)}</div>
+          <button type="button" onClick={() => void analyzeIdea(true)} disabled={analyzing || !Object.values(clarificationAnswers).some((answer) => answer.trim())} className="mt-4 min-h-11 rounded-xl border border-[#F2B84B]/60 px-4 text-sm font-black text-[#F7CC78] disabled:cursor-not-allowed disabled:opacity-40">{analyzing ? 'Re-analyzing.' : 'Update suggestions with my answers'}</button>
+        </div>}
 
         <GuideQuestion number="1" title="How broad is the change?">
           <ChoiceGroup value={guide.scope} options={scopeOptions} onChange={(value) => choose('scope', value)} />
@@ -186,14 +244,15 @@ export default function NewPetitionPage() {
         </GuideQuestion>
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <button type="button" onClick={buildDraft} disabled={guide.idea.trim().length < 10} className="min-h-13 flex-1 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] disabled:cursor-not-allowed disabled:opacity-40">Build my petition</button>
+          <button type="button" onClick={buildDraft} disabled={guide.idea.trim().length < 10} className="min-h-13 flex-1 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] disabled:cursor-not-allowed disabled:opacity-40">Use these choices and build my petition</button>
+          <button type="button" onClick={() => { setMode('idea'); setError(''); }} className="min-h-13 rounded-xl border border-[#52627B] px-5 font-bold text-[#D8E0EC] hover:border-[#F2B84B]">Change the idea</button>
           <button type="button" onClick={writeManually} className="min-h-13 rounded-xl border border-[#52627B] px-5 font-bold text-[#D8E0EC] hover:border-[#F2B84B]">I prefer to write it myself</button>
         </div>
       </section> : <form onSubmit={submit} className="mt-8 grid gap-6">
         {mode === 'review' && <section className="rounded-2xl border border-emerald-400/30 bg-emerald-400/10 p-5">
           <h2 className="text-xl font-black text-emerald-100">Your draft is ready</h2>
           <p className="mt-2 leading-6 text-emerald-50/80">Civic Guide filled in the petition below. Check the suggested recipient carefully, then edit anything you want.</p>
-          <button type="button" onClick={() => { setMode('guide'); setError(''); }} className="mt-4 text-sm font-black text-[#F2B84B] hover:underline"> Change my answers</button>
+          <button type="button" onClick={() => { setMode('suggestions'); setError(''); }} className="mt-4 text-sm font-black text-[#F2B84B] hover:underline">Change my answers</button>
         </section>}
         <Field label="Petition title" help="State the result you want."><input required minLength={10} maxLength={180} value={form.title} onChange={(e) => set('title', e.target.value)} /></Field>
         <Field label="Short summary" help="This appears on the petition card and in the feed."><textarea required minLength={20} maxLength={500} value={form.summary} onChange={(e) => set('summary', e.target.value)} /></Field>
@@ -228,12 +287,13 @@ function MultiChoiceGroup<T extends string>({ values, options, alwaysEnabledValu
   return <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{options.map((option) => {
     const selected = values.includes(option.value);
     const atLimit = values.length >= 3 && !selected && !alwaysEnabledValues.includes(option.value);
-    return <button key={option.value} type="button" aria-pressed={selected} disabled={atLimit} onClick={() => onChange(option.value)} className={`min-h-12 rounded-xl border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-[#F2B84B] bg-[#F2B84B]/15 text-white' : 'border-[#43516A] bg-[#070B14] text-[#C5CEDB] hover:border-[#73829B]'}`}><span className="flex items-center justify-between gap-2 font-bold"><span>{option.label}</span>{selected && <span className="text-[#F2B84B]" aria-hidden="true">�</span>}</span>{option.detail && <span className="mt-1 block text-xs text-[#8998AE]">{option.detail}</span>}</button>;
+    return <button key={option.value} type="button" aria-pressed={selected} disabled={atLimit} onClick={() => onChange(option.value)} className={`min-h-12 rounded-xl border px-4 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${selected ? 'border-[#F2B84B] bg-[#F2B84B]/15 text-white' : 'border-[#43516A] bg-[#070B14] text-[#C5CEDB] hover:border-[#73829B]'}`}><span className="flex items-center justify-between gap-2 font-bold"><span>{option.label}</span>{selected && <span className="text-[#F2B84B]" aria-hidden="true">✓</span>}</span>{option.detail && <span className="mt-1 block text-xs text-[#8998AE]">{option.detail}</span>}</button>;
   })}</div>;
 }
 
 function Field({ label, help, children }: { label: string; help?: string; children: ReactElement }) {
   return <label className="block text-sm font-bold text-white">{label}{help && <span className="mt-1 block font-normal leading-5 text-[#8998AE]">{help}</span>}<span className="mt-2 block [&_input]:min-h-12 [&_input]:w-full [&_input]:rounded-xl [&_input]:border [&_input]:border-[#34435C] [&_input]:bg-[#0D1626] [&_input]:px-4 [&_textarea]:min-h-28 [&_textarea]:w-full [&_textarea]:rounded-xl [&_textarea]:border [&_textarea]:border-[#34435C] [&_textarea]:bg-[#0D1626] [&_textarea]:p-4 [&_select]:min-h-12 [&_select]:w-full [&_select]:rounded-xl [&_select]:border [&_select]:border-[#34435C] [&_select]:bg-[#0D1626] [&_select]:px-4">{children}</span></label>;
 }
+
 
 

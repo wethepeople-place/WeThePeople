@@ -16,6 +16,7 @@ from models.act_models import (
 from models.auth_models import AuditLog, User
 from models.database import Base, Bill, TrackedMember, get_db
 from jobs.load_official_office_contacts import ContactFixtureError, load_fixture
+from routers import act as act_router_module
 from routers.act import router
 from routers.government_feed import _validate_event_id
 from services.jwt_auth import get_current_user, get_optional_user
@@ -291,6 +292,57 @@ def test_reviewed_contact_loader_is_idempotent_and_rejects_nonofficial_sources()
             pass
 
 
+def test_petition_idea_analysis_requires_auth_uses_ai_and_has_safe_fallback(monkeypatch):
+    app, client, Session = _environment(); user_id, _ = _seed(Session)
+    body = {"idea": "Immediate reversal of the hemp ban", "clarifications": []}
+    assert client.post("/act/petitions/analyze", json=body).status_code == 401
+
+    _as_user(app, Session, user_id)
+    suggestion = act_router_module.PetitionIdeaSuggestion(
+        scope="federal",
+        geography=None,
+        decision_makers=["lawmakers", "agency"],
+        primary_decision_maker="lawmakers",
+        audiences=["workers", "patients"],
+        reasons=["jobs", "health", "rights"],
+        tone="urgent",
+        confidence="medium",
+        rationale="A ban may involve federal lawmakers and an implementing agency, but the jurisdiction needs confirmation.",
+        clarification_questions=["Is this a federal ban or a specific state policy?"],
+    )
+    monkeypatch.setattr(act_router_module, "_call_petition_ai", lambda request: suggestion)
+    analyzed = client.post("/act/petitions/analyze", json=body)
+    assert analyzed.status_code == 200
+    payload = analyzed.json()
+    assert payload["source"] == "ai"
+    assert payload["decision_makers"] == ["lawmakers", "agency"]
+    assert payload["primary_decision_maker"] == "lawmakers"
+    assert payload["clarification_questions"] == ["Is this a federal ban or a specific state policy?"]
+
+    def unavailable(_request):
+        raise ValueError("provider unavailable")
+
+    monkeypatch.setattr(act_router_module, "_call_petition_ai", unavailable)
+    fallback = client.post("/act/petitions/analyze", json=body)
+    assert fallback.status_code == 200
+    fallback_payload = fallback.json()
+    assert fallback_payload["source"] == "fallback"
+    assert fallback_payload["confidence"] == "low"
+    assert fallback_payload["clarification_questions"]
+    assert fallback_payload["primary_decision_maker"] in fallback_payload["decision_makers"]
+
+    clarified = client.post("/act/petitions/analyze", json={
+        "idea": body["idea"],
+        "clarifications": [{
+            "question": fallback_payload["clarification_questions"][0],
+            "answer": "This is the federal rule passed by Congress.",
+        }],
+    })
+    assert clarified.status_code == 200
+    assert clarified.json()["scope"] == "federal"
+    assert clarified.json()["clarification_questions"] == []
+
+
 def test_act_moderation_is_admin_only_transition_safe_and_audited():
     app, client, Session = _environment(); user_id, _ = _seed(Session)
     future = datetime.now(timezone.utc) + timedelta(days=3)
@@ -336,3 +388,4 @@ def test_act_moderation_is_admin_only_transition_safe_and_audited():
     with Session() as session:
         logs = session.query(AuditLog).filter(AuditLog.action.in_(("act_circle_moderated", "act_activity_moderated"))).all()
         assert len(logs) == 2 and all(log.user_id == admin_id for log in logs)
+
