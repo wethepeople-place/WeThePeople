@@ -1,0 +1,71 @@
+name: Cloudflare Stream diagnostic
+
+on:
+  push:
+    branches:
+      - codex/cloudflare-stream-diagnostic-20261215
+    paths:
+      - ".github/workflows/cloudflare-stream-diagnostic.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      STREAM_TOKEN: ${{ secrets.CLOUDFLARE_STREAM_API_TOKEN }}
+    steps:
+      - name: Probe direct TUS authorization safely
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ACCOUNT_ID"
+          test -n "$STREAM_TOKEN"
+          api="https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream?direct_user=true"
+
+          probe() {
+            label="$1"
+            length="$2"
+            metadata="$3"
+            headers_file="$(mktemp)"
+            body_file="$(mktemp)"
+            args=(
+              --silent --show-error
+              --request POST
+              --header "Authorization: Bearer $STREAM_TOKEN"
+              --header "Tus-Resumable: 1.0.0"
+              --header "Upload-Length: $length"
+              --dump-header "$headers_file"
+              --output "$body_file"
+              --write-out "%{http_code}"
+            )
+            if [ -n "$metadata" ]; then
+              args+=(--header "Upload-Metadata: $metadata")
+            fi
+            status="$(curl "${args[@]}" "$api")"
+            echo "$label status=$status"
+            if [ "$status" = "201" ]; then
+              location="$(awk 'BEGIN{IGNORECASE=1} /^location:/{sub(/^[^:]+:[[:space:]]*/, ""); sub(/\r$/, ""); print; exit}' "$headers_file")"
+              uid="${location##*/}"
+              if [[ "$location" != https://upload.videodelivery.net/* ]] || [[ ! "$uid" =~ ^[A-Za-z0-9_-]{8,128}$ ]]; then
+                echo "$label returned an invalid upload location" >&2
+                exit 1
+              fi
+              cleanup_status="$(curl --silent --show-error --output /dev/null --write-out "%{http_code}" --request DELETE --header "Authorization: Bearer $STREAM_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/stream/$uid")"
+              echo "$label cleanup_status=$cleanup_status"
+            else
+              jq -c '{success, errors: [.errors[]? | {code, message}], messages: [.messages[]? | {code, message}]}' "$body_file" || true
+            fi
+            rm -f "$headers_file" "$body_file"
+          }
+
+          probe minimal 1 ""
+
+          expiry="$(date -u -d '+15 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+          b64() { printf '%s' "$1" | base64 -w0; }
+          origins="wethepeople.place,app.wethepeople.place,politicsgram.com,www.politicsgram.com"
+          metadata="maxDurationSeconds $(b64 180),requiresignedurls,allowedorigins $(b64 "$origins"),expiry $(b64 "$expiry"),encodingmode $(b64 previewFirst)"
+          probe app-metadata 11615986 "$metadata"
