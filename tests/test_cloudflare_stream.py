@@ -7,6 +7,7 @@ import pytest
 
 from services.cloudflare_stream import (
     CloudflareStreamClient,
+    CloudflareStreamError,
     CloudflareStreamSecurityError,
     CloudflareStreamUnavailableError,
 )
@@ -197,7 +198,7 @@ def test_generated_caption_lifecycle_and_private_vtt_fetch():
 
 def test_generated_caption_rejects_unsupported_language_and_invalid_vtt():
     stream = client(FakeSession([FakeResponse(content=b"not-vtt")]))
-    with pytest.raises(Exception, match="unsupported_generated_caption_language"):
+    with pytest.raises(CloudflareStreamError, match="unsupported_generated_caption_language"):
         stream.generate_caption("video-1", "xx")
     with pytest.raises(CloudflareStreamUnavailableError, match="cloudflare_stream_invalid_caption_file"):
         stream.get_caption_vtt("video-1", "en")
