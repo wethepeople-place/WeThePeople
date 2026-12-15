@@ -137,6 +137,12 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.className).not.toContain('text-[#86EFAC]');
     }
     expect(screen.queryByText('View Agenda')).toBeNull();
+    const videoCard = container.querySelector('[data-video-id="community-42"]');
+    const videoCommentsButton = videoCard?.querySelector('button[aria-label="Comments, 1"]');
+    const videoCommentPreview = videoCard?.querySelector('[aria-label="WeThePeople comment previews"]');
+    expect(videoCommentsButton).toBeTruthy();
+    expect(videoCommentPreview).toBeTruthy();
+    expect(Boolean(videoCommentsButton && videoCommentPreview && (videoCommentsButton.compareDocumentPosition(videoCommentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
   it('shows profile and Message actions beside every member-authored live-feed item', async () => {
