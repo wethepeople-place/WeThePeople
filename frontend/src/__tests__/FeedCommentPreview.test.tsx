@@ -1,11 +1,20 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 
-import { fetchPublicDiscussion } from '../api/civic';
+import { fetchPublicDiscussion, setDiscussionReplyReaction } from '../api/civic';
 import FeedCommentPreview from '../components/FeedCommentPreview';
 
-vi.mock('../api/civic', () => ({ fetchPublicDiscussion: vi.fn(), fetchVideoComments: vi.fn() }));
-vi.mock('../api/governmentFeed', () => ({ fetchGovernmentFeedComments: vi.fn() }));
+vi.mock('../api/civic', () => ({
+  fetchPublicDiscussion: vi.fn(),
+  fetchVideoComments: vi.fn(),
+  setDiscussionReaction: vi.fn(),
+  setDiscussionReplyReaction: vi.fn(),
+}));
+vi.mock('../api/governmentFeed', () => ({ fetchGovernmentFeedComments: vi.fn(), setGovernmentFeedCommentReaction: vi.fn() }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ authedFetch: vi.fn(), isAuthenticated: true }) }));
+
+const renderPreview = (props: React.ComponentProps<typeof FeedCommentPreview>) => render(<MemoryRouter><FeedCommentPreview {...props} /></MemoryRouter>);
 
 describe('FeedCommentPreview', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -24,11 +33,11 @@ describe('FeedCommentPreview', () => {
     });
     vi.mocked(fetchPublicDiscussion).mockResolvedValue({
       replies: [1, 2, 3, 4].map((id) => ({ id, body: `Comment ${id}`, author: { display_name: `Member ${id}` } })),
-    } as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
+    } as unknown as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
     const onComments = vi.fn();
-    render(<FeedCommentPreview kind="post" id={42} count={300} onComments={onComments} />);
+    renderPreview({ kind: 'post', id: 42, count: 300, onComments });
 
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /Member \d/ })).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Member \d Comment/ })).toHaveLength(3));
     expect(observe).not.toHaveBeenCalled();
     expect(fetchPublicDiscussion).toHaveBeenCalledWith(42, true);
     expect(screen.queryByText('Comment 4')).toBeNull();
@@ -37,7 +46,7 @@ describe('FeedCommentPreview', () => {
   });
 
   it('leaves the feed unchanged when there are no comments', () => {
-    render(<FeedCommentPreview kind="post" id={42} count={0} onComments={vi.fn()} />);
+    renderPreview({ kind: 'post', id: 42, count: 0, onComments: vi.fn() });
     expect(screen.queryByLabelText('WeThePeople comment previews')).toBeNull();
     expect(fetchPublicDiscussion).not.toHaveBeenCalled();
   });
@@ -46,7 +55,7 @@ describe('FeedCommentPreview', () => {
     let resolveComments!: (value: Awaited<ReturnType<typeof fetchPublicDiscussion>>) => void;
     vi.mocked(fetchPublicDiscussion).mockReturnValue(new Promise((resolve) => { resolveComments = resolve; }));
 
-    render(<FeedCommentPreview kind="post" id={42} count={3} onComments={vi.fn()} />);
+    renderPreview({ kind: 'post', id: 42, count: 3, onComments: vi.fn() });
 
     const preview = screen.getByLabelText('WeThePeople comment previews');
     expect(preview.style.minHeight).toBe('196px');
@@ -59,6 +68,23 @@ describe('FeedCommentPreview', () => {
 
     await waitFor(() => expect(preview.getAttribute('aria-busy')).toBe('false'));
     expect(preview.style.minHeight).toBe('196px');
-    expect(screen.getAllByRole('button', { name: /Member \d/ })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: /Member \d Comment/ })).toHaveLength(3);
+  });
+
+  it('offers direct love and dislike actions on each feed comment', async () => {
+    vi.mocked(fetchPublicDiscussion).mockResolvedValue({
+      replies: [{ id: 7, body: 'Rent is through the roof', author: { display_name: 'Member 7' }, reactions: { like: 0, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false }],
+    } as unknown as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
+    vi.mocked(setDiscussionReplyReaction).mockResolvedValue({ reaction: 'like', enabled: true, reactions: { like: 1, insightful: 0, disagree: 0 } });
+
+    renderPreview({ kind: 'post', id: 42, count: 1, onComments: vi.fn() });
+
+    const love = await screen.findByRole('button', { name: 'Love comment by Member 7, 0' });
+    expect(screen.getByRole('button', { name: 'Dislike comment by Member 7, 0' })).toBeTruthy();
+    fireEvent.click(love);
+
+    await waitFor(() => expect(setDiscussionReplyReaction).toHaveBeenCalledWith(7, 'like', true));
+    expect((await screen.findByRole('button', { name: 'Love comment by Member 7, 1' })).getAttribute('aria-pressed')).toBe('true');
   });
 });
+
