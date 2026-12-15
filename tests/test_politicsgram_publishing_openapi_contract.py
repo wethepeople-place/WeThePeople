@@ -115,7 +115,9 @@ def test_remote_import_is_explicitly_private_and_secret_minimizing():
     assert "media_url" in request["required"]
     assert request["properties"]["rights_confirmed"]["const"] is True
     assert "Temporary public HTTPS URL" in request["properties"]["media_url"]["description"]
-    assert "complete URL is never persisted" in upload["properties"]["source_host"]["description"]
+    source_description = upload["properties"]["source_host"]["description"].lower()
+    assert "never persisted" in source_description
+    assert "query credentials" in source_description
 
 
 def test_submission_contract_is_fail_closed_and_does_not_overclaim_audio_review():
