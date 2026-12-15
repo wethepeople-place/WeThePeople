@@ -42,7 +42,7 @@ jobs:
           ready=false
           for attempt in {1..60}; do
             if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-              "docker exec wtp-api python -c 'from jobs.backfill_promise_verdicts import BACKFILL_REVISION; assert BACKFILL_REVISION == \"2026-12-15-conservative-verdict-v1\"'"; then
+              "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python -c 'from jobs.backfill_promise_verdicts import BACKFILL_REVISION; assert BACKFILL_REVISION == \"2026-12-15-conservative-verdict-v1\"'"; then
               ready=true
               break
             fi
@@ -58,7 +58,7 @@ jobs:
           host_plan="/tmp/wtp-promise-verdict-plan-${GITHUB_RUN_ID}.json"
           container_plan="/tmp/promise-verdict-plan-${GITHUB_RUN_ID}.json"
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker exec wtp-api python jobs/backfill_promise_verdicts.py --limit 50 --output '${container_plan}' && docker cp 'wtp-api:${container_plan}' '${host_plan}' && docker exec wtp-api rm -f '${container_plan}' && chmod 600 '${host_plan}'"
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python jobs/backfill_promise_verdicts.py --limit 50 --output '${container_plan}' && docker cp \"\$api_container:${container_plan}\" '${host_plan}' && docker exec \"\$api_container\" rm -f '${container_plan}' && chmod 600 '${host_plan}'"
           scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${host_plan}" "${RUNNER_TEMP}/promise-verdict-plan.json"
 
       - name: Validate and apply exact plan
@@ -81,7 +81,7 @@ jobs:
           host_plan="/tmp/wtp-promise-verdict-plan-${GITHUB_RUN_ID}.json"
           container_plan="/tmp/promise-verdict-plan-${GITHUB_RUN_ID}.json"
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker cp '${host_plan}' 'wtp-api:${container_plan}' && docker exec wtp-api python jobs/backfill_promise_verdicts.py --apply '${container_plan}' --expected-digest '${digest}' && docker exec wtp-api rm -f '${container_plan}' && rm -f '${host_plan}'"
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker cp '${host_plan}' \"\$api_container:${container_plan}\" && docker exec \"\$api_container\" python jobs/backfill_promise_verdicts.py --apply '${container_plan}' --expected-digest '${digest}' && docker exec \"\$api_container\" rm -f '${container_plan}' && rm -f '${host_plan}'"
 
       - name: Verify exact production results
         shell: bash
@@ -90,7 +90,7 @@ jobs:
           plan="${RUNNER_TEMP}/promise-verdict-plan.json"
           encoded="$(base64 -w0 "${plan}")"
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "docker exec -e VERDICT_PLAN_B64='${encoded}' wtp-api python -c 'import base64,json,os; from models.civic_models import Promise; from models.database import SessionLocal; p=json.loads(base64.b64decode(os.environ[\"VERDICT_PLAN_B64\"])); db=SessionLocal(); rows={r.id:r for r in db.query(Promise).filter(Promise.id.in_([x[\"promise_id\"] for x in p[\"proposals\"]])).all()}; assert all(rows[x[\"promise_id\"]].status==x[\"proposed_status\"] and rows[x[\"promise_id\"]].progress==x[\"proposed_progress\"] for x in p[\"proposals\"]); db.close(); print(f\"Verified {len(rows)} exact promise verdicts\")'"
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec -e VERDICT_PLAN_B64='${encoded}' \"\$api_container\" python -c 'import base64,json,os; from models.civic_models import Promise; from models.database import SessionLocal; p=json.loads(base64.b64decode(os.environ[\"VERDICT_PLAN_B64\"])); db=SessionLocal(); rows={r.id:r for r in db.query(Promise).filter(Promise.id.in_([x[\"promise_id\"] for x in p[\"proposals\"]])).all()}; assert all(rows[x[\"promise_id\"]].status==x[\"proposed_status\"] and rows[x[\"promise_id\"]].progress==x[\"proposed_progress\"] for x in p[\"proposals\"]); db.close(); print(f\"Verified {len(rows)} exact promise verdicts\")'"
 
       - name: Upload review plan
         uses: actions/upload-artifact@v4
