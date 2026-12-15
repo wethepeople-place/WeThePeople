@@ -8,6 +8,7 @@ import pytest
 from services.cloudflare_stream import (
     CloudflareStreamClient,
     CloudflareStreamSecurityError,
+    CloudflareStreamUnavailableError,
 )
 
 
@@ -46,8 +47,10 @@ def client(session, secret="webhook-secret"):
 
 
 def test_resumable_authorization_is_private_bounded_and_origin_scoped():
-    location = "https://upload.videodelivery.net/tus/video-opaque-123"
-    session = FakeSession([FakeResponse(headers={"Location": location})])
+    location = "https://upload.cloudflarestream.com/tus/signed-upload-capability"
+    session = FakeSession([
+        FakeResponse(headers={"Location": location, "Stream-Media-ID": "video-opaque-123"})
+    ])
     authorization = client(session).create_resumable_upload(
         user_id=42,
         expected_bytes=8_000_000,
@@ -68,6 +71,32 @@ def test_resumable_authorization_is_private_bounded_and_origin_scoped():
     assert "politicsgram.com" not in metadata  # encoded, not leaked as raw header metadata
     assert kwargs["headers"]["Authorization"] == "Bearer private-token"
     assert "private-token" not in repr(authorization)
+
+
+def test_resumable_authorization_keeps_legacy_upload_host_fallback():
+    location = "https://upload.videodelivery.net/tus/video-legacy-123"
+    session = FakeSession([FakeResponse(headers={"Location": location})])
+    authorization = client(session).create_resumable_upload(
+        user_id=42,
+        expected_bytes=1_000,
+        max_duration_seconds=180,
+        playback_origins=("https://politicsgram.com",),
+    )
+    assert authorization.provider_uid == "video-legacy-123"
+
+
+def test_resumable_authorization_rejects_untrusted_upload_host():
+    location = "https://uploads.example.test/tus/signed-upload-capability"
+    session = FakeSession([
+        FakeResponse(headers={"Location": location, "Stream-Media-ID": "video-opaque-123"})
+    ])
+    with pytest.raises(CloudflareStreamUnavailableError, match="cloudflare_stream_missing_upload_location"):
+        client(session).create_resumable_upload(
+            user_id=42,
+            expected_bytes=1_000,
+            max_duration_seconds=180,
+            playback_origins=("https://politicsgram.com",),
+        )
 
 
 def test_video_snapshot_normalizes_ready_and_error_states():
