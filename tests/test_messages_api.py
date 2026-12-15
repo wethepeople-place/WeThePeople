@@ -40,7 +40,7 @@ def _headers(user: User) -> dict[str, str]:
 
 
 def test_message_request_acceptance_delivery_read_and_report(client, db_session, messaging_users):
-    sender, recipient, _ = messaging_users
+    sender, recipient, _, _ = messaging_users
     sender_headers = _headers(sender)
     recipient_headers = _headers(recipient)
 
