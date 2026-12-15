@@ -202,6 +202,10 @@ def test_preferences_follow_gate_search_and_block_enforcement(client, db_session
     assert match["message_delivery"] == "direct"
     assert match["can_message"] is True
 
+    search_by_name = client.get("/messages/users?q=Message+Private", headers=sender_headers)
+    assert search_by_name.status_code == 200
+    assert any(item["id"] == private_user.id for item in search_by_name.json()["items"])
+
     db_session.add(DiscussionBlock(blocker_id=private_user.id, blocked_id=sender.id))
     db_session.commit()
     blocked_send = client.post(

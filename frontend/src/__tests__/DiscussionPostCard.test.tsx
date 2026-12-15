@@ -48,6 +48,7 @@ describe('DiscussionPostCard', () => {
     }));
     render(<MemoryRouter initialEntries={['/discuss']}><DiscussionPostCard item={item} isAuthenticated /></MemoryRouter>);
     expect(screen.getByRole('link', { name: 'Reply to discussion, 4 replies' }).getAttribute('href')).toBe('/discuss/42/reply');
+    expect(screen.getByRole('link', { name: 'Message Civic Neighbor' }).getAttribute('href')).toBe('/messages?new=3&name=Civic+Neighbor');
     fireEvent.click(screen.getByRole('button', { name: 'Like: 0' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Like: 1' }).getAttribute('aria-pressed')).toBe('true'));
     fireEvent.click(screen.getByRole('button', { name: 'Save privately' }));

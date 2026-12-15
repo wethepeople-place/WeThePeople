@@ -43,10 +43,12 @@ export default function MessagesPage() {
   const view = params.get('view') === 'requests' ? 'requests' : 'inbox';
   const selectedId = Number(params.get('conversation')) || null;
   const requestedUserId = Number(params.get('new')) || null;
+  const requestedDisplayName = (params.get('name') || '').trim();
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [requestCount, setRequestCount] = useState(0);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [composeUser, setComposeUser] = useState<MessageUser | null>(null);
+  const [recipientLoading, setRecipientLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -104,15 +106,19 @@ export default function MessagesPage() {
 
   useEffect(() => {
     if (!requestedUserId || !isAuthenticated || selectedId) return;
+    setComposeUser(null);
+    setRecipientLoading(true);
+    setError('');
     getMessageUser(authedFetch, requestedUserId)
       .then((member) => {
         if (member.conversation_id) {
-          changeParams({ new: null, conversation: String(member.conversation_id) });
+          changeParams({ new: null, name: null, conversation: String(member.conversation_id) });
           return;
         }
         setComposeUser(member);
       })
-      .catch((reason) => setError(reason instanceof Error ? reason.message : 'This member cannot be messaged.'));
+      .catch((reason) => setError(reason instanceof Error ? reason.message : 'This member cannot be messaged.'))
+      .finally(() => setRecipientLoading(false));
   }, [authedFetch, changeParams, isAuthenticated, requestedUserId, selectedId]);
 
   useEffect(() => {
@@ -146,7 +152,19 @@ export default function MessagesPage() {
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [detail?.messages.length]);
 
   const activeConversation = detail?.conversation || conversations.find((item) => item.id === selectedId) || null;
-  const title = composeUser ? `@${composeUser.username}` : activeConversation ? `@${activeConversation.other_user.username}` : 'Messages';
+  const pendingRecipient = Boolean(requestedUserId && !selectedId && !composeUser);
+  const title = composeUser
+    ? composeUser.display_name || `@${composeUser.username}`
+    : activeConversation
+      ? activeConversation.other_user.display_name || `@${activeConversation.other_user.username}`
+      : pendingRecipient
+        ? requestedDisplayName || 'Loading member'
+        : 'Messages';
+  const handle = composeUser
+    ? `@${composeUser.username}`
+    : activeConversation
+      ? `@${activeConversation.other_user.username}`
+      : '';
 
   const submitMessage = async (event: FormEvent) => {
     event.preventDefault();
@@ -157,7 +175,7 @@ export default function MessagesPage() {
       if (composeUser && !selectedId) {
         const created = await startConversation(authedFetch, composeUser.id, body, newClientMessageId());
         setMessage('');
-        changeParams({ new: null, conversation: String(created.id), view: created.request_direction === 'outgoing' ? 'inbox' : view });
+        changeParams({ new: null, name: null, conversation: String(created.id), view: created.request_direction === 'outgoing' ? 'inbox' : view });
       } else if (selectedId) {
         await sendDirectMessage(authedFetch, selectedId, body, newClientMessageId());
         setMessage('');
@@ -215,12 +233,12 @@ export default function MessagesPage() {
 
   return <main className="min-h-[calc(100vh-52px)] bg-bg px-0 py-0 text-text-1 sm:px-4 sm:py-8">
     <div className="mx-auto flex min-h-[calc(100vh-52px)] max-w-6xl overflow-hidden border-border bg-surface sm:min-h-[720px] sm:rounded-2xl sm:border sm:shadow-xl">
-      <aside className={`${selectedId || composeUser ? 'hidden md:flex' : 'flex'} w-full flex-col border-r border-border md:w-[360px]`}>
+      <aside className={`${selectedId || composeUser || requestedUserId ? 'hidden md:flex' : 'flex'} w-full flex-col border-r border-border md:w-[360px]`}>
         <header className="border-b border-border p-4">
           <div className="flex items-center justify-between gap-3"><div><h1 className="font-display text-3xl">Messages</h1><p className="mt-1 text-sm text-text-2">Private conversations using your WTP account.</p></div><button type="button" onClick={() => setShowSettings((value) => !value)} className="grid min-h-11 min-w-11 place-content-center rounded-full border border-border" aria-label="Messaging settings"><Settings className="h-5 w-5" /></button></div>
           {showSettings && <div className="mt-4 rounded-xl border border-border bg-bg p-3"><label className="block text-sm font-semibold">Who can start a conversation?<select value={policy} onChange={(event) => void savePolicy(event.target.value as MessagePolicy)} className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-3 font-normal"><option value="everyone">Everyone - directly to my inbox</option><option value="requests">People I follow - others send a request</option><option value="following">Only people I follow</option><option value="nobody">Nobody</option></select></label><p className="mt-2 text-xs leading-5 text-text-3">A message request contains one message. The sender cannot send another until you accept it.</p></div>}
-          <div className="relative mt-4"><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-text-3" /><input value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-bg pl-10 pr-3 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" placeholder="Search @username" aria-label="Search members by username" /></div>
-          {results.length > 0 && <div className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-border bg-bg p-1">{results.map((member) => <button key={member.id} type="button" onClick={() => { setComposeUser(member); setSearch(''); setResults([]); changeParams({ new: String(member.id), conversation: null }); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-surface"><span className="grid h-8 w-8 place-content-center rounded-full bg-accent/15 text-xs font-bold text-accent-text">{initials(member.username)}</span><span className="min-w-0"><strong className="block truncate">@{member.username}</strong><small className="block truncate text-text-2">{member.display_name}</small></span></button>)}</div>}
+          <div className="relative mt-4"><Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-text-3" /><input value={search} onChange={(event) => setSearch(event.target.value)} className="min-h-11 w-full rounded-xl border border-border bg-bg pl-10 pr-3 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" placeholder="Search name or @username" aria-label="Search members by name or username" /></div>
+          {results.length > 0 && <div className="mt-2 max-h-52 overflow-y-auto rounded-xl border border-border bg-bg p-1">{results.map((member) => <button key={member.id} type="button" onClick={() => { setComposeUser(member); setSearch(''); setResults([]); changeParams({ new: String(member.id), name: member.display_name, conversation: null }); }} className="flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left hover:bg-surface"><span className="grid h-8 w-8 place-content-center rounded-full bg-accent/15 text-xs font-bold text-accent-text">{initials(member.display_name || member.username)}</span><span className="min-w-0"><strong className="block truncate">{member.display_name || `@${member.username}`}</strong><small className="block truncate text-text-2">@{member.username}</small></span></button>)}</div>}
           <nav className="mt-4 grid grid-cols-2 rounded-xl bg-bg p-1" aria-label="Message folders"><button type="button" onClick={() => changeParams({ view: null, conversation: null, new: null })} className={`min-h-10 rounded-lg text-sm font-bold ${view === 'inbox' ? 'bg-surface shadow-sm' : 'text-text-2'}`}><Inbox className="mr-1 inline h-4 w-4" />Inbox</button><button type="button" onClick={() => changeParams({ view: 'requests', conversation: null, new: null })} className={`min-h-10 rounded-lg text-sm font-bold ${view === 'requests' ? 'bg-surface shadow-sm' : 'text-text-2'}`}><Mail className="mr-1 inline h-4 w-4" />Requests {requestCount > 0 && <span className="ml-1 rounded-full bg-accent px-2 py-0.5 text-xs text-white">{requestCount}</span>}</button></nav>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -230,11 +248,12 @@ export default function MessagesPage() {
         </div>
       </aside>
 
-      <section className={`${selectedId || composeUser ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`} aria-label={title}>
-        {selectedId || composeUser ? <>
-          <header className="flex min-h-20 items-center gap-3 border-b border-border px-3 sm:px-5"><button type="button" onClick={() => changeParams({ conversation: null, new: null })} className="grid min-h-11 min-w-11 place-content-center rounded-full md:hidden" aria-label="Back to conversations"><ArrowLeft className="h-5 w-5" /></button><span className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 text-sm font-bold text-accent-text">{initials(title)}</span><div className="min-w-0 flex-1"><h2 className="truncate text-lg font-bold">{title}</h2><p className="text-xs text-text-3">{activeConversation?.status === 'pending' ? activeConversation.request_direction === 'incoming' ? 'Message request' : 'Waiting for acceptance' : 'Private conversation'}</p></div>{activeConversation && <button type="button" onClick={() => void block()} className="grid min-h-11 min-w-11 place-content-center rounded-full text-text-2 hover:bg-red-50 hover:text-red-700" aria-label={`Block ${title}`}><Ban className="h-5 w-5" /></button>}</header>
+      <section className={`${selectedId || composeUser || requestedUserId ? 'flex' : 'hidden md:flex'} min-w-0 flex-1 flex-col`} aria-label={title}>
+        {selectedId || composeUser || requestedUserId ? <>
+          <header className="flex min-h-20 items-center gap-3 border-b border-border px-3 sm:px-5"><button type="button" onClick={() => changeParams({ conversation: null, new: null, name: null })} className="grid min-h-11 min-w-11 place-content-center rounded-full md:hidden" aria-label="Back to conversations"><ArrowLeft className="h-5 w-5" /></button><span className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 text-sm font-bold text-accent-text">{initials(title)}</span><div className="min-w-0 flex-1"><h2 className="truncate text-lg font-bold">{title}</h2><p className="truncate text-xs text-text-3">{recipientLoading ? 'Loading recipient' : handle ? `${handle} · ${activeConversation?.status === 'pending' ? activeConversation.request_direction === 'incoming' ? 'Message request' : 'Waiting for acceptance' : composeUser ? 'New private message' : 'Private conversation'}` : 'Private conversation'}</p></div>{activeConversation && <button type="button" onClick={() => void block()} className="grid min-h-11 min-w-11 place-content-center rounded-full text-text-2 hover:bg-red-50 hover:text-red-700" aria-label={`Block ${title}`}><Ban className="h-5 w-5" /></button>}</header>
           <div className="min-h-0 flex-1 overflow-y-auto bg-bg/60 px-3 py-5 sm:px-6">
-            {composeUser && !selectedId && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-border bg-surface p-6 text-center"><UserRound className="mx-auto h-10 w-10 text-accent-text" /><h3 className="mt-3 text-xl font-bold">Start a conversation with @{composeUser.username}</h3><p className="mt-2 text-sm leading-6 text-text-2">{composeUser.message_delivery === 'direct' ? 'Your message will go directly to their inbox.' : composeUser.message_delivery === 'request' ? 'Your first message will arrive as a request. You cannot send another until they accept.' : 'This member is not accepting new messages from you.'}</p></div>}
+            {recipientLoading && !composeUser && !selectedId && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-border bg-surface p-6 text-center" role="status"><UserRound className="mx-auto h-10 w-10 animate-pulse text-accent-text" /><h3 className="mt-3 text-xl font-bold">{requestedDisplayName ? `Opening a message to ${requestedDisplayName}` : 'Opening this member'}</h3><p className="mt-2 text-sm leading-6 text-text-2">Checking their messaging preferences.</p></div>}
+            {composeUser && !selectedId && <div className="mx-auto mt-10 max-w-md rounded-2xl border border-border bg-surface p-6 text-center"><UserRound className="mx-auto h-10 w-10 text-accent-text" /><h3 className="mt-3 text-xl font-bold">Start a conversation with {composeUser.display_name || `@${composeUser.username}`}</h3><p className="mt-1 text-sm font-semibold text-text-3">@{composeUser.username}</p><p className="mt-3 text-sm leading-6 text-text-2">{composeUser.message_delivery === 'direct' ? 'Your message will go directly to their inbox.' : composeUser.message_delivery === 'request' ? 'Your first message will arrive as a request. You cannot send another until they accept.' : 'This member is not accepting new messages from you.'}</p></div>}
             {detail?.messages.map((item) => { const mine = item.sender_id === user?.id; return <div key={item.id} className={`mb-3 flex ${mine ? 'justify-end' : 'justify-start'}`}><div className={`group max-w-[85%] sm:max-w-[70%] ${mine ? 'text-right' : ''}`}><div className={`rounded-2xl px-4 py-3 text-left leading-6 ${mine ? 'rounded-br-md bg-accent text-white' : 'rounded-bl-md border border-border bg-surface text-text-1'}`}>{item.body}</div><div className={`mt-1 flex items-center gap-2 px-1 text-[11px] text-text-3 ${mine ? 'justify-end' : ''}`}><time>{timeLabel(item.created_at)}</time>{!mine && <button type="button" onClick={() => void report(item.id)} className="opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100" aria-label="Report message"><Flag className="h-3 w-3" /></button>}</div></div></div>; })}
             <div ref={endRef} />
           </div>
