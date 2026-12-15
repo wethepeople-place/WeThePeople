@@ -123,7 +123,9 @@ def test_explicit_safe_ai_decision_publishes_video(monkeypatch):
 
 def test_uncertain_ai_decision_stays_private_for_human_review(monkeypatch):
     Session, upload_id, _ = setup_video(monkeypatch)
-    monkeypatch.setattr(moderation, "_collect_review_frames", lambda row: [b"frame-data"])
+    monkeypatch.setattr(
+        moderation, "_collect_review_frames", lambda provider_uid, duration: [b"frame-data"]
+    )
     monkeypatch.setattr(
         moderation,
         "_ai_decision",
