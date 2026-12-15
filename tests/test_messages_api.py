@@ -111,7 +111,9 @@ def test_message_request_acceptance_delivery_read_and_report(client, db_session,
         "Yes, send me the source.",
         "Here is the source link.",
     ]
-    assert detail.json()["conversation"]["unread_count"] == 1
+    # Sending from the profile flow advances the sender's read cursor through
+    # the conversation, matching the regular composer behavior.
+    assert detail.json()["conversation"]["unread_count"] == 0
 
     marked = client.post(
         f"/messages/{conversation_id}/read",
