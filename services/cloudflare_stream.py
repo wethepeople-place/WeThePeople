@@ -74,6 +74,20 @@ class StreamPlaybackToken:
     expires_at: datetime
 
 
+@dataclass(frozen=True)
+class StreamCaption:
+    language: str
+    status: str
+    generated: bool
+    label: str | None = None
+
+
+GENERATED_CAPTION_LANGUAGES = frozenset({
+    "cs", "nl", "en", "fr", "de", "it", "ja", "ko", "pl", "pt", "ru", "es",
+})
+MAX_CAPTION_BYTES = 10_000_000
+
+
 def _utc(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
@@ -330,6 +344,73 @@ class CloudflareStreamClient:
         if not token or len(token) > 8192:
             raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_token_response")
         return StreamPlaybackToken(token=token, expires_at=expires_at)
+
+    @staticmethod
+    def _caption(payload: Mapping[str, object]) -> StreamCaption:
+        language = str(payload.get("language") or "").lower()
+        status = str(payload.get("status") or "").lower()
+        if language not in GENERATED_CAPTION_LANGUAGES or status not in {"ready", "inprogress", "error"}:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_response")
+        return StreamCaption(
+            language=language,
+            status=status,
+            generated=bool(payload.get("generated")),
+            label=str(payload.get("label") or "") or None,
+        )
+
+    @staticmethod
+    def _caption_language(language: str) -> str:
+        normalized = str(language or "").strip().lower()
+        if normalized not in GENERATED_CAPTION_LANGUAGES:
+            raise CloudflareStreamError("unsupported_generated_caption_language")
+        return normalized
+
+    def list_captions(self, provider_uid: str) -> list[StreamCaption]:
+        if not provider_uid or len(provider_uid) > 128:
+            raise CloudflareStreamError("invalid_cloudflare_video_uid")
+        response = self._request("GET", f"/stream/{provider_uid}/captions")
+        try:
+            payload = response.json()["result"]
+            if not isinstance(payload, list):
+                raise TypeError
+            return [self._caption(item) for item in payload if isinstance(item, Mapping)]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_response") from exc
+
+    def generate_caption(self, provider_uid: str, language: str = "en") -> StreamCaption:
+        if not provider_uid or len(provider_uid) > 128:
+            raise CloudflareStreamError("invalid_cloudflare_video_uid")
+        normalized = self._caption_language(language)
+        response = self._request(
+            "POST",
+            f"/stream/{provider_uid}/captions/{normalized}/generate",
+        )
+        try:
+            payload = response.json()["result"]
+            if not isinstance(payload, Mapping):
+                raise TypeError
+            return self._caption(payload)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_response") from exc
+
+    def get_caption_vtt(self, provider_uid: str, language: str = "en") -> str:
+        if not provider_uid or len(provider_uid) > 128:
+            raise CloudflareStreamError("invalid_cloudflare_video_uid")
+        normalized = self._caption_language(language)
+        response = self._request(
+            "GET",
+            f"/stream/{provider_uid}/captions/{normalized}/vtt",
+        )
+        body = response.content
+        if not isinstance(body, bytes) or len(body) > MAX_CAPTION_BYTES:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_file")
+        try:
+            text = body.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_file") from exc
+        if not text.lstrip().startswith("WEBVTT"):
+            raise CloudflareStreamUnavailableError("cloudflare_stream_invalid_caption_file")
+        return text
 
     @staticmethod
     def _snapshot(payload: Mapping[str, object]) -> StreamVideoSnapshot:

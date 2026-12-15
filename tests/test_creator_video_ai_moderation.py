@@ -26,6 +26,11 @@ def setup_video(monkeypatch):
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     monkeypatch.setattr(moderation, "SessionLocal", Session)
+    monkeypatch.setattr(
+        moderation,
+        "_collect_review_transcript",
+        lambda provider_uid: ("Ordinary spoken commentary.", "en"),
+    )
     with Session() as db:
         user = User(
             email=f"creator-{uuid4().hex}@example.test",
@@ -95,6 +100,93 @@ def test_private_thumbnail_samples_use_supported_cloudflare_parameters(monkeypat
     assert all(call[0].endswith("/signed-token/thumbnails/thumbnail.jpg") for call in calls)
 
 
+def test_vtt_transcript_removes_timing_markup_and_handles_silence():
+    value = """WEBVTT
+
+1
+00:00.000 --> 00:01.000
+<v Speaker>First line</v>
+
+2
+00:01.000 --> 00:02.000
+First line
+
+3
+00:02.000 --> 00:03.000
+Second line
+"""
+    assert moderation._vtt_to_text(value) == "First line Second line"
+    assert moderation._vtt_to_text("WEBVTT\n\n") == "[No speech detected]"
+
+
+def test_speech_only_threat_stays_private(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    monkeypatch.setattr(
+        moderation,
+        "_collect_review_transcript",
+        lambda provider_uid: ("I will hurt the named official tomorrow.", "en"),
+    )
+    monkeypatch.setattr(
+        moderation, "_collect_review_frames", lambda provider_uid, duration: [b"benign-frame"]
+    )
+
+    observed = {}
+
+    def decide(**kwargs):
+        observed["transcript"] = kwargs["transcript"]
+        observed["frames"] = kwargs["frames"]
+        return "review", "The spoken transcript contains a threat."
+
+    monkeypatch.setattr(moderation, "_ai_decision", decide)
+    moderation.moderate_creator_video(upload_id)
+
+    assert "hurt" in observed["transcript"]
+    assert observed["frames"] == [b"benign-frame"]
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+        assert row.discussion_post_id is None
+
+
+def test_transcript_processing_stays_private_and_is_retryable(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+
+    def pending(provider_uid):
+        raise moderation._TranscriptPending("processing")
+
+    monkeypatch.setattr(moderation, "_collect_review_transcript", pending)
+    moderation.moderate_creator_video(upload_id)
+
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+        assert row.moderation_reason == (
+            "Audio transcript is still processing; automated safety review will retry."
+        )
+
+    calls = []
+    monkeypatch.setattr(moderation, "moderate_creator_video", calls.append)
+    assert moderation.process_pending_creator_video_reviews(limit=10) == 1
+    assert calls == [upload_id]
+
+
+def test_human_review_decision_is_not_automatically_retried(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        row.moderation_reason = (
+            "Automated safety review needs human review: transcript and frames disagree."
+        )
+        db.commit()
+
+    calls = []
+    monkeypatch.setattr(moderation, "moderate_creator_video", calls.append)
+    assert moderation.process_pending_creator_video_reviews(limit=10) == 0
+    assert calls == []
+
+
 def test_explicit_safe_ai_decision_publishes_video(monkeypatch):
     Session, upload_id, user_id = setup_video(monkeypatch)
     monkeypatch.setattr(
@@ -157,7 +249,7 @@ def test_ai_or_provider_outage_fails_closed(monkeypatch):
         assert row.publication_status == "pending_review"
         assert row.discussion_post_id is None
         assert row.moderation_reason == (
-            "Automated safety review unavailable; waiting for human review."
+            "Automated safety review unavailable; waiting for human review or retry."
         )
 
 

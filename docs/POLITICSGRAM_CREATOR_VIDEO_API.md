@@ -14,11 +14,18 @@ Creators can publish a video in either of two ways:
    URL. Cloudflare copies it without routing the video bytes through the PoliticsGram API server.
 
 Both paths require a verified creator, rights confirmation, a reviewed issue, processing success,
-and signed playback. Submission enters a private pending-review state. The automated gate checks the
-caption and representative private frames; only an explicit safe decision publishes. Uncertain,
-malformed, provider-failed, or model-failed reviews remain private for a different administrator.
-Creators cannot manually approve their own videos. Audio and complete-motion review are not yet
-claimed by this gate, so broad creator and partner access remains disabled until that layer is added.
+and signed playback. Submission enters a private pending-review state. The automated gate generates
+a private Cloudflare speech transcript, samples representative private frames, and sends the creator
+caption, generated transcript, and sampled frames to the configured OpenRouter moderation model.
+Only an explicit safe decision publishes. Transcript generation in progress is retried by the minute
+publisher. Missing, malformed, wrong-language, provider-failed, model-failed, ambiguous, or
+cross-modal disagreement remains private for a different administrator. Creators cannot manually
+approve their own videos.
+
+The controlled pilot defaults to English speech through
+`WTP_CREATOR_VIDEO_SPOKEN_LANGUAGE=en`. Non-English public access remains disabled until the
+composer and publishing API collect and persist a supported per-upload spoken-language choice.
+Complete-motion review is still not claimed by this gate.
 
 ## Authentication
 
@@ -89,5 +96,6 @@ finish downloading it.
 - Point the Stream webhook at `/creator/videos/webhooks/cloudflare-stream`.
 - Set approved playback origins for `politicsgram.com` and `www.politicsgram.com`.
 - Direct upload, pending review, AI-safe publication, and signed playback passed live acceptance.
-- Run a real remote import, scheduled release, cancellation, audio-safety, and abuse-evasion test before broad access.
+- Audio/transcript-aware review is implemented for the configured pilot language; verify it live with a safe owner-controlled test before expanding the pilot.
+- Run a real remote import, scheduled release, cancellation, per-upload language support, and abuse-evasion test before broad access.
 - Keep partner credentials least-privilege and revocable; keep the permanent-domain move on hold until all gates pass.

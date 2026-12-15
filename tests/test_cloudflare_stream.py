@@ -7,6 +7,7 @@ import pytest
 
 from services.cloudflare_stream import (
     CloudflareStreamClient,
+    CloudflareStreamError,
     CloudflareStreamSecurityError,
     CloudflareStreamUnavailableError,
 )
@@ -16,10 +17,11 @@ NOW = datetime(2026, 12, 13, 9, 0, tzinfo=timezone.utc)
 
 
 class FakeResponse:
-    def __init__(self, *, status_code=200, headers=None, payload=None):
+    def __init__(self, *, status_code=200, headers=None, payload=None, content=b""):
         self.status_code = status_code
         self.headers = headers or {}
         self._payload = payload or {}
+        self.content = content
         self.ok = 200 <= status_code < 300
 
     def json(self):
@@ -159,6 +161,47 @@ def test_playback_token_is_short_lived_and_never_downloadable():
         "exp": int((NOW.timestamp() + 900)),
         "downloadable": False,
     }
+
+
+def test_generated_caption_lifecycle_and_private_vtt_fetch():
+    session = FakeSession([
+        FakeResponse(payload={"result": []}),
+        FakeResponse(payload={"result": {
+            "generated": True,
+            "label": "English (auto-generated)",
+            "language": "en",
+            "status": "inprogress",
+        }}),
+        FakeResponse(payload={"result": [{
+            "generated": True,
+            "label": "English (auto-generated)",
+            "language": "en",
+            "status": "ready",
+        }]}),
+        FakeResponse(content=b"WEBVTT\n\n00:00.000 --> 00:01.000\nhello world\n"),
+    ])
+    stream = client(session)
+
+    assert stream.list_captions("video-1") == []
+    pending = stream.generate_caption("video-1", "en")
+    assert pending.status == "inprogress" and pending.generated is True
+    ready = stream.list_captions("video-1")
+    assert ready[0].status == "ready"
+    assert "hello world" in stream.get_caption_vtt("video-1", "en")
+
+    assert session.calls[0][0] == "GET"
+    assert session.calls[0][1].endswith("/stream/video-1/captions")
+    assert session.calls[1][0] == "POST"
+    assert session.calls[1][1].endswith("/stream/video-1/captions/en/generate")
+    assert session.calls[3][1].endswith("/stream/video-1/captions/en/vtt")
+
+
+def test_generated_caption_rejects_unsupported_language_and_invalid_vtt():
+    stream = client(FakeSession([FakeResponse(content=b"not-vtt")]))
+    with pytest.raises(CloudflareStreamError, match="unsupported_generated_caption_language"):
+        stream.generate_caption("video-1", "xx")
+    with pytest.raises(CloudflareStreamUnavailableError, match="cloudflare_stream_invalid_caption_file"):
+        stream.get_caption_vtt("video-1", "en")
 
 
 def _signed(secret: bytes, payload: dict, timestamp: int):
