@@ -164,6 +164,31 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('link', { name: "View Elena Morales's profile" }).getAttribute('href')).toBe('/members/2');
   });
 
+  it('opens a member-only feed from usernames and sends author filters to every community source', async () => {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, author: { id: 3, display_name: 'ilusha42' } }] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ creator_label: 'ilusha42' })], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/?author=3&name=ilusha42']}><Routes><Route path="/" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByRole('heading', { name: 'ilusha42' })).toBeTruthy();
+    expect(screen.getByText("Only this member's posts are shown.")).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'View all feed' }).getAttribute('href')).toBe('/');
+    expect(requests.some((url) => url.includes('/videos?') && url.includes('author_id=3'))).toBe(true);
+    expect(requests.some((url) => url.includes('/discussions') && url.includes('author_id=3'))).toBe(true);
+    expect(requests.some((url) => url.includes('/feed/government'))).toBe(false);
+    expect(screen.getAllByRole('link', { name: 'ilusha42' }).some((link) => link.getAttribute('href')?.includes('author=3'))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Share something with the community.' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Tune my feed/i })).toBeNull();
+  });
+
   it('shows a shared X post in the unified feed as a link card', async () => {
     const url = 'https://x.com/zerohedge/status/2131099243796410433';
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {

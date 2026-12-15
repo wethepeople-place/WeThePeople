@@ -337,6 +337,7 @@ def list_videos(
     cursor: str | None = None,
     limit: int = Query(25, ge=1, le=100),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
+    author_id: int | None = Query(None, ge=1),
     following: bool = Query(default=False),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
@@ -344,6 +345,9 @@ def list_videos(
     offset, feed_seed = _decode_cursor(cursor) if cursor else (0, secrets.token_hex(8))
     community_query = _community_query(db)
     reviewed_query = _query(db)
+    selected_author_id = author_id if isinstance(author_id, int) and not isinstance(author_id, bool) else None
+    if selected_author_id is not None:
+        community_query = community_query.filter(DiscussionPost.author_id == selected_author_id)
     if following:
         if user is None:
             raise HTTPException(status_code=401, detail="Sign in to view videos from people you follow")
@@ -361,7 +365,7 @@ def list_videos(
         ("community", row)
         for row in community_query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).all()
     ]
-    reviewed = [] if following else [
+    reviewed = [] if following or selected_author_id is not None else [
         ("reviewed", row)
         for row in reviewed_query.order_by(Video.sort_order.asc(), Video.published_at.desc(), Video.video_id.asc()).all()
     ]

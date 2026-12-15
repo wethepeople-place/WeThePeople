@@ -229,7 +229,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
       </div>
       <div className="mt-2 flex items-center gap-3">
         {item.creator_user_id ? <Link to={item.viewer_is_author ? '/account' : `/members/${item.creator_user_id}`} aria-label={`View ${item.creator_label}'s profile`} className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800] outline-none hover:ring-2 hover:ring-[#F5B800]/40 focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.creator_label.slice(0, 1).toUpperCase()}</Link> : <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#F5B800]">{item.creator_label.slice(0, 1).toUpperCase()}</span>}
-        <div className="min-w-0 flex-1">{item.creator_user_id ? <Link to={item.viewer_is_author ? '/account' : `/members/${item.creator_user_id}`} className="truncate text-sm font-bold hover:text-[#F5B800] hover:underline">{item.creator_label}</Link> : <p className="truncate text-sm font-bold">{item.creator_label}</p>}<p className="text-[11px] text-[#94A3B8]">{item.content_origin === 'community' ? 'Shared a video' : 'Reviewed video'} - Posted {postedDate(item.published_at)}</p></div>
+        <div className="min-w-0 flex-1">{item.creator_user_id ? <Link to={`/?author=${item.creator_user_id}&name=${encodeURIComponent(item.creator_label)}`} className="truncate text-sm font-bold hover:text-[#F5B800] hover:underline">{item.creator_label}</Link> : <p className="truncate text-sm font-bold">{item.creator_label}</p>}<p className="text-[11px] text-[#94A3B8]">{item.content_origin === 'community' ? 'Shared a video' : 'Reviewed video'} - Posted {postedDate(item.published_at)}</p></div>
         {isAuthenticated && item.creator_user_id && !item.viewer_is_author && <Link to={newMessagePath(item.creator_user_id, item.creator_label)} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-full border border-[#475569] px-3 text-xs font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.creator_label}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
       </div>
       <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
@@ -278,8 +278,13 @@ export default function WatchVideoPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const { authedFetch, isAuthenticated } = useAuth();
-  const selectedIssueSlug = new URLSearchParams(location.search).get('issue') || '';
-  const requestedFeedType = new URLSearchParams(location.search).get('feed');
+  const searchParams = new URLSearchParams(location.search);
+  const selectedIssueSlug = searchParams.get('issue') || '';
+  const parsedAuthorId = Number(searchParams.get('author'));
+  const selectedAuthorId = Number.isInteger(parsedAuthorId) && parsedAuthorId > 0 ? parsedAuthorId : null;
+  const requestedAuthorName = searchParams.get('name')?.trim().slice(0, 80) || '';
+  const authorFilterActive = selectedAuthorId !== null;
+  const requestedFeedType = searchParams.get('feed');
   const selectedFeedType: GovernmentFeedType = requestedFeedType === 'legislation' || requestedFeedType === 'votes' || requestedFeedType === 'money' || requestedFeedType === 'forecasts' || requestedFeedType === 'promises' || requestedFeedType === 'petitions' || requestedFeedType === 'accountability' ? requestedFeedType : 'all';
   const initialVideoId = useRef(videoId || '');
   const initialIssueSlug = useRef(selectedIssueSlug);
@@ -321,10 +326,10 @@ export default function WatchVideoPage() {
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const hiddenFeedTypes = useMemo(() => new Set(feedPreferences.hidden_types), [feedPreferences.hidden_types]);
-  const communityEnabled = selectedFeedType === 'all' && !hiddenFeedTypes.has('community');
-  const governmentEnabled = selectedFeedType !== 'all' || !hiddenFeedTypes.has('system');
-  const legislationEnabled = !hiddenFeedTypes.has('system') && !hiddenFeedTypes.has('legislation');
-  const followingOnly = communityEnabled && isAuthenticated && feedPreferences.community_scope === 'following';
+  const communityEnabled = authorFilterActive || (selectedFeedType === 'all' && !hiddenFeedTypes.has('community'));
+  const governmentEnabled = !authorFilterActive && (selectedFeedType !== 'all' || !hiddenFeedTypes.has('system'));
+  const legislationEnabled = !authorFilterActive && !hiddenFeedTypes.has('system') && !hiddenFeedTypes.has('legislation');
+  const followingOnly = !authorFilterActive && communityEnabled && isAuthenticated && feedPreferences.community_scope === 'following';
   const guestHiddenTypes = isAuthenticated ? undefined : feedPreferences.hidden_types;
   const continuationInFlight = useRef(false);
   const continuationSentinel = useRef<HTMLDivElement>(null);
@@ -428,9 +433,10 @@ export default function WatchVideoPage() {
       resetFeedScroll();
       setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
+      const authorFilter = selectedAuthorId ? `&author_id=${selectedAuthorId}` : '';
       const [feedResponse, community, government] = await Promise.all([
-        communityEnabled ? authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}${followingOnly ? '&following=true' : ''}`, { signal: controller.signal }) : Promise.resolve(new Response(JSON.stringify({ videos: [], next_cursor: null, has_more: false }), { status: 200 })),
-        communityEnabled ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, 'discussions', controller.signal, followingOnly).catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, items: [] as PublicDiscussionPost[] }),
+        communityEnabled ? authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}${authorFilter}${followingOnly ? '&following=true' : ''}`, { signal: controller.signal }) : Promise.resolve(new Response(JSON.stringify({ videos: [], next_cursor: null, has_more: false }), { status: 200 })),
+        communityEnabled ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', controller.signal, followingOnly, selectedAuthorId || undefined).catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, items: [] as PublicDiscussionPost[] }),
         governmentEnabled ? fetchGovernmentFeed(authedFetch, { limit: GOVERNMENT_PAGE_SIZE, issueSlug: selectedIssueSlug || undefined, feedType: selectedFeedType, hiddenTypes: guestHiddenTypes, signal: controller.signal }).catch(() => ({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false })) : Promise.resolve({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false }),
 
       ]);
@@ -460,7 +466,7 @@ export default function WatchVideoPage() {
     };
     void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authedFetch, communityEnabled, feedRevision, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, selectedFeedType, selectedIssueSlug]);
+  }, [authorFilterActive, authedFetch, communityEnabled, feedRevision, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, selectedAuthorId, selectedFeedType, selectedIssueSlug]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -494,7 +500,8 @@ export default function WatchVideoPage() {
       if (communityEnabled && !videoCatalogExhausted && nextVideoCursor) {
         realContentRequests.push((async () => {
           const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
-          const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}${followingOnly ? '&following=true' : ''}`, { signal }));
+          const authorFilter = selectedAuthorId ? `&author_id=${selectedAuthorId}` : '';
+          const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}${authorFilter}${followingOnly ? '&following=true' : ''}`, { signal }));
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
           appendUniqueVideos(page.videos, continuationBatch);
@@ -505,7 +512,7 @@ export default function WatchVideoPage() {
       }
       if (communityEnabled && !communityCatalogExhausted) {
         realContentRequests.push((async () => {
-          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, 'discussions', signal, followingOnly));
+          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', signal, followingOnly, selectedAuthorId || undefined));
           const items = Array.isArray(page.items) ? page.items : [];
           appendUniquePosts(items, continuationBatch);
           const pageOffset = Number.isFinite(page.offset) ? page.offset : communityOffset;
@@ -553,7 +560,7 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityEnabled, communityOffset, followingOnly, governmentCatalogExhausted, governmentEnabled, governmentOffset, guestHiddenTypes, legislationEnabled, nextVideoCursor, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authorFilterActive, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityEnabled, communityOffset, followingOnly, governmentCatalogExhausted, governmentEnabled, governmentOffset, guestHiddenTypes, legislationEnabled, nextVideoCursor, selectedAuthorId, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !governmentEvents.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, governmentEvents.length, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {
@@ -575,9 +582,11 @@ export default function WatchVideoPage() {
   }, [authedFetch, videos]);
   useEffect(() => {
     const sentinel = continuationSentinel.current;
-    const exhausted = selectedFeedType === 'all'
-      ? videoCatalogExhausted && communityCatalogExhausted && governmentCatalogExhausted && agendaLoaded && billCatalogExhausted
-      : governmentCatalogExhausted;
+    const exhausted = authorFilterActive
+      ? videoCatalogExhausted && communityCatalogExhausted
+      : selectedFeedType === 'all'
+        ? videoCatalogExhausted && communityCatalogExhausted && governmentCatalogExhausted && agendaLoaded && billCatalogExhausted
+        : governmentCatalogExhausted;
     if (!sentinel || !loaded || error || exhausted) return;
     if (typeof IntersectionObserver === 'undefined') {
       const nearEnd = () => {
@@ -591,7 +600,7 @@ export default function WatchVideoPage() {
     }, { rootMargin: '800px 0px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [agendaLoaded, billCatalogExhausted, communityCatalogExhausted, error, governmentCatalogExhausted, loadContinuation, loaded, selectedFeedType, videoCatalogExhausted]);
+  }, [agendaLoaded, authorFilterActive, billCatalogExhausted, communityCatalogExhausted, error, governmentCatalogExhausted, loadContinuation, loaded, selectedFeedType, videoCatalogExhausted]);
   useEffect(() => {
     if (!videos.length && !posts.length && !governmentEvents.length) return;
     let frame = 0;
@@ -676,9 +685,13 @@ export default function WatchVideoPage() {
   }, [loaded, location.search, posts]);
 
   const mixedItems = useMemo(() => {
+    const videoPostIds = new Set(videos.flatMap((item) => {
+      const match = /^community-([1-9][0-9]*)$/.exec(item.video_id);
+      return match ? [Number(match[1])] : [];
+    }));
     const initialOrganic: OrganicFeedEntry[] = [
       ...posts
-        .filter((item) => initialPostIds.current.has(item.id))
+        .filter((item) => initialPostIds.current.has(item.id) && !videoPostIds.has(item.id))
         .map((item) => ({ kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item })),
       ...videos
         .filter((item) => initialVideoIds.current.has(item.video_id))
@@ -691,7 +704,7 @@ export default function WatchVideoPage() {
 
     const appendedOrganic = [
       ...posts
-        .filter((item) => !initialPostIds.current.has(item.id))
+        .filter((item) => !initialPostIds.current.has(item.id) && !videoPostIds.has(item.id))
         .map((item) => ({ batch: continuationBatchByKey.current.get(`post:${item.id}`) ?? Number.MAX_SAFE_INTEGER, entry: { kind: 'post' as const, time: new Date(item.created_at).getTime() || 0, item } as OrganicFeedEntry })),
       ...videos
         .filter((item) => !initialVideoIds.current.has(item.video_id))
@@ -709,9 +722,12 @@ export default function WatchVideoPage() {
     // records must never be inserted above content the reader already passed.
     return [...interleaveOfficialUpdates(initialOrganic, initialOfficial), ...appendedItems] as MixedFeedEntry[];
   }, [governmentEvents, posts, videos]);
-  const hasMoreFeed = selectedFeedType === 'all'
-    ? !videoCatalogExhausted || !communityCatalogExhausted || !governmentCatalogExhausted || !agendaLoaded || !billCatalogExhausted
-    : !governmentCatalogExhausted;
+  const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
+  const hasMoreFeed = authorFilterActive
+    ? !videoCatalogExhausted || !communityCatalogExhausted
+    : selectedFeedType === 'all'
+      ? !videoCatalogExhausted || !communityCatalogExhausted || !governmentCatalogExhausted || !agendaLoaded || !billCatalogExhausted
+      : !governmentCatalogExhausted;
 
   if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
   if (!loaded) return <FeedPageFrame><p className="min-h-[70vh] p-12 text-center">Loading Feed.</p></FeedPageFrame>;
@@ -721,17 +737,22 @@ export default function WatchVideoPage() {
   const commentsGovernment = governmentEvents.find((item) => item.id === commentsGovernmentId) || null;
   return <>
     <FeedPageFrame>
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
-        </div>
-        <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
+        {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#475569] bg-[#161C28] p-4 sm:p-5" aria-label="Selected member feed">
+          <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#F5B800]">Posts &amp; videos by</p><h1 className="mt-1 text-xl font-bold">{authorLabel}</h1><p className="mt-1 text-sm text-[#94A3B8]">Only this member's posts are shown.</p></div>
+          <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">View all feed</Link>
+        </section> : <>
+          <div className="flex justify-end">
+            <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
+          </div>
+          <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
+        </>}
         {mixedItems.map((entry) => entry.kind === 'government'
           ? <OfficialFeedCard key={entry.item.id} item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
           : entry.kind === 'post'
             ? <CommunityFeedPost key={`post-${entry.item.id}`} item={entry.item} topics={topics} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
             : <VideoCard key={entry.item.video_id} item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
-        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">Start the civic conversation</h1><p className="mt-2 text-[#94A3B8]">There are no posts in this feed yet.</p><button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button></section>}
+        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[#94A3B8]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
