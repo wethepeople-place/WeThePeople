@@ -713,6 +713,8 @@ export default function AccountPage() {
   const profileInterests = persSectors
     .map((value) => PERS_SECTORS.find((option) => option.value === value)?.label || value)
     .slice(0, 5);
+  const myFeedLabel = user?.username ? `@${user.username}` : profileName;
+  const myFeedPath = user?.id ? `/?author=${user.id}&name=${encodeURIComponent(myFeedLabel)}` : '/';
 
   if (loading) {
     return (
@@ -817,13 +819,18 @@ export default function AccountPage() {
                   Your civic profile powers personalized issues, representatives,
                   and your private action history.
                 </p>
-                <button
-                  type="button"
-                  className="account-profile__primary-action"
-                  onClick={() => document.getElementById('account-profile-editor')?.scrollIntoView({ behavior: 'smooth' })}
-                >
-                  Edit profile
-                </button>
+                <div className="account-profile__actions">
+                  <Link to={myFeedPath} className="account-profile__primary-action">
+                    View my feed
+                  </Link>
+                  <button
+                    type="button"
+                    className="account-profile__secondary-action"
+                    onClick={() => document.getElementById('account-profile-editor')?.scrollIntoView({ behavior: 'smooth' })}
+                  >
+                    Edit profile
+                  </button>
+                </div>
               </section>
 
               <section className="account-profile__card account-profile__completeness">
