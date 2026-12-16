@@ -278,7 +278,9 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
     expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/transportation/example-motors');
+    const companyLink = screen.getByRole('link', { name: 'View company record' });
+    expect(companyLink.getAttribute('href')).toBe('/transportation/example-motors');
+    expect(companyLink.closest('[data-official-card-links]')?.className).toContain('grid-cols-3');
     expect(screen.getByRole('link', { name: 'NHTSA recall database' }).getAttribute('href')).toBe(recallEvent.source_url);
   });
 
