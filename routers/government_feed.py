@@ -274,6 +274,7 @@ class GovernmentFeedEvent(BaseModel):
     promise_count: int | None = None
     promise_items: list[dict[str, Any]] = Field(default_factory=list)
     promise_status: str | None = None
+    promise_action_record: dict[str, Any] | None = None
     promise_previous_status: str | None = None
     promise_progress: int | None = None
     promise_evidence_title: str | None = None
