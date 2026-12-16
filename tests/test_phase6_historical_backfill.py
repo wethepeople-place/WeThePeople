@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from jobs.scheduler import JOB_REGISTRY
 from models.phase6_models import SystemEventBackfillRelease
 from models.social_models import SystemEvent
 from services.phase6_historical_backfill import Phase6BackfillPolicy, run_phase6_historical_backfill
@@ -118,3 +119,56 @@ def test_phase6_never_releases_an_event_that_was_public_before(db_session):
     assert db_session.query(SystemEventBackfillRelease).filter_by(event_key=row.event_key).count() == 0
     db_session.delete(row)
     db_session.commit()
+
+def test_phase6_redundant_schedulers_never_double_publish_within_an_hour(db_session):
+    _event(db_session, "hourly-first", "product_recall", importance=100)
+    second = _event(db_session, "hourly-second", "sec_filing_batch", importance=99)
+    db_session.commit()
+    policy = Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=24)
+
+    initial = run_phase6_historical_backfill(
+        db_session, policy=policy, apply=True, as_of=NOW, run_id="hourly-primary"
+    )
+    db_session.commit()
+    duplicate = run_phase6_historical_backfill(
+        db_session,
+        policy=policy,
+        apply=True,
+        as_of=NOW + timedelta(minutes=5),
+        run_id="hourly-redundant",
+    )
+    db_session.commit()
+    next_hour = run_phase6_historical_backfill(
+        db_session,
+        policy=policy,
+        apply=False,
+        as_of=NOW + timedelta(minutes=60),
+        run_id="hourly-next",
+    )
+
+    assert initial["released"] == 1
+    assert duplicate["released"] == 0
+    assert duplicate["cadence_blocked"] is True
+    assert duplicate["released_in_cadence_window"] == 1
+    assert next_hour["released"] == 1
+    assert next_hour["events"][0]["event_key"] == second.event_key
+
+    db_session.query(SystemEventBackfillRelease).filter(
+        SystemEventBackfillRelease.event_key.like("phase6-test:hourly-%")
+    ).delete(synchronize_session=False)
+    db_session.query(SystemEvent).filter(
+        SystemEvent.event_key.like("phase6-test:hourly-%")
+    ).delete(synchronize_session=False)
+    db_session.commit()
+
+
+def test_scheduler_has_hourly_phase6_release_fallback():
+    job = next(item for item in JOB_REGISTRY if item.name == "release_phase6_historical_events")
+
+    assert job.interval_hours == 1
+    assert job.script == "jobs/release_phase6_historical_events.py"
+    assert job.args == [
+        "--apply", "--total-limit", "1", "--per-type-limit", "1",
+        "--daily-limit", "24", "--min-importance", "60", "--max-age-days", "730",
+    ]
+

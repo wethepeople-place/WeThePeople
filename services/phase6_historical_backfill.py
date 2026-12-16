@@ -21,6 +21,7 @@ from models.social_models import SystemEvent
 PHASE6_RELEASE_REASON = "batch_density_limit"
 PHASE6_MAX_RELEASES_PER_RUN = 5
 PHASE6_MAX_RELEASES_PER_DAY = 24
+PHASE6_MIN_RELEASE_INTERVAL_MINUTES = 55
 
 
 @dataclass(frozen=True)
@@ -59,6 +60,17 @@ def _validate_policy(policy: Phase6BackfillPolicy) -> None:
 
 def _daily_release_count(db: Session, *, as_of: datetime) -> int:
     window_start = as_of - timedelta(hours=24)
+    return (
+        db.query(SystemEventBackfillRelease)
+        .filter(SystemEventBackfillRelease.released_at >= window_start)
+        .count()
+    )
+
+
+def _recent_release_count(db: Session, *, as_of: datetime) -> int:
+    """Keep redundant schedulers from publishing twice in the same hour."""
+
+    window_start = as_of - timedelta(minutes=PHASE6_MIN_RELEASE_INTERVAL_MINUTES)
     return (
         db.query(SystemEventBackfillRelease)
         .filter(SystemEventBackfillRelease.released_at >= window_start)
@@ -126,8 +138,10 @@ def run_phase6_historical_backfill(
     now = _utc(as_of)
     release_run_id = run_id or uuid4().hex
     released_last_24h = _daily_release_count(db, as_of=now)
+    released_in_cadence_window = _recent_release_count(db, as_of=now)
     available_today = max(0, policy.daily_limit - released_last_24h)
-    release_limit = min(policy.total_limit, available_today)
+    cadence_blocked = released_in_cadence_window > 0
+    release_limit = 0 if cadence_blocked else min(policy.total_limit, available_today)
 
     candidates: list[SystemEvent] = []
     selected: list[SystemEvent] = []
@@ -177,6 +191,8 @@ def run_phase6_historical_backfill(
         "run_id": release_run_id,
         "released": len(released),
         "released_last_24h_before_run": released_last_24h,
+        "released_in_cadence_window": released_in_cadence_window,
+        "cadence_blocked": cadence_blocked,
         "daily_limit": policy.daily_limit,
         "remaining_daily_capacity": max(0, available_today - len(released)),
         "eligible_scanned": len(candidates),

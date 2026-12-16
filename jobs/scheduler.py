@@ -109,6 +109,18 @@ class JobDef:
 # Master job list - order matters for sequential execution within a tier
 JOB_REGISTRY: List[JobDef] = [
     JobDef(
+        name="release_phase6_historical_events",
+        script="jobs/release_phase6_historical_events.py",
+        args=[
+            "--apply", "--total-limit", "1", "--per-type-limit", "1",
+            "--daily-limit", "24", "--min-importance", "60",
+            "--max-age-days", "730",
+        ],
+        interval_hours=1,
+        timeout_sec=300,
+        description="Release at most one source-verified historical system event per hour",
+    ),
+    JobDef(
         name="publish_creator_videos",
         script="jobs/publish_creator_videos.py",
         interval_hours=1 / 60,
