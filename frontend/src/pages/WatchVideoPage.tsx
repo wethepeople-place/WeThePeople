@@ -3,6 +3,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
+import { fetchSeenFeedKeys, recordSeenFeedKeys } from '../api/feedImpressions';
 import { fetchPublicDiscussion, fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
 import { DEFAULT_FEED_PREFERENCES, GOVERNMENT_FEED_TYPES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
@@ -342,7 +343,7 @@ export default function WatchVideoPage() {
   const { videoId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { authedFetch, isAuthenticated, user } = useAuth();
+  const { authedFetch, isAuthenticated, loading: authLoading, user } = useAuth();
   const searchParams = new URLSearchParams(location.search);
   const selectedIssueSlug = searchParams.get('issue') || '';
   const parsedAuthorId = Number(searchParams.get('author'));
@@ -356,8 +357,12 @@ export default function WatchVideoPage() {
   const canRestoreFeedPosition = !videoId && !searchParams.get('post') && !searchParams.get('compose');
   const seenStorageKey = `${SEEN_FEED_STORAGE_PREFIX}${user?.id || 'guest'}`;
   const feedScrollStorageKey = `${FEED_SCROLL_STORAGE_PREFIX}${user?.id || 'guest'}:${selectedIssueSlug}:${selectedFeedType}:${selectedAuthorId || 0}`;
-  const seenAtLoad = useMemo(() => readSeenFeedKeys(seenStorageKey), [seenStorageKey]);
+  const [seenAtLoad, setSeenAtLoad] = useState<Set<string>>(() => readSeenFeedKeys(seenStorageKey));
+  const [seenReady, setSeenReady] = useState(false);
   const seenDuringVisit = useRef(new Set(seenAtLoad));
+  const seenSyncQueue = useRef(new Set<string>());
+  const seenSyncTimer = useRef<number | null>(null);
+  const unseenDiscoveryAttempts = useRef(0);
   const restoreState = useRef<FeedScrollState | null>(canRestoreFeedPosition ? readFeedScrollState(feedScrollStorageKey) : null);
   const restoreStorageKey = useRef(feedScrollStorageKey);
   const restoringScroll = useRef(Boolean(restoreState.current));
@@ -407,6 +412,7 @@ export default function WatchVideoPage() {
   const [feedPreferences, setFeedPreferences] = useState<FeedPreferences>(DEFAULT_FEED_PREFERENCES);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [showPreviouslySeen, setShowPreviouslySeen] = useState(false);
   const hiddenFeedTypes = useMemo(() => new Set(feedPreferences.hidden_types), [feedPreferences.hidden_types]);
   const communityEnabled = authorFilterActive || (selectedFeedType === 'all' && !hiddenFeedTypes.has('community'));
   const governmentEnabled = !authorFilterActive && (selectedFeedType !== 'all' || !hiddenFeedTypes.has('system'));
@@ -415,6 +421,54 @@ export default function WatchVideoPage() {
   const guestHiddenTypes = isAuthenticated ? undefined : feedPreferences.hidden_types;
   const continuationInFlight = useRef(false);
   const continuationSentinel = useRef<HTMLDivElement>(null);
+
+  const flushSeenSync = useCallback(async () => {
+    if (!isAuthenticated || !seenSyncQueue.current.size) return;
+    const keys = Array.from(seenSyncQueue.current).slice(0, 100);
+    keys.forEach((key) => seenSyncQueue.current.delete(key));
+    try {
+      await recordSeenFeedKeys(authedFetch, keys);
+    } catch {
+      // Keep failed writes queued. The local cache still prevents repetition
+      // in this browser and a later impression will retry the account sync.
+      keys.forEach((key) => seenSyncQueue.current.add(key));
+    }
+  }, [authedFetch, isAuthenticated]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    let active = true;
+    const controller = new AbortController();
+    setSeenReady(false);
+    setShowPreviouslySeen(false);
+    unseenDiscoveryAttempts.current = 0;
+    const local = readSeenFeedKeys(seenStorageKey);
+    if (!isAuthenticated) {
+      setSeenAtLoad(local);
+      setSeenReady(true);
+      return () => { active = false; controller.abort(); };
+    }
+    void fetchSeenFeedKeys(authedFetch, controller.signal)
+      .then((serverKeys) => {
+        if (!active) return;
+        const merged = new Set([...local, ...serverKeys]);
+        persistSeenFeedKeys(seenStorageKey, merged);
+        setSeenAtLoad(merged);
+      })
+      .catch(() => { if (active) setSeenAtLoad(local); })
+      .finally(() => { if (active) setSeenReady(true); });
+    return () => { active = false; controller.abort(); };
+  }, [authLoading, authedFetch, isAuthenticated, seenStorageKey]);
+
+  useEffect(() => {
+    setShowPreviouslySeen(false);
+    unseenDiscoveryAttempts.current = 0;
+  }, [feedScrollStorageKey]);
+
+  useEffect(() => () => {
+    if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
+    void flushSeenSync();
+  }, [flushSeenSync]);
 
   useEffect(() => {
     let active = true;
@@ -525,7 +579,7 @@ export default function WatchVideoPage() {
   useEffect(() => {
     const controller = new AbortController();
     const loadFeed = async () => {
-      if (!preferencesLoaded) return;
+      if (authLoading || !preferencesLoaded || !seenReady) return;
       if (!canRestoreFeedPosition || !readFeedScrollState(feedScrollStorageKey)) resetFeedScroll();
       setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
@@ -562,7 +616,7 @@ export default function WatchVideoPage() {
     };
     void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, selectedAuthorId, selectedFeedType, selectedIssueSlug]);
+  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, seenReady, selectedAuthorId, selectedFeedType, selectedIssueSlug]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -825,12 +879,25 @@ export default function WatchVideoPage() {
     return prioritizeUnseenEntries(ordered, seenAtLoad, feedEntryKey);
   }, [governmentEvents, posts, seenAtLoad, videos]);
   const firstPreviouslySeenIndex = mixedItems.findIndex((entry) => seenAtLoad.has(feedEntryKey(entry)));
+  const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
+  const hasPreviouslySeen = firstPreviouslySeenIndex >= 0;
   const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
   const hasMoreFeed = authorFilterActive
     ? !videoCatalogExhausted || !communityCatalogExhausted
     : selectedFeedType === 'all'
       ? !videoCatalogExhausted || !communityCatalogExhausted || !governmentCatalogExhausted || !agendaLoaded || !billCatalogExhausted
       : !governmentCatalogExhausted;
+
+  useEffect(() => {
+    // The first API page is usually the same newest page a returning member
+    // saw last time. Search bounded continuation pages in the background so
+    // unseen content, when available, becomes the first thing on screen.
+    if (!loaded || !seenReady || seenAtLoad.size === 0 || restoreState.current || restoringScroll.current) return;
+    if (unseenCount >= 6 || !hasMoreFeed || loadingContinuation) return;
+    if (unseenDiscoveryAttempts.current >= 8) return;
+    unseenDiscoveryAttempts.current += 1;
+    void loadContinuation();
+  }, [hasMoreFeed, loadContinuation, loaded, loadingContinuation, seenAtLoad, seenReady, unseenCount]);
 
   useEffect(() => {
     seenDuringVisit.current = new Set(seenAtLoad);
@@ -894,6 +961,14 @@ export default function WatchVideoPage() {
       if (!key || seenDuringVisit.current.has(key)) return;
       seenDuringVisit.current.add(key);
       persistSeenFeedKeys(seenStorageKey, seenDuringVisit.current);
+      if (isAuthenticated) {
+        seenSyncQueue.current.add(key);
+        if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
+        seenSyncTimer.current = window.setTimeout(() => {
+          seenSyncTimer.current = null;
+          void flushSeenSync();
+        }, 1500);
+      }
     };
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -918,7 +993,7 @@ export default function WatchVideoPage() {
       observer.disconnect();
       timers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [loaded, mixedItems.length, seenStorageKey]);
+  }, [flushSeenSync, isAuthenticated, loaded, mixedItems.length, seenStorageKey]);
 
   if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
   if (!loaded) return <FeedPageFrame><p className="min-h-[70vh] p-12 text-center">Loading Feed.</p></FeedPageFrame>;
@@ -939,14 +1014,15 @@ export default function WatchVideoPage() {
         </>}
         {mixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
           {index === firstPreviouslySeenIndex && <section className="rounded-xl border border-[#334155] bg-[#111827] px-4 py-3 text-center" aria-label="Previously seen posts">
-            <p className="text-sm font-bold text-[#F5B800]">You're caught up</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">Previously seen posts continue below.</p>
+            <p className="text-sm font-bold text-[#F5B800]">{loadingContinuation && unseenCount < 6 && hasMoreFeed ? "Finding posts you haven't seen." : "You're caught up"}</p>
+            <p className="mt-1 text-xs text-[#94A3B8]">Previously seen posts are hidden so the feed does not repeat itself.</p>
+            {hasPreviouslySeen && <button type="button" onClick={() => setShowPreviouslySeen((value) => !value)} className="mt-3 min-h-10 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">{showPreviouslySeen ? 'Hide previously seen posts' : 'Show previously seen posts'}</button>}
           </section>}
-          {entry.kind === 'government'
+          {(!seenAtLoad.has(feedEntryKey(entry)) || showPreviouslySeen) && (entry.kind === 'government'
             ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
             : entry.kind === 'post'
               ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
-              : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />}
+              : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         </Fragment>)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[#94A3B8]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
@@ -959,6 +1035,8 @@ export default function WatchVideoPage() {
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
+
+
 
 
 

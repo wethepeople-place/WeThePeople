@@ -61,6 +61,7 @@ async def lifespan(app: FastAPI):
     from models.forecast_models import ExternalForecastPrediction
     from models.civic_models import PromiseEvidenceCommunityVote
     from models.creator_video_models import CreatorVideoUpload
+    from models.feed_models import FeedImpression
     from models.act_models import Petition, PetitionOrganizerMembership, PetitionSignature, PetitionUpdate
     DiscussionImage.__table__.create(bind=engine, checkfirst=True)
     DiscussionVideoSummary.__table__.create(bind=engine, checkfirst=True)
@@ -72,6 +73,7 @@ async def lifespan(app: FastAPI):
     SystemEvent.__table__.create(bind=engine, checkfirst=True)
     UserFeedPreference.__table__.create(bind=engine, checkfirst=True)
     CreatorVideoUpload.__table__.create(bind=engine, checkfirst=True)
+    FeedImpression.__table__.create(bind=engine, checkfirst=True)
     Petition.__table__.create(bind=engine, checkfirst=True)
     PetitionSignature.__table__.create(bind=engine, checkfirst=True)
     PetitionOrganizerMembership.__table__.create(bind=engine, checkfirst=True)
@@ -261,6 +263,7 @@ from routers.tips import router as tips_router
 from routers.events import router as events_router
 from routers.government_feed import router as government_feed_router
 from routers.creator_videos import router as creator_videos_router
+from routers.feed_impressions import router as feed_impressions_router
 
 # --- Backward-compatible mounts (unprefixed, existing clients) ---
 app.include_router(auth_router)
@@ -302,6 +305,7 @@ app.include_router(tips_router)
 app.include_router(events_router)
 app.include_router(government_feed_router)
 app.include_router(creator_videos_router)
+app.include_router(feed_impressions_router)
 app.include_router(civic_router)
 app.include_router(issues_router)
 app.include_router(videos_router)
@@ -358,6 +362,7 @@ v1.include_router(issues_router)
 v1.include_router(videos_router)
 v1.include_router(discussions_router)
 v1.include_router(government_feed_router)
+v1.include_router(feed_impressions_router)
 v1.include_router(creator_videos_router)
 v1.include_router(agenda_proposals_router)
 v1.include_router(act_router)
@@ -369,6 +374,8 @@ v1.include_router(bulk_export_router)
 v1.include_router(bulk_router)
 
 app.include_router(v1)
+
+
 
 
 
