@@ -81,7 +81,6 @@ class FakeStream:
 def environment(monkeypatch):
     monkeypatch.setenv("WTP_CREATOR_VIDEO_UPLOADS_ENABLED", "1")
     monkeypatch.setattr("routers.creator_videos.UPLOADS_PER_MINUTE", 20)
-    monkeypatch.setattr("routers.creator_videos.moderate_creator_video", lambda upload_id: None)
     monkeypatch.setenv(
         "WTP_CREATOR_VIDEO_PLAYBACK_ORIGINS",
         "https://politicsgram.com,https://www.politicsgram.com",
@@ -195,10 +194,8 @@ def test_processing_submission_and_cancellation_are_separate_gates(monkeypatch):
     assert fake.deleted == ["cf-video-1"]
 
 
-def test_submission_and_admin_retry_queue_independent_ai_review(monkeypatch):
+def test_submission_and_admin_retry_leave_review_for_isolated_worker(monkeypatch):
     app, client, Session, _, alice_id, _, as_user = environment(monkeypatch)
-    queued = []
-    monkeypatch.setattr("routers.creator_videos.moderate_creator_video", queued.append)
     as_user(alice_id)
     created = client.post(
         "/creator/videos/uploads",
@@ -208,7 +205,10 @@ def test_submission_and_admin_retry_queue_independent_ai_review(monkeypatch):
     submitted = client.post(f"/creator/videos/uploads/{created['id']}/submit")
     assert submitted.status_code == 200
     assert submitted.json()["message"] == "Video is pending automated safety review"
-    assert queued == [created["id"]]
+    with Session() as session:
+        row = session.get(CreatorVideoUpload, created["id"])
+        assert row.moderation_status == "pending"
+        assert row.moderation_reason == "Waiting for automated safety review."
 
     with Session() as session:
         session.get(User, alice_id).role = "admin"
@@ -217,7 +217,10 @@ def test_submission_and_admin_retry_queue_independent_ai_review(monkeypatch):
     retried = client.post(f"/creator/videos/admin/uploads/{created['id']}/auto-review")
     assert retried.status_code == 202
     assert retried.json()["message"] == "Automated safety review started"
-    assert queued == [created["id"], created["id"]]
+    with Session() as session:
+        row = session.get(CreatorVideoUpload, created["id"])
+        assert row.moderation_status == "pending"
+        assert row.moderation_reason == "Waiting for automated safety review."
 
 
 def test_provider_duration_limit_is_enforced_and_asset_is_deleted(monkeypatch):

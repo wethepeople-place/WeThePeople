@@ -317,3 +317,24 @@ def test_stale_review_claim_is_returned_to_private_queue(monkeypatch):
         assert row.moderation_status == "pending"
         assert row.publication_status == "pending_review"
         assert "did not finish" in row.moderation_reason
+
+def test_hard_timeout_returns_claim_to_retryable_private_queue(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    assert moderation._claim_review(upload_id) is not None
+
+    moderation.restore_creator_video_review(
+        upload_id,
+        "Automated safety review timed out; waiting for human review or retry.",
+    )
+
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+        assert row.moderation_reason in moderation.RETRYABLE_REASONS
+
+    calls = []
+    monkeypatch.setattr(moderation, "moderate_creator_video", calls.append)
+    assert moderation.process_pending_creator_video_reviews(limit=1) == 1
+    assert calls == [upload_id]
+
