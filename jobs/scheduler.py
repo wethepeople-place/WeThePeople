@@ -124,8 +124,8 @@ JOB_REGISTRY: List[JobDef] = [
         name="publish_creator_videos",
         script="jobs/publish_creator_videos.py",
         interval_hours=1 / 60,
-        timeout_sec=60,
-        description="Publish moderated creator videos whose scheduled time has arrived",
+        timeout_sec=300,
+        description="Retry moderation and publish creator videos whose scheduled time has arrived",
     ),
     JobDef(
         name="sync_congress_foundation",
