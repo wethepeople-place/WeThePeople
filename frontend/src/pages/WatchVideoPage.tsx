@@ -412,7 +412,7 @@ export default function WatchVideoPage() {
   const [feedPreferences, setFeedPreferences] = useState<FeedPreferences>(DEFAULT_FEED_PREFERENCES);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
-  const [showPreviouslySeen, setShowPreviouslySeen] = useState(false);
+  const [revealPreviouslySeen, setRevealPreviouslySeen] = useState(false);
   const hiddenFeedTypes = useMemo(() => new Set(feedPreferences.hidden_types), [feedPreferences.hidden_types]);
   const communityEnabled = authorFilterActive || (selectedFeedType === 'all' && !hiddenFeedTypes.has('community'));
   const governmentEnabled = !authorFilterActive && (selectedFeedType !== 'all' || !hiddenFeedTypes.has('system'));
@@ -440,7 +440,7 @@ export default function WatchVideoPage() {
     let active = true;
     const controller = new AbortController();
     setSeenReady(false);
-    setShowPreviouslySeen(false);
+    setRevealPreviouslySeen(false);
     unseenDiscoveryAttempts.current = 0;
     const local = readSeenFeedKeys(seenStorageKey);
     if (!isAuthenticated) {
@@ -461,7 +461,7 @@ export default function WatchVideoPage() {
   }, [authLoading, authedFetch, isAuthenticated, seenStorageKey]);
 
   useEffect(() => {
-    setShowPreviouslySeen(false);
+    setRevealPreviouslySeen(false);
     unseenDiscoveryAttempts.current = 0;
   }, [feedScrollStorageKey]);
 
@@ -904,6 +904,13 @@ export default function WatchVideoPage() {
   }, [seenAtLoad]);
 
   useEffect(() => {
+    if (!loaded || !seenReady || !hasPreviouslySeen || revealPreviouslySeen) return;
+    if (loadingContinuation && unseenCount < 6 && hasMoreFeed) return;
+    const timer = window.setTimeout(() => setRevealPreviouslySeen(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [hasMoreFeed, hasPreviouslySeen, loaded, loadingContinuation, revealPreviouslySeen, seenReady, unseenCount]);
+
+  useEffect(() => {
     if (!canRestoreFeedPosition) return;
     const previous = window.history.scrollRestoration;
     window.history.scrollRestoration = 'manual';
@@ -1013,12 +1020,10 @@ export default function WatchVideoPage() {
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {mixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
-          {index === firstPreviouslySeenIndex && <section className="rounded-xl border border-[#334155] bg-[#111827] px-4 py-3 text-center" aria-label="Previously seen posts">
-            <p className="text-sm font-bold text-[#F5B800]">{loadingContinuation && unseenCount < 6 && hasMoreFeed ? "Finding posts you haven't seen." : "You're caught up"}</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">Previously seen posts are hidden so the feed does not repeat itself.</p>
-            {hasPreviouslySeen && <button type="button" onClick={() => setShowPreviouslySeen((value) => !value)} className="mt-3 min-h-10 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">{showPreviouslySeen ? 'Hide previously seen posts' : 'Show previously seen posts'}</button>}
+          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="rounded-xl border border-[#334155] bg-[#111827] px-4 py-4 text-center" aria-label="Loading older posts" role="status" aria-live="polite">
+            <p className="text-sm font-bold text-[#F5B800]">You're all caught up. Loading older posts…</p>
           </section>}
-          {(!seenAtLoad.has(feedEntryKey(entry)) || showPreviouslySeen) && (entry.kind === 'government'
+          {(!seenAtLoad.has(feedEntryKey(entry)) || revealPreviouslySeen) && (entry.kind === 'government'
             ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
             : entry.kind === 'post'
               ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
