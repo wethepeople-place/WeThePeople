@@ -62,6 +62,7 @@ jobs:
           from models.government_data_models import RegulatoryComment
           from models.phase6_models import SystemEventBackfillRelease
           from models.social_models import SystemEvent
+          from routers.government_feed import PREFERENCE_EVENT_TYPES
 
           db = SessionLocal()
           try:
@@ -126,9 +127,11 @@ jobs:
                   ],
               }
               print(json.dumps(payload, sort_keys=True))
-              assert counts["legislation"] + counts["bill_status"] + counts["vote"] > 0
-              assert counts["congressional_trade_batch"] + counts["donation_batch"] > 0
-              assert counts["promise_status_changed"] + counts["promise_created"] > 0
+              for category in ("legislation", "votes", "money", "forecasts", "promises", "accountability"):
+                  event_types = PREFERENCE_EVENT_TYPES[category]
+                  assert sum(counts[event_type] for event_type in event_types) > 0, (
+                      f"No published production events found for {category}"
+                  )
           finally:
               db.close()
           PY
