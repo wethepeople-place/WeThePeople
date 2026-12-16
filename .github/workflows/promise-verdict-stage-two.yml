@@ -1,0 +1,125 @@
+name: Expand reviewed promise verdicts
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/promise-verdict-stage-two.yml"
+      - "jobs/backfill_next_promise_verdict_batch.py"
+      - "tests/test_next_promise_verdict_batch.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promise-verdict-stage-two
+  cancel-in-progress: false
+
+jobs:
+  expand:
+    name: Review three candidates and apply safe verdicts
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Wait for stage-two reviewer to deploy
+        shell: bash
+        run: |
+          set -euo pipefail
+          ready=false
+          for attempt in {1..90}; do
+            if ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+              "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python -c 'from jobs.backfill_next_promise_verdict_batch import REVISION; assert REVISION == \"2026-12-16-next-verdict-evidence-v1\"'"; then
+              ready=true
+              break
+            fi
+            echo "Waiting for backend deployment (attempt ${attempt}/90)"
+            sleep 10
+          done
+          test "${ready}" = true
+
+      - name: Discover evidence and build immutable review plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_plan="/tmp/wtp-next-promise-evidence-${GITHUB_RUN_ID}.json"
+          container_plan="/tmp/next-promise-evidence-${GITHUB_RUN_ID}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python jobs/backfill_next_promise_verdict_batch.py --candidate-limit 3 --scan-limit 25 --max-per-promise 4 --pending-limit 20 --batch-size 8 --output '${container_plan}' && docker cp \"\$api_container:${container_plan}\" '${host_plan}' && docker exec \"\$api_container\" rm -f '${container_plan}' && chmod 600 '${host_plan}'"
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${host_plan}" "${RUNNER_TEMP}/next-promise-evidence.json"
+
+      - name: Validate and apply exact evidence decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          plan="${RUNNER_TEMP}/next-promise-evidence.json"
+          digest="$(python - "${plan}" <<'PY'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["revision"] == "2026-12-16-next-verdict-evidence-v1"
+          assert len(payload["selected_person_ids"]) <= 3
+          assert payload["decision_count"] == len(payload["decisions"])
+          assert payload["decision_count"] <= 60
+          assert all(row["classification"] in {"supports", "irrelevant"} for row in payload["decisions"])
+          assert all(float(row["confidence"]) >= 0.92 for row in payload["decisions"])
+          print(payload["digest"])
+          PY
+          )"
+          host_plan="/tmp/wtp-next-promise-evidence-${GITHUB_RUN_ID}.json"
+          container_plan="/tmp/next-promise-evidence-${GITHUB_RUN_ID}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker cp '${host_plan}' \"\$api_container:${container_plan}\" && docker exec \"\$api_container\" python jobs/backfill_next_promise_verdict_batch.py --apply '${container_plan}' --expected-digest '${digest}' && docker exec \"\$api_container\" rm -f '${container_plan}' && rm -f '${host_plan}'"
+
+      - name: Build and apply resulting verdict plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_plan="/tmp/wtp-stage-two-verdicts-${GITHUB_RUN_ID}.json"
+          container_plan="/tmp/stage-two-verdicts-${GITHUB_RUN_ID}.json"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python jobs/backfill_promise_verdicts.py --limit 50 --output '${container_plan}' && docker cp \"\$api_container:${container_plan}\" '${host_plan}' && docker exec \"\$api_container\" rm -f '${container_plan}' && chmod 600 '${host_plan}'"
+          scp -q "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:${host_plan}" "${RUNNER_TEMP}/stage-two-verdicts.json"
+          digest="$(python - "${RUNNER_TEMP}/stage-two-verdicts.json" <<'PY'
+          import json, pathlib, sys
+          payload = json.loads(pathlib.Path(sys.argv[1]).read_text())
+          assert payload["mode"] == "review_only"
+          assert payload["proposal_count"] <= 50
+          print(payload["digest"])
+          PY
+          )"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker cp '${host_plan}' \"\$api_container:${container_plan}\" && docker exec \"\$api_container\" python jobs/backfill_promise_verdicts.py --apply '${container_plan}' --expected-digest '${digest}' && docker exec \"\$api_container\" rm -f '${container_plan}' && rm -f '${host_plan}'"
+
+      - name: Verify exact evidence and verdict results
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence_b64="$(base64 -w0 "${RUNNER_TEMP}/next-promise-evidence.json")"
+          verdict_b64="$(base64 -w0 "${RUNNER_TEMP}/stage-two-verdicts.json")"
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec -e EVIDENCE_PLAN_B64='${evidence_b64}' -e VERDICT_PLAN_B64='${verdict_b64}' \"\$api_container\" python -c 'import base64,json,os; from models.civic_models import Promise,PromiseEvidenceReview; from models.database import SessionLocal; e=json.loads(base64.b64decode(os.environ[\"EVIDENCE_PLAN_B64\"])); v=json.loads(base64.b64decode(os.environ[\"VERDICT_PLAN_B64\"])); db=SessionLocal(); er={r.id:r for r in db.query(PromiseEvidenceReview).filter(PromiseEvidenceReview.id.in_([x[\"review_id\"] for x in e[\"decisions\"]])).all()}; pr={r.id:r for r in db.query(Promise).filter(Promise.id.in_([x[\"promise_id\"] for x in v[\"proposals\"]])).all()}; assert all(er[x[\"review_id\"]].source_revision==e[\"revision\"] for x in e[\"decisions\"]); assert all(pr[x[\"promise_id\"]].status==x[\"proposed_status\"] for x in v[\"proposals\"]); db.close(); print(f\"Verified {len(er)} evidence decisions and {len(pr)} verdicts\")'"
+
+      - name: Upload review artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: promise-verdict-stage-two-review
+          path: |
+            ${{ runner.temp }}/next-promise-evidence.json
+            ${{ runner.temp }}/stage-two-verdicts.json
+          if-no-files-found: error
+          retention-days: 90
+
