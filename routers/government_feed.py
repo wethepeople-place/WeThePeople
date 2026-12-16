@@ -536,7 +536,12 @@ def _validate_event_id(event_id: str) -> None:
         r"\d+:(?:petition_launched|petition_updated|petition_milestone:(?:25|50|75|100))",
         value,
     ) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event):
+    promise_event = (
+        (prefix == "promise-batch" and re.fullmatch(r"[0-9a-f]{64}:\d{8}", value) is not None)
+        or (prefix == "promise-evidence" and re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}", value) is not None)
+        or (prefix == "promise-status" and re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{12}", value) is not None)
+    )
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event or promise_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -646,6 +651,55 @@ def _hydrate_published_events(
                 person_name = (item.get("person") or {}).get("display_name")
                 if person_name:
                     item["headline"] = f"{person_name} voted {member_vote.position} on {display}"
+
+    # Older aggregate roll-call events may predate persisted bill references.
+    # Reconnect them from their stable Congress/session/chamber/roll identity so
+    # the existing bill-summary hydration below works without changing the
+    # event ID or losing engagement.
+    for row, item in zip(rows, items):
+        if row.source_type != "roll_call_vote":
+            continue
+        match = re.fullmatch(
+            r"(\d+):(\d+):(house|senate|congress):(\d+)",
+            str(row.source_record_id or ""),
+        )
+        if match is None:
+            continue
+        congress, session, chamber, roll_number = match.groups()
+        vote_query = db.query(Vote).filter(
+            Vote.congress == int(congress),
+            Vote.chamber == chamber,
+            Vote.roll_number == int(roll_number),
+        )
+        vote_query = vote_query.filter(
+            or_(Vote.vote_session == 0, Vote.vote_session.is_(None))
+            if int(session) == 0
+            else Vote.vote_session == int(session)
+        )
+        vote = vote_query.first()
+        if vote is None:
+            continue
+        item.update({
+            "vote_question": vote.question,
+            "vote_result": vote.result,
+            "vote_chamber": vote.chamber,
+            "vote_congress": vote.congress,
+            "vote_session": vote.vote_session,
+            "vote_roll_number": vote.roll_number,
+            "vote_yea_count": vote.yea_count,
+            "vote_nay_count": vote.nay_count,
+            "vote_present_count": vote.present_count,
+            "vote_not_voting_count": vote.not_voting_count,
+        })
+        reference = vote_bill_reference(vote)
+        if reference:
+            bill_congress, bill_type, number = reference
+            bill_id = normalize_bill_id(bill_congress, bill_type, number)
+            display = _bill_display(bill_type, number)
+            item["bill_id"] = bill_id
+            item["bill_display"] = display
+            chamber_label = (vote.chamber or "Congress").capitalize()
+            item["headline"] = f"{chamber_label} roll call on {display}: {vote.result or 'result recorded'}"
 
     bill_ids = {item["bill_id"] for item in items if item.get("bill_id")}
     bills = {

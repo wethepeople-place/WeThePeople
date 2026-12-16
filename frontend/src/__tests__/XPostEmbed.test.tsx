@@ -27,11 +27,12 @@ describe('XPostEmbed', () => {
     />);
 
     expect(getByLabelText('X post shared by Civic neighbor').getAttribute('aria-busy')).toBe('true');
-    expect(getByLabelText('X post shared by Civic neighbor').className).toContain('min-h-[40rem]');
+    expect(getByLabelText('X post shared by Civic neighbor').className).toContain('min-h-[18rem]');
     await waitFor(() => expect(createTweet).toHaveBeenCalledWith('2131205179735515298', expect.any(HTMLElement), {
       align: 'center', conversation: 'none', dnt: true, theme: 'light',
     }));
     await waitFor(() => expect(getByLabelText('X post shared by Civic neighbor').getAttribute('aria-busy')).toBe('false'));
+    expect(getByLabelText('X post shared by Civic neighbor').className).not.toContain('min-h-');
     const iframe = container.querySelector('iframe');
     expect(iframe?.getAttribute('allow')).toContain('autoplay');
     expect(iframe?.getAttribute('title')).toBe('X post shared by Civic neighbor');
