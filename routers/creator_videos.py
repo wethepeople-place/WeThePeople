@@ -16,7 +16,7 @@ from typing import Literal
 from urllib.parse import urlparse
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -33,7 +33,6 @@ from services.cloudflare_stream import (
     CloudflareStreamUnavailableError,
     StreamVideoSnapshot,
 )
-from services.creator_video_ai_moderation import moderate_creator_video
 from services.creator_video_publication import as_utc, publish_creator_video
 from services.rate_limit_store import check_rate_limit
 from services.rbac import require_role, require_scope
@@ -656,7 +655,6 @@ def refresh_upload(
 @router.post("/uploads/{upload_id}/submit", response_model=SubmissionResponse)
 def submit_upload(
     upload_id: str,
-    background_tasks: BackgroundTasks,
     user: User = Depends(require_scope("creator:publish")),
     db: Session = Depends(get_db),
 ):
@@ -671,7 +669,6 @@ def submit_upload(
     row.moderation_status = "pending"
     row.moderation_reason = "Waiting for automated safety review."
     db.commit()
-    background_tasks.add_task(moderate_creator_video, row.id)
     return {
         "id": row.id,
         "publication_status": "pending_review",
@@ -723,7 +720,6 @@ def review_queue(
 )
 def retry_automated_review(
     upload_id: str,
-    background_tasks: BackgroundTasks,
     admin: User = Depends(require_role("admin")),
     db: Session = Depends(get_db),
 ):
@@ -737,7 +733,6 @@ def retry_automated_review(
     if row.moderation_status == "pending":
         row.moderation_reason = "Waiting for automated safety review."
         db.commit()
-        background_tasks.add_task(moderate_creator_video, row.id)
     return {
         "id": row.id,
         "moderation_status": row.moderation_status,
