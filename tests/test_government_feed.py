@@ -730,6 +730,71 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
         db_session.commit()
 
 
+def test_promise_feed_actions_and_comments_accept_stable_event_ids(client, db_session):
+    user = User(
+        email="promise-engagement@example.test",
+        hashed_password="not-used",
+        display_name="Promise Reader",
+    )
+    db_session.add(user)
+    db_session.flush()
+    event_key = f"promise-batch:{'a' * 64}:20261216"
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key=event_key,
+        event_type="promise_created",
+        source_type="representative_promise_batch",
+        source_record_id=f"{'a' * 64}:20261216",
+        source_label="Promise source",
+        source_url="https://example.gov/promises",
+        occurred_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        payload={
+            "label": "New representative promises",
+            "headline": "A representative added documented promises",
+            "summary": "Source-backed public commitments.",
+            "issue": {"slug": "legislation", "title": "Legislation"},
+        },
+        publish_state="published",
+    ))
+    db_session.commit()
+    token = create_access_token({"sub": user.email, "role": user.role, "user_id": user.id})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    try:
+        liked = client.put(
+            f"/feed/government/{event_key}/reaction/like",
+            json={"active": True},
+            headers=headers,
+        )
+        assert liked.status_code == 200
+        assert liked.json()["liked"] is True
+        assert liked.json()["like_count"] == 1
+
+        saved = client.put(
+            f"/feed/government/{event_key}/bookmark",
+            json={"active": True},
+            headers=headers,
+        )
+        assert saved.status_code == 200
+        assert saved.json()["saved"] is True
+
+        created = client.post(
+            f"/feed/government/{event_key}/comments",
+            json={"body": "Please keep tracking this promise."},
+            headers=headers,
+        )
+        assert created.status_code == 201
+        listed = client.get(f"/feed/government/{event_key}/comments", headers=headers)
+        assert listed.status_code == 200
+        assert listed.json()[0]["body"] == "Please keep tracking this promise."
+    finally:
+        db_session.query(GovernmentFeedComment).filter_by(event_id=event_key).delete()
+        db_session.query(GovernmentFeedBookmark).filter_by(user_id=user.id, event_id=event_key).delete()
+        db_session.query(GovernmentFeedReaction).filter_by(user_id=user.id, event_id=event_key).delete()
+        db_session.delete(row)
+        db_session.delete(user)
+        db_session.commit()
+
+
 def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, db_session):
     admin = User(
         email="system-event-admin@example.test",
