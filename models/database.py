@@ -692,6 +692,7 @@ import models.telecom_models  # noqa: F401 — register telecom sector tables
 import models.education_models  # noqa: F401 — register education sector tables
 import models.token_usage  # noqa: F401 — register token usage tracking table
 import models.tips_models  # noqa: F401 — register contributor tips for canonical migrations
+import models.feed_models  # noqa: F401 — register per-user feed impression history
 
 
 if __name__ == "__main__":
