@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-13",
+  "version": "2026-12-15",
   "canonical_identity": {
     "table": "users",
     "primary_key": "id"
@@ -375,6 +375,13 @@
       "classification": "private_preference",
       "erasure": "delete"
     },
+    "user_feed_preferences": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
     "direct_message_reports": {
       "identity_columns": [
         "reporter_id",
@@ -389,6 +396,62 @@
       ],
       "classification": "private_security",
       "erasure": "retain_control_with_anonymous_administrator"
+    },
+    "petitions": {
+      "identity_columns": [
+        "organizer_id"
+      ],
+      "classification": "public_civic_record",
+      "erasure": "retain_with_anonymous_organizer"
+    },
+    "petition_signatures": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_civic_support",
+      "erasure": "delete"
+    },
+    "petition_organizer_memberships": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_social_graph",
+      "erasure": "delete"
+    },
+    "petition_updates": {
+      "identity_columns": [
+        "author_id"
+      ],
+      "classification": "public_civic_record",
+      "erasure": "retain_with_anonymous_author"
+    },
+    "discussion_reply_bookmarks": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_comment_reactions": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "government_feed_comment_bookmarks": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_preference",
+      "erasure": "delete"
+    },
+    "feed_impressions": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_activity",
+      "erasure": "delete"
     }
   }
 }

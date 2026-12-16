@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark, Mail } from 'lucide-react';
+import { User, ChevronDown, LogOut, Star, Settings, ShieldCheck, Bookmark, Mail, ListVideo } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getMessageSummary } from '../api/messages';
 
@@ -56,6 +56,8 @@ export default function UserMenu({ messageCount: externalMessageCount }: UserMen
   }
 
   const roleClass = ROLE_COLORS[user?.role || 'free'] || ROLE_COLORS.free;
+  const myFeedLabel = user?.username ? `@${user.username}` : user?.display_name || user?.email?.split('@')[0] || 'member';
+  const myFeedPath = user?.id ? `/?author=${user.id}&name=${encodeURIComponent(myFeedLabel)}` : '/';
 
   return (
     <div ref={ref} className="relative">
@@ -76,6 +78,10 @@ export default function UserMenu({ messageCount: externalMessageCount }: UserMen
           <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Settings size={14} />
             Account
+          </Link>
+          <Link to={myFeedPath} onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
+            <ListVideo size={14} />
+            My feed
           </Link>
           <Link to="/messages" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Mail size={14} />
