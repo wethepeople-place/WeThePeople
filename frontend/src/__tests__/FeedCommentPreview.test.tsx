@@ -58,7 +58,7 @@ describe('FeedCommentPreview', () => {
     renderPreview({ kind: 'post', id: 42, count: 3, onComments: vi.fn() });
 
     const preview = screen.getByLabelText('WeThePeople comment previews');
-    expect(preview.style.minHeight).toBe('196px');
+    expect(preview.style.minHeight).toBe('292px');
     expect(preview.getAttribute('aria-busy')).toBe('true');
     expect(preview.querySelectorAll('[data-comment-preview-placeholder]')).toHaveLength(3);
 
@@ -67,8 +67,25 @@ describe('FeedCommentPreview', () => {
     } as Awaited<ReturnType<typeof fetchPublicDiscussion>>));
 
     await waitFor(() => expect(preview.getAttribute('aria-busy')).toBe('false'));
-    expect(preview.style.minHeight).toBe('196px');
+    expect(preview.style.minHeight).toBe('292px');
     expect(screen.getAllByRole('button', { name: /Member \d Comment/ })).toHaveLength(3);
+  });
+
+  it('shows more comment text and expands the rest without opening the comments panel', async () => {
+    const body = 'This is a deliberately long feed comment that should show several useful lines before it is shortened, while still letting the reader expand the complete thought directly inside the feed card without losing their place.';
+    const onComments = vi.fn();
+    vi.mocked(fetchPublicDiscussion).mockResolvedValue({
+      replies: [{ id: 8, body, author: { display_name: 'Member 8' }, reactions: {}, viewer_reactions: [] }],
+    } as unknown as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
+
+    renderPreview({ kind: 'post', id: 42, count: 1, onComments });
+
+    const viewMore = await screen.findByRole('button', { name: 'View more' });
+    expect(screen.getByText(body).parentElement?.className).toContain('line-clamp-3');
+    fireEvent.click(viewMore);
+    expect(screen.getByRole('button', { name: 'Show less' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText(body).parentElement?.className).not.toContain('line-clamp-3');
+    expect(onComments).not.toHaveBeenCalled();
   });
 
   it('offers direct love and dislike actions on each feed comment', async () => {
@@ -90,4 +107,6 @@ describe('FeedCommentPreview', () => {
     expect(loved.textContent).toBe('1');
   });
 });
+
+
 
