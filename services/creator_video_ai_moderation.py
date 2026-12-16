@@ -226,18 +226,29 @@ def _ai_decision(
 def _claim_review(upload_id: str) -> _ReviewSnapshot | None:
     """Atomically claim one review and return detached network-call inputs."""
     with SessionLocal() as db:
-        row = db.get(CreatorVideoUpload, upload_id)
-        if (
-            row is None
-            or row.upload_status != "ready"
-            or row.publication_status != "pending_review"
-            or row.moderation_status != "pending"
-        ):
+        claimed = (
+            db.query(CreatorVideoUpload)
+            .filter(
+                CreatorVideoUpload.id == upload_id,
+                CreatorVideoUpload.upload_status == "ready",
+                CreatorVideoUpload.publication_status == "pending_review",
+                CreatorVideoUpload.moderation_status == "pending",
+            )
+            .update(
+                {
+                    CreatorVideoUpload.moderation_status: "reviewing",
+                    CreatorVideoUpload.moderation_reason: "Automated safety review in progress.",
+                },
+                synchronize_session=False,
+            )
+        )
+        if claimed != 1:
+            db.rollback()
             return None
-        row.moderation_status = "reviewing"
-        row.moderation_reason = "Automated safety review in progress."
         db.commit()
-        db.refresh(row)
+        row = db.get(CreatorVideoUpload, upload_id)
+        if row is None:
+            return None
         return _ReviewSnapshot(
             provider_uid=row.provider_uid or "",
             duration_seconds=row.duration_seconds,
