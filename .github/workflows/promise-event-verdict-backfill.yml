@@ -57,5 +57,5 @@ jobs:
         run: |
           set -euo pipefail
           ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" \
-            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python jobs/backfill_promise_event_verdicts.py --apply"
+            "api_container=wtp-api; if test -s /run/wtp-api-proxy/target; then api_container=\$(tr -d '\\r\\n' </run/wtp-api-proxy/target); fi; docker exec \"\$api_container\" python -m jobs.backfill_promise_event_verdicts --apply"
 
