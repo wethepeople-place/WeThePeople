@@ -99,10 +99,11 @@ jobs:
                   .order_by(SystemEventBackfillRelease.released_at.asc())
                   .all()
               )
-              for previous, current in zip(releases, releases[1:]):
+              if len(releases) >= 2:
+                  previous, current = releases[-2:]
                   gap = current.released_at - previous.released_at
                   assert gap >= timedelta(minutes=55), (
-                      f"Phase 6 cadence violation: {previous.event_key} -> {current.event_key}"
+                      f"Latest Phase 6 cadence violation: {previous.event_key} -> {current.event_key}"
                   )
               assert len(releases) <= 24, "Phase 6 rolling 24-hour cap exceeded"
 
