@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -16,6 +14,7 @@ from models.auth_models import User
 from models.civic_models import AgendaProposal, AgendaProposalSupport
 from models.database import get_db
 from models.social_models import DiscussionAttachment, DiscussionPost
+from services.agenda_proposals import create_agenda_proposal_record
 from services.jwt_auth import get_current_user, get_optional_user
 
 
@@ -35,12 +34,6 @@ class AgendaProposalCreate(BaseModel):
 
 class AgendaProposalSupportUpdate(BaseModel):
     active: bool = True
-
-
-def _slugify(value: str) -> str:
-    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
-    value = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return value[:120] or "community-agenda"
 
 
 def _serialize(
@@ -143,46 +136,15 @@ def create_agenda_proposal(
             detail="A new agenda proposal must begin from a New / Uncategorized post",
         )
 
-    existing_for_post = (
-        db.query(AgendaProposal)
-        .filter_by(source_post_id=post.id)
-        .first()
-    )
-    if existing_for_post is not None:
-        return _serialize(existing_for_post, db, user, existing=True)
-
-    slug = _slugify(body.title)
-    existing = (
-        db.query(AgendaProposal)
-        .filter(
-            (func.lower(AgendaProposal.title) == body.title.lower())
-            | (AgendaProposal.slug == slug)
-        )
-        .order_by(AgendaProposal.created_at.desc())
-        .first()
-    )
-    if existing is not None and existing.status != "rejected":
-        return _serialize(existing, db, user, existing=True)
-
-    base_slug = slug
-    suffix = 2
-    while db.query(AgendaProposal.id).filter_by(slug=slug).first() is not None:
-        suffix_text = f"-{suffix}"
-        slug = f"{base_slug[:120 - len(suffix_text)]}{suffix_text}"
-        suffix += 1
-
-    proposal = AgendaProposal(
-        slug=slug,
+    proposal, existing = create_agenda_proposal_record(
+        db,
         author_id=user.id,
         source_post_id=post.id,
         title=body.title,
         summary=body.summary,
-        status="proposed",
-        support_count=1,
     )
-    db.add(proposal)
-    db.flush()
-    db.add(AgendaProposalSupport(proposal_id=proposal.id, user_id=user.id))
+    if existing:
+        return _serialize(proposal, db, user, existing=True)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -237,3 +199,4 @@ def update_agenda_proposal_support(
     db.commit()
     db.refresh(proposal)
     return _serialize(proposal, db, user)
+

@@ -22,6 +22,8 @@ ADDED_COLUMNS = (
     ("ingest_method", "VARCHAR(20) DEFAULT 'direct_upload' NOT NULL"),
     ("source_host", "VARCHAR(253)"),
     ("source_url_hash", "VARCHAR(64)"),
+    ("proposed_agenda_title", "VARCHAR(160)"),
+    ("proposed_agenda_summary", "VARCHAR(1000)"),
 )
 
 
@@ -64,4 +66,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
 

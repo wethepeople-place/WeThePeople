@@ -14,6 +14,8 @@ export type CreatorVideoUpload = {
   failure_code: string | null;
   caption: string;
   issue_slug: string;
+  proposed_agenda_title: string | null;
+  proposed_agenda_summary: string | null;
   mime_type: string;
   size_bytes: number;
   ingest_method: 'direct_upload' | 'remote_import';
@@ -71,6 +73,8 @@ export function createCreatorVideoUpload(data: {
   mime_type: 'video/mp4' | 'video/quicktime';
   caption: string;
   issue_slug: string;
+  proposed_agenda_title?: string;
+  proposed_agenda_summary?: string;
   rights_confirmed: boolean;
   scheduled_for?: string;
 }) {
@@ -193,4 +197,6 @@ export function newClientUploadId() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
+
+
 
