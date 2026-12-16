@@ -1,11 +1,12 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from models.civic_models import Milestone, Promise
+from models.civic_models import Milestone, Promise, PromiseEvidenceReview
 from models.forecast_models import ExternalForecastMarket, ForecastMarket
 from models.issue_models import Issue
 from models.social_models import SystemEvent
 from services.forecast_promise_system_events import (
+    audit_promise_event_verdicts,
     audit_promise_event_topics,
     publish_external_forecast_movement,
     publish_forecast_opened,
@@ -167,7 +168,29 @@ def test_promises_group_by_representative_and_publish_evidence_and_status(db_ses
     group = db_session.query(SystemEvent).filter_by(event_type="promise_created").filter(
         SystemEvent.person_id == "test-senator",
     ).one()
-    assert len(json.loads(group.payload_json)["promise_items"]) == 4
+    original_group_payload = json.loads(group.payload_json)
+    assert len(original_group_payload["promise_items"]) == 4
+    assert original_group_payload["promise_items"][0]["action_record"]["verdict"] == "pending"
+
+    review = PromiseEvidenceReview(
+        promise_id=promises[0].id,
+        person_id=promises[0].person_id,
+        evidence_type="bill",
+        evidence_key="phase4-test-supporting-bill",
+        bill_id="hr-test-119",
+        review_status="approved",
+        disposition="supports",
+        confidence=0.95,
+    )
+    db_session.add(review)
+    promises[0].status = "in_progress"
+    db_session.flush()
+
+    audit_result = audit_promise_event_verdicts(db_session)
+    refreshed_group_payload = json.loads(group.payload_json)
+    assert audit_result["verdict_updated"] >= 1
+    assert refreshed_group_payload["promise_items"][0]["status"] == "in_progress"
+    assert refreshed_group_payload["promise_items"][0]["action_record"]["verdict"] == "kept"
 
     milestone = Milestone(
         promise_id=promises[0].id,
@@ -180,7 +203,6 @@ def test_promises_group_by_representative_and_publish_evidence_and_status(db_ses
     db_session.flush()
     publish_promise_evidence(db_session, promises[0], milestone)
 
-    promises[0].status = "in_progress"
     publish_promise_status_changed(db_session, promises[0], "pending", occurred_at=NOW + timedelta(hours=2))
     db_session.commit()
 
@@ -190,7 +212,9 @@ def test_promises_group_by_representative_and_publish_evidence_and_status(db_ses
     status = db_session.query(SystemEvent).filter_by(event_type="promise_status_changed").filter(
         SystemEvent.person_id == "test-senator",
     ).one()
-    assert json.loads(status.payload_json)["promise_status"] == "in_progress"
+    status_payload = json.loads(status.payload_json)
+    assert status_payload["promise_status"] == "in_progress"
+    assert status_payload["promise_action_record"]["verdict"] == "kept"
 
 
 def test_reconciler_limits_new_promise_groups_without_losing_audit_rows(db_session):
