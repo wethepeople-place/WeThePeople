@@ -295,9 +295,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
     expect(actLink.className).toContain('min-h-12');
     expect(actLink.className).toContain('sm:min-h-16');
-    expect(actLink.className).toContain('border-[#F5B800]');
-    expect(actLink.className).toContain('bg-[#F5B800]');
-    expect(actLink.className).toContain('text-[#080E1A]');
+    expect(actLink.className).toContain('border-[#F5B800]/45');
+    expect(actLink.className).toContain('bg-[#F5B800]/[0.04]');
+    expect(actLink.className).toContain('text-[#F8C21A]');
+    expect(actLink.className).toContain('hover:bg-[#F5B800]');
+    expect(actLink.className.split(' ')).not.toContain('bg-[#F5B800]');
     expect(screen.getByText('PBS NewsHour - Original source')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Main points' })).toBeTruthy();
     expect(screen.getByText('Federal debt is the total amount the government owes.')).toBeTruthy();
