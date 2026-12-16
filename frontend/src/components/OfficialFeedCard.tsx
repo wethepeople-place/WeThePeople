@@ -387,19 +387,39 @@ const promiseStatusLabel: Record<string, string> = {
   broken: 'Broken',
 };
 
+const promiseActionTone: Record<string, string> = {
+  kept: 'text-emerald-200',
+  broken: 'text-rose-200',
+  mixed: 'text-amber-200',
+  pending: 'text-[#CBD5E1]',
+};
+
 function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (!item.event_type.startsWith('promise_')) return null;
   const promises = item.promise_items || [];
   const visible = expanded ? promises : promises.slice(0, 3);
+  const hasActionRecords = Boolean(item.promise_action_record || promises.some((promise) => promise.action_record));
   return <section className="mt-4 rounded-lg border border-violet-400/30 bg-violet-400/[0.07] p-4 sm:p-5" aria-labelledby={`promise-details-${item.id}`}>
     <h3 id={`promise-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">Promise tracker update</h3>
-    {item.promise_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-violet-200">Status:</span> {promiseStatusLabel[item.promise_status] || item.promise_status.replaceAll('_', ' ')}</p>}
+    {(item.promise_status || item.promise_action_record) && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {item.promise_status && <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Overall promise status</dt>
+        <dd className="mt-1 text-sm font-bold text-violet-100 sm:text-base">{promiseStatusLabel[item.promise_status] || item.promise_status.replaceAll('_', ' ')}</dd>
+      </div>}
+      {item.promise_action_record && <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Legislative action record</dt>
+        <dd className={`mt-1 text-sm font-bold sm:text-base ${promiseActionTone[item.promise_action_record.verdict] || 'text-violet-100'}`}>{item.promise_action_record.label}</dd>
+      </div>}
+    </dl>}
     {item.promise_evidence_title && <p className="mt-3 rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3 text-sm font-semibold text-[#E2E8F0]">{item.promise_evidence_title}</p>}
     {visible.length > 0 && <ul className="mt-3 grid gap-2" aria-label="Documented representative promises">
       {visible.map((promise) => <li key={promise.id} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <Link to={promise.path} className="text-sm font-bold text-[#E2E8F0] hover:underline sm:text-base">{promise.title}</Link>
-        {promise.status && <span className="mt-1 block text-xs font-semibold text-violet-200">{promiseStatusLabel[promise.status] || promise.status.replaceAll('_', ' ')}</span>}
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+          {promise.status && <span className="text-violet-200"><span className="text-[#94A3B8]">Outcome:</span> {promiseStatusLabel[promise.status] || promise.status.replaceAll('_', ' ')}</span>}
+          {promise.action_record && <span className={promiseActionTone[promise.action_record.verdict] || 'text-violet-100'}><span className="text-[#94A3B8]">Actions:</span> {promise.action_record.label}</span>}
+        </div>
       </li>)}
     </ul>}
     {promises.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-violet-300/25 bg-[#0D131F] px-3 text-sm font-bold text-violet-100 outline-none transition hover:border-violet-300/50 focus-visible:ring-2 focus-visible:ring-violet-300">
@@ -407,6 +427,7 @@ function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
       {expanded ? 'Show fewer promises' : `View all ${promises.length} promises`}
       <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
     </button>}
+    {hasActionRecords && <p className="mt-3 text-xs leading-5 text-[#94A3B8]">Overall status tracks whether the promised result occurred. The action record measures approved votes and bill sponsorship separately.</p>}
   </section>;
 }
 

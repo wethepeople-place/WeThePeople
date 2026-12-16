@@ -626,7 +626,17 @@ describe('OfficialFeedCard', () => {
       promise_count: 4,
       promise_path: '/promises/test-representative',
       promise_items: [1, 2, 3, 4].map((id) => ({
-        id, title: `Promise ${id}`, status: 'pending', path: `/promises/test-representative/${id}`,
+        id,
+        title: `Promise ${id}`,
+        status: id === 1 ? 'in_progress' : 'pending',
+        action_record: {
+          verdict: id === 1 ? 'kept' : 'pending',
+          label: id === 1 ? 'Kept by actions' : 'Pending',
+          supporting_actions: id === 1 ? 1 : 0,
+          contradicting_actions: 0,
+          related_actions: 0,
+        },
+        path: `/promises/test-representative/${id}`,
       })),
       source_label: 'Official campaign source',
       source_url: 'https://example.gov/promises',
@@ -638,6 +648,9 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByText('Republican · Texas · U.S. House Representative')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
+    expect(screen.getByText('In progress')).toBeTruthy();
+    expect(screen.getByText('Kept by actions')).toBeTruthy();
+    expect(screen.getByText(/Overall status tracks whether the promised result occurred/)).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
     expect(screen.getByText('Promise 4')).toBeTruthy();
