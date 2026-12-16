@@ -263,6 +263,15 @@ def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
         "/creator/videos/uploads", json=request_body(size_bytes=9_000_000)
     )
     assert conflict.status_code == 409
+    assert client.post(
+        "/creator/videos/uploads", json=request_body(caption="Changed caption")
+    ).status_code == 409
+    assert client.post(
+        "/creator/videos/uploads",
+        json=request_body(
+            scheduled_for=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+        ),
+    ).status_code == 409
 
 
 def test_remote_import_for_postiz_is_private_idempotent_and_ssrf_bounded(monkeypatch):
@@ -286,6 +295,20 @@ def test_remote_import_for_postiz_is_private_idempotent_and_ssrf_bounded(monkeyp
     replay = client.post("/creator/videos/imports", json=body)
     assert replay.status_code == 202
     assert replay.json()["id"] == payload["id"]
+    assert len(fake.imports) == 1
+
+    caption_conflict = client.post(
+        "/creator/videos/imports", json=dict(body, caption="Changed caption")
+    )
+    assert caption_conflict.status_code == 409
+    schedule_conflict = client.post(
+        "/creator/videos/imports",
+        json=dict(
+            body,
+            scheduled_for=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat(),
+        ),
+    )
+    assert schedule_conflict.status_code == 409
     assert len(fake.imports) == 1
 
     with Session() as session:
