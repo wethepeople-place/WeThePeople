@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -92,6 +92,8 @@ class CreatorVideoUploadCreate(BaseModel):
     mime_type: Literal["video/mp4", "video/quicktime"]
     caption: str = Field(default="", max_length=5000)
     issue_slug: str = Field(min_length=1, max_length=100)
+    proposed_agenda_title: str | None = Field(default=None, min_length=3, max_length=160)
+    proposed_agenda_summary: str | None = Field(default=None, min_length=20, max_length=1000)
     rights_confirmed: bool
     scheduled_for: datetime | None = None
 
@@ -106,6 +108,19 @@ class CreatorVideoUploadCreate(BaseModel):
     @classmethod
     def clean_caption(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("proposed_agenda_title", "proposed_agenda_summary")
+    @classmethod
+    def clean_agenda_text(cls, value: str | None) -> str | None:
+        return " ".join(value.split()) if value is not None else None
+
+    @model_validator(mode="after")
+    def validate_proposed_agenda(self):
+        if bool(self.proposed_agenda_title) != bool(self.proposed_agenda_summary):
+            raise ValueError("Provide both the proposed agenda name and explanation")
+        if self.proposed_agenda_title and self.issue_slug != "uncategorized":
+            raise ValueError("A proposed agenda must use New / Uncategorized")
+        return self
 
     @field_validator("scheduled_for")
     @classmethod
@@ -175,6 +190,8 @@ class CreatorVideoUploadItem(BaseModel):
     failure_code: str | None
     caption: str
     issue_slug: str
+    proposed_agenda_title: str | None
+    proposed_agenda_summary: str | None
     mime_type: str
     size_bytes: int
     ingest_method: Literal["direct_upload", "remote_import"]
@@ -332,6 +349,8 @@ def _serialize(
         "failure_code": row.failure_code,
         "caption": row.caption,
         "issue_slug": row.issue_slug,
+        "proposed_agenda_title": row.proposed_agenda_title,
+        "proposed_agenda_summary": row.proposed_agenda_summary,
         "mime_type": row.mime_type,
         "size_bytes": row.size_bytes,
         "ingest_method": row.ingest_method,
@@ -442,6 +461,8 @@ def create_upload(
             and existing.mime_type == body.mime_type
             and existing.issue_slug == body.issue_slug
             and existing.caption == _requested_caption(body.caption)
+            and existing.proposed_agenda_title == body.proposed_agenda_title
+            and existing.proposed_agenda_summary == body.proposed_agenda_summary
             and _normalized_schedule(existing.scheduled_for)
             == _normalized_schedule(body.scheduled_for)
         )
@@ -464,6 +485,8 @@ def create_upload(
         client_upload_id=body.client_upload_id,
         caption=body.caption or "Shared a video.",
         issue_slug=body.issue_slug,
+        proposed_agenda_title=body.proposed_agenda_title,
+        proposed_agenda_summary=body.proposed_agenda_summary,
         mime_type=body.mime_type,
         size_bytes=body.size_bytes,
         max_duration_seconds=MAX_DURATION_SECONDS,
@@ -884,4 +907,6 @@ async def cloudflare_stream_webhook(
                 pass
         db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 

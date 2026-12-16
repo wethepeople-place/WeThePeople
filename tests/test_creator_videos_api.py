@@ -15,13 +15,14 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from models.auth_models import APIKeyRecord, User
+from models.civic_models import AgendaProposal, AgendaProposalSupport
 from models.creator_video_models import CreatorVideoUpload
 from models.database import Base, get_db
 from models.issue_models import Issue
-from models.social_models import DiscussionPost  # noqa: F401 - registers FK target
+from models.social_models import DiscussionAttachment, DiscussionPost
 from routers.creator_videos import get_stream_client, router
 from services.cloudflare_stream import DirectUploadAuthorization, StreamPlaybackToken, StreamVideoSnapshot
-from services.creator_video_publication import publish_due_creator_videos
+from services.creator_video_publication import publish_creator_video, publish_due_creator_videos
 from services.jwt_auth import get_current_user, get_optional_user
 
 
@@ -101,6 +102,7 @@ def environment(monkeypatch):
     app.dependency_overrides[get_stream_client] = lambda: fake
     with Session() as session:
         issue = Issue(slug="immigration", title="Immigration")
+        uncategorized = Issue(slug="uncategorized", title="New / Uncategorized")
         alice = User(
             email=f"creator-{uuid4().hex}@example.test",
             hashed_password="unused",
@@ -113,7 +115,7 @@ def environment(monkeypatch):
             display_name="Creator Bob",
             email_verified_at=NOW,
         )
-        session.add_all((issue, alice, bob))
+        session.add_all((issue, uncategorized, alice, bob))
         session.commit()
         alice_id, bob_id = alice.id, bob.id
 
@@ -275,6 +277,81 @@ def test_rights_issue_size_and_idempotency_conflict_fail_closed(monkeypatch):
             scheduled_for=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
         ),
     ).status_code == 409
+
+
+def test_proposed_agenda_requires_complete_uncategorized_metadata(monkeypatch):
+    _, client, _, _, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+
+    missing_summary = client.post(
+        "/creator/videos/uploads",
+        json=request_body(
+            client_upload_id="agenda-validation-0001",
+            issue_slug="uncategorized",
+            proposed_agenda_title="Quality of Life",
+        ),
+    )
+    assert missing_summary.status_code == 422
+
+    reviewed_issue = client.post(
+        "/creator/videos/uploads",
+        json=request_body(
+            client_upload_id="agenda-validation-0002",
+            proposed_agenda_title="Quality of Life",
+            proposed_agenda_summary="Improve everyday living and community wellbeing.",
+        ),
+    )
+    assert reviewed_issue.status_code == 422
+
+
+def test_approved_video_creates_and_links_proposed_agenda_once(monkeypatch):
+    _, client, Session, _, alice_id, bob_id, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post(
+        "/creator/videos/uploads",
+        json=request_body(
+            client_upload_id="quality-of-life-agenda-0001",
+            issue_slug="uncategorized",
+            proposed_agenda_title="  Quality of Life  ",
+            proposed_agenda_summary=(
+                "  Improve everyday living, public spaces, affordability, and community wellbeing.  "
+            ),
+        ),
+    )
+    assert created.status_code == 201, created.text
+    payload = created.json()
+    assert payload["proposed_agenda_title"] == "Quality of Life"
+    assert payload["proposed_agenda_summary"].startswith("Improve everyday living")
+    client.post(f"/creator/videos/uploads/{payload['id']}/refresh")
+    client.post(f"/creator/videos/uploads/{payload['id']}/submit")
+
+    with Session() as session:
+        session.get(User, bob_id).role = "admin"
+        session.commit()
+    as_user(bob_id)
+    approved = client.post(
+        f"/creator/videos/admin/uploads/{payload['id']}/moderate",
+        json={"decision": "approved", "reason": "Safe civic video."},
+    )
+    assert approved.status_code == 200, approved.text
+
+    with Session() as session:
+        upload = session.get(CreatorVideoUpload, payload["id"])
+        proposal = session.query(AgendaProposal).one()
+        assert proposal.slug == "quality-of-life"
+        assert proposal.author_id == alice_id
+        assert proposal.source_post_id == upload.discussion_post_id
+        assert proposal.support_count == 1
+        assert session.query(AgendaProposalSupport).filter_by(
+            proposal_id=proposal.id, user_id=alice_id
+        ).count() == 1
+        assert session.query(DiscussionAttachment).filter_by(
+            post_id=upload.discussion_post_id, issue_slug="uncategorized"
+        ).count() == 1
+
+        publish_creator_video(upload, session)
+        session.commit()
+        assert session.query(AgendaProposal).count() == 1
 
 
 def test_remote_import_for_postiz_is_private_idempotent_and_ssrf_bounded(monkeypatch):
@@ -493,3 +570,5 @@ with SessionLocal() as session:
         env={**os.environ, "WTP_DB_URL": "sqlite://", "DISABLE_STARTUP_FETCH": "1"},
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+

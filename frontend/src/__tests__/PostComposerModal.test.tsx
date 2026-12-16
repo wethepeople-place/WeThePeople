@@ -48,6 +48,18 @@ it('searches the topic list without opening the native mobile select menu', asyn
   expect(screen.queryByRole('searchbox', { name: 'Search civic issues' })).toBeNull();
 });
 
+it('offers to create a missing agenda directly from the topic search', async () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
+  const search = await screen.findByRole('searchbox', { name: 'Search civic issues' });
+  fireEvent.change(search, { target: { value: 'Quality of Life' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create "Quality of Life" as a new agenda' }));
+
+  expect(screen.getByRole('combobox', { name: /Civic issue/ }).textContent).toContain('Proposed agenda: Quality of Life');
+  expect(screen.getByRole('textbox', { name: /Proposed agenda name/ })).toHaveProperty('value', 'Quality of Life');
+  expect(screen.getByRole('textbox', { name: /Why this deserves/ })).toBeTruthy();
+});
+
 
 it('identifies a published video so the feed can open it directly', async () => {
   const onPublished = vi.fn();
@@ -222,4 +234,5 @@ it('opens a focused agenda form and submits the proposal without the general pos
   });
   expect(onPublished).toHaveBeenCalledWith(903, 'post', 'public-transit-access');
 });
+
 
