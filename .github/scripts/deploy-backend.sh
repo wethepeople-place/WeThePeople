@@ -12,6 +12,7 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   checkout="/opt/wethepeople/app"
   lda_key_file="/tmp/wtp-lda-api-key"
   fec_key_file="/tmp/wtp-fec-api-key"
+  regulations_key_file="/tmp/wtp-regulations-gov-api-key"
   openrouter_key_file="/tmp/wtp-openrouter-api-key"
   cicero_key_file="/tmp/wtp-cicero-api-key"
   usajobs_key_file="/tmp/wtp-usajobs-api-key"
@@ -30,6 +31,7 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   congress_key_file="/tmp/wtp-congress-api-key"
   test -s "$lda_key_file"
   test -s "$fec_key_file"
+  test -s "$regulations_key_file"
   test -s "$congress_key_file"
   test -s "$openrouter_key_file"
   test -s "$cicero_key_file"
@@ -46,8 +48,8 @@ ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$HETZNER_USER@$HETZNER_
   test -s "$cloudflare_account_file"
   test -s "$cloudflare_customer_host_file"
   test -s "$creator_video_enabled_file"
-  chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file"
-  trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file"' EXIT
+  chmod 600 "$lda_key_file" "$fec_key_file" "$regulations_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file"
+  trap 'rm -f "$lda_key_file" "$fec_key_file" "$regulations_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file"' EXIT
 
   # Recover either the blue/green proxy deployment or the legacy
   # direct-port container. The proxy target file is the source of
@@ -179,7 +181,7 @@ active_path.write_text(json.dumps(active))
 PY
     rm -f "$proxy_inspect_file"
   fi
-  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" "$cicero_key_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" <<'PY'
+  port_spec="$(python3 - "$inspect_file" "$env_file" "$lda_key_file" "$fec_key_file" "$openrouter_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$congress_key_file" "$cicero_key_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$regulations_key_file" <<'PY'
 import json
 import pathlib
 import re
@@ -205,10 +207,13 @@ cloudflare_webhook_secret = pathlib.Path(sys.argv[17]).read_text()
 cloudflare_account_id = pathlib.Path(sys.argv[18]).read_text()
 cloudflare_customer_host = pathlib.Path(sys.argv[19]).read_text().lower()
 creator_video_enabled = pathlib.Path(sys.argv[20]).read_text()
+regulations_key = pathlib.Path(sys.argv[21]).read_text()
 if not lda_key or any(char in lda_key for char in "\r\n"):
     raise SystemExit("LDA API key is empty or contains unsupported newlines")
 if not fec_key or any(char in fec_key for char in "\r\n"):
     raise SystemExit("FEC API key is empty or contains unsupported newlines")
+if not regulations_key or any(char in regulations_key for char in "\r\n"):
+    raise SystemExit("Regulations.gov API key is empty or contains unsupported newlines")
 if not congress_key or any(char in congress_key for char in "\r\n"):
     raise SystemExit("Congress API key is empty or contains unsupported newlines")
 if not openrouter_key or any(char in openrouter_key for char in "\r\n"):
@@ -248,6 +253,7 @@ values = [
     if not value.startswith((
         "LDA_API_KEY=",
         "FEC_API_KEY=",
+        "REGULATIONS_GOV_API_KEY=",
         "API_KEY_CONGRESS=",
         "CONGRESS_API_KEY=",
         "OPENROUTER_API_KEY=",
@@ -300,6 +306,7 @@ values.append("WTP_PUBLIC_WEB_ORIGIN=https://wethepeople.place")
 values.append("WTP_ENABLE_CONGRESS_LEGISLATION_SYNC=1")
 values.append(f"LDA_API_KEY={lda_key}")
 values.append(f"FEC_API_KEY={fec_key}")
+values.append(f"REGULATIONS_GOV_API_KEY={regulations_key}")
 values.append(f"CONGRESS_API_KEY={congress_key}")
 values.append(f"OPENROUTER_API_KEY={openrouter_key}")
 values.append(f"CICERO_API_KEY={cicero_key}")
