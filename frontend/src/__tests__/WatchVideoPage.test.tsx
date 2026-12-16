@@ -40,6 +40,16 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
   });
 
+  it('shows a branded spinner while the feed loads', () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    expect(screen.getByRole('status', { name: 'Loading feed' })).toBeTruthy();
+    expect(screen.getByText('Loading Feed…')).toBeTruthy();
+    expect(container.querySelector('.animate-spin')).toBeTruthy();
+  });
+
   it('repairs an old video route when the shared link is actually a social post', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
