@@ -106,7 +106,7 @@ def test_builtin_anomaly_detection_publishes_source_backed_event(db_session, mon
         SystemEvent.person_id == member.person_id,
     ).one()
     assert event.publish_state == "published"
-    assert event.source_url == "https://wethepeople.place/research/anomalies"
+    assert event.source_url == "https://disclosures-clerk.house.gov/"
 
     db_session.delete(event)
     db_session.delete(anomaly)
