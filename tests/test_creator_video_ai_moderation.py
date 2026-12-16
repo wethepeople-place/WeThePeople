@@ -283,6 +283,21 @@ def test_network_review_inputs_are_detached_from_database_session(monkeypatch):
         assert row.publication_status == "pending_review"
 
 
+def test_pending_review_can_only_be_claimed_once(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+
+    first = moderation._claim_review(upload_id)
+    second = moderation._claim_review(upload_id)
+
+    assert first is not None
+    assert first.provider_uid == "cf-video-1"
+    assert second is None
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "reviewing"
+        assert row.moderation_reason == "Automated safety review in progress."
+
+
 def test_stale_review_claim_is_returned_to_private_queue(monkeypatch):
     Session, upload_id, _ = setup_video(monkeypatch)
     with Session() as db:

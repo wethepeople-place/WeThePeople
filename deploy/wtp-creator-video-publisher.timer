@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry creator-video moderation every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+AccuracySec=5s
+Persistent=true
+Unit=wtp-creator-video-publisher.service
+
+[Install]
+WantedBy=timers.target
