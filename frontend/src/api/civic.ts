@@ -616,8 +616,8 @@ export interface AgendaProposal {
   approved_issue_slug: string | null;
   duplicate_of_id: number | null;
   review_note: string | null;
-  reviewed_by_user_id: number | null;
-  reviewed_at: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_at?: string | null;
   created_at: string;
   updated_at: string;
   existing?: boolean;
