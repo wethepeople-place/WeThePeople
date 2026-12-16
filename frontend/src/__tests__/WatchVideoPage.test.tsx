@@ -63,6 +63,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   beforeEach(() => {
     mockAuthenticated = false;
     mockUser = null;
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
@@ -655,7 +657,39 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(container.querySelector('[data-feed-post-id="689"]')).toBeTruthy();
   });
 
+  it('searches past a seen first page and keeps previously seen cards collapsed', async () => {
+    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7']));
+    const unseenPost = {
+      ...post,
+      id: 8,
+      body: 'An older post this member has not seen yet.',
+      created_at: '2026-11-27T00:00:00Z',
+      updated_at: '2026-11-27T00:00:00Z',
+    };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) {
+        const offset = Number(new URL(url, 'https://wethepeople.place').searchParams.get('offset') || '0');
+        return Promise.resolve({ ok: true, json: async () => ({ total: 2, items: offset > 0 ? [unseenPost] : [post] }) });
+      }
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByText(unseenPost.body)).toBeTruthy();
+    expect(screen.queryByText(post.body)).toBeNull();
+    const reveal = screen.getByRole('button', { name: 'Show previously seen posts' });
+    fireEvent.click(reveal);
+    expect(await screen.findByText(post.body)).toBeTruthy();
+  });
+
 });
+
+
 
 
 

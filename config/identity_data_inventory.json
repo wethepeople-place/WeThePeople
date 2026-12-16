@@ -444,6 +444,13 @@
       ],
       "classification": "private_preference",
       "erasure": "delete"
+    },
+    "feed_impressions": {
+      "identity_columns": [
+        "user_id"
+      ],
+      "classification": "private_activity",
+      "erasure": "delete"
     }
   }
 }
