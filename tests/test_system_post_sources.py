@@ -6,6 +6,7 @@ from jobs.detect_anomalies import detect_late_trade_disclosures
 from jobs.scheduler import JOB_REGISTRY
 from models.database import Anomaly, CongressionalTrade, TrackedMember
 from models.social_models import SystemEvent
+from routers.government_feed import _published_system_event_query
 from services.phase5_remaining_system_events import reconcile_phase5_remaining_events
 
 
@@ -107,6 +108,20 @@ def test_builtin_anomaly_detection_publishes_source_backed_event(db_session, mon
     ).one()
     assert event.publish_state == "published"
     assert event.source_url == "https://disclosures-clerk.house.gov/"
+    anomaly_feed = _published_system_event_query(
+        db_session,
+        user=None,
+        issue_slug=None,
+        feed_type="accountability.anomalies",
+    )
+    donation_feed = _published_system_event_query(
+        db_session,
+        user=None,
+        issue_slug=None,
+        feed_type="money.donations",
+    )
+    assert anomaly_feed.filter(SystemEvent.id == event.id).count() == 1
+    assert donation_feed.filter(SystemEvent.id == event.id).count() == 0
 
     db_session.delete(event)
     db_session.delete(anomaly)
