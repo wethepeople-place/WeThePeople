@@ -663,7 +663,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(container.querySelector('[data-feed-post-id="689"]')).toBeTruthy();
   });
 
-  it('searches past a seen first page and keeps previously seen cards collapsed', async () => {
+  it('searches past a seen first page and automatically continues into older posts', async () => {
     window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7']));
     const unseenPost = {
       ...post,
@@ -688,9 +688,9 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
     expect(screen.queryByText(post.body)).toBeNull();
-    const reveal = screen.getByRole('button', { name: 'Show previously seen posts' });
-    fireEvent.click(reveal);
-    expect(await screen.findByText(post.body)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /previously seen posts/i })).toBeNull();
+    expect(await screen.findByRole('status', { name: 'Loading older posts' })).toBeTruthy();
+    expect(await screen.findByText(post.body, {}, { timeout: 2500 })).toBeTruthy();
   });
 
 });
