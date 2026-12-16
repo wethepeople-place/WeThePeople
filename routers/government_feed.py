@@ -536,7 +536,12 @@ def _validate_event_id(event_id: str) -> None:
         r"\d+:(?:petition_launched|petition_updated|petition_milestone:(?:25|50|75|100))",
         value,
     ) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event):
+    promise_event = (
+        (prefix == "promise-batch" and re.fullmatch(r"[0-9a-f]{64}:\d{8}", value) is not None)
+        or (prefix == "promise-evidence" and re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{64}", value) is not None)
+        or (prefix == "promise-status" and re.fullmatch(r"[0-9a-f]{64}:[0-9a-f]{12}", value) is not None)
+    )
+    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event or promise_event):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
