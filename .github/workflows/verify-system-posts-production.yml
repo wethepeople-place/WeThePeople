@@ -137,5 +137,5 @@ jobs:
           PY
 
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
-          curl --fail --silent --show-error https://wethepeople.place/api/government-feed?limit=5 >/dev/null
+          curl --fail --silent --show-error https://wethepeople.place/api/feed/government?limit=5 >/dev/null
           REMOTE
