@@ -186,6 +186,7 @@ jobs:
         env:
           LDA_API_KEY: ${{ secrets.LDA_API_KEY }}
           FEC_API_KEY: ${{ secrets.FEC_API_KEY }}
+          REGULATIONS_GOV_API_KEY: ${{ secrets.REGULATIONS_GOV_API_KEY || secrets.FEC_API_KEY }}
           CONGRESS_API_KEY: ${{ secrets.CONGRESS_API_KEY || secrets.API_KEY_CONGRESS }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CICERO_API_KEY: ${{ secrets.CICERO_API_KEY }}
@@ -205,6 +206,7 @@ jobs:
           set -euo pipefail
           test -n "$LDA_API_KEY"
           test -n "$FEC_API_KEY"
+          test -n "$REGULATIONS_GOV_API_KEY"
           test -n "$CONGRESS_API_KEY"
           test -n "$OPENROUTER_API_KEY"
           test -n "$CICERO_API_KEY"
@@ -224,6 +226,7 @@ jobs:
           fi
           lda_key_file="$(mktemp)"
           fec_key_file="$(mktemp)"
+          regulations_key_file="$(mktemp)"
           congress_key_file="$(mktemp)"
           openrouter_key_file="$(mktemp)"
           cicero_key_file="$(mktemp)"
@@ -241,10 +244,11 @@ jobs:
           cloudflare_customer_host_file="$(mktemp)"
           creator_video_enabled_file="$(mktemp)"
           cloudflare_response_file="$(mktemp)"
-          trap 'rm -f "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"' EXIT
-          chmod 600 "$lda_key_file" "$fec_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"
+          trap 'rm -f "$lda_key_file" "$fec_key_file" "$regulations_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"' EXIT
+          chmod 600 "$lda_key_file" "$fec_key_file" "$regulations_key_file" "$congress_key_file" "$openrouter_key_file" "$cicero_key_file" "$usajobs_key_file" "$usajobs_email_file" "$webshare_username_file" "$webshare_password_file" "$google_oauth_id_file" "$google_oauth_secret_file" "$github_oauth_id_file" "$github_oauth_secret_file" "$cloudflare_token_file" "$cloudflare_webhook_secret_file" "$cloudflare_account_file" "$cloudflare_customer_host_file" "$creator_video_enabled_file" "$cloudflare_response_file"
           printf '%s' "$LDA_API_KEY" > "$lda_key_file"
           printf '%s' "$FEC_API_KEY" > "$fec_key_file"
+          printf '%s' "$REGULATIONS_GOV_API_KEY" > "$regulations_key_file"
           printf '%s' "$CONGRESS_API_KEY" > "$congress_key_file"
           printf '%s' "$OPENROUTER_API_KEY" > "$openrouter_key_file"
           printf '%s' "$CICERO_API_KEY" > "$cicero_key_file"
@@ -293,6 +297,7 @@ jobs:
 
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$lda_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-lda-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$fec_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-fec-api-key"
+          scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$regulations_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-regulations-gov-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$congress_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-congress-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$openrouter_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-openrouter-api-key"
           scp -q -o ServerAliveInterval=30 -o ServerAliveCountMax=10 "$cicero_key_file" "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}:/tmp/wtp-cicero-api-key"
