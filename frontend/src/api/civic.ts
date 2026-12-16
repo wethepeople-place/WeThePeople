@@ -616,6 +616,8 @@ export interface AgendaProposal {
   approved_issue_slug: string | null;
   duplicate_of_id: number | null;
   review_note: string | null;
+  reviewed_by_user_id?: number | null;
+  reviewed_at?: string | null;
   created_at: string;
   updated_at: string;
   existing?: boolean;
@@ -635,6 +637,32 @@ export function fetchAgendaProposals(status: AgendaProposal['status'] | 'all' = 
 
 export function updateAgendaProposalSupport(slug: string, active: boolean) {
   return apiFetch<AgendaProposal>(`/agenda-proposals/${encodeURIComponent(slug)}/support`, { method: 'PUT', body: { active } });
+}
+
+export interface AgendaMergeTarget {
+  slug: string;
+  title: string;
+}
+
+export function fetchAgendaProposalReviewQueue() {
+  return apiFetch<{ items: AgendaProposal[]; merge_targets: AgendaMergeTarget[] }>(
+    '/agenda-proposals/admin/review-queue',
+    { cache: 'no-store' },
+  );
+}
+
+export function reviewAgendaProposal(
+  slug: string,
+  data: {
+    decision: 'approved' | 'merged' | 'rejected';
+    review_note: string;
+    target_issue_slug?: string;
+  },
+) {
+  return apiFetch<AgendaProposal>(
+    `/agenda-proposals/admin/${encodeURIComponent(slug)}/review`,
+    { method: 'POST', body: data },
+  );
 }
 
 

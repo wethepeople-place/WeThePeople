@@ -104,6 +104,10 @@ export default function UserMenu({ messageCount: externalMessageCount }: UserMen
             <ShieldCheck size={14} />
             System event ledger
           </Link>}
+          {user?.role === 'admin' && <Link to="/admin/agenda-proposals" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
+            <ShieldCheck size={14} />
+            Agenda proposal review
+          </Link>}
           <Link to="/saved" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Bookmark size={14} />
             Saved videos

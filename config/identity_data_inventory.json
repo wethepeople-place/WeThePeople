@@ -304,7 +304,8 @@
     },
     "agenda_proposals": {
       "identity_columns": [
-        "author_id"
+        "author_id",
+        "reviewed_by_user_id"
       ],
       "classification": "public_content",
       "erasure": "retain_with_anonymous_author"
@@ -454,4 +455,3 @@
     }
   }
 }
-
