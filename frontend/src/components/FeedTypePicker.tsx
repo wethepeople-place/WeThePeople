@@ -33,6 +33,8 @@ const labels: Record<GovernmentFeedType, string> = {
   'accountability.courts': 'Major court events',
 };
 
+type PrimaryFeedType = 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability';
+
 const primaryTypes: GovernmentFeedType[] = [
   'all', 'legislation', 'votes', 'forecasts', 'promises', 'petitions',
 ];
@@ -59,8 +61,8 @@ export default function FeedTypePicker({
   currentType,
   onHideType,
 }: {
-  currentType: Exclude<GovernmentFeedType, 'all'>;
-  onHideType?: (type: Exclude<GovernmentFeedType, 'all'>) => void;
+  currentType: PrimaryFeedType;
+  onHideType?: (type: PrimaryFeedType) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
