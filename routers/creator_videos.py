@@ -69,6 +69,24 @@ def _max_assets_per_user() -> int:
     return _positive_int("WTP_CREATOR_VIDEO_MAX_ASSETS_PER_USER", 10)
 
 
+def _normalized_schedule(value: datetime | None) -> datetime | None:
+    """Normalize persisted schedules before idempotency comparisons.
+
+    Some production database drivers return UTC timestamps without tzinfo even
+    when SQLAlchemy's column is timezone-aware. Treat those values as UTC so
+    an identical replay remains identical across supported databases.
+    """
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _requested_caption(value: str) -> str:
+    return value or "Shared a video."
+
+
 class CreatorVideoUploadCreate(BaseModel):
     client_upload_id: str = Field(min_length=8, max_length=64)
     size_bytes: int = Field(ge=1, le=MAX_UPLOAD_BYTES)
@@ -424,6 +442,9 @@ def create_upload(
             existing.size_bytes == body.size_bytes
             and existing.mime_type == body.mime_type
             and existing.issue_slug == body.issue_slug
+            and existing.caption == _requested_caption(body.caption)
+            and _normalized_schedule(existing.scheduled_for)
+            == _normalized_schedule(body.scheduled_for)
         )
         if not same_request:
             raise HTTPException(status_code=409, detail="Upload id was already used for different video metadata")
@@ -505,6 +526,9 @@ def import_upload(
             existing.ingest_method == "remote_import"
             and existing.source_url_hash == source_url_hash
             and existing.issue_slug == body.issue_slug
+            and existing.caption == _requested_caption(body.caption)
+            and _normalized_schedule(existing.scheduled_for)
+            == _normalized_schedule(body.scheduled_for)
         )
         if not same_request:
             raise HTTPException(status_code=409, detail="Upload id was already used for different video metadata")
