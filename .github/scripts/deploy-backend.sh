@@ -361,6 +361,7 @@ PY
     wtp-congress-legislation-sync.timer
     wtp-house-votes-sync.timer
     wtp-senate-votes-sync.timer
+    wtp-creator-video-publisher.timer
   )
   paused_importer_timers=()
   for importer_timer in "${importer_timers[@]}"; do
@@ -386,7 +387,8 @@ PY
   for importer_unit in \
     wtp-congress-legislation-sync.service \
     wtp-house-votes-sync.service \
-    wtp-senate-votes-sync.service; do
+    wtp-senate-votes-sync.service \
+    wtp-creator-video-publisher.service; do
     systemctl stop --no-block "$importer_unit" 2>/dev/null || true
   done
 
@@ -407,7 +409,8 @@ PY
           *jobs.sync_donations*|*jobs/sync_donations*|\
           *jobs.sync_congress_legislation*|*jobs/sync_congress_legislation*|\
           *jobs.sync_votes*|*jobs/sync_votes*|\
-          *jobs.sync_senate_votes*|*jobs/sync_senate_votes*)
+          *jobs.sync_senate_votes*|*jobs/sync_senate_votes*|\
+          *jobs.publish_creator_videos*|*jobs/publish_creator_videos*)
             kill "-$signal_name" "$process_id" 2>/dev/null || true
             ;;
         esac
@@ -667,6 +670,8 @@ PY
     wtp-congress-legislation-sync.timer
     wtp-house-votes-sync.service
     wtp-house-votes-sync.timer
+    wtp-creator-video-publisher.service
+    wtp-creator-video-publisher.timer
   )
   for unit in "${activity_units[@]}"; do
     install -m 0644 "$release/deploy/$unit" "$unit_dir/$unit"
@@ -682,6 +687,7 @@ PY
   activity_timers=(
     wtp-congress-legislation-sync.timer
     wtp-house-votes-sync.timer
+    wtp-creator-video-publisher.timer
   )
   systemctl enable --now "${activity_timers[@]}"
   for timer in "${activity_timers[@]}"; do
@@ -700,7 +706,8 @@ PY
   systemd-run --unit "$catchup_unit" --collect /bin/bash -lc \
     'set -euo pipefail
      systemctl start wtp-congress-legislation-sync.service
-     systemctl start wtp-house-votes-sync.service'
+     systemctl start wtp-house-votes-sync.service
+     systemctl start wtp-creator-video-publisher.service'
   echo "activity_sync_catchup_unit=$catchup_unit"
 
   # Confirm that this deployment started a new Congress importer invocation.
