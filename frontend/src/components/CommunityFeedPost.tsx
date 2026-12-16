@@ -138,10 +138,12 @@ export default function CommunityFeedPost({
           />
         </div>
 
-        <div className="mt-2 flex items-center gap-2">
-          {authorProfileUrl ? <Link to={authorProfileUrl} aria-label={`View ${item.author.display_name}'s profile`} className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A] outline-none hover:ring-2 hover:ring-[#F5B800]/40 focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.author.display_name.slice(0, 1).toUpperCase()}</Link> : <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A]">{item.author.display_name.slice(0, 1).toUpperCase()}</div>}
-          <div className="min-w-0 flex-1">{authorProfileUrl ? <Link to={`/?author=${item.author.id}&name=${encodeURIComponent(item.author.display_name)}`} className="truncate text-sm font-bold hover:text-[#F5B800] hover:underline">{item.author.display_name}</Link> : <p className="truncate text-sm font-bold">{item.author.display_name}</p>}<p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
-          {item.author.id && item.author.id !== user?.id && !item.author.is_demo && <div className="flex shrink-0 items-center gap-1.5">
+        <div className="mt-2 sm:flex sm:items-center sm:gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {authorProfileUrl ? <Link to={authorProfileUrl} aria-label={`View ${item.author.display_name}'s profile`} className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A] outline-none hover:ring-2 hover:ring-[#F5B800]/40 focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{item.author.display_name.slice(0, 1).toUpperCase()}</Link> : <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#F5B800] text-sm font-bold text-[#080E1A]">{item.author.display_name.slice(0, 1).toUpperCase()}</div>}
+            <div className="min-w-0 flex-1">{authorProfileUrl ? <Link to={`/?author=${item.author.id}&name=${encodeURIComponent(item.author.display_name)}`} className="block truncate text-sm font-bold hover:text-[#F5B800] hover:underline">{item.author.display_name}</Link> : <p className="truncate text-sm font-bold">{item.author.display_name}</p>}<p className="text-[11px] text-[#94A3B8]">Community post - {postedDate(item.created_at)}</p></div>
+          </div>
+          {item.author.id && item.author.id !== user?.id && !item.author.is_demo && <div className="ml-11 mt-2 flex flex-wrap items-center gap-1.5 sm:ml-auto sm:mt-0 sm:flex-nowrap">
             <UserFollowButton userId={item.author.id} displayName={item.author.display_name} />
             {isAuthenticated && <Link to={newMessagePath(item.author.id, item.author.display_name)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#475569] px-2.5 text-[11px] font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.author.display_name}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
           </div>}
@@ -181,5 +183,7 @@ export default function CommunityFeedPost({
     </div>}
   </>;
 }
+
+
 
 
