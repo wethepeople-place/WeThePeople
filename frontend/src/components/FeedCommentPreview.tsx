@@ -117,10 +117,10 @@ export default function FeedCommentPreview({ kind, id, count, onComments }: Prop
       </div>;
     })}
     <span className="sr-only" aria-live="polite">{actionError}</span>
-    {comments && comments.length > 0 && <button type="button" onClick={onComments} className="mt-1 h-10 rounded-md px-1 text-left text-xs font-semibold text-[#F8C21A] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+    {comments && comments.length > 0 && <button type="button" onClick={onComments} className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[#334155] bg-white/[0.03] px-3 text-center text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#64748B] hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
       {count > comments.length ? `View all ${count} comments` : 'Join the conversation'}
     </button>}
-    {comments && comments.length === 0 && <button type="button" onClick={onComments} className="h-10 rounded-md px-1 text-left text-xs font-semibold text-[#F8C21A] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+    {comments && comments.length === 0 && <button type="button" onClick={onComments} className="mt-2 inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-[#334155] bg-white/[0.03] px-3 text-center text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#64748B] hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
       Open comments
     </button>}
   </div>;
