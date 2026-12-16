@@ -17,6 +17,7 @@ Usage:
 import argparse
 import os
 import sys
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,42 +59,47 @@ SECTOR_MODELS = [
 
 def sync_comments(company_id: str, display_name: str, sector: str, api_key: str, db) -> int:
     """Sync regulatory comments for a single company."""
-    agencies = SECTOR_AGENCIES.get(sector, [])
     inserted = 0
 
-    # Search broadly first (no agency filter), then by relevant agencies
-    searches = [None] + agencies  # None = broad search
+    # A full-text search plus verified detail lookup is authoritative enough;
+    # repeating the same company across agencies wastes the public API budget.
+    records = fetch_comments_by_org(
+        display_name,
+        api_key,
+        agency_id=None,
+        max_pages=1,
+        max_detail_checks=25,
+    )
 
-    for agency_id in searches:
-        records = fetch_comments_by_org(
-            display_name, api_key, agency_id=agency_id, max_pages=3
-        )
+    for rec in records:
 
-        for rec in records:
-            exists = db.query(RegulatoryComment).filter_by(dedupe_hash=rec["dedupe_hash"]).first()
-            if exists:
-                continue
+        exists = db.query(RegulatoryComment).filter_by(dedupe_hash=rec["dedupe_hash"]).first()
+        if exists:
+            continue
 
-            try:
-                comment = RegulatoryComment(
-                    company_id=company_id,
-                    comment_id=rec["comment_id"],
-                    document_id=rec["document_id"],
-                    docket_id=rec["docket_id"],
-                    agency_id=rec["agency_id"],
-                    title=rec["title"],
-                    posted_date=rec["posted_date"],
-                    commenter_name=rec["commenter_name"],
-                    comment_text=rec["comment_text"],
-                    dedupe_hash=rec["dedupe_hash"],
-                )
-                db.add(comment)
-                db.flush()
-                inserted += 1
-            except Exception as e:
-                db.rollback()
-                logger.error("Failed to insert regulatory comment for %s: %s", company_id, e)
-                continue
+        try:
+            posted_date = rec["posted_date"]
+            if isinstance(posted_date, str):
+                posted_date = date.fromisoformat(posted_date)
+            comment = RegulatoryComment(
+                company_id=company_id,
+                comment_id=rec["comment_id"],
+                document_id=rec["document_id"],
+                docket_id=rec["docket_id"],
+                agency_id=rec["agency_id"],
+                title=rec["title"],
+                posted_date=posted_date,
+                commenter_name=rec["commenter_name"],
+                comment_text=rec["comment_text"],
+                dedupe_hash=rec["dedupe_hash"],
+            )
+            db.add(comment)
+            db.flush()
+            inserted += 1
+        except Exception as e:
+            db.rollback()
+            logger.error("Failed to insert regulatory comment for %s: %s", company_id, e)
+            continue
 
     if inserted > 0:
         db.commit()
@@ -105,7 +111,7 @@ def main():
     parser = argparse.ArgumentParser(description="Sync regulatory comments from Regulations.gov")
     parser.add_argument("--company-id", type=str, help="Sync only this company")
     parser.add_argument("--sector", type=str, help="Sync only this sector (defense, energy, tech, health, finance, transportation)")
-    parser.add_argument("--limit", type=int, default=0, help="Max companies to process (0 = all)")
+    parser.add_argument("--limit", type=int, default=25, help="Companies per run (0 = all)")
     args = parser.parse_args()
 
     api_key = os.getenv("REGULATIONS_GOV_API_KEY", "")
@@ -132,10 +138,23 @@ def main():
                 if cid:
                     companies.append((cid, co.display_name, sector_name))
 
-        if args.limit > 0:
-            companies = companies[:args.limit]
+        companies.sort(key=lambda item: (item[2], item[0]))
+        total_companies = len(companies)
+        if args.limit > 0 and total_companies > args.limit:
+            # Rotate the bounded daily batch so the full roster is covered
+            # without exceeding the public API's hourly request budget.
+            start = (date.today().toordinal() * args.limit) % total_companies
+            companies = [
+                companies[(start + index) % total_companies]
+                for index in range(args.limit)
+            ]
+        else:
+            start = 0
 
-        logger.info("Regulatory comments sync: %d companies to process", len(companies))
+        logger.info(
+            "Regulatory comments sync: %d of %d companies (rotation start %d)",
+            len(companies), total_companies, start,
+        )
 
         total_comments = 0
         for i, (cid, name, sector) in enumerate(companies, 1):

@@ -1,0 +1,141 @@
+name: Verify System Posts in Production
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: verify-system-posts-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - name: Set up SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
+
+      - name: Trust the production host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Run bounded producers and verify the production ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=120 "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          test -n "$api_container"
+          docker inspect "$api_container" >/dev/null
+
+          docker exec "$api_container" sh -c 'test -n "${REGULATIONS_GOV_API_KEY:-}"'
+          echo "REGULATIONS_GOV_API_KEY is configured"
+
+          docker exec "$api_container" python -m jobs.detect_anomalies --limit 5000
+          docker exec "$api_container" python -m jobs.sync_regulatory_comments --limit 3
+          docker exec "$api_container" python -m jobs.reconcile_phase5_remaining_events \
+            --apply --candidate-limit 500 --public-limit 1
+          docker exec "$api_container" python -m jobs.release_phase6_historical_events \
+            --apply --total-limit 1 --per-type-limit 1 --daily-limit 24 \
+            --min-importance 60 --max-age-days 730
+          docker exec "$api_container" python -m jobs.release_phase6_historical_events \
+            --apply --total-limit 1 --per-type-limit 1 --daily-limit 24 \
+            --min-importance 60 --max-age-days 730
+
+          docker exec -i "$api_container" python - <<'PY'
+          import json
+          from collections import Counter
+          from datetime import datetime, timedelta, timezone
+
+          from jobs.scheduler import JOB_REGISTRY
+          from models.database import Anomaly, SessionLocal
+          from models.government_data_models import RegulatoryComment
+          from models.phase6_models import SystemEventBackfillRelease
+          from models.social_models import SystemEvent
+          from routers.government_feed import PREFERENCE_EVENT_TYPES
+
+          db = SessionLocal()
+          try:
+              now = datetime.now(timezone.utc)
+              jobs = {job.name: job for job in JOB_REGISTRY}
+              expected_jobs = {
+                  "release_phase6_historical_events": 1,
+                  "detect_anomalies": 24,
+                  "sync_regulatory_comments": 24,
+                  "reconcile_phase5_remaining_events": 24,
+              }
+              for name, interval in expected_jobs.items():
+                  assert name in jobs, f"Missing scheduler job: {name}"
+                  assert jobs[name].interval_hours == interval, (
+                      f"Unexpected interval for {name}: {jobs[name].interval_hours}"
+                  )
+
+              published = (
+                  db.query(SystemEvent)
+                  .filter(SystemEvent.publish_state == "published")
+                  .all()
+              )
+              counts = Counter(row.event_type for row in published)
+              latest = sorted(
+                  published,
+                  key=lambda row: row.occurred_at or row.created_at or now,
+                  reverse=True,
+              )[:25]
+
+              since = now - timedelta(hours=24)
+              releases = (
+                  db.query(SystemEventBackfillRelease)
+                  .filter(SystemEventBackfillRelease.released_at >= since)
+                  .order_by(SystemEventBackfillRelease.released_at.asc())
+                  .all()
+              )
+              for previous, current in zip(releases, releases[1:]):
+                  gap = current.released_at - previous.released_at
+                  assert gap >= timedelta(minutes=55), (
+                      f"Phase 6 cadence violation: {previous.event_key} -> {current.event_key}"
+                  )
+              assert len(releases) <= 24, "Phase 6 rolling 24-hour cap exceeded"
+
+              payload = {
+                  "published_total": len(published),
+                  "published_by_type": dict(sorted(counts.items())),
+                  "petition_events": sum(
+                      count for event_type, count in counts.items()
+                      if event_type.startswith("petition_")
+                  ),
+                  "regulatory_comment_rows": db.query(RegulatoryComment).count(),
+                  "anomaly_rows": db.query(Anomaly).count(),
+                  "phase6_releases_last_24h": len(releases),
+                  "latest_published": [
+                      {
+                          "event_key": row.event_key,
+                          "event_type": row.event_type,
+                          "occurred_at": str(row.occurred_at),
+                          "source_url": row.source_url,
+                      }
+                      for row in latest
+                  ],
+              }
+              print(json.dumps(payload, sort_keys=True))
+              for category in ("legislation", "votes", "money", "forecasts", "promises", "accountability"):
+                  event_types = PREFERENCE_EVENT_TYPES[category]
+                  assert sum(counts[event_type] for event_type in event_types) > 0, (
+                      f"No published production events found for {category}"
+                  )
+          finally:
+              db.close()
+          PY
+
+          curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
+          curl --fail --silent --show-error https://wethepeople.place/api/feed/government?limit=5 >/dev/null
+          REMOTE

@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
 import { fetchPublicDiscussion, fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
-import { DEFAULT_FEED_PREFERENCES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
+import { DEFAULT_FEED_PREFERENCES, GOVERNMENT_FEED_TYPES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
@@ -350,7 +350,9 @@ export default function WatchVideoPage() {
   const requestedAuthorName = searchParams.get('name')?.trim().slice(0, 80) || '';
   const authorFilterActive = selectedAuthorId !== null;
   const requestedFeedType = searchParams.get('feed');
-  const selectedFeedType: GovernmentFeedType = requestedFeedType === 'legislation' || requestedFeedType === 'votes' || requestedFeedType === 'money' || requestedFeedType === 'forecasts' || requestedFeedType === 'promises' || requestedFeedType === 'petitions' || requestedFeedType === 'accountability' ? requestedFeedType : 'all';
+  const selectedFeedType: GovernmentFeedType = requestedFeedType && GOVERNMENT_FEED_TYPES.includes(requestedFeedType as GovernmentFeedType)
+    ? requestedFeedType as GovernmentFeedType
+    : 'all';
   const canRestoreFeedPosition = !videoId && !searchParams.get('post') && !searchParams.get('compose');
   const seenStorageKey = `${SEEN_FEED_STORAGE_PREFIX}${user?.id || 'guest'}`;
   const feedScrollStorageKey = `${FEED_SCROLL_STORAGE_PREFIX}${user?.id || 'guest'}:${selectedIssueSlug}:${selectedFeedType}:${selectedAuthorId || 0}`;

@@ -720,9 +720,10 @@ JOB_REGISTRY: List[JobDef] = [
     JobDef(
         name="sync_regulatory_comments",
         script="jobs/sync_regulatory_comments.py",
-        interval_hours=168,
-        timeout_sec=7200,
-        description="Corporate regulatory comments from Regulations.gov",
+        args=["--limit", "25"],
+        interval_hours=24,
+        timeout_sec=3600,
+        description="Daily rotating batch of verified corporate comments from Regulations.gov",
     ),
     JobDef(
         name="sync_it_dashboard",
