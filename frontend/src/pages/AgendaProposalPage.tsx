@@ -51,6 +51,7 @@ export default function AgendaProposalPage() {
   if (!proposal) return <main className="min-h-screen bg-[#080E1A] px-4 py-16 text-[#F1F5F9]"><div className="mx-auto max-w-3xl rounded-xl border border-[#F87171]/40 bg-[#161C28] p-6"><h1 className="text-xl font-bold">Proposed agenda unavailable</h1><p className="mt-3 text-[#FCA5A5]">{error || 'This proposal was not found.'}</p><Link to="/agenda" className="mt-5 inline-flex items-center gap-2 font-bold text-[#F5B800]"><ArrowLeft className="h-4 w-4" />Back to Agenda</Link></div></main>;
 
   const approved = proposal.status === 'approved' && proposal.approved_issue_slug;
+  const merged = proposal.status === 'merged' && proposal.approved_issue_slug;
   const statusLabel = proposal.status === 'proposed' ? 'Community proposal' : proposal.status === 'approved' ? 'Approved agenda' : proposal.status === 'merged' ? 'Merged with another agenda' : 'Not approved';
 
   return <main className="min-h-screen bg-[#080E1A] px-4 py-10 text-[#F1F5F9] sm:py-14">
@@ -71,6 +72,12 @@ export default function AgendaProposalPage() {
           <div className="rounded-xl border border-[#22C55E]/35 bg-[#102A1A] p-5">
             <div className="flex items-center gap-3 font-bold text-[#86EFAC]"><CheckCircle2 className="h-5 w-5" />This proposal is now a Community-added agenda.</div>
             <Link to={`/issues/${proposal.approved_issue_slug}`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Open the full agenda</Link>
+          </div>
+        </section> : merged ? <section className="p-5 sm:p-8">
+          <div className="rounded-xl border border-[#38BDF8]/35 bg-[#10243A] p-5">
+            <div className="flex items-center gap-3 font-bold text-[#7DD3FC]"><CheckCircle2 className="h-5 w-5" />This proposal was combined with an existing agenda.</div>
+            {proposal.review_note && <p className="mt-3 text-sm leading-6 text-[#DDE2F4]">{proposal.review_note}</p>}
+            <Link to={`/issues/${proposal.approved_issue_slug}`} className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Open the combined agenda</Link>
           </div>
         </section> : proposal.status === 'proposed' ? <section className="p-5 sm:p-8">
           <div className="flex flex-col gap-5 rounded-xl border border-[#334155] bg-[#0D131F] p-5 sm:flex-row sm:items-center sm:justify-between">
