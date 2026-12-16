@@ -210,14 +210,25 @@ def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_ses
             payload={"label": "Forecast opened", "headline": "Forecast filter test", "summary": "Open forecast."},
         ),
         SystemEventDraft(
-            event_key="promise-batch:phase4-filter-test",
-            event_type="promise_created",
-            source_type="representative_promise_batch",
+            event_key="promise-evidence:phase4-filter-test",
+            event_type="promise_evidence_added",
+            source_type="promise_milestone",
             source_record_id="phase4-filter-promise",
             source_label="Official promise source",
             source_url="https://example.gov/promise",
             occurred_at=occurred_at,
-            payload={"label": "New representative promise", "headline": "Promise filter test", "summary": "New promise."},
+            payload={
+                "label": "Promise evidence added",
+                "headline": "Promise filter test",
+                "summary": "New promise evidence.",
+                "promise_action_record": {
+                    "verdict": "kept",
+                    "label": "Kept by actions",
+                    "supporting_actions": 1,
+                    "contradicting_actions": 0,
+                    "related_actions": 0,
+                },
+            },
         ),
     ]
     for draft in rows:
@@ -232,12 +243,14 @@ def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_ses
         forecast_items = forecasts.json()["items"]
         promise_items = promises.json()["items"]
         assert "forecast-opened:phase4-filter-test" in {item["id"] for item in forecast_items}
-        assert "promise-batch:phase4-filter-test" in {item["id"] for item in promise_items}
+        assert "promise-evidence:phase4-filter-test" in {item["id"] for item in promise_items}
+        promise_item = next(item for item in promise_items if item["id"] == "promise-evidence:phase4-filter-test")
+        assert promise_item["promise_action_record"]["verdict"] == "kept"
         assert all(item["event_type"].startswith("forecast_") for item in forecast_items)
         assert all(item["event_type"].startswith("promise_") for item in promise_items)
         legislation_ids = {item["id"] for item in legislation.json()["items"]}
         assert "forecast-opened:phase4-filter-test" not in legislation_ids
-        assert "promise-batch:phase4-filter-test" not in legislation_ids
+        assert "promise-evidence:phase4-filter-test" not in legislation_ids
     finally:
         db_session.query(SystemEvent).filter(SystemEvent.event_key.in_([draft.event_key for draft in rows])).delete(
             synchronize_session=False
