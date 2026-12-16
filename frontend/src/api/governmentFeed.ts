@@ -259,6 +259,16 @@ export type GovernmentFeedType =
   | 'accountability.insider_trades' | 'accountability.fda_safety'
   | 'accountability.cfpb_complaints' | 'accountability.courts';
 
+export const GOVERNMENT_FEED_TYPES: GovernmentFeedType[] = [
+  'all', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'petitions', 'accountability',
+  'money.donations', 'money.trades', 'money.lobbying', 'money.contracts', 'money.enforcement',
+  'accountability.recalls', 'accountability.sanctions', 'accountability.sec_filings',
+  'accountability.emissions', 'accountability.fara', 'accountability.regulatory_comments',
+  'accountability.state_bills', 'accountability.anomalies', 'accountability.influence_loops',
+  'accountability.insider_trades', 'accountability.fda_safety',
+  'accountability.cfpb_complaints', 'accountability.courts',
+];
+
 export const FEED_PREFERENCE_KEYS = [
   'community', 'system', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'accountability', 'petitions',
   'money.donations', 'money.trades', 'money.lobbying', 'money.contracts', 'money.enforcement',
