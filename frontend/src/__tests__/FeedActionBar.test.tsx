@@ -11,12 +11,12 @@ const actions = {
 };
 
 describe('FeedActionBar', () => {
-  it('keeps every post action accessible and left aligned', () => {
+  it('keeps every post action accessible in a symmetric row', () => {
     render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
 
     const bar = screen.getByLabelText('Post actions');
-    expect(bar.className).toContain('justify-start');
-    expect(bar.className).not.toContain('justify-end');
+    expect(bar.className).toContain('grid-cols-5');
+    expect(bar.className).toContain('gap-2');
     expect(within(bar).getByRole('button', { name: 'Like post, 4 likes' }).textContent).toContain('Like');
     expect(within(bar).getByRole('button', { name: 'Dislike post, 2 dislikes' }).textContent).toContain('Dislike');
     const comments = within(bar).getByRole('button', { name: 'Comments, 3' });
@@ -40,8 +40,8 @@ describe('FeedActionBar', () => {
     render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
 
     const bar = screen.getByLabelText('Post actions');
-    expect(bar.className).toContain('flex-nowrap');
-    expect(bar.className).toContain('md:flex-wrap');
+    expect(bar.className).toContain('grid');
+    expect(bar.className).toContain('grid-cols-5');
 
     for (const label of ['Like', 'Dislike', 'Comments', 'Save', 'Share']) {
       const text = within(bar).getByText(label);
@@ -50,8 +50,8 @@ describe('FeedActionBar', () => {
     }
 
     expect(within(bar).getAllByRole('button')).toHaveLength(5);
-    expect(within(bar).getByRole('button', { name: 'Like post, 4 likes' }).className).toContain('flex-1');
-    expect(within(bar).getByRole('button', { name: 'Share this post' }).className).toContain('md:flex-none');
+    expect(within(bar).getByRole('button', { name: 'Like post, 4 likes' }).className).toContain('w-full');
+    expect(within(bar).getByRole('button', { name: 'Share this post' }).className).toContain('w-full');
   });
 
   it('gives every mobile action a forgiving touch target', () => {
@@ -69,11 +69,11 @@ describe('FeedActionBar', () => {
     }
   });
 
-  it('uses the same left-aligned controls for video cards', () => {
+  it('uses the same symmetric controls for video cards', () => {
     render(<FeedActionBar contentType="video" likeCount={8} dislikeCount={1} commentCount={5} liked disliked saved {...actions} shareUrl="https://wethepeople.place/videos/community-42" shareTitle="Civic video" shareText="Civic video" />);
 
     const bar = screen.getByLabelText('Video actions');
-    expect(bar.className).toContain('justify-start');
+    expect(bar.className).toContain('grid-cols-5');
     expect(within(bar).getByRole('button', { name: 'Unlike video, 8 likes' }).textContent).toContain('Like');
     expect(within(bar).getByRole('button', { name: 'Remove dislike from video, 1 dislikes' }).textContent).toContain('Dislike');
     expect(within(bar).getByRole('button', { name: 'Remove video from saved' }).textContent).toContain('Saved');
