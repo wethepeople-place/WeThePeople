@@ -108,8 +108,8 @@ export default function XPostEmbed({ canonicalUrl, title }: { canonicalUrl: stri
   }, [statusId, title]);
 
   return <div className="mt-4 overflow-hidden rounded-card border border-border bg-surface">
-    <div className={`relative mx-auto max-w-[550px] [overflow-anchor:none] ${failed ? '' : 'min-h-[40rem]'}`}>
-      <div ref={hostRef} className={`${failed ? 'hidden' : 'min-h-[40rem]'}`} aria-label={title} aria-busy={!loaded && !failed} />
+    <div className={`relative mx-auto max-w-[550px] [overflow-anchor:none] ${!loaded && !failed ? 'min-h-[18rem]' : ''}`}>
+      <div ref={hostRef} className={failed ? 'hidden' : !loaded ? 'min-h-[18rem]' : ''} aria-label={title} aria-busy={!loaded && !failed} />
       {!loaded && !failed && <div className="pointer-events-none absolute inset-0 grid place-items-center bg-surface px-5 text-center text-sm font-semibold text-text-2" aria-hidden="true">
         Loading X post.
       </div>}
