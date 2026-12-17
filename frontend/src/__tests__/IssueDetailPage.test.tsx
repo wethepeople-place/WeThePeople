@@ -52,6 +52,8 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy());
+    expect(screen.getByRole('main').className).toContain('modern-theme-page');
+    expect(screen.getByRole('main').className).toContain('issue-detail-page');
     expect(screen.getByText('Step 1 · Understand the data')).toBeTruthy();
     expect(screen.getByText('Step 2 · Learn and discuss')).toBeTruthy();
     expect(screen.getByText('Step 3 · Follow the decisions')).toBeTruthy();
@@ -159,11 +161,11 @@ describe('IssueDetailPage guided issue journey', () => {
     }));
     mockIssueFetch({ videos: [{
       video_id: 'immigration-video', content_origin: 'reviewed', caption: 'Immigration explained', creator_label: 'Public broadcaster',
-      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123', canonical_url: 'https://www.youtube.com/watch?v=abc123', source_label: 'YouTube', poster_url: null, development_only: false },
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123xyz12', canonical_url: 'https://www.youtube.com/watch?v=abc123xyz12', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 4, discussion_count: 2,
     }, {
       video_id: 'immigration-follow-up', content_origin: 'reviewed', caption: 'Immigration follow-up', creator_label: 'Public broadcaster',
-      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456', canonical_url: 'https://www.youtube.com/watch?v=def456', source_label: 'YouTube', poster_url: null, development_only: false },
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456uvw34', canonical_url: 'https://www.youtube.com/watch?v=def456uvw34', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 1, discussion_count: 3,
     }, ...relatedVideos] });
     renderIssue();
@@ -367,10 +369,14 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText('Permanent')).toBeTruthy();
     expect(screen.getByText('The public')).toBeTruthy();
     expect(screen.getByText('GS 12–13')).toBeTruthy();
+    const secondaryFacts = screen.getByText('Work schedule').parentElement?.parentElement;
+    expect(secondaryFacts?.className).toContain('hidden');
+    expect(secondaryFacts?.className).toContain('sm:contents');
     expect(screen.getByText('Telework eligible')).toBeTruthy();
     expect(screen.getByText('4 openings')).toBeTruthy();
     expect(screen.getByText('View full job details')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'View full job details' }));
+    expect(screen.getAllByText('Work schedule')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Quick plain-language highlights' })).toBeTruthy();
     const dutiesButton = screen.getByRole('button', { name: 'Major duties' });
     const documentsButton = screen.getByRole('button', { name: 'Required documents' });

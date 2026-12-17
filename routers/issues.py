@@ -362,7 +362,7 @@ def get_issue(slug: str, db: Session = Depends(get_db)):
 
 @router.get("/{slug}/evidence", response_model=IssueEvidenceResponse)
 def get_issue_evidence(slug: str, db: Session = Depends(get_db)):
-    _get_issue_or_404(slug, db)
+    issue = _get_issue_or_404(slug, db)
     rows = (
         db.query(EvidenceSeries)
         .options(
@@ -397,6 +397,38 @@ def get_issue_evidence(slug: str, db: Session = Depends(get_db)):
     priority_series = agenda_priority_series(slug)
     if priority_series is not None:
         series.insert(0, priority_series)
+    elif not series:
+        # Every approved community agenda starts with a truthful first number:
+        # its live public Yes tally. This keeps the standard numbers + money
+        # visual populated while richer official evidence is connected later.
+        yes_count = (
+            db.query(func.count(AgendaImportanceVote.user_id))
+            .filter(
+                AgendaImportanceVote.issue_slug == slug,
+                AgendaImportanceVote.choice == "yes",
+            )
+            .scalar()
+            or 0
+        )
+        now = datetime.now(timezone.utc)
+        source = {
+            "url": f"https://wethepeople.place/issues/{slug}",
+            "publisher": "WeThePeople community agenda",
+            "retrieved_at": now.isoformat(),
+        }
+        series.append({
+            "key": "wtp-community-agenda-yes-responses",
+            "title": f"Community members marking {issue.title} important",
+            "unit": "Yes responses",
+            "geography": {"type": "community", "id": "WeThePeople"},
+            "source": source,
+            "observations": [{
+                "date": now.date().isoformat(),
+                "value": int(yes_count),
+                "source_record_id": f"agenda-importance-{slug}",
+                "source": source,
+            }],
+        })
     return {"issue_slug": slug, "total": len(series), "series": series}
 
 

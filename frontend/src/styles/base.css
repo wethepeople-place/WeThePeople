@@ -464,6 +464,55 @@ html {
   color: var(--color-text-3) !important;
 }
 
+/* Agenda issue guides predate the graphite/gold application shell. Keep the
+   semantic chart colors, but translate their light cards and legacy navy text
+   into the same surfaces used by the Agenda directory. */
+.issue-detail-page :is(
+  [class~="bg-white"], [class*="bg-white/"],
+  [class~="bg-slate-50"], [class*="bg-[#f3f8fc]"],
+  [class*="bg-[#eef6fb]"], [class*="bg-[#f3f6fa]"]
+) {
+  background-color: var(--color-surface) !important;
+  background-image: none !important;
+}
+
+.issue-detail-page :is(
+  [class~="bg-slate-200"], [class~="bg-sky-50"],
+  [class*="bg-[#e8f3ff]"], [class*="bg-[#e8f0f7]"]
+) { background-color: var(--color-surface-2) !important; }
+
+.issue-detail-page :is(
+  [class~="border-white/80"], [class~="border-white/90"],
+  [class~="border-slate-200"], [class~="border-slate-300"],
+  [class~="border-sky-100"], [class~="border-sky-200"],
+  [class*="border-[#b9d0e2]"]
+) { border-color: var(--color-border) !important; }
+
+.issue-detail-page :is(
+  [class~="text-slate-950"], [class~="text-slate-900"]
+) { color: var(--color-text-1) !important; }
+
+.issue-detail-page :is(
+  [class~="text-slate-700"], [class~="text-slate-600"]
+) { color: var(--color-text-2) !important; }
+
+.issue-detail-page :is(
+  [class~="text-slate-500"], [class*="text-[#164d78]"],
+  [class*="text-[#245b87]"], [class*="text-[#075b9b]"],
+  [class*="text-[#006edc]"], [class*="text-[#0071e3]"]
+) { color: var(--color-accent-text) !important; }
+
+.issue-detail-page :is(
+  [class*="bg-[#245b87]"], [class*="bg-[#0878e8]"]
+) {
+  background-color: var(--color-accent) !important;
+  color: #18191A !important;
+}
+
+.issue-detail-page :is(
+  [class*="ring-slate-200"], [class*="ring-sky-200"]
+) { --tw-ring-color: color-mix(in srgb, var(--color-border) 85%, transparent) !important; }
+
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle,
   .theme-nav-control {
