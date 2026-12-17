@@ -313,7 +313,8 @@ export default function ForecastDiscoveryPage() {
 
   const returnTo = encodeURIComponent(`${window.location.pathname}${window.location.search}`);
 
-  return <div className="forecast-page min-h-screen bg-[#0B1326] text-[#DAE2FD]">
+  const pageClassName = 'forecast-page modern-theme-page min-h-screen bg-[#0B1326] text-[#DAE2FD]';
+  return <div className={pageClassName}>
     <style>{`@import url('https://fonts.googleapis.com/css2?family=Alata&family=Instrument+Sans:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500;600&display=swap');
       .forecast-page { font-family: 'Instrument Sans', sans-serif; }
       .forecast-page .forecast-display, .forecast-page .forecast-headline { font-family: 'Alata', sans-serif; }

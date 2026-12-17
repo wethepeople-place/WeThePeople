@@ -67,3 +67,27 @@ it('covers every legacy dark page shell and foreground in light mode', () => {
 
   expect(uncovered, `Uncovered dark page shells:\n${uncovered.join('\n')}`).toEqual([]);
 });
+
+it('keeps the reported legacy-color routes on the modern theme scope', () => {
+  const scopedPages = [
+    'AgendaProposalModerationPage.tsx',
+    'ForecastDiscoveryPage.tsx',
+    'PromisesPage.tsx',
+    'CandidatePromisesWorkspace.tsx',
+    'ActHubPage.tsx',
+    'RepresentativeLookupPage.tsx',
+  ];
+
+  for (const page of scopedPages) {
+    const source = readFileSync(resolve(pagesDirectory, page), 'utf8');
+    expect(source, `${page} must retain the modern theme scope`).toContain('modern-theme-page');
+  }
+
+  const accountCss = readFileSync(resolve(pagesDirectory, 'AccountPage.css'), 'utf8');
+  expect(accountCss).toContain('background: var(--color-bg)');
+  expect(accountCss).not.toMatch(/background:\s*#(?:111725|090d15)/i);
+
+  expect(compatibilityCss).toContain('.modern-theme-page');
+  expect(compatibilityCss).toContain('background-color: var(--color-surface) !important');
+  expect(compatibilityCss).toContain('color: var(--color-accent-text) !important');
+});

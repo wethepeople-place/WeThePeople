@@ -308,6 +308,83 @@ html {
   color: var(--color-text-1) !important;
 }
 
+/* Pages in this scoped migration group still carry their original navy
+   utility classes. Translate only those routes to the current graphite/gold
+   tokens in both themes while their semantic status colors remain intact. */
+.modern-theme-page {
+  background-color: var(--color-bg) !important;
+  color: var(--color-text-1) !important;
+}
+
+.modern-theme-page :is(
+  [class*="bg-[#070B14]"], [class*="bg-[#070b14]"],
+  [class*="bg-[#080D1A]"], [class*="bg-[#060E20]"],
+  [class*="bg-[#0B1326]"], [class*="bg-[#070b12]"],
+  [class*="bg-[#0b111b]"], [class~="bg-slate-950/70"]
+) { background-color: var(--color-bg) !important; }
+
+.modern-theme-page :is(
+  [class*="bg-[#0D1626]"], [class*="bg-[#131B2E]"],
+  [class*="bg-[#141D30]"], [class*="bg-[#111A2A]"],
+  [class*="bg-[#0E1525]"], [class*="bg-[#171F33]"],
+  [class*="bg-[#0d1420]"], [class*="bg-[#0A1220]"],
+  [class*="bg-[#121F33]"], [class*="bg-[#17243A]"],
+  [class*="bg-[#173B70]"], [class~="bg-slate-900"],
+  [class~="bg-slate-900/70"]
+) { background-color: var(--color-surface) !important; }
+
+.modern-theme-page :is(
+  [class*="bg-[#1D2433]"], [class*="bg-[#222A3D]"],
+  [class*="bg-[#1B2230]"], [class*="bg-[#202B3E]"],
+  [class*="bg-[#1E2E47]"], [class~="bg-slate-800"]
+) { background-color: var(--color-surface-2) !important; }
+
+.modern-theme-page :is(
+  [class*="border-[#26324B]"], [class*="border-[#27334A]"],
+  [class*="border-[#2A3A52]"], [class*="border-[#3A4B64]"],
+  [class*="border-[#3A465C]"], [class*="border-[#434655]"],
+  [class*="border-[#4B5C74]"], [class*="border-[#60708A]"],
+  [class~="border-slate-600"], [class~="border-slate-700"]
+) { border-color: var(--color-border) !important; }
+
+.modern-theme-page :is(
+  [class~="text-white"], [class~="text-slate-100"],
+  [class~="text-slate-200"], [class~="text-[#DAE2FD]"],
+  [class~="text-[#EEEFFF]"], [class~="text-[#F8FAFC]"]
+) { color: var(--color-text-1) !important; }
+
+.modern-theme-page :is(
+  [class~="text-slate-300"], [class~="text-[#C3C6D7]"],
+  [class~="text-[#BCC7D8]"], [class~="text-[#D8E1ED]"]
+) { color: var(--color-text-2) !important; }
+
+.modern-theme-page :is(
+  [class~="text-slate-400"], [class~="text-slate-500"],
+  [class~="text-slate-600"], [class~="text-[#8D90A0]"],
+  [class~="text-[#A8B4C7]"], [class~="text-[#8FA0B8]"],
+  [class~="text-[#738299]"]
+) { color: var(--color-text-3) !important; }
+
+.modern-theme-page :is(
+  [class~="bg-[#2563EB]"], [class~="bg-[#F7BE1D]"],
+  [class~="bg-[#F2B84B]"], [class~="bg-amber-400"]
+) {
+  background-color: var(--color-accent) !important;
+  color: #18191A !important;
+}
+
+.modern-theme-page :is(
+  [class~="text-[#B4C5FF]"], [class~="text-[#F7BE1D]"],
+  [class~="text-[#F2B84B]"], [class~="text-[#F5C438]"],
+  [class~="text-amber-300"]
+) { color: var(--color-accent-text) !important; }
+
+.modern-theme-page :is(input, textarea, select) {
+  border-color: var(--color-border) !important;
+  background-color: var(--color-bg) !important;
+  color: var(--color-text-1) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle,
   .theme-nav-control {

@@ -282,10 +282,10 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
     pending: total.pending + (promise.evidence_process?.pending || 0),
   }), { discovered: 0, reviewed: 0, approved: 0, rejected: 0, pending: 0 });
 
-  if (loading) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#080D1A] text-slate-300">Loading promises.</main>;
-  if (error || !candidate || !counts) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#080D1A] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-[#F5C438]">Back to all candidates</Link></div></main>;
+  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#080D1A] text-slate-300">Loading promises.</main>;
+  if (error || !candidate || !counts) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#080D1A] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-[#F5C438]">Back to all candidates</Link></div></main>;
 
-  return <main id="main-content" className="min-h-screen bg-[#080D1A] pb-32 text-slate-100">
+  return <main id="main-content" className="modern-theme-page min-h-screen bg-[#080D1A] pb-32 text-slate-100">
     <section className="border-b border-[#27334A] bg-[#0E1525]">
       <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
         <Link to="/promises" className="inline-flex items-center gap-2 text-xs font-black text-slate-400 no-underline hover:text-white"><ArrowLeft className="h-4 w-4" />All candidates</Link>

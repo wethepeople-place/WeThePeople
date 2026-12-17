@@ -129,7 +129,7 @@ function StitchCandidateDirectory() {
   const visibleCandidates = filteredCandidates.slice(0, visibleCount);
   const inputClasses = 'min-h-11 w-full rounded-lg border border-[#26324B] bg-[#0E1525] px-3 text-sm text-slate-100 outline-none transition focus:border-[#F5C438] focus:ring-2 focus:ring-[#F5C438]/30';
 
-  return <main id="main-content" className="min-h-screen bg-[#080D1A] pb-32 text-slate-100">
+  return <main id="main-content" className="modern-theme-page min-h-screen bg-[#080D1A] pb-32 text-slate-100">
     <section className="border-b border-[#26324B] bg-[#0E1525]">
       <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 sm:py-9">
         <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
@@ -260,11 +260,11 @@ function CandidatePromises({ personId }: { personId: string }) {
     pending: totals.pending + (promise.evidence_process?.pending || 0),
   }), { discovered: 0, reviewed: 0, approved: 0, rejected: 0, pending: 0 });
   const coverage = getPromiseCoverage(personId);
-  if (loading) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
-  if (error || !candidate) return <main id="main-content" className="grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
+  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
+  if (error || !candidate) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
 
   const counts = candidate.promise_counts;
-  return <main id="main-content" className="min-h-screen bg-[#070b12] px-4 pb-32 pt-7 text-white sm:px-8">
+  return <main id="main-content" className="modern-theme-page min-h-screen bg-[#070b12] px-4 pb-32 pt-7 text-white sm:px-8">
     <div className="mx-auto max-w-5xl">
       <Link to="/promises" className="inline-flex items-center gap-2 text-sm font-bold text-slate-400 no-underline hover:text-white"><ArrowLeft className="h-4 w-4" />All candidates</Link>
       <header className="mt-5 rounded-[1.75rem] border border-white/10 bg-[radial-gradient(circle_at_10%_0%,rgba(42,113,181,.24),transparent_44%),#0d1420] p-6 sm:p-8">
@@ -307,7 +307,7 @@ function CandidatePromises({ personId }: { personId: string }) {
 export default function PromisesPage() {
   const { personId } = useParams<{ personId: string }>();
   return (
-    <div className="min-h-screen bg-[#080D1A]">
+    <div className="modern-theme-page min-h-screen bg-[#080D1A]">
       <PoliticsSectorHeader />
       {personId ? <CandidatePromisesWorkspace personId={personId} /> : <StitchCandidateDirectory />}
     </div>
