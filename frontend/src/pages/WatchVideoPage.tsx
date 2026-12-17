@@ -232,7 +232,7 @@ function Narrative({ item, onChange }: { item: Video; onChange: (next: Video) =>
   </details>;
 }
 
-function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void }) {
+function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments, onAddAgenda }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void; onAddAgenda: () => void }) {
   const { isAuthenticated } = useAuth();
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
@@ -266,7 +266,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   return <article data-video-id={item.video_id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <FeedTopicPicker currentTopic={item.issue} topics={topics} />
+        <FeedTopicPicker currentTopic={item.issue} topics={topics} onAddAgenda={onAddAgenda} />
         {item.content_origin === 'community' && item.discussion_post_id && <PostOptionsMenu
           postId={item.discussion_post_id}
           body={item.caption}
@@ -1029,10 +1029,10 @@ export default function WatchVideoPage() {
             <p className="text-sm font-bold text-[#F5B800]">You're all caught up. Loading older posts…</p>
           </section>}
           {(!seenAtLoad.has(feedEntryKey(entry)) || revealPreviouslySeen) && (entry.kind === 'government'
-            ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
+            ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} onAddAgenda={() => openComposer('agenda')} />
             : entry.kind === 'post'
-              ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
-              : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
+              ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} onAddAgenda={() => openComposer('agenda')} />
+              : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} onAddAgenda={() => openComposer('agenda')} />)}
         </Fragment>)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[var(--color-text-2)]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}

@@ -25,6 +25,7 @@ type Props = {
   onChange: (next: PublicDiscussionPost) => void;
   onDeleted: () => void;
   onComments: () => void;
+  onAddAgenda?: () => void;
 };
 
 function postedDate(value: string) {
@@ -77,6 +78,7 @@ export default function CommunityFeedPost({
   onChange,
   onDeleted,
   onComments,
+  onAddAgenda,
 }: Props) {
   const { isAuthenticated, user } = useAuth();
   const [busy, setBusy] = useState('');
@@ -124,7 +126,7 @@ export default function CommunityFeedPost({
     <article data-feed-post-id={item.id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
-          {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
+          {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} onAddAgenda={onAddAgenda} /> : <span />}
           <PostOptionsMenu
             postId={item.id}
             body={item.body}
