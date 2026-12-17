@@ -123,7 +123,6 @@ function SectorHeader({
 
   const isLinkActive = (link: NavLink) =>
     (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
-    (link.to === '/videos' && pathname === '/') ||
     (link.to === '/'
       ? pathname === '/'
       : pathname === link.to || pathname.startsWith(link.to + '/'));
@@ -488,7 +487,7 @@ function SectorHeader({
 export const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/politics' },
-  { label: 'Feed', to: '/videos' },
+  { label: 'Feed', to: '/' },
   { label: 'Agenda', to: '/agenda' },
   { label: 'Jobs', to: '/jobs' },
   { label: 'ACT', to: '/act' },

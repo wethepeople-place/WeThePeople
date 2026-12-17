@@ -78,6 +78,7 @@ it('keeps the reported legacy-color routes on the modern theme scope', () => {
     'RepresentativeLookupPage.tsx',
     'NewPetitionPage.tsx',
     'AgendaPage.tsx',
+    'JobsPage.tsx',
   ];
 
   for (const page of scopedPages) {
