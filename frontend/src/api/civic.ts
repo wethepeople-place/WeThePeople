@@ -18,22 +18,36 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
     });
   }
   const method = options?.method || 'GET';
-  const res = await fetch(url.toString(), {
-    method,
-    cache: options?.cache,
-    signal: options?.signal,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
-    },
-    ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || res.statusText);
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), 30_000);
+  try {
+    const res = await fetch(url.toString(), {
+      method,
+      cache: options?.cache,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
+      },
+      ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || res.statusText);
+    }
+    if (res.status === 204) return undefined as T;
+    return res.json();
+  } catch (reason) {
+    if ((reason as { name?: string })?.name === 'AbortError') {
+      throw new Error(options?.signal?.aborted ? 'The request was cancelled.' : 'The request timed out. Please try again.');
+    }
+    throw reason;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    options?.signal?.removeEventListener('abort', abortFromCaller);
   }
-  if (res.status === 204) return undefined as T;
-  return res.json();
 }
 
 // Promises
