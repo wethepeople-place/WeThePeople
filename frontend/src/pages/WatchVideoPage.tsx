@@ -168,6 +168,13 @@ function resetFeedScroll() {
   document.body.scrollTop = 0;
 }
 
+export function FeedLoadingIndicator({ ariaLabel }: { ariaLabel: string }) {
+  return <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[var(--color-text-2)]" role="status" aria-label={ariaLabel} aria-live="polite">
+    <LoaderCircle className="h-5 w-5 animate-spin text-[#F5B800]" aria-hidden="true" />
+    <span>Loading</span>
+  </div>;
+}
+
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
   return <aside className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[0_16px_40px_rgba(0,0,0,.10)] sm:gap-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[var(--color-surface-2)] text-sm font-bold text-[var(--color-text-1)]">I</span>
@@ -1003,11 +1010,8 @@ export default function WatchVideoPage() {
   }, [flushSeenSync, isAuthenticated, loaded, mixedItems.length, seenStorageKey]);
 
   if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
-  if (!loaded) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center gap-3 px-6 text-center" role="status" aria-label="Loading feed" aria-live="polite">
-    <span className="grid h-12 w-12 place-content-center rounded-full border border-[#F5B800]/30 bg-[#F5B800]/[0.07] shadow-[0_0_28px_rgba(245,184,0,0.12)]" aria-hidden="true">
-      <LoaderCircle className="h-7 w-7 animate-spin text-[#F5B800]" />
-    </span>
-    <p className="text-sm font-semibold tracking-wide text-[#DDE2F4]">Loading Feed…</p>
+  if (!loaded) return <FeedPageFrame><section className="flex min-h-[70vh] items-center justify-center px-6 text-center">
+    <FeedLoadingIndicator ariaLabel="Loading feed" />
   </section></FeedPageFrame>;
 
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
@@ -1025,8 +1029,8 @@ export default function WatchVideoPage() {
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {mixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
-          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-4 text-center" aria-label="Loading older posts" role="status" aria-live="polite">
-            <p className="text-sm font-bold text-[#F5B800]">You're all caught up. Loading older posts…</p>
+          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="py-4 text-center">
+            <FeedLoadingIndicator ariaLabel="Loading older posts" />
           </section>}
           {(!seenAtLoad.has(feedEntryKey(entry)) || revealPreviouslySeen) && (entry.kind === 'government'
             ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} onAddAgenda={() => openComposer('agenda')} />
@@ -1036,7 +1040,7 @@ export default function WatchVideoPage() {
         </Fragment>)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[var(--color-text-2)]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
-        <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
+        <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? <FeedLoadingIndicator ariaLabel="Loading more posts" /> : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={(replyCount) => updatePost({ ...commentsPost, reply_count: replyCount })} />}
