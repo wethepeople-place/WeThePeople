@@ -665,6 +665,53 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
   });
 
+  it('routes a resolved TikTok community video into the optimized WeThePeople player when its video card is not in the current page', async () => {
+    const tiktokUrl = 'https://www.tiktok.com/@creator/video/7718245373420031263';
+    const tiktokPost = {
+      ...post,
+      id: 897,
+      body: 'Shared a TikTok video.',
+      video_link: {
+        provider: 'tiktok' as const,
+        provider_video_id: '7718245373420031263',
+        canonical_url: tiktokUrl,
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.endsWith('/videos/community-897')) return Promise.resolve({ ok: true, json: async () => makeVideo({
+        video_id: 'community-897',
+        creator_label: 'ilusha42',
+        creator_user_id: 1,
+        caption: 'Shared a TikTok video.',
+        media_url: tiktokUrl,
+        delivery: {
+          ...makeVideo().delivery,
+          provider: 'tiktok',
+          provider_video_id: '7718245373420031263',
+          canonical_url: tiktokUrl,
+          source_label: 'TikTok',
+        },
+        source: { url: tiktokUrl, publisher: 'TikTok' },
+        discussion_post_id: 897,
+      }) });
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [tiktokPost] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/?author=1&name=ilusha42']}><RouteProbe /><Routes><Route path="/" element={<WatchVideoPage />} /><Route path="/watch/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const play = await screen.findByRole('link', { name: 'Play TikTok video on WeThePeople' });
+    expect(play.getAttribute('href')).toBe('/watch/community-897');
+    expect(play.getAttribute('target')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open TikTok video' })).toBeNull();
+    fireEvent.click(play);
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/watch/community-897'));
+    await waitFor(() => expect(container.querySelector('[data-video-id="community-897"]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('iframe')?.getAttribute('src')).toContain('/player/v1/7718245373420031263'));
+  });
+
   it('renders a resolved TikTok photo post in the official image-post player', async () => {
     const photoPost = {
       ...post,
