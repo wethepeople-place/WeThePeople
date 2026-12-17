@@ -91,6 +91,9 @@ it('loads a community video in one request and keeps a posted comment in the ope
   const dialog = screen.getByRole('dialog', { name: 'Comments for Housing video' });
   await waitFor(() => expect(dialog.textContent).toContain('Comments 1'));
   expect((comment as HTMLTextAreaElement).value).toBe('');
+  expect(comment.getAttribute('rows')).toBe('1');
+  expect(comment.className).toContain('h-12');
+  expect(comment.className).toContain('bg-[var(--color-bg)]');
   expect(screen.getAllByLabelText('Add image')[0].className).toContain('h-12');
   expect(screen.getByRole('button', { name: 'Post comment' }).className).toContain('h-12');
   expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);

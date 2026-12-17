@@ -7,7 +7,7 @@ import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
 import CommentActionBar from './CommentActionBar';
 
-type Props = { post: PublicDiscussionPost; open: boolean; onClose: () => void; onReply?: () => void };
+type Props = { post: PublicDiscussionPost; open: boolean; onClose: () => void; onReply?: (replyCount: number) => void };
 const publicImageUrl = (value?: string) => value?.startsWith('/') ? `${getApiBaseUrl()}${value}` : value;
 
 function PostReply({ reply, postId }: { reply: PublicDiscussionDetail['replies'][number]; postId: number }) {
@@ -75,8 +75,12 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
 
   const load = async (showSpinner = true) => {
     if (showSpinner) setLoading(true); setError('');
-    try { setDetail(await fetchPublicDiscussion(post.id)); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : 'Comments could not load.'); }
+    try {
+      const next = await fetchPublicDiscussion(post.id);
+      setDetail(next);
+      return next;
+    }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Comments could not load.'); return null; }
     finally { if (showSpinner) setLoading(false); }
   };
 
@@ -102,7 +106,12 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
 
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setSubmitting(true); setError('');
-    try { await createDiscussionReply(post.id, body.trim(), undefined, image ? { file: image, altText: imageAlt } : undefined); setBody(''); chooseImage(); setImageAlt(''); await load(false); onReply?.(); }
+    try {
+      await createDiscussionReply(post.id, body.trim(), undefined, image ? { file: image, altText: imageAlt } : undefined);
+      setBody(''); chooseImage(); setImageAlt('');
+      const next = await load(false);
+      if (next) onReply?.(next.reply_total);
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Comment could not be posted.'); }
     finally { setSubmitting(false); }
   };
@@ -110,8 +119,8 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
   if (!open) return null;
   const replies = detail?.replies || [];
   return <div className="fixed inset-0 z-[90] flex items-end justify-end bg-black/70 md:items-stretch" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <aside aria-label={`Comments for post by ${post.author.display_name}`} aria-modal="true" role="dialog" className="flex h-[86vh] w-full flex-col overflow-hidden rounded-t-3xl border-l border-white/10 bg-[#090d16] text-white shadow-2xl md:h-full md:max-w-md md:rounded-none">
-      <header className="flex items-start gap-4 border-b border-white/10 px-5 py-4">
+    <aside aria-label={`Comments for post by ${post.author.display_name}`} aria-modal="true" role="dialog" className="flex h-[86vh] w-full flex-col overflow-hidden rounded-t-3xl border-l border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-2xl md:h-full md:max-w-md md:rounded-none">
+      <header className="flex items-start gap-4 border-b border-[var(--color-border)] px-5 py-4">
         <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{replies.length}</span></h2><p className={`mt-1 text-sm leading-5 text-slate-400 ${postExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>{post.body}</p>{post.body.length > 120 && <button type="button" onClick={() => setPostExpanded((value) => !value)} className="mt-1 text-xs font-bold text-amber-300 underline">{postExpanded ? 'See less' : 'See more...'}</button>}</div>
         <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close comments"><X className="h-5 w-5" /></button>
       </header>
@@ -121,9 +130,9 @@ export default function PostCommentsPanel({ post, open, onClose, onReply }: Prop
         {!loading && !error && replies.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond to this post.</p></div>}
         {replies.map((reply) => <PostReply key={reply.id} reply={reply} postId={post.id} />)}
       </div>
-      <footer className="border-t border-white/10 bg-[#090d16] p-4">
+      <footer className="border-t border-[var(--color-border)] bg-[var(--color-surface)] p-4">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}
-        {isAuthenticated ? <form onSubmit={submit} className="flex items-end gap-2"><label className="sr-only" htmlFor={`post-comment-${post.id}`}>Add a comment</label><textarea id={`post-comment-${post.id}`} maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-white/5 px-4 py-3 text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Add a comment." /><label className="grid min-h-12 min-w-12 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label><button disabled={submitting || (!body.trim() && !image)} className="grid min-h-12 min-w-12 place-content-center rounded-full bg-amber-300 text-slate-950 disabled:opacity-50" aria-label="Post comment"><Send className="h-5 w-5" /></button></form> : <Link className="block rounded-full bg-amber-300 px-5 py-3 text-center font-bold text-slate-950" to={`/login?next=${encodeURIComponent(`/videos?post=${post.id}`)}`}>Sign in to comment</Link>}
+        {isAuthenticated ? <form onSubmit={submit} className="flex items-center gap-2"><label className="sr-only" htmlFor={`post-comment-${post.id}`}>Add a comment</label><textarea id={`post-comment-${post.id}`} maxLength={10000} rows={1} value={body} onChange={(event) => setBody(event.target.value)} className="h-12 min-h-12 flex-1 resize-none rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-3 text-[var(--color-text-1)] outline-none placeholder:text-[var(--color-text-3)] focus-visible:ring-4 focus-visible:ring-[var(--color-accent)]/70" placeholder="Add a comment." /><label className="grid h-12 w-12 shrink-0 cursor-pointer place-content-center rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-2)]" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label><button disabled={submitting || (!body.trim() && !image)} className="grid h-12 w-12 shrink-0 place-content-center rounded-full bg-[var(--color-accent)] text-[#18191A] outline-none focus-visible:ring-4 focus-visible:ring-[var(--color-accent)]/70 disabled:opacity-50" aria-label="Post comment"><Send className="h-5 w-5" /></button></form> : <Link className="block rounded-full bg-[var(--color-accent)] px-5 py-3 text-center font-bold text-[#18191A]" to={`/login?next=${encodeURIComponent(`/videos?post=${post.id}`)}`}>Sign in to comment</Link>}
       </footer>
     </aside>
   </div>;
