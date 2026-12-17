@@ -76,7 +76,7 @@ export default function ActHubPage() {
     return () => window.removeEventListener('message', receiveZip);
   }, []);
 
-  return <main className="relative min-h-screen overflow-hidden bg-[#070B14] px-4 pb-32 pt-7 text-[#F8FAFC] sm:px-8 sm:pt-10">
+  return <main className="modern-theme-page relative min-h-screen overflow-hidden bg-[#070B14] px-4 pb-32 pt-7 text-[#F8FAFC] sm:px-8 sm:pt-10">
     <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[600px] bg-[radial-gradient(circle_at_14%_0%,rgba(23,59,112,0.34),transparent_45%),radial-gradient(circle_at_92%_8%,rgba(242,184,75,0.09),transparent_30%)]" />
     <div className="relative mx-auto max-w-[1120px]">
       <header className="border-b border-[#2A3A52] pb-10 sm:pb-14">
@@ -114,7 +114,7 @@ export default function ActHubPage() {
         </div>
       </header>
 
-      <section id="act-option-petitions" aria-labelledby="petitions-heading" className="mt-9 overflow-hidden rounded-2xl border border-[#745A22] bg-[linear-gradient(135deg,#171D2A,#241E12)] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:p-7">
+      <section id="act-option-petitions" aria-labelledby="petitions-heading" className="mt-9 overflow-hidden rounded-2xl border border-[#745A22] bg-[var(--color-surface)] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:p-7">
         <div className="grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
           <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p><h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Petitions that lead to action</h2><p className="mt-2 max-w-2xl leading-7 text-[#BCC7D8]">Search for an existing petition, gather verified signatures, build an organizing team, deliver it, and track the response publicly.</p></div></div>
           <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#F2B84B]/50 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a petition</Link>

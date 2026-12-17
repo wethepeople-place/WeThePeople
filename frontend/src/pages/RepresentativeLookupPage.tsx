@@ -773,7 +773,7 @@ export default function RepresentativeLookupPage() {
       .map((group) => ({ ...group, officials: officialsForGroup(group.key) }))
       .filter((group) => group.officials.length > 0);
 
-    return <div ref={pageRef} className="min-h-[420px] bg-[#0b111b] px-3 py-5 text-slate-100 sm:px-6 sm:py-7">
+    return <div ref={pageRef} className="modern-theme-page min-h-[420px] bg-[#0b111b] px-3 py-5 text-slate-100 sm:px-6 sm:py-7">
       <div className="mx-auto max-w-5xl">
         <header className="rounded-2xl border border-slate-700 bg-slate-950/70 p-5 sm:p-7">
           <div className="flex items-start gap-4">
@@ -847,6 +847,7 @@ export default function RepresentativeLookupPage() {
   return (
     <div
       ref={pageRef}
+      className="modern-theme-page"
       style={{
         minHeight: isEmbedded ? undefined : '100vh',
         background: 'var(--color-bg)',
