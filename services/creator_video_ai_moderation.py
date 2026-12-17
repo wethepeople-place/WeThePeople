@@ -132,7 +132,10 @@ def _collect_review_transcript(provider_uid: str) -> tuple[str, str]:
     provider = CloudflareStreamClient.from_environment()
     captions = provider.list_captions(provider_uid)
     caption = next((item for item in captions if item.language == language), None)
-    if caption is None:
+    # Cloudflare documents generated-caption failures as retryable. A failed
+    # caption remains in the list with status=error, so treating every existing
+    # row as final leaves the video permanently stuck in the retry queue.
+    if caption is None or caption.status == "error":
         caption = provider.generate_caption(provider_uid, language)
     if caption.status == "inprogress":
         raise _TranscriptPending("creator_video_transcript_processing")

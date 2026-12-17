@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -117,6 +118,50 @@ Second line
 """
     assert moderation._vtt_to_text(value) == "First line Second line"
     assert moderation._vtt_to_text("WEBVTT\n\n") == "[No speech detected]"
+
+
+def test_failed_generated_caption_is_retried_and_remains_private_while_processing(monkeypatch):
+    calls = []
+
+    class FakeProvider:
+        def list_captions(self, provider_uid):
+            assert provider_uid == "cf-video-1"
+            return [SimpleNamespace(language="en", status="error", generated=True)]
+
+        def generate_caption(self, provider_uid, language):
+            calls.append((provider_uid, language))
+            return SimpleNamespace(language=language, status="inprogress", generated=True)
+
+    monkeypatch.setattr(
+        moderation.CloudflareStreamClient,
+        "from_environment",
+        classmethod(lambda cls: FakeProvider()),
+    )
+
+    with pytest.raises(moderation._TranscriptPending):
+        moderation._collect_review_transcript("cf-video-1")
+
+    assert calls == [("cf-video-1", "en")]
+
+
+def test_failed_generated_caption_retry_can_reach_ready(monkeypatch):
+    class FakeProvider:
+        def list_captions(self, provider_uid):
+            return [SimpleNamespace(language="en", status="error", generated=True)]
+
+        def generate_caption(self, provider_uid, language):
+            return SimpleNamespace(language=language, status="ready", generated=True)
+
+        def get_caption_vtt(self, provider_uid, language):
+            return "WEBVTT\n\n00:00.000 --> 00:01.000\nOrdinary speech.\n"
+
+    monkeypatch.setattr(
+        moderation.CloudflareStreamClient,
+        "from_environment",
+        classmethod(lambda cls: FakeProvider()),
+    )
+
+    assert moderation._collect_review_transcript("cf-video-1") == ("Ordinary speech.", "en")
 
 
 def test_speech_only_threat_stays_private(monkeypatch):
