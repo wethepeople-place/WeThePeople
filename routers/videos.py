@@ -8,6 +8,7 @@ import os
 import random
 import re
 import secrets
+from io import BytesIO
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape, unescape
@@ -16,12 +17,14 @@ from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import SQLAlchemyError
 import requests
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from models.database import get_db
+from models.database import SessionLocal, get_db
 from models.auth_models import User
 from models.issue_models import Issue, Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.response_schemas import VideoInteractionState, VideoInteractionUpdate, VideoItem, VideoSharePreview, VideosResponse
@@ -54,6 +57,7 @@ FACEBOOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNO
 FACEBOOK_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 FACEBOOK_IMG_SRC = re.compile(r"src\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
+POSTER_SIZE = (640, 360)
 
 
 @dataclass(frozen=True)
@@ -910,6 +914,70 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
+def _optimized_poster(content: bytes) -> tuple[bytes, str]:
+    """Create the small, fixed-ratio derivative that issue cards actually render."""
+    try:
+        with Image.open(BytesIO(content)) as source:
+            source.load()
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
+            output = BytesIO()
+            image.save(output, format="WEBP", quality=78, method=6)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid poster image") from exc
+    optimized = output.getvalue()
+    if not optimized or len(optimized) > 500_000:
+        raise ValueError("Optimized poster is too large")
+    return optimized, "image/webp"
+
+
+def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.provider == "tiktok":
+        content, _ = _fetch_tiktok_poster(video_link.canonical_url)
+    elif video_link.provider == "facebook":
+        content, _ = _fetch_facebook_poster(video_link.canonical_url)
+    elif video_link.provider == "youtube":
+        content, _ = _fetch_youtube_poster(video_link.provider_video_id)
+    else:
+        raise ValueError("Unsupported poster provider")
+    return _optimized_poster(content)
+
+
+def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.poster_data and video_link.poster_content_type:
+        return video_link.poster_data, video_link.poster_content_type
+    content, media_type = _fetch_provider_poster(video_link)
+    video_link.poster_data = content
+    video_link.poster_content_type = media_type
+    video_link.poster_cached_at = datetime.now(timezone.utc)
+    db.commit()
+    return content, media_type
+
+
+def cache_community_video_poster(post_id: int) -> None:
+    """Prefetch a new post's poster after the post response has been returned."""
+    with SessionLocal() as db:
+        try:
+            video_link = db.query(DiscussionVideoLink).filter_by(post_id=post_id).first()
+            if video_link is None or video_link.provider not in {"youtube", "tiktok", "facebook"}:
+                return
+            _cached_community_poster(db, video_link)
+        except (requests.RequestException, SQLAlchemyError, ValueError):
+            db.rollback()
+
+
+def _poster_response(request: Request, content: bytes, media_type: str) -> Response:
+    etag = f'"{hashlib.sha256(content).hexdigest()}"'
+    headers = {
+        "Cache-Control": "public, max-age=2592000, immutable",
+        "ETag": etag,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=content, media_type=media_type, headers=headers)
+
+
 @router.get("/youtube/poster", include_in_schema=False)
 def get_youtube_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
     try:
@@ -957,28 +1025,16 @@ def get_video(video_id: str, user: User | None = Depends(get_optional_user), db:
 
 
 @router.get("/community/{post_id}/poster", include_in_schema=False)
-def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
+def get_community_video_poster(post_id: int, request: Request, db: Session = Depends(get_db)):
     row = _community_row(db, post_id)
     if row is None or row[1].provider not in {"youtube", "tiktok", "facebook"}:
         raise HTTPException(status_code=404, detail="Video poster not found")
-    provider = row[1].provider
     try:
-        if provider == "tiktok":
-            content, media_type = _fetch_tiktok_poster(row[1].canonical_url)
-            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
-        elif provider == "facebook":
-            content, media_type = _fetch_facebook_poster(row[1].canonical_url)
-            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
-        else:
-            content, media_type = _fetch_youtube_poster(row[1].provider_video_id)
-            cache_control = "public, max-age=86400, stale-while-revalidate=604800"
+        content, media_type = _cached_community_poster(db, row[1])
     except (requests.RequestException, ValueError):
+        db.rollback()
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
-    return Response(
-        content=content,
-        media_type=media_type,
-        headers={"Cache-Control": cache_control, "X-Content-Type-Options": "nosniff"},
-    )
+    return _poster_response(request, content, media_type)
 
 
 def _set_interaction(video_id: str, active: bool, model, request: Request, user: User, db: Session) -> dict:

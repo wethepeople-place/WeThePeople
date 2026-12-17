@@ -126,6 +126,10 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(firstVideoTitle.compareDocumentPosition(firstVideoPreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstVideoPreview!.compareDocumentPosition(firstVideoAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstVideoTitle.className).toContain('line-clamp-3');
+    expect(firstVideoTitle.className).toContain('text-[var(--color-text-1)]');
+    expect(firstVideoTitle.className).not.toContain('group-hover:text');
+    expect(firstVideoPreview?.getAttribute('loading')).toBe('eager');
+    expect(firstVideoPreview?.getAttribute('fetchpriority')).toBe('high');
     expect(firstVideoTitle.className).not.toContain(' block ');
     expect(firstVideoTitle.parentElement?.className).toContain('md:h-[12rem]');
     expect(firstVideoTitle.parentElement?.className).toContain('md:overflow-hidden');
@@ -135,7 +139,7 @@ describe('IssueDetailPage guided issue journey', () => {
   });
 
 
-  it('renders Facebook agenda cards with a non-autoplay public player preview', async () => {
+  it('uses the cached Facebook poster instead of loading a live player in agenda cards', async () => {
     mockIssueFetch({ videos: [{
       video_id: 'community-701', content_origin: 'community', caption: 'Facebook video about Hemp & Cannabis', creator_label: 'Community member',
       delivery: {
@@ -148,13 +152,11 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Hemp & Cannabis' });
-    const frame = card.querySelector('iframe');
-    expect(frame).toBeTruthy();
-    expect(frame?.getAttribute('src')).toBe('https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1381393410775584&show_text=false&autoplay=0&muted=1');
-    expect(frame?.getAttribute('loading')).toBe('lazy');
-    expect(frame?.getAttribute('tabindex')).toBe('-1');
-    expect(frame?.className).toContain('pointer-events-none');
-    expect(card.querySelector('img')).toBeNull();
+    const poster = card.querySelector('img');
+    expect(poster).toBeTruthy();
+    expect(poster?.getAttribute('src')).toBe('/api/videos/community/701/poster');
+    expect(poster?.getAttribute('loading')).toBe('eager');
+    expect(card.querySelector('iframe')).toBeNull();
   });
 
   it('opens related videos and comments without losing the issue page', async () => {

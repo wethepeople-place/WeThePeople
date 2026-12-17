@@ -44,6 +44,7 @@ from routers.issues import list_issue_agenda
 from routers.videos import _interaction_state as _video_interaction_state
 from routers.videos import _query as _video_query
 from routers.videos import _serialize as _serialize_video
+from routers.videos import cache_community_video_poster
 from models.response_schemas import IssueSource
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
@@ -819,6 +820,7 @@ def create_discussion(
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
     if video_link and not is_link_card:
+        background_tasks.add_task(cache_community_video_poster, post.id)
         background_tasks.add_task(summarize_discussion_video, post.id)
     return {
         "id": post.id,
