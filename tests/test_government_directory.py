@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import CheckConstraint, create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -26,6 +26,18 @@ def _enable(monkeypatch, *, daily_limit="25"):
     monkeypatch.setattr(government_directory, "cicero_configured", lambda: True)
     monkeypatch.setattr(government_directory, "cicero_enabled", lambda: True)
     monkeypatch.setattr(government_directory, "_safe_districts", lambda _address: {})
+
+
+def test_lookup_audit_model_preserves_canonical_status_constraint():
+    constraints = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in CivicProviderLookupAudit.__table__.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+
+    assert constraints["ck_civic_provider_lookup_audit_status"] == (
+        "status IN ('attempted','succeeded','failed')"
+    )
 
 
 def test_paid_lookup_is_cached_without_raw_address(monkeypatch, session):

@@ -1,6 +1,6 @@
 """Persistent, privacy-safe cache and spend audit for civic lookups."""
 
-from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy import CheckConstraint, Column, DateTime, Integer, String, Text
 from sqlalchemy.sql import func
 
 from models.database import Base
@@ -21,6 +21,12 @@ class CivicAddressLookupCache(Base):
 
 class CivicProviderLookupAudit(Base):
     __tablename__ = "civic_provider_lookup_audit"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('attempted','succeeded','failed')",
+            name="ck_civic_provider_lookup_audit_status",
+        ),
+    )
 
     id = Column(Integer, primary_key=True)
     provider = Column(String(40), nullable=False, index=True)
