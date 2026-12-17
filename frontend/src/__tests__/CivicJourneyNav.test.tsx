@@ -18,7 +18,8 @@ it('keeps Feed in the mobile navigation and removes the duplicate desktop bottom
   const feed = within(mobile).getByRole('link', { name: 'Feed' });
   expect(feed.getAttribute('href')).toBe('/');
   expect(within(mobile).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');
-  expect(feed.className).toContain('bg-[#8EC5FF]');
+  expect(feed.className).toContain('border-[#0A84FF]');
+  expect(feed.className).toContain('bg-[#0A84FF]/[.07]');
   expect(feed.className).not.toContain('bg-[#F5B800]');
   expect(feed.className).toContain('min-h-16');
   expect(feed.className).toContain('touch-manipulation');
@@ -34,8 +35,8 @@ it('shows Feed, Agenda, Post, AI BRAIN, Messages, and Profile in the mobile navi
   expect(within(mobile).getByRole('button', { name: 'Open AI BRAIN' })).toBeTruthy();
   for (const label of ['Jobs', 'ACT', 'Reps', 'Laws', 'Forecasts', 'More']) expect(within(mobile).queryByText(label)).toBeNull();
   expect(within(mobile).getByRole('link', { name: 'Post' }).getAttribute('href')).toBe('/?compose=1');
-  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('bg-[#F5B800]');
-  expect(within(mobile).getByRole('link', { name: 'Post' }).classList.contains('ring-2')).toBe(false);
+  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('border-[#F5B800]');
+  expect(within(mobile).getByRole('link', { name: 'Post' }).className).not.toContain('bg-[#F5B800]/[.08]');
   expect(within(mobile).getByRole('link', { name: 'Messages' }).getAttribute('href')).toBe('/messages');
   expect(within(mobile).getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/account');
   expect(mobile.querySelector('.grid')?.className).toContain('grid-cols-6');
@@ -45,16 +46,17 @@ it('shows Feed, Agenda, Post, AI BRAIN, Messages, and Profile in the mobile navi
 it('selects Post instead of Feed when the composer query is active', () => {
   render(<MemoryRouter initialEntries={['/?compose=1']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
-  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('ring-2');
-  expect(within(mobile).getByRole('link', { name: 'Feed' }).className).not.toContain('bg-[#8EC5FF]');
+  expect(within(mobile).getByRole('link', { name: 'Post' }).className).toContain('bg-[#F5B800]/[.08]');
+  expect(within(mobile).getByRole('link', { name: 'Feed' }).className).not.toContain('border-[#0A84FF]');
 });
 
-it('gives Agenda the same large light-blue active target as Feed', () => {
+it('gives Agenda the same blue outlined active target as Feed', () => {
   render(<MemoryRouter initialEntries={['/agenda']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
   const agenda = within(mobile).getByRole('link', { name: 'Agenda' });
   expect(agenda.getAttribute('aria-current')).toBe('page');
-  expect(agenda.className).toContain('bg-[#8EC5FF]');
+  expect(agenda.className).toContain('border-[#0A84FF]');
+  expect(agenda.className).toContain('bg-[#0A84FF]/[.07]');
   expect(agenda.className).not.toContain('bg-[#F5B800]');
   expect(agenda.className).toContain('min-h-16');
   expect(agenda.className).toContain('touch-manipulation');
