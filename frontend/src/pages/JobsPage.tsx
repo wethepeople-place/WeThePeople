@@ -164,6 +164,7 @@ function JobCard({ job }: { job: FederalJob }) {
       </details>
 
       <a
+        aria-label="View on USAJOBS"
         className="col-span-2 inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#3e90ff] px-4 text-sm font-semibold text-[#001e43] outline-none transition hover:bg-[#aac7ff] focus-visible:ring-2 focus-visible:ring-[#aac7ff]"
         href={officialUrl}
         target="_blank"
@@ -249,7 +250,7 @@ export default function JobsPage() {
     setVisible(20);
   }
 
-  return <main className="min-h-screen bg-[#0e141d] px-4 pb-32 pt-6 text-[#dde2f0] sm:px-6 sm:pt-8 lg:px-8" style={pageFont}>
+  return <main className="modern-theme-page min-h-screen bg-[#0e141d] px-4 pb-32 pt-6 text-[#dde2f0] sm:px-6 sm:pt-8 lg:px-8" style={pageFont}>
     <div className="mx-auto flex max-w-[1120px] flex-col gap-5 sm:gap-6">
       <section aria-labelledby="jobs-hero-heading" className="rounded-2xl border border-[#414754] bg-[#161c25] p-5 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">

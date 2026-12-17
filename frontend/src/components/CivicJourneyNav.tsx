@@ -4,15 +4,15 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { openChatAgent } from './chatAgentBus';
 
 const mobileItems = [
-  { label: 'Feed', to: '/videos', icon: LayoutList, primary: false },
+  { label: 'Feed', to: '/', icon: LayoutList, primary: false },
   { label: 'Agenda', to: '/agenda', icon: ScrollText, primary: false },
-  { label: 'Post', to: '/videos?compose=1', icon: SquarePen, primary: true },
+  { label: 'Post', to: '/?compose=1', icon: SquarePen, primary: true },
   { label: 'AI', icon: BrainCircuit, primary: false, action: openChatAgent },
   { label: 'Messages', to: '/messages', icon: Mail, primary: false },
   { label: 'Profile', to: '/account', icon: UserRound, primary: false },
 ] as const;
 
-const navLink = 'flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[9px] font-semibold text-[#9ba6b8] outline-none transition hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#0A84FF] sm:text-[10px]';
+const navLink = 'flex min-h-16 min-w-0 touch-manipulation select-none flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold text-[var(--color-text-2)] outline-none transition hover:bg-white/[.08] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
 const MOBILE_QUERY = '(max-width: 1023px)';
 const TOP_REVEAL_POINT = 12;
@@ -26,7 +26,7 @@ export default function CivicJourneyNav() {
     const query = window.matchMedia?.(MOBILE_QUERY);
     if (!query) return;
     const previousPadding = document.body.style.paddingBottom;
-    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '68px' : previousPadding; };
+    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '80px' : previousPadding; };
     updatePadding();
     query.addEventListener?.('change', updatePadding);
     return () => {
@@ -125,14 +125,17 @@ export default function CivicJourneyNav() {
           }
           const composeOpen = new URLSearchParams(location.search).get('compose') === '1';
           const active = (item.label === 'Agenda' && location.pathname.startsWith('/issues/'))
-            || (item.label === 'Post' && location.pathname === '/videos' && composeOpen);
+            || (item.label === 'Post' && location.pathname === '/' && composeOpen);
           return <NavLink
             key={item.label}
             to={item.to}
+            end={item.label === 'Feed'}
             className={({ isActive }) => {
-              const selected = active || (isActive && !(item.label === 'Feed' && composeOpen));
+              const selected = item.label === 'Post'
+                ? active
+                : active || (isActive && !(item.label === 'Feed' && composeOpen));
               if (item.primary) return `${navLink} bg-[#F5B800] text-[#090D14] shadow-[0_6px_18px_rgba(245,184,0,.22)] hover:bg-[#FFD13D] hover:text-[#090D14] focus-visible:ring-[#F5B800] ${selected ? 'ring-2 ring-[#FFE082]' : ''}`;
-              return `${navLink} ${selected ? 'bg-[#0A84FF]/18 text-[#63b3ff]' : ''}`;
+              return `${navLink} ${selected ? 'bg-[var(--color-accent)] text-[#18191A] shadow-[0_5px_16px_rgba(197,160,40,.2)] hover:bg-[var(--color-accent)] hover:text-[#18191A]' : ''}`;
             }}
           >{content}</NavLink>;
         })}
