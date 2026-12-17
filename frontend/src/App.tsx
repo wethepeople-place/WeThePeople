@@ -253,8 +253,8 @@ const App: React.FC = () => (
       <RouteScrollManager />
       <PoliticsDesktopShell>
       <Suspense fallback={
-        <div className="flex h-screen items-center justify-center bg-slate-950">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+        <div role="status" aria-label="Loading page" className="flex h-screen items-center justify-center bg-[var(--color-bg)]">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
         </div>
       }>
         <Routes>

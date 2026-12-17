@@ -25,7 +25,7 @@ type Props = {
 
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
 
-const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-xs font-semibold text-[var(--color-text-2)] shadow-sm outline-none transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
 const PARTY_NAMES: Record<string, string> = {
   D: 'Democratic',
@@ -104,18 +104,8 @@ function voteLabelClass(item: GovernmentFeedEvent) {
   return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
 }
 
-const visualPalettes = [
-  ['#0B3B60', '#0D7490'],
-  ['#243B6B', '#4F46A5'],
-  ['#3F2C65', '#7C3D78'],
-  ['#124E46', '#167065'],
-  ['#5B321D', '#9A5A28'],
-] as const;
-
-function visualStyle(slug: string): CSSProperties {
-  const index = [...slug].reduce((total, character) => total + character.charCodeAt(0), 0) % visualPalettes.length;
-  const [from, to] = visualPalettes[index];
-  return { backgroundImage: `linear-gradient(135deg, ${from}, ${to})` };
+function visualStyle(_slug: string): CSSProperties {
+  return { backgroundImage: 'linear-gradient(135deg, var(--color-surface-2), color-mix(in srgb, var(--color-accent) 34%, var(--color-surface)))' };
 }
 
 function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
@@ -160,10 +150,10 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
 
 function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
   if (!item.bill_id || (!item.bill_current_status && !item.bill_next_step)) return null;
-  return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
+  return <section className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
-    {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
-    {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
+    {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[var(--color-text-2)] sm:text-base"><span className="font-bold text-[var(--color-accent-text)]">Current status:</span> {item.bill_current_status}</p>}
+    {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[var(--color-text-2)] sm:text-base">{item.bill_next_step}</p>}
     {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }

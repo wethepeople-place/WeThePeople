@@ -77,6 +77,7 @@ it('keeps the reported legacy-color routes on the modern theme scope', () => {
     'ActHubPage.tsx',
     'RepresentativeLookupPage.tsx',
     'NewPetitionPage.tsx',
+    'AgendaPage.tsx',
   ];
 
   for (const page of scopedPages) {
@@ -91,4 +92,13 @@ it('keeps the reported legacy-color routes on the modern theme scope', () => {
   expect(compatibilityCss).toContain('.modern-theme-page');
   expect(compatibilityCss).toContain('background-color: var(--color-surface) !important');
   expect(compatibilityCss).toContain('color: var(--color-accent-text) !important');
+
+  const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  expect(appSource).toContain('aria-label="Loading page"');
+  expect(appSource).toContain('bg-[var(--color-bg)]');
+  expect(appSource).toContain('border-[var(--color-accent)]');
+  expect(appSource).not.toContain('border-blue-500');
+
+  const actSource = readFileSync(resolve(pagesDirectory, 'ActHubPage.tsx'), 'utf8');
+  expect(actSource).not.toContain('rgba(23,59,112');
 });

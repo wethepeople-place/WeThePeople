@@ -111,7 +111,7 @@ export default function AgendaPage() {
     if (new URLSearchParams(location.search).get('compose') === 'agenda') navigate('/agenda', { replace: true });
   };
 
-  return <><main id="main-content" className="min-h-screen bg-[#070C12] pb-32 text-white md:pb-20">
+  return <><main id="main-content" className="modern-theme-page min-h-screen bg-[#070C12] pb-32 text-white md:pb-20">
     <section className="border-b border-[#1E2B3E] bg-[#0B111A] px-4 py-8 sm:px-6"><div className="mx-auto max-w-6xl"><p className="font-mono text-xs font-black uppercase tracking-[.18em] text-[#F5B800]">We the people / The People’s Agenda</p><h1 className="mt-2 font-display text-4xl font-black tracking-tight sm:text-5xl">What should government work on?</h1><p className="mt-3 max-w-3xl text-base font-semibold leading-7 text-[#D6E1EF]">Real priorities, ranked by the people who use WeThePeople.</p><p className="mt-2 max-w-3xl text-sm leading-6 text-[#AFC0D8]">Every signed-in member can answer Yes or No for each topic. Topics with the most Yes responses rise to the top.</p>{agenda && <div className="mt-6"><AgendaPreferenceQuiz items={quizItems} /></div>}</div></section>
 
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">

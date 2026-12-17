@@ -39,6 +39,21 @@ const event: GovernmentFeedEvent = {
 };
 
 describe('OfficialFeedCard', () => {
+  it('uses graphite and gold tokens for decorative visuals and feed actions', () => {
+    render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
+
+    const sourceLink = screen.getByRole('link', { name: 'Congress.gov' });
+    expect(sourceLink.className).toContain('bg-[var(--color-bg)]');
+
+    const shareButton = screen.getByRole('button', { name: 'Share this official update' });
+    expect(shareButton.className).toContain('bg-[var(--color-bg)]');
+    expect(shareButton.className).toContain('focus-visible:ring-[var(--color-accent)]');
+
+    const issueVisual = screen.getByRole('img', { name: 'Related visual for Housing & Rent' });
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-surface-2)');
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-accent)');
+  });
+
   it('matches the current feed card and clearly identifies official sourcing', () => {
     const { container } = render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
