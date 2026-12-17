@@ -53,5 +53,17 @@ it('covers every legacy dark page shell and foreground in light mode', () => {
     }
   }
 
+  const sharedLegacyTextUtilities = [
+    'text-slate-100', 'text-slate-200', 'text-slate-300',
+    'text-slate-400', 'text-slate-500', 'text-slate-600',
+    'text-white/10', 'text-white/20', 'text-white/25', 'text-white/30',
+    'text-white/35', 'text-white/40', 'text-white/45', 'text-white/50',
+    'text-white/55', 'text-white/60', 'text-white/70', 'text-white/75',
+    'text-white/80',
+  ];
+  for (const utility of sharedLegacyTextUtilities) {
+    if (!compatibilityCss.includes(`[class~="${utility}"]`)) uncovered.push(`shared utility: ${utility}`);
+  }
+
   expect(uncovered, `Uncovered dark page shells:\n${uncovered.join('\n')}`).toEqual([]);
 });

@@ -263,6 +263,29 @@ html {
   [class~="text-[#a9b0bf]"]
 ) { color: var(--color-text-2) !important; }
 
+/* Tailwind's slate and translucent-white utilities were widely used as
+   readable copy on the legacy navy pages. Translate them as shared text
+   roles so light mode retains useful contrast across every destination. */
+[data-theme='light'] :is(
+  [class~="text-slate-100"], [class~="text-slate-200"],
+  [class~="text-slate-300"]
+) { color: var(--color-text-1) !important; }
+
+[data-theme='light'] :is(
+  [class~="text-slate-400"], [class~="text-slate-500"],
+  [class~="text-slate-600"],
+  [class~="text-white/40"], [class~="text-white/45"],
+  [class~="text-white/50"], [class~="text-white/55"],
+  [class~="text-white/60"], [class~="text-white/70"],
+  [class~="text-white/75"], [class~="text-white/80"]
+) { color: var(--color-text-2) !important; }
+
+[data-theme='light'] :is(
+  [class~="text-white/10"], [class~="text-white/20"],
+  [class~="text-white/25"], [class~="text-white/30"],
+  [class~="text-white/35"]
+) { color: var(--color-text-3) !important; }
+
 [data-theme='light'] :is(
   [class*="bg-[#070B14]"], [class*="bg-[#070b14]"],
   [class*="bg-[#070C12]"], [class*="bg-[#070b0c]"],
