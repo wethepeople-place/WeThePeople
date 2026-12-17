@@ -687,21 +687,21 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     try { await task(); } finally { setBusy(''); }
   };
 
-  return <article data-official-event-id={item.id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
-    <div className="p-4 sm:p-5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:flex sm:justify-between sm:gap-3">
+  return <article data-official-event-id={item.id} className="feed-theme-card w-full min-w-0 max-w-full scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
+    <div className="min-w-0 max-w-full p-4 sm:p-5">
+      <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)_minmax(0,48%)] items-start gap-x-2 gap-y-2 sm:flex sm:justify-between sm:gap-3">
         <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
           <FeedTypePicker currentType={feedType} onHideType={onHideType} />
           <div data-official-card-topic className="col-span-2 row-start-2 min-w-0 sm:block">
             <FeedTopicPicker currentTopic={currentTopic} topics={topics} onAddAgenda={onAddAgenda} />
           </div>
         </div>
-        <div data-official-card-top-actions className="col-start-2 row-start-1 flex shrink-0 flex-col items-end gap-2">
-          <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
+        <div data-official-card-top-actions className="col-start-2 row-start-1 flex min-w-0 max-w-full flex-col items-end gap-2 overflow-hidden sm:shrink-0 sm:overflow-visible">
+          <span title={item.label} className={`block max-w-full truncate rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
           {/* Cross-phase invariant: every representative-specific system card exposes both actions. */}
           {item.person ? <>
             <FollowButton entityType="person" entityId={item.person.person_id} entityName={item.person.display_name} compact />
-            <RepresentativeActPanel
+            <div className="max-w-full overflow-hidden"><RepresentativeActPanel
               personId={item.person.person_id}
               displayName={item.person.display_name}
               issueSlug={currentTopic.slug}
@@ -709,7 +709,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
               activityContext={representativeActivityContext}
               buttonLabel="Contact office"
               buttonVariant="compact"
-            />
+            /></div>
           </> : item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         </div>
       </div>
@@ -724,7 +724,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </div>
 
 
-      <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
+      <h2 className="mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl">{item.headline}</h2>
       <MoneyDetails item={item} />
       <InfluenceDetails item={item} />
       <ForecastDetails item={item} />

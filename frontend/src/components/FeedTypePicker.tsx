@@ -96,7 +96,7 @@ export default function FeedTypePicker({
     else params.set('feed', type);
     params.delete('comments');
     setOpen(false);
-    navigate({ pathname: '/videos', search: params.toString() ? `?${params}` : '' });
+    navigate({ pathname: '/', search: params.toString() ? `?${params}` : '' });
   };
 
   const option = (type: GovernmentFeedType, nested = false) => <button
@@ -114,7 +114,7 @@ export default function FeedTypePicker({
     {type === 'money' || type === 'accountability' ? `All ${labels[type]}` : labels[type]}
   </button>;
 
-  return <div ref={root} className="relative z-30 inline-flex">
+  return <div ref={root} className="relative z-30 inline-flex min-w-0 max-w-full">
     <button
       ref={trigger}
       type="button"
@@ -122,9 +122,9 @@ export default function FeedTypePicker({
       aria-haspopup="listbox"
       aria-expanded={open}
       onClick={() => setOpen((value) => !value)}
-      className="inline-flex min-h-9 items-center gap-2 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+      className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-2 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
     >
-      <span>{labels[currentType]}</span><ChevronDown className={`h-3.5 w-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+      <span className="truncate">{labels[currentType]}</span><ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
     {open && <div role="listbox" aria-label="Feed types" className="absolute left-0 top-full z-[70] mt-1 max-h-[72vh] w-64 overflow-y-auto rounded-lg border border-[#334155] bg-[#080E1A] p-1.5 text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl">
       {primaryTypes.map((type) => option(type))}

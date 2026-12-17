@@ -43,7 +43,7 @@ export default function FeedTopicPicker({ currentTopic, topics, onAddAgenda }: P
 
   const choose = (slug: string) => {
     setOpen(false);
-    navigate(slug ? `/videos?issue=${encodeURIComponent(slug)}` : '/videos');
+    navigate(slug ? `/?issue=${encodeURIComponent(slug)}` : '/');
   };
 
   const addAgenda = () => {

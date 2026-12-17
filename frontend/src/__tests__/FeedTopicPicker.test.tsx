@@ -18,7 +18,7 @@ function Location() {
 }
 
 function renderPicker() {
-  return render(<MemoryRouter initialEntries={['/videos?issue=wars']}>
+  return render(<MemoryRouter initialEntries={['/?issue=wars']}>
     <FeedTopicPicker currentTopic={topics[0]} topics={topics} />
     <Location />
   </MemoryRouter>);
@@ -37,7 +37,7 @@ describe('FeedTopicPicker', () => {
     expect(screen.queryByRole('option', { name: 'Immigration' })).toBeNull();
 
     fireEvent.click(screen.getByRole('option', { name: 'Health Care Reform' }));
-    expect(screen.getByRole('status', { name: 'Current location' }).textContent).toBe('/videos?issue=health-care-reform');
+    expect(screen.getByRole('status', { name: 'Current location' }).textContent).toBe('/?issue=health-care-reform');
   });
 
   it('shows a clear empty state without hiding the main feed choices', () => {
