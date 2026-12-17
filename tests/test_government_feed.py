@@ -44,6 +44,57 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
     assert classify_bill_action(clerical, bill) is None
 
 
+def test_promise_feed_reactions_accept_published_event_keys(client, db_session):
+    user = User(
+        email="promise-reaction@example.test",
+        hashed_password="not-used",
+        display_name="Promise Reaction Tester",
+        role="free",
+    )
+    db_session.add(user)
+    db_session.commit()
+    token = create_access_token({"sub": user.email, "role": user.role, "user_id": user.id})
+    headers = {"Authorization": f"Bearer {token}"}
+    event_ids = (
+        "promise-batch:0123456789abcdef01234567:20261217",
+        "promise-evidence:0123456789abcdef01234567:89abcdef0123456789abcdef",
+        "promise-status:0123456789abcdef01234567:89abcdef0123",
+    )
+
+    try:
+        for event_id in event_ids:
+            endpoint = f"/feed/government/{event_id}/reaction"
+            liked = client.put(f"{endpoint}/like", json={"active": True}, headers=headers)
+            assert liked.status_code == 200
+            assert liked.json() == {
+                "like_count": 1,
+                "dislike_count": 0,
+                "comment_count": 0,
+                "liked": True,
+                "disliked": False,
+                "saved": False,
+            }
+
+            disliked = client.put(f"{endpoint}/disagree", json={"active": True}, headers=headers)
+            assert disliked.status_code == 200
+            assert disliked.json()["like_count"] == 0
+            assert disliked.json()["dislike_count"] == 1
+            assert disliked.json()["liked"] is False
+            assert disliked.json()["disliked"] is True
+
+            removed = client.put(f"{endpoint}/disagree", json={"active": False}, headers=headers)
+            assert removed.status_code == 200
+            assert removed.json()["dislike_count"] == 0
+            assert removed.json()["disliked"] is False
+    finally:
+        db_session.query(GovernmentFeedReaction).filter(
+            GovernmentFeedReaction.user_id == user.id,
+            GovernmentFeedReaction.event_id.in_(event_ids),
+        ).delete(synchronize_session=False)
+        db_session.delete(user)
+        db_session.commit()
+
+
 def test_legacy_bill_event_identity_moves_engagement_to_stable_source_key(db_session):
     user = User(
         email="stable-event-migration@example.test", hashed_password="not-used",
