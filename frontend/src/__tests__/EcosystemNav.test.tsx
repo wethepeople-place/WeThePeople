@@ -52,14 +52,16 @@ it('switches themes and remembers the visitor preference', () => {
     </MemoryRouter>,
   );
 
-  const toggle = screen.getByRole('button', { name: 'Switch to light mode' });
+  const toggle = screen.getByRole('button', { name: 'Dark mode active. Switch to light mode' });
   expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(toggle.textContent).toContain('Dark');
 
   fireEvent.click(toggle);
 
   expect(document.documentElement.dataset.theme).toBe('light');
   expect(window.localStorage.getItem('wtp-theme')).toBe('light');
-  expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeTruthy();
+  const lightToggle = screen.getByRole('button', { name: 'Light mode active. Switch to dark mode' });
+  expect(lightToggle.textContent).toContain('Light');
 });
 
 

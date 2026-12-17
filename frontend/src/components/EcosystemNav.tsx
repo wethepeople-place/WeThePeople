@@ -240,11 +240,12 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            aria-label={`${theme === 'light' ? 'Light' : 'Dark'} mode active. Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            title={`${theme === 'light' ? 'Light' : 'Dark'} mode active — switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
             className="theme-toggle"
           >
-            {theme === 'dark' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
+            {theme === 'light' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
+            <span className="hidden text-xs font-semibold xl:inline">{theme === 'light' ? 'Light' : 'Dark'}</span>
           </button>
           <button
             type="button"
