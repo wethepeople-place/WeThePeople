@@ -2,7 +2,9 @@ import { copyFile, mkdir, readFile, readdir, stat, writeFile } from "node:fs/pro
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const ASSET_MANIFEST = ".wtp-current-assets.json";
+// GitHub Pages' artifact packager omits dot-prefixed files. Keep this public
+// filename so the next workflow run can recover the bounded release history.
+export const ASSET_MANIFEST = "wtp-release-assets.json";
 export const MAX_RELEASES = 5;
 
 async function listFiles(root, relative = "") {
