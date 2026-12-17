@@ -108,7 +108,9 @@ export default function FeedTypePicker({
     className={`flex min-h-10 w-full items-center rounded-md px-3 text-left font-semibold focus:outline-none ${
       nested ? 'pl-5 text-[13px]' : ''
     } ${
-      selectedType === type ? 'bg-[#F5B800]/15 text-[#F8CB45]' : 'hover:bg-[#1D2433] focus:bg-[#1D2433]'
+      selectedType === type
+        ? 'bg-[var(--color-surface-2)] text-[var(--color-text-1)]'
+        : 'text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus:bg-[var(--color-surface-2)] focus:text-[var(--color-text-1)]'
     }`}
   >
     {type === 'money' || type === 'accountability' ? `All ${labels[type]}` : labels[type]}
@@ -122,17 +124,17 @@ export default function FeedTypePicker({
       aria-haspopup="listbox"
       aria-expanded={open}
       onClick={() => setOpen((value) => !value)}
-      className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-2 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800] outline-none hover:text-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+      className="inline-flex min-h-9 min-w-0 max-w-full items-center gap-2 text-left text-[11px] font-bold uppercase tracking-[0.08em] text-[var(--color-text-2)] outline-none hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-text-3)]"
     >
       <span className="truncate">{labels[currentType]}</span><ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
     </button>
-    {open && <div role="listbox" aria-label="Feed types" className="absolute left-0 top-full z-[70] mt-1 max-h-[72vh] w-64 overflow-y-auto rounded-lg border border-[#334155] bg-[#080E1A] p-1.5 text-sm normal-case tracking-normal text-[#DDE2F4] shadow-2xl">
+    {open && <div role="listbox" aria-label="Feed types" className="absolute left-0 top-full z-[70] mt-1 max-h-[72vh] w-64 overflow-y-auto rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-1.5 text-sm normal-case tracking-normal text-[var(--color-text-2)] shadow-2xl">
       {primaryTypes.map((type) => option(type))}
-      {groupedTypes.map((group) => <div key={group.heading} role="group" aria-label={group.heading} className="mt-1 border-t border-[#334155] pt-1">
-        <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#F5B800]">{group.heading}</p>
+      {groupedTypes.map((group) => <div key={group.heading} role="group" aria-label={group.heading} className="mt-1 border-t border-[var(--color-border)] pt-1">
+        <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--color-text-3)]">{group.heading}</p>
         {group.types.map((type, index) => option(type, index > 0))}
       </div>)}
-      {onHideType && <button type="button" onClick={() => { setOpen(false); onHideType(currentType); }} className="mt-1 flex min-h-10 w-full items-center border-t border-[#334155] px-3 pt-2 text-left font-semibold text-[#FCA5A5] hover:text-white focus:outline-none">Hide {labels[currentType]} from Home</button>}
+      {onHideType && <button type="button" onClick={() => { setOpen(false); onHideType(currentType); }} className="mt-1 flex min-h-10 w-full items-center border-t border-[var(--color-border)] px-3 pt-2 text-left font-semibold text-[var(--color-text-2)] hover:text-[var(--color-text-1)] focus:outline-none">Hide {labels[currentType]} from Home</button>}
     </div>}
   </div>;
 }
