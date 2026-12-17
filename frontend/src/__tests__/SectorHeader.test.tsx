@@ -74,6 +74,36 @@ describe('SectorHeader mobile containment', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Finance' }).getAttribute('href')).toBe('/finance');
   });
 
+  it('keeps main-menu links mounted through mousedown so taps can navigate', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open main navigation' }));
+    const agenda = screen.getByRole('menuitem', { name: 'Agenda' });
+    fireEvent.mouseDown(agenda);
+    expect(screen.getByRole('menuitem', { name: 'Agenda' })).toBeTruthy();
+    fireEvent.click(agenda);
+    expect(screen.queryByRole('menu', { name: 'Main navigation' })).toBeNull();
+  });
+
+  it('keeps sector links mounted through mousedown so taps can navigate', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose sector' }));
+    const finance = within(screen.getByRole('menu', { name: 'Choose sector' })).getByRole('menuitem', { name: 'Finance' });
+    fireEvent.mouseDown(finance);
+    expect(within(screen.getByRole('menu', { name: 'Choose sector' })).getByRole('menuitem', { name: 'Finance' })).toBeTruthy();
+    fireEvent.click(finance);
+    expect(screen.queryByRole('menu', { name: 'Choose sector' })).toBeNull();
+  });
+
   it('links the Sectors tab to the sector directory', () => {
     const { getAllByRole } = render(<MemoryRouter><PoliticsSectorHeader /></MemoryRouter>);
     const sectorLinks = getAllByRole('link', { name: 'Sectors' });

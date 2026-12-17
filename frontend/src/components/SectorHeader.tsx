@@ -99,10 +99,11 @@ function SectorHeader({
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideMainNavigation = wrapperRef.current?.contains(target) ?? false;
+      const insideSectorNavigation = mobileNavRef.current?.contains(target) ?? false;
+      if (!insideMainNavigation && !insideSectorNavigation) {
         setOpen(false);
-      }
-      if (mobileNavRef.current && !mobileNavRef.current.contains(e.target as Node)) {
         setMobileNavOpen(false);
       }
     };
