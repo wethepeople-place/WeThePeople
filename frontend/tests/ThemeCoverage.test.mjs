@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 const pagesDirectory = resolve(process.cwd(), 'src/pages');
 const compatibilityCss = readFileSync(resolve(process.cwd(), 'src/styles/base.css'), 'utf8');
 
-function sourceFiles(directory: string): string[] {
+function sourceFiles(directory) {
   return readdirSync(directory).flatMap((name) => {
     const path = join(directory, name);
     return statSync(path).isDirectory() ? sourceFiles(path) : path.endsWith('.tsx') ? [path] : [];
@@ -13,7 +13,7 @@ function sourceFiles(directory: string): string[] {
 }
 
 it('covers every legacy dark page shell and foreground in light mode', () => {
-  const uncovered: string[] = [];
+  const uncovered = [];
 
   for (const path of sourceFiles(pagesDirectory)) {
     const source = readFileSync(path, 'utf8');
