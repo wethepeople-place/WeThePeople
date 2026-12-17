@@ -135,7 +135,7 @@ export default function CivicJourneyNav() {
                 ? active
                 : active || (isActive && !(item.label === 'Feed' && composeOpen));
               if (item.primary) return `${navLink} bg-[#F5B800] text-[#090D14] shadow-[0_6px_18px_rgba(245,184,0,.22)] hover:bg-[#FFD13D] hover:text-[#090D14] focus-visible:ring-[#F5B800] ${selected ? 'ring-2 ring-[#FFE082]' : ''}`;
-              return `${navLink} ${selected ? 'bg-[var(--color-accent)] text-[#18191A] shadow-[0_5px_16px_rgba(197,160,40,.2)] hover:bg-[var(--color-accent)] hover:text-[#18191A]' : ''}`;
+              return `${navLink} ${selected ? 'bg-[#8EC5FF] text-[#111827] shadow-[0_5px_16px_rgba(142,197,255,.2)] hover:bg-[#A8D3FF] hover:text-[#111827]' : ''}`;
             }}
           >{content}</NavLink>;
         })}
