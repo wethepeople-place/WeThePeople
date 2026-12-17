@@ -1,5 +1,5 @@
 import { ArrowRight, BriefcaseBusiness, ExternalLink, Image as ImageIcon, LoaderCircle, Mail, Play, SlidersHorizontal, SquarePen, Video as VideoIcon, Vote, Zap } from 'lucide-react';
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
@@ -239,6 +239,52 @@ function Narrative({ item, onChange }: { item: Video; onChange: (next: Video) =>
   </details>;
 }
 
+function ExpandableVideoCaption({ caption }: { caption: string }) {
+  const captionId = useId();
+  const captionRef = useRef<HTMLHeadingElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useLayoutEffect(() => {
+    setExpanded(false);
+  }, [caption]);
+
+  useLayoutEffect(() => {
+    const heading = captionRef.current;
+    if (!heading || expanded) return;
+    const measure = () => setCanExpand(heading.scrollHeight > heading.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(heading);
+    return () => observer.disconnect();
+  }, [caption, expanded]);
+
+  return <div className="relative mt-4">
+    <h2
+      ref={captionRef}
+      id={captionId}
+      className={`text-xl font-bold leading-7 sm:text-2xl ${expanded ? '' : 'line-clamp-2 sm:line-clamp-3'}`}
+    >
+      {caption}
+    </h2>
+    {canExpand && <button
+      type="button"
+      aria-controls={captionId}
+      aria-expanded={expanded}
+      onClick={() => setExpanded((value) => !value)}
+      className={expanded
+        ? 'mt-1 text-sm font-bold text-[#F5B800] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8]'
+        : 'absolute bottom-0 right-0 bg-[var(--color-surface)] pl-2 text-sm font-bold leading-7 text-[#F5B800] outline-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-gradient-to-r before:from-transparent before:to-[var(--color-surface)] hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:text-base'}
+    >
+      {expanded ? 'See less' : '\u2026 See more'}
+    </button>}
+  </div>;
+}
+
 function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments, onAddAgenda }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void; onAddAgenda: () => void }) {
   const { isAuthenticated } = useAuth();
   const nativeVideo = useRef<HTMLVideoElement>(null);
@@ -304,7 +350,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           {isAuthenticated && <Link to={newMessagePath(item.creator_user_id, item.creator_label)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#475569] px-2.5 text-[11px] font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.creator_label}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
         </div>}
       </div>
-      <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
+      <ExpandableVideoCaption caption={item.caption} />
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
 
       {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div

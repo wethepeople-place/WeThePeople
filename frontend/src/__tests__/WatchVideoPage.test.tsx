@@ -168,6 +168,37 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(Boolean(videoCommentsButton && videoCommentPreview && (videoCommentsButton.compareDocumentPosition(videoCommentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
+  it('clamps long video captions and expands them on request', async () => {
+    const longCaption = 'The Department of Education announced a major agreement affecting millions of student loan borrowers. The plan changes when payments resume and explains how legal challenges affect borrowers across the country.';
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'H2' ? 112 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'H2' && this.className.includes('line-clamp-') ? 56 : 112;
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ caption: longCaption })], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    const heading = await screen.findByRole('heading', { name: longCaption });
+    const more = screen.getByRole('button', { name: '\u2026 See more' });
+    expect(heading.className).toContain('line-clamp-2');
+    expect(heading.className).toContain('sm:line-clamp-3');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(more);
+
+    expect(heading.className).not.toContain('line-clamp-');
+    expect(screen.getByRole('button', { name: 'See less' }).getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('shows profile, Follow, and Message actions beside every member-authored live-feed item', async () => {
     mockAuthenticated = true;
     mockUser = { id: 99 };
