@@ -186,6 +186,83 @@ html {
 [data-theme='light'] .feed-theme-card [class~="text-violet-100"],
 [data-theme='light'] .feed-theme-card [class~="text-violet-200"] { color: #6D28D9 !important; }
 
+/* Older destinations shipped before theme tokens existed. In light mode,
+   translate their shared navy palette so every route follows the toggle. */
+[data-theme='light'] :is(
+  [class*="bg-[#070B14]"], [class*="bg-[#070b14]"],
+  [class*="bg-[#070C12]"], [class*="bg-[#070b0c]"],
+  [class*="bg-[#080E1A]"], [class*="bg-[#080e17]"],
+  [class*="bg-[#080D1A]"], [class*="bg-[#080E19]"],
+  [class*="bg-[#060E20]"], [class*="bg-[#090d16]"],
+  [class*="bg-[#0B1326]"], [class*="bg-[#0e141d]"]
+) { background-color: var(--color-bg) !important; }
+
+[data-theme='light'] :is(
+  [class*="bg-[#0D1626]"], [class*="bg-[#0D131F]"],
+  [class*="bg-[#131B2E]"], [class*="bg-[#141D30]"],
+  [class*="bg-[#111A2A]"], [class*="bg-[#0E1525]"],
+  [class*="bg-[#111C2D]"], [class*="bg-[#161C28]"],
+  [class*="bg-[#171F33]"], [class*="bg-[#161c25]"]
+) { background-color: var(--color-surface) !important; }
+
+[data-theme='light'] :is(
+  [class*="bg-[#1D2433]"], [class*="bg-[#222A3D]"],
+  [class*="bg-[#242D3F]"], [class*="bg-[#242a34]"]
+) { background-color: var(--color-surface-2) !important; }
+
+[data-theme='light'] :is(
+  [class*="border-[#263042]"], [class*="border-[#334155]"],
+  [class*="border-[#2A3A52]"], [class*="border-[#34435C]"],
+  [class*="border-[#3A4B64]"], [class*="border-[#475569]"],
+  [class*="border-[#52627B]"], [class*="border-[#40516C]"],
+  [class*="border-[#3A465C]"], [class*="border-[#293A55]"],
+  [class*="border-[#33425A]"], [class*="border-[#43516A]"],
+  [class*="border-[#4B5C74]"], [class*="border-[#60708A]"],
+  [class*="border-[#26324B]"], [class*="border-[#414754]"],
+  [class*="border-[#27334A]"], [class*="border-[#434655]"]
+) { border-color: var(--color-border) !important; }
+
+[data-theme='light'] :is(
+  [class~="text-[#DDE2F4]"], [class~="text-[#F1F5F9]"],
+  [class~="text-[#E2E8F0]"], [class~="text-[#CBD5E1]"],
+  [class~="text-[#DAE2FD]"], [class~="text-[#C3C6D7]"],
+  [class~="text-[#EEEFFF]"], [class~="text-[#F8FAFC]"],
+  [class~="text-[#B9C4D5]"], [class~="text-[#C5D0E0]"],
+  [class~="text-[#dde2f0]"], [class~="text-[#c0c6d6]"]
+) { color: var(--color-text-1) !important; }
+
+[data-theme='light'] :is(
+  [class~="text-[#94A3B8]"], [class~="text-[#A8B4C7]"],
+  [class~="text-[#8998AE]"], [class~="text-[#95A3B8]"],
+  [class~="text-[#7F8DA3]"], [class~="text-[#AFC0D8]"],
+  [class~="text-[#8FA0B8]"], [class~="text-[#64748B]"],
+  [class~="text-[#667288]"], [class~="text-[#687080]"],
+  [class~="text-[#8D90A0]"], [class~="text-[#8b91a0]"],
+  [class~="text-[#a9b0bf]"]
+) { color: var(--color-text-2) !important; }
+
+[data-theme='light'] :is(
+  [class*="bg-[#070B14]"], [class*="bg-[#070b14]"],
+  [class*="bg-[#070C12]"], [class*="bg-[#070b0c]"],
+  [class*="bg-[#080E1A]"], [class*="bg-[#080e17]"],
+  [class*="bg-[#080D1A]"], [class*="bg-[#080E19]"],
+  [class*="bg-[#060E20]"], [class*="bg-[#090d16]"],
+  [class*="bg-[#0B1326]"], [class*="bg-[#0e141d]"],
+  [class*="bg-[#0D1626]"], [class*="bg-[#0D131F]"],
+  [class*="bg-[#131B2E]"], [class*="bg-[#141D30]"],
+  [class*="bg-[#111A2A]"], [class*="bg-[#0E1525]"],
+  [class*="bg-[#111C2D]"], [class*="bg-[#161C28]"]
+)[class~="text-white"],
+[data-theme='light'] :is(
+  [class*="bg-[#070B14]"], [class*="bg-[#070b14]"],
+  [class*="bg-[#070C12]"], [class*="bg-[#070b0c]"],
+  [class*="bg-[#080E1A]"], [class*="bg-[#080e17]"],
+  [class*="bg-[#080D1A]"], [class*="bg-[#0B1326]"],
+  [class*="bg-[#0D1626]"], [class*="bg-[#0D131F]"]
+) .text-white:not([class*="bg-"]) {
+  color: var(--color-text-1) !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .theme-toggle,
   .theme-nav-control {
