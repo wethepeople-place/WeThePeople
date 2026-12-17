@@ -148,7 +148,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     const actLinks = screen.getAllByRole('link', { name: 'Act on Housing & Rent' });
     expect(actLinks).toHaveLength(1);
     for (const link of actLinks) {
-      expect(link.getAttribute('href')).toBe('/act#act-option-reps');
+      expect(link.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
       expect(link.textContent).toContain('ACT');
       expect(link.textContent).toContain('Housing & Rent');
       expect(link.className).toContain('min-h-12');
@@ -344,7 +344,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(jobsLink.className).toContain('border-white/10');
     expect(jobsLink.className).toContain('bg-white/[0.03]');
     const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
+    expect(actLink.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
     expect(actLink.className).toContain('min-h-12');
     expect(actLink.className).toContain('sm:min-h-16');
     expect(actLink.className).toContain('border-[#F5B800]/45');
@@ -477,7 +477,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act#act-option-reps');
+    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
