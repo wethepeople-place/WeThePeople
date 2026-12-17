@@ -70,6 +70,8 @@ interface APIKey {
   is_active: boolean;
 }
 
+type APIKeyPreset = 'read' | 'creator-video';
+
 type TabId =
   | 'profile'
   | 'activity'
@@ -252,6 +254,10 @@ export default function AccountPage() {
   const [akLoading, setAkLoading] = useState(true);
   const [akError, setAkError] = useState<string | null>(null);
   const [newKeyRaw, setNewKeyRaw] = useState<string | null>(null);
+  const [showKeyForm, setShowKeyForm] = useState(false);
+  const [keyName, setKeyName] = useState('Production');
+  const [keyPreset, setKeyPreset] = useState<APIKeyPreset>('read');
+  const [keyCreating, setKeyCreating] = useState(false);
 
   // Notification preferences. The first two (Weekly Digest +
   // Breaking anomaly alerts) are persisted server-side via
@@ -558,9 +564,7 @@ export default function AccountPage() {
   };
 
   const createKey = async () => {
-    const raw = window.prompt('Name for this API key?', 'Production');
-    if (raw === null) return; // user cancelled
-    const name = raw.trim();
+    const name = keyName.trim();
     if (!name) {
       alert('API key name cannot be empty.');
       return;
@@ -569,11 +573,21 @@ export default function AccountPage() {
       alert('API key name must be 100 characters or fewer.');
       return;
     }
+    const isCreatorVideoKey = keyPreset === 'creator-video';
+    const scopes = isCreatorVideoKey
+      ? ['creator:upload', 'creator:publish']
+      : ['read'];
+
+    setKeyCreating(true);
     try {
       const res = await authedFetch(`${API_BASE}/auth/api-keys`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, scopes: ['read'] }),
+        body: JSON.stringify({
+          name,
+          scopes,
+          ...(isCreatorVideoKey ? { expires_in_days: 1 } : {}),
+        }),
       });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -596,11 +610,14 @@ export default function AccountPage() {
         return;
       }
       setNewKeyRaw(data.raw_key);
+      setShowKeyForm(false);
+      setKeyName('Production');
+      setKeyPreset('read');
       setApiKeys((prev) => [
         {
           id: data.id,
           name: data.name,
-          scopes: Array.isArray(data.scopes) ? data.scopes : ['read'],
+          scopes: Array.isArray(data.scopes) ? data.scopes : scopes,
           created_at: data.created_at ?? new Date().toISOString(),
           expires_at: data.expires_at ?? null,
           is_active: true,
@@ -610,6 +627,8 @@ export default function AccountPage() {
     } catch (err) {
       console.warn('[AccountPage] createKey failed:', err);
       alert('Network error creating key. Check your connection and try again.');
+    } finally {
+      setKeyCreating(false);
     }
   };
 
@@ -1873,16 +1892,111 @@ export default function AccountPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={createKey}
+                  onClick={() => setShowKeyForm((current) => !current)}
                   style={{
                     ...primaryBtn,
                     padding: '7px 14px',
                     fontSize: 12,
                   }}
                 >
-                  + New key
+                  {showKeyForm ? 'Close key form' : '+ New key'}
                 </button>
               </div>
+
+              {showKeyForm && (
+                <div
+                  style={{
+                    ...card,
+                    marginBottom: 16,
+                    padding: 18,
+                  }}
+                >
+                  <div style={{ ...sectionTitle, marginBottom: 6 }}>
+                    Create API key
+                  </div>
+                  <p
+                    style={{
+                      margin: '0 0 16px',
+                      color: 'var(--color-text-2)',
+                      fontFamily: "'Inter', sans-serif",
+                      fontSize: 13,
+                      lineHeight: 1.5,
+                    }}
+                  >
+                    Creator-video keys are limited to upload and submit access
+                    and expire automatically after one day. The raw key is shown
+                    only once.
+                  </p>
+
+                  <label style={fieldLabel} htmlFor="api-key-name">
+                    Key name
+                  </label>
+                  <input
+                    id="api-key-name"
+                    value={keyName}
+                    maxLength={100}
+                    onChange={(event) => setKeyName(event.target.value)}
+                    style={{ ...fieldInput, marginBottom: 14 }}
+                    placeholder="Integration name"
+                  />
+
+                  <label style={fieldLabel} htmlFor="api-key-preset">
+                    Access
+                  </label>
+                  <select
+                    id="api-key-preset"
+                    value={keyPreset}
+                    onChange={(event) =>
+                      setKeyPreset(event.target.value as APIKeyPreset)
+                    }
+                    style={{ ...fieldInput, marginBottom: 8 }}
+                  >
+                    <option value="read">Read-only data — no expiry</option>
+                    <option value="creator-video">
+                      Creator video integration — expires in 1 day
+                    </option>
+                  </select>
+                  <div
+                    style={{
+                      color: 'var(--color-text-3)',
+                      fontFamily: "'Inter', sans-serif",
+                      fontSize: 12,
+                      marginBottom: 16,
+                    }}
+                  >
+                    {keyPreset === 'creator-video'
+                      ? 'Scopes: creator:upload, creator:publish'
+                      : 'Scope: read'}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      onClick={createKey}
+                      disabled={keyCreating}
+                      style={{
+                        ...primaryBtn,
+                        opacity: keyCreating ? 0.6 : 1,
+                        cursor: keyCreating ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {keyCreating ? 'Creating…' : 'Create key'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowKeyForm(false);
+                        setKeyName('Production');
+                        setKeyPreset('read');
+                      }}
+                      disabled={keyCreating}
+                      style={secondaryBtn}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div
                 style={{
