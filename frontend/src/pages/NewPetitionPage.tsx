@@ -94,7 +94,7 @@ export default function NewPetitionPage() {
   const [saving, setSaving] = useState(false);
   useEffect(() => { fetchIssueAgenda().then((result) => setTopics(result.items)).catch(() => setTopics([])); }, []);
 
-  if (authLoading) return <main className="min-h-screen bg-[#070B14] p-8 text-white">Checking your account.</main>;
+  if (authLoading) return <main className="modern-theme-page min-h-screen bg-[#070B14] p-8 text-white">Checking your account.</main>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent(newPetitionPath(petitionContext.topicSlug, petitionContext.query))}`} replace />;
 
   const set = <K extends keyof PetitionCreateInput>(key: K, value: PetitionCreateInput[K]) => setForm((current) => ({ ...current, [key]: value }));
@@ -173,7 +173,7 @@ export default function NewPetitionPage() {
     finally { setSaving(false); }
   };
 
-  return <main className="min-h-screen bg-[#070B14] px-4 py-10 text-white sm:px-8">
+  return <main className="modern-theme-page min-h-screen bg-[#070B14] px-4 py-10 text-white sm:px-8">
     <div className="mx-auto max-w-4xl">
       <Link className="text-sm font-bold text-[#F2B84B] hover:underline" to={petitionSearchPath(petitionContext.topicSlug, petitionContext.query)}>← All petitions</Link>
       <div className="mt-5 flex flex-wrap items-center gap-3">
