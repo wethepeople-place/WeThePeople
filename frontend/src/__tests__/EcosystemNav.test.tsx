@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import EcosystemNav from '../components/EcosystemNav';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 const authState = vi.hoisted(() => ({ isAuthenticated: false }));
 const getMessageSummaryMock = vi.hoisted(() => vi.fn());
@@ -20,6 +21,7 @@ vi.mock('../components/UserMenu', () => ({
 beforeEach(() => {
   authState.isAuthenticated = false;
   getMessageSummaryMock.mockReset();
+  window.localStorage.clear();
 });
 
 it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
@@ -39,6 +41,25 @@ it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   expect(postLink.className).toContain('text-[#07090C]');
   expect(postLink.textContent).toContain('Post');
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
+});
+
+it('switches themes and remembers the visitor preference', () => {
+  render(
+    <MemoryRouter>
+      <ThemeProvider>
+        <EcosystemNav active="core" />
+      </ThemeProvider>
+    </MemoryRouter>,
+  );
+
+  const toggle = screen.getByRole('button', { name: 'Switch to light mode' });
+  expect(document.documentElement.dataset.theme).toBe('dark');
+
+  fireEvent.click(toggle);
+
+  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(window.localStorage.getItem('wtp-theme')).toBe('light');
+  expect(screen.getByRole('button', { name: 'Switch to dark mode' })).toBeTruthy();
 });
 
 

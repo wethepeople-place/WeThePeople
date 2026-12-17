@@ -29,7 +29,7 @@ export default function SiteHeader() {
         height: 64,
         padding: '0 32px',
         borderBottom: '1px solid var(--color-border)',
-        backgroundColor: 'rgba(7, 9, 12, 0.88)',
+        backgroundColor: 'var(--color-nav-bg)',
         backdropFilter: 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
       }}

@@ -91,8 +91,8 @@ const pageShell: React.CSSProperties = {
 };
 
 const topBarStyle: React.CSSProperties = {
-  borderBottom: '1px solid rgba(235,229,213,0.08)',
-  background: 'rgba(7,9,12,0.85)',
+  borderBottom: '1px solid var(--color-border)',
+  background: 'var(--color-nav-bg)',
   backdropFilter: 'blur(8px)',
   padding: '14px 24px',
 };

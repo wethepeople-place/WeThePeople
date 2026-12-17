@@ -26,13 +26,14 @@
 
 import UserMenu from './UserMenu';
 import { useAuth } from '../contexts/AuthContext';
-import { BrainCircuit, Mail, Search, Sparkles, SquarePen } from 'lucide-react';
+import { BrainCircuit, Mail, Moon, Search, Sparkles, SquarePen, Sun } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { openGlobalSearch } from './searchBus';
 import { openChatAgent } from './chatAgentBus';
 import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 import { getMessageSummary } from '../api/messages';
+import { useTheme } from '../contexts/ThemeContext';
 
 type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
 
@@ -105,9 +106,8 @@ const SITES: Record<Exclude<EcosystemSite, 'core'>, SiteDef> & { core: SiteDef }
   },
 };
 
-// Tokenless palette - baked so the nav looks identical across all sites.
-const T2 = 'rgba(235,229,213,0.5)';
-const BORDER = 'rgba(255,255,255,0.06)';
+const T2 = 'var(--color-text-2)';
+const BORDER = 'var(--color-border)';
 const GOLD = '#C5A028';
 
 const PLAYFAIR = "'Playfair Display', Georgia, serif";
@@ -115,6 +115,7 @@ const INTER = "'Inter', sans-serif";
 
 export default function EcosystemNav(_props: EcosystemNavProps) {
   const { isAuthenticated, authedFetch } = useAuth();
+  const { theme, toggleTheme } = useTheme();
   const [messageCount, setMessageCount] = useState(0);
   useMobileHeaderAutoHide();
 
@@ -163,7 +164,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           alignItems: 'center',
           height: 52,
           borderBottom: `1px solid ${BORDER}`,
-          background: 'rgba(7,9,12,0.92)',
+          background: 'var(--color-nav-bg)',
           backdropFilter: 'blur(12px)',
           WebkitBackdropFilter: 'blur(12px)',
           flexShrink: 0,
@@ -219,7 +220,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           <a
             href="/agenda?quiz=1"
             aria-label="Choose priorities"
-            className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-3"
+            className="theme-nav-control inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-xs font-bold text-white/80 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:px-3"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">Choose Priorities</span>
@@ -230,7 +231,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             onClick={openGlobalSearch}
             aria-label="Search WeThePeople"
             title="Search (Ctrl+K)"
-            className="flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white sm:px-3"
+            className="theme-nav-control flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white sm:px-3"
           >
             <Search className="h-4 w-4" aria-hidden="true" />
             <span className="hidden text-xs font-semibold sm:inline">Search</span>
@@ -238,10 +239,19 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           </button>
           <button
             type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            className="theme-toggle"
+          >
+            {theme === 'dark' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
+          </button>
+          <button
+            type="button"
             onClick={openChatAgent}
             aria-label="Open AI BRAIN"
             title="AI BRAIN"
-            className="hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
+            className="theme-nav-control hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
           >
             <BrainCircuit className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -250,7 +260,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
               to="/messages"
               aria-label={messageCount > 0 ? `Messages, ${messageCount} unread` : 'Messages'}
               title="Messages"
-              className="relative hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
+              className="theme-nav-control relative hidden min-h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70 no-underline transition hover:border-white/20 hover:bg-white/[.08] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:inline-flex"
             >
               <Mail className="h-4 w-4" aria-hidden="true" />
               {messageCount > 0 && (
@@ -299,7 +309,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                   fontFamily: INTER,
                   fontSize: 13,
                   fontWeight: 600,
-                  color: '#07090C',
+                  color: 'var(--color-on-accent)',
                   background: GOLD,
                   border: `1px solid ${GOLD}`,
                   textDecoration: 'none',

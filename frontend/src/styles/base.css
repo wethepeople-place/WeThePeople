@@ -6,18 +6,18 @@
 
 @theme {
   /* ── Background layers ────────────────────────────────────────── */
-  --color-bg:           #07090C;   /* page background */
-  --color-surface:      #0D1117;   /* card / panel background */
-  --color-surface-2:    #141C25;   /* elevated surface, hover */
+  --color-bg:           #18191A;   /* page background */
+  --color-surface:      #242526;   /* card / panel background */
+  --color-surface-2:    #3A3B3C;   /* elevated surface, hover */
 
   /* ── Borders ──────────────────────────────────────────────────── */
   --color-border:       rgba(255, 255, 255, 0.06);
   --color-border-hover: rgba(255, 255, 255, 0.11);
 
   /* ── Text ─────────────────────────────────────────────────────── */
-  --color-text-1: #EBE5D5;                    /* primary — warm off-white */
-  --color-text-2: rgba(235, 229, 213, 0.50);  /* secondary */
-  --color-text-3: rgba(235, 229, 213, 0.22);  /* muted / labels */
+  --color-text-1: #E4E6EB;                    /* primary */
+  --color-text-2: #B0B3B8;                    /* secondary */
+  --color-text-3: #8A8D91;                    /* muted / labels */
 
   /* ── Accent — Gold (main site) ────────────────────────────────── */
   --color-accent:      #C5A028;
@@ -62,8 +62,8 @@
 html, body, #root {
   margin: 0;
   padding: 0;
-  background-color: #07090C;
-  color: #EBE5D5;
+  background-color: var(--color-bg);
+  color: var(--color-text-1);
   font-family: 'Inter', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -72,17 +72,17 @@ html, body, #root {
 
 /* ── Scrollbar ─────────────────────────────────────────────────── */
 html {
-  scrollbar-color: #596B83 #0B111A;
+  scrollbar-color: var(--color-scrollbar) var(--color-scrollbar-track);
   scrollbar-width: auto;
 }
 ::-webkit-scrollbar {
   width: 12px;
   height: 12px;
 }
-::-webkit-scrollbar-track { background: #0B111A; }
+::-webkit-scrollbar-track { background: var(--color-scrollbar-track); }
 ::-webkit-scrollbar-thumb {
-  background: #596B83;
-  border: 3px solid #0B111A;
+  background: var(--color-scrollbar);
+  border: 3px solid var(--color-scrollbar-track);
   border-radius: 999px;
 }
 
@@ -107,7 +107,48 @@ html {
 .act-embedded-theme .border-slate-200,
 .act-embedded-theme .border-slate-300 { border-color: rgba(255, 255, 255, 0.08) !important; }
 ::-webkit-scrollbar-thumb:hover {
-  background: #71849F;
+  background: var(--color-scrollbar-hover);
+}
+
+.theme-toggle {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-2);
+  color: var(--color-text-1);
+  cursor: pointer;
+  transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.theme-toggle:hover,
+.theme-nav-control:hover {
+  border-color: var(--color-border-hover) !important;
+  background: var(--color-surface-2) !important;
+  color: var(--color-text-1) !important;
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.theme-nav-control {
+  border-color: var(--color-border) !important;
+  background: color-mix(in srgb, var(--color-surface-2) 55%, transparent) !important;
+  color: var(--color-text-2) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle,
+  .theme-nav-control {
+    transition: none;
+  }
 }
 
 /* Utility: hide scrollbar but keep scroll behaviour */
@@ -433,26 +474,40 @@ html {
    at the new token palette so Button/Input/Dialog/etc match the system */
 /* ───────────────────────────────────────────────────────────────── */
 
-:root {
-  /* Site is always dark; :root mirrors the dark palette so shadcn
-     components render correctly without requiring a .dark class. */
-  --background: #07090C;
-  --foreground: #EBE5D5;
-  --card: #0D1117;
-  --card-foreground: #EBE5D5;
-  --popover: #0D1117;
-  --popover-foreground: #EBE5D5;
+:root,
+.dark,
+[data-theme='dark'] {
+  --color-bg: #18191A;
+  --color-surface: #242526;
+  --color-surface-2: #3A3B3C;
+  --color-border: rgba(255, 255, 255, 0.10);
+  --color-border-hover: rgba(255, 255, 255, 0.16);
+  --color-text-1: #E4E6EB;
+  --color-text-2: #B0B3B8;
+  --color-text-3: #8A8D91;
+  --color-nav-bg: rgba(36, 37, 38, 0.94);
+  --color-on-accent: #18191A;
+  --color-scrollbar-track: #18191A;
+  --color-scrollbar: #5D6065;
+  --color-scrollbar-hover: #74777C;
+
+  --background: #18191A;
+  --foreground: #E4E6EB;
+  --card: #242526;
+  --card-foreground: #E4E6EB;
+  --popover: #242526;
+  --popover-foreground: #E4E6EB;
   --primary: #C5A028;
-  --primary-foreground: #07090C;
-  --secondary: #141C25;
-  --secondary-foreground: #EBE5D5;
-  --muted: #141C25;
-  --muted-foreground: rgba(235, 229, 213, 0.50);
+  --primary-foreground: #18191A;
+  --secondary: #3A3B3C;
+  --secondary-foreground: #E4E6EB;
+  --muted: #3A3B3C;
+  --muted-foreground: #B0B3B8;
   --accent: #C5A028;
-  --accent-foreground: #07090C;
+  --accent-foreground: #18191A;
   --destructive: #E63946;
-  --border: rgba(255, 255, 255, 0.06);
-  --input: rgba(255, 255, 255, 0.11);
+  --border: rgba(255, 255, 255, 0.10);
+  --input: rgba(255, 255, 255, 0.16);
   --ring: rgba(197, 160, 40, 0.4);
   --chart-1: #4A7FDE;
   --chart-2: #E05555;
@@ -460,47 +515,62 @@ html {
   --chart-4: #3DB87A;
   --chart-5: #C5A028;
   --radius: 0.625rem;
-  --sidebar: #0D1117;
-  --sidebar-foreground: #EBE5D5;
+  --sidebar: #242526;
+  --sidebar-foreground: #E4E6EB;
   --sidebar-primary: #C5A028;
-  --sidebar-primary-foreground: #07090C;
-  --sidebar-accent: #141C25;
-  --sidebar-accent-foreground: #EBE5D5;
-  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-primary-foreground: #18191A;
+  --sidebar-accent: #3A3B3C;
+  --sidebar-accent-foreground: #E4E6EB;
+  --sidebar-border: rgba(255, 255, 255, 0.10);
   --sidebar-ring: rgba(197, 160, 40, 0.4);
 }
 
-.dark {
-  --background: #07090C;
-  --foreground: #EBE5D5;
-  --card: #0D1117;
-  --card-foreground: #EBE5D5;
-  --popover: #0D1117;
-  --popover-foreground: #EBE5D5;
+[data-theme='light'] {
+  --color-bg: #F0F2F5;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #E4E6EB;
+  --color-border: rgba(28, 30, 33, 0.14);
+  --color-border-hover: rgba(28, 30, 33, 0.24);
+  --color-text-1: #1C1E21;
+  --color-text-2: #65676B;
+  --color-text-3: #8A8D91;
+  --color-accent-text: #806817;
+  --color-nav-bg: rgba(255, 255, 255, 0.94);
+  --color-on-accent: #1C1E21;
+  --color-scrollbar-track: #E4E6EB;
+  --color-scrollbar: #9A9DA2;
+  --color-scrollbar-hover: #7A7D82;
+
+  --background: #F0F2F5;
+  --foreground: #1C1E21;
+  --card: #FFFFFF;
+  --card-foreground: #1C1E21;
+  --popover: #FFFFFF;
+  --popover-foreground: #1C1E21;
   --primary: #C5A028;
-  --primary-foreground: #07090C;
-  --secondary: #141C25;
-  --secondary-foreground: #EBE5D5;
-  --muted: #141C25;
-  --muted-foreground: rgba(235, 229, 213, 0.50);
+  --primary-foreground: #1C1E21;
+  --secondary: #E4E6EB;
+  --secondary-foreground: #1C1E21;
+  --muted: #E4E6EB;
+  --muted-foreground: #65676B;
   --accent: #C5A028;
-  --accent-foreground: #07090C;
+  --accent-foreground: #1C1E21;
   --destructive: #E63946;
-  --border: rgba(255, 255, 255, 0.06);
-  --input: rgba(255, 255, 255, 0.11);
+  --border: rgba(28, 30, 33, 0.14);
+  --input: rgba(28, 30, 33, 0.20);
   --ring: rgba(197, 160, 40, 0.4);
   --chart-1: #4A7FDE;
   --chart-2: #E05555;
   --chart-3: #B06FD8;
   --chart-4: #3DB87A;
   --chart-5: #C5A028;
-  --sidebar: #0D1117;
-  --sidebar-foreground: #EBE5D5;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #1C1E21;
   --sidebar-primary: #C5A028;
-  --sidebar-primary-foreground: #07090C;
-  --sidebar-accent: #141C25;
-  --sidebar-accent-foreground: #EBE5D5;
-  --sidebar-border: rgba(255, 255, 255, 0.06);
+  --sidebar-primary-foreground: #1C1E21;
+  --sidebar-accent: #E4E6EB;
+  --sidebar-accent-foreground: #1C1E21;
+  --sidebar-border: rgba(28, 30, 33, 0.14);
   --sidebar-ring: rgba(197, 160, 40, 0.4);
 }
 
