@@ -1,12 +1,12 @@
-import { ChevronDown, Search } from 'lucide-react';
+import { ChevronDown, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 export type FeedTopic = { slug: string; title: string };
 
-type Props = { currentTopic: FeedTopic; topics: FeedTopic[] };
+type Props = { currentTopic: FeedTopic; topics: FeedTopic[]; onAddAgenda?: () => void };
 
-export default function FeedTopicPicker({ currentTopic, topics }: Props) {
+export default function FeedTopicPicker({ currentTopic, topics, onAddAgenda }: Props) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -44,6 +44,12 @@ export default function FeedTopicPicker({ currentTopic, topics }: Props) {
   const choose = (slug: string) => {
     setOpen(false);
     navigate(slug ? `/videos?issue=${encodeURIComponent(slug)}` : '/videos');
+  };
+
+  const addAgenda = () => {
+    setOpen(false);
+    if (onAddAgenda) onAddAgenda();
+    else navigate('/agenda?compose=agenda');
   };
 
   return <div ref={root} className="relative z-20 inline-flex max-w-full">
@@ -95,6 +101,12 @@ export default function FeedTopicPicker({ currentTopic, topics }: Props) {
           {topic.title}
         </button>)}
         {normalizedQuery && filteredChoices.length === 0 && <p className="px-3 py-4 text-center text-sm text-[#94A3B8]">No topics found</p>}
+      </div>
+      <div className="border-t border-[#263042] p-1.5">
+        <button type="button" onClick={addAgenda} className="flex min-h-11 w-full items-center gap-2 rounded-md px-3 text-left font-bold text-[#F5B800] outline-none hover:bg-[#1D2433] focus:bg-[#1D2433] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+          <Plus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          Add New Agenda
+        </button>
       </div>
     </div>}
   </div>;

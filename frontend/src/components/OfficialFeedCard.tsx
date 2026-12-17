@@ -20,6 +20,7 @@ type Props = {
   onSave?: (active: boolean) => Promise<void> | void;
   onComments?: () => void;
   onHideType?: (type: 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability') => void;
+  onAddAgenda?: () => void;
 };
 
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
@@ -636,7 +637,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
   </section>;
 }
 
-export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType }: Props) {
+export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType, onAddAgenda }: Props) {
   const [busy, setBusy] = useState('');
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
@@ -702,7 +703,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
           <FeedTypePicker currentType={feedType} onHideType={onHideType} />
           <div data-official-card-topic className="col-span-2 row-start-2 min-w-0 sm:block">
-            <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+            <FeedTopicPicker currentTopic={currentTopic} topics={topics} onAddAgenda={onAddAgenda} />
           </div>
         </div>
         <div data-official-card-top-actions className="col-start-2 row-start-1 flex shrink-0 flex-col items-end gap-2">
