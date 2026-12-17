@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import ErrorBoundary, { isStaleAssetError } from '../../components/ErrorBoundary';
+import ErrorBoundary, {
+  isStaleAssetError,
+  recoverFromStaleAsset,
+  staleAssetRecoveryUrl,
+} from '../../components/ErrorBoundary';
 
 // A component that throws during render
 function ThrowingComponent({ message }: { message: string }): React.JSX.Element {
@@ -79,6 +83,25 @@ describe('ErrorBoundary', () => {
 
   it('does not treat ordinary application errors as stale assets', () => {
     expect(isStaleAssetError(new Error('Test explosion'))).toBe(false);
+  });
+
+  it('cache-busts stale asset recovery while preserving the current route', () => {
+    expect(staleAssetRecoveryUrl(
+      'https://wethepeople.place/issues/housing-rent?sort=newest#discussion',
+      1_797_525_900_000,
+    )).toBe(
+      '/issues/housing-rent?sort=newest&wtp_asset_reload=1797525900000#discussion',
+    );
+  });
+
+  it('replaces the stale page with the cache-busted recovery URL', () => {
+    const replace = vi.fn();
+    recoverFromStaleAsset({
+      href: 'https://wethepeople.place/?wtp_asset_reload=old',
+      replace,
+    }, 1_797_525_900_001);
+
+    expect(replace).toHaveBeenCalledWith('/?wtp_asset_reload=1797525900001');
   });
 });
 
