@@ -954,16 +954,18 @@ def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tu
     return content, media_type
 
 
-def cache_community_video_poster(post_id: int) -> None:
+def cache_community_video_poster(post_id: int) -> bool:
     """Prefetch a new post's poster after the post response has been returned."""
     with SessionLocal() as db:
         try:
             video_link = db.query(DiscussionVideoLink).filter_by(post_id=post_id).first()
             if video_link is None or video_link.provider not in {"youtube", "tiktok", "facebook"}:
-                return
+                return False
             _cached_community_poster(db, video_link)
+            return True
         except (requests.RequestException, SQLAlchemyError, ValueError):
             db.rollback()
+            return False
 
 
 def _poster_response(request: Request, content: bytes, media_type: str) -> Response:
