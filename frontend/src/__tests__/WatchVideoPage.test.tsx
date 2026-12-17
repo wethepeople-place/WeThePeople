@@ -105,6 +105,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
     const quickComposer = composer.closest('aside');
     expect(quickComposer?.className).not.toContain('border');
+    expect(quickComposer?.className).toContain('max-w-full');
+    expect(quickComposer?.className).toContain('overflow-hidden');
+    expect(feed.className).toContain('overflow-x-clip');
     expect(feed.className).toContain('pt-0');
     expect(composer.closest('.sticky')).toBeNull();
     expect(quickComposer?.parentElement?.className).toContain('pt-0');

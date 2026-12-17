@@ -58,6 +58,7 @@ describe('OfficialFeedCard', () => {
     const { container } = render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
+    expect(card?.className).toContain('max-w-full');
     expect(card?.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
@@ -121,6 +122,32 @@ describe('OfficialFeedCard', () => {
     expect(screen.getAllByText('Independent · Maryland · U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+  });
+
+  it('constrains official-card actions and long copy to the mobile viewport', () => {
+    const memberEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'member-action:mobile-width',
+      label: 'Member sponsored a bill with a long status label',
+      headline: 'Tim Sheehy sponsored S. 5736 with an exceptionally long title that must wrap on narrow screens',
+      person: {
+        person_id: 'mobile-width-representative',
+        display_name: 'Mobile Width Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+    };
+
+    const { container } = render(<MemoryRouter><OfficialFeedCard item={memberEvent} topics={[event.issue!]} /></MemoryRouter>);
+    const card = container.querySelector('[data-official-event-id="member-action:mobile-width"]');
+    const topActions = container.querySelector('[data-official-card-top-actions]');
+    expect(card?.className).toContain('max-w-full');
+    expect(topActions?.className).toContain('min-w-0');
+    expect(topActions?.className).toContain('overflow-hidden');
+    expect(screen.getByTitle(memberEvent.label).className).toContain('truncate');
+    expect(screen.getByRole('heading', { name: memberEvent.headline }).className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('falls back to the issue visual when a member photo cannot load', () => {

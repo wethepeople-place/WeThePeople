@@ -176,19 +176,19 @@ export function FeedLoadingIndicator({ ariaLabel }: { ariaLabel: string }) {
 }
 
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[0_16px_40px_rgba(0,0,0,.10)] sm:gap-3" aria-label="Create a civic post">
+  return <aside className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[0_16px_40px_rgba(0,0,0,.10)] sm:gap-3 sm:p-3" aria-label="Create a civic post">
     <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[var(--color-surface-2)] text-sm font-bold text-[var(--color-text-1)]">I</span>
     <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-4 text-left text-sm text-[var(--color-text-2)] outline-none hover:border-[var(--color-border-hover)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
-    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
-    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
 }
 
 function FeedPageFrame({ children }: { children: ReactNode }) {
   const feedRef = useRef<HTMLDivElement>(null);
   useStableFeedScroll(feedRef);
-  return <main className="min-h-screen bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
+  return <main className="min-h-screen w-full min-w-0 max-w-full overflow-x-clip bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
+    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] space-y-4 sm:space-y-5">
       {children}
     </div>
   </main>;
