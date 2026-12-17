@@ -1039,7 +1039,7 @@ export default function WatchVideoPage() {
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
-    {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
+    {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={(replyCount) => updatePost({ ...commentsPost, reply_count: replyCount })} />}
     {commentsGovernment && <OfficialCommentsPanel item={commentsGovernment} open onClose={() => setCommentsGovernmentId('')} onComment={(commentCount) => updateGovernment({ ...commentsGovernment, comment_count: commentCount })} />}
     <FeedPreferencesPanel open={preferencesOpen} authenticated={isAuthenticated} value={feedPreferences} onClose={() => setPreferencesOpen(false)} onSave={saveFeedPreferences} />
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />

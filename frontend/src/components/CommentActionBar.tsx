@@ -21,7 +21,7 @@ type Props = {
 
 type BusyAction = 'love' | 'dislike' | 'save' | 'repost' | '';
 
-const buttonClass = 'inline-flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-full px-2 text-xs text-slate-400 outline-none transition hover:bg-white/10 hover:text-white focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50';
+const buttonClass = 'inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded-full px-1.5 text-xs text-[var(--color-text-3)] outline-none transition hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] disabled:opacity-50';
 
 async function copyText(value: string) {
   if (navigator.clipboard?.writeText) {
@@ -103,16 +103,16 @@ export default function CommentActionBar({
     }
   };
 
-  return <div className="mt-2">
+  return <div className="mt-1">
     <div className="grid grid-cols-6 items-center gap-0.5" aria-label={`Actions for ${authorName}'s comment`}>
-      <button type="button" title="Love comment" aria-label={`Love comment, ${loveCount}`} aria-pressed={loved} disabled={Boolean(busy)} onClick={() => void run('love', () => onLove(!loved))} className={`${buttonClass} ${loved ? 'bg-amber-300/10 text-amber-300' : ''}`}><Heart className={`h-4 w-4 ${loved ? 'fill-current' : ''}`} /><span>{loveCount}</span></button>
+      <button type="button" title="Love comment" aria-label={`Love comment, ${loveCount}`} aria-pressed={loved} disabled={Boolean(busy)} onClick={() => void run('love', () => onLove(!loved))} className={`${buttonClass} ${loved ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent-text)]' : ''}`}><Heart className={`h-4 w-4 ${loved ? 'fill-current' : ''}`} /><span>{loveCount}</span></button>
       <button type="button" title="Dislike comment" aria-label={`Dislike comment, ${dislikeCount}`} aria-pressed={disliked} disabled={Boolean(busy)} onClick={() => void run('dislike', () => onDislike(!disliked))} className={`${buttonClass} ${disliked ? 'bg-rose-400/10 text-rose-300' : ''}`}><ThumbsDown className={`h-4 w-4 ${disliked ? 'fill-current' : ''}`} /><span>{dislikeCount}</span></button>
-      <button type="button" title={saved ? 'Remove saved comment' : 'Save comment'} aria-label={saved ? 'Remove saved comment' : 'Save comment'} aria-pressed={saved} disabled={Boolean(busy)} onClick={() => void run('save', () => onSave(!saved), saved ? 'Removed from saved comments' : 'Comment saved')} className={`${buttonClass} ${saved ? 'bg-sky-400/10 text-sky-300' : ''}`}><Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} /></button>
+      <button type="button" title={saved ? 'Remove saved comment' : 'Save comment'} aria-label={saved ? 'Remove saved comment' : 'Save comment'} aria-pressed={saved} disabled={Boolean(busy)} onClick={() => void run('save', () => onSave(!saved), saved ? 'Removed from saved comments' : 'Comment saved')} className={`${buttonClass} ${saved ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent-text)]' : ''}`}><Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} /></button>
       <button type="button" title="Share comment" aria-label="Share comment" onClick={() => void share()} className={buttonClass}><Share2 className="h-4 w-4" /></button>
       <button type="button" title="Repost comment" aria-label="Repost comment" disabled={Boolean(busy)} onClick={() => void run('repost', onRepost, 'Comment reposted')} className={buttonClass}><Repeat2 className="h-4 w-4" /></button>
       <button type="button" title="Copy comment" aria-label="Copy comment" onClick={() => void copy()} className={buttonClass}><Copy className="h-4 w-4" /></button>
     </div>
-    <p className={`min-h-4 px-2 text-[11px] ${status.includes('could not') ? 'text-rose-300' : 'text-slate-400'}`} aria-live="polite">{status}</p>
+    {status && <p className={`px-2 text-[11px] ${status.includes('could not') ? 'text-rose-300' : 'text-[var(--color-text-3)]'}`} aria-live="polite">{status}</p>}
   </div>;
 }
 
