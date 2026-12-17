@@ -15,7 +15,7 @@ vi.mock('../api/messages', () => ({
   getMessageSummary: (...args: unknown[]) => getMessageSummaryMock(...args),
 }));
 vi.mock('../components/UserMenu', () => ({
-  default: ({ messageCount }: { messageCount?: number }) => <div data-testid="user-menu" data-message-count={messageCount} />,
+  default: ({ messageCount, compact = false }: { messageCount?: number; compact?: boolean }) => <div data-testid="user-menu" data-message-count={messageCount} data-compact={compact ? 'true' : 'false'} />,
 }));
 
 beforeEach(() => {
@@ -75,15 +75,21 @@ it('places desktop Messages between Search and the profile menu with the shared 
   const search = screen.getByRole('button', { name: 'Search WeThePeople' });
   const aiBrain = screen.getByRole('button', { name: 'Open AI BRAIN' });
   const messages = await screen.findByRole('link', { name: 'Messages, 3 unread' });
-  const profileShell = screen.getByTestId('user-menu').parentElement;
+  const userMenus = screen.getAllByTestId('user-menu');
+  const mobileMenu = userMenus.find((menu) => menu.getAttribute('data-compact') === 'true');
+  const desktopMenu = userMenus.find((menu) => menu.getAttribute('data-compact') === 'false');
+  const profileShell = desktopMenu?.parentElement;
   const actions = search.parentElement;
   const children = Array.from(actions?.children || []);
 
   expect(messages.getAttribute('href')).toBe('/messages');
   expect(messages.className).toContain('md:inline-flex');
-  expect(screen.getByTestId('user-menu').getAttribute('data-message-count')).toBe('3');
+  expect(userMenus).toHaveLength(2);
+  expect(mobileMenu?.getAttribute('data-message-count')).toBe('3');
+  expect(mobileMenu?.parentElement?.className).toContain('md:hidden');
+  expect(desktopMenu?.getAttribute('data-message-count')).toBe('3');
   expect(children.indexOf(search)).toBeLessThan(children.indexOf(aiBrain));
   expect(children.indexOf(aiBrain)).toBeLessThan(children.indexOf(messages));
-  expect(profileShell).not.toBeNull();
+  expect(profileShell).toBeTruthy();
   expect(children.indexOf(messages)).toBeLessThan(children.indexOf(profileShell as Element));
 });

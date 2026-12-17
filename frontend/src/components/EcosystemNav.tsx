@@ -247,6 +247,9 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             {theme === 'light' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
             <span className="hidden text-xs font-semibold xl:inline">{theme === 'light' ? 'Light' : 'Dark'}</span>
           </button>
+          {isAuthenticated && <div className="md:hidden">
+            <UserMenu compact messageCount={messageCount} />
+          </div>}
           <button
             type="button"
             onClick={openChatAgent}
