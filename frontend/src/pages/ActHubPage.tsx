@@ -77,7 +77,7 @@ export default function ActHubPage() {
   }, []);
 
   return <main className="modern-theme-page relative min-h-screen overflow-hidden bg-[#070B14] px-4 pb-32 pt-7 text-[#F8FAFC] sm:px-8 sm:pt-10">
-    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[600px] bg-[radial-gradient(circle_at_14%_0%,rgba(23,59,112,0.34),transparent_45%),radial-gradient(circle_at_92%_8%,rgba(242,184,75,0.09),transparent_30%)]" />
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[600px] bg-[radial-gradient(circle_at_14%_0%,rgba(255,255,255,0.035),transparent_45%),radial-gradient(circle_at_92%_8%,rgba(197,160,40,0.12),transparent_30%)]" />
     <div className="relative mx-auto max-w-[1120px]">
       <header className="border-b border-[#2A3A52] pb-10 sm:pb-14">
         <div className="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
