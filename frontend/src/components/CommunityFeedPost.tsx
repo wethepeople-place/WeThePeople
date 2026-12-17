@@ -156,6 +156,13 @@ export default function CommunityFeedPost({
 
         {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'
           ? <DiscussionVideoEmbed video={item.video_link} title={`TikTok photo post shared by ${item.author.display_name}`} postId={item.id} />
+          : socialVideo?.kind === 'video' && item.video_link
+            ? <Link data-feed-scroll-anchor to={`/watch/community-${item.id}`} aria-label={`Play ${socialVideo.provider} video on WeThePeople`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none [contain:layout_paint] [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+              {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
+              <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
+              <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
+              <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on WeThePeople</span>
+            </Link>
           : socialVideo && <a data-feed-scroll-anchor href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none [contain:layout_paint] [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
