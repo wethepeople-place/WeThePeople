@@ -134,8 +134,8 @@ export default function CivicJourneyNav() {
               const selected = item.label === 'Post'
                 ? active
                 : active || (isActive && !(item.label === 'Feed' && composeOpen));
-              if (item.primary) return `${navLink} bg-[#F5B800] text-[#090D14] shadow-[0_6px_18px_rgba(245,184,0,.22)] hover:bg-[#FFD13D] hover:text-[#090D14] focus-visible:ring-[#F5B800] ${selected ? 'ring-2 ring-[#FFE082]' : ''}`;
-              return `${navLink} ${selected ? 'bg-[#8EC5FF] text-[#111827] shadow-[0_5px_16px_rgba(142,197,255,.2)] hover:bg-[#A8D3FF] hover:text-[#111827]' : ''}`;
+              if (item.primary) return `${navLink} border-2 border-[#F5B800] text-[#F5B800] hover:bg-[#F5B800]/10 hover:text-[#FFD13D] focus-visible:ring-[#F5B800] ${selected ? 'bg-[#F5B800]/[.08] shadow-[inset_0_0_0_1px_rgba(245,184,0,.18),0_5px_16px_rgba(245,184,0,.12)]' : ''}`;
+              return `${navLink} ${selected ? 'border-2 border-[#0A84FF] bg-[#0A84FF]/[.07] text-[#63B3FF] shadow-[inset_0_0_0_1px_rgba(10,132,255,.15),0_5px_16px_rgba(10,132,255,.12)] hover:bg-[#0A84FF]/[.12] hover:text-[#8EC5FF]' : ''}`;
             }}
           >{content}</NavLink>;
         })}
