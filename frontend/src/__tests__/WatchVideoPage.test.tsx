@@ -46,7 +46,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
     expect(screen.getByRole('status', { name: 'Loading feed' })).toBeTruthy();
-    expect(screen.getByText('Loading Feed…')).toBeTruthy();
+    expect(screen.getByText('Loading')).toBeTruthy();
     expect(container.querySelector('.animate-spin')).toBeTruthy();
   });
 
@@ -593,7 +593,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     vi.useFakeTimers();
 
     await act(async () => { intersect?.([{ isIntersecting: true }]); });
-    expect(screen.getByText('Loading more posts.')).toBeTruthy();
+    expect(screen.getByText('Loading')).toBeTruthy();
     await act(async () => {
       vi.advanceTimersByTime(12_000);
       await Promise.resolve();
