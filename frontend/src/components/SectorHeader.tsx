@@ -439,7 +439,7 @@ function SectorHeader({
       {/* Desktop: underline-style nav tabs */}
       <div
         data-testid="sector-desktop-nav"
-        className="ml-2 hidden min-w-0 flex-1 items-center sm:flex"
+        className="ml-2 hidden min-w-0 flex-1 items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden"
         style={{ gap: 4 }}
       >
         {links.map((link) => {

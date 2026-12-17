@@ -50,7 +50,8 @@ describe('SectorHeader mobile containment', () => {
     expect(trigger.className).not.toContain('overflow-x-auto');
     expect(desktopNav.className).toContain('hidden');
     expect(desktopNav.className).toContain('sm:flex');
-    expect(desktopNav.className).not.toContain('overflow-x-auto');
+    expect(desktopNav.className).toContain('overflow-x-auto');
+    expect(desktopNav.className).toContain('overscroll-x-contain');
 
     fireEvent.click(trigger);
     expect(screen.getByRole('menu', { name: 'Main navigation' })).toBeTruthy();

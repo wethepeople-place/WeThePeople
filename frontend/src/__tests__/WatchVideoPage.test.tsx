@@ -787,6 +787,7 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
     expect(screen.queryByText(post.body)).toBeNull();
+    expect(document.querySelector('[data-feed-card-placeholder="post"]')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /previously seen posts/i })).toBeNull();
     expect(await screen.findByRole('status', { name: 'Loading older posts' })).toBeTruthy();
     expect(await screen.findByText(post.body, {}, { timeout: 2500 })).toBeTruthy();
