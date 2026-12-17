@@ -25,6 +25,7 @@ it('shows the video link field as soon as the composer opens', () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
 
   expect(screen.getByRole('textbox', { name: /Video link/ })).toBeTruthy();
+  expect(screen.getByRole('dialog').parentElement?.className).toContain('modern-theme-page');
 });
 
 it('enables Publish as soon as the required civic issue is selected', async () => {
