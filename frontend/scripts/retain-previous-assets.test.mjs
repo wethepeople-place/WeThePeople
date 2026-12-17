@@ -5,6 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import { ASSET_MANIFEST, MAX_RELEASES, retainPreviousAssets } from "./retain-previous-assets.mjs";
 
+test("uses a manifest filename that the Pages artifact packager retains", () => {
+  assert.equal(ASSET_MANIFEST.startsWith("."), false);
+});
+
 async function fixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), "wtp-pages-assets-"));
   const current = path.join(root, "current");
