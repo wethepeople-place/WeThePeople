@@ -3,8 +3,25 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { FinanceSectorHeader, PoliticsSectorHeader } from '../components/SectorHeader';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 describe('SectorHeader mobile containment', () => {
+  it('exposes the persistent theme control in the mobile header', () => {
+    window.localStorage.clear();
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <ThemeProvider><PoliticsSectorHeader /></ThemeProvider>
+      </MemoryRouter>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Dark mode active. Switch to light mode' });
+    fireEvent.click(toggle);
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('wtp-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Light mode active. Switch to dark mode' })).toBeTruthy();
+  });
+
   it('marks Feed active on the root feed route', () => {
     render(
       <MemoryRouter initialEntries={['/']}>

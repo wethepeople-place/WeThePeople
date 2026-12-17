@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, Search, Sparkles } from 'lucide-react';
+import { ChevronDown, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import Logo from './Logo';
 import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
+import { useTheme } from '../contexts/ThemeContext';
 
 export interface NavLink {
   label: string;
@@ -73,6 +74,7 @@ function SectorHeader({
   desktopSidebarMode = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
+  const { theme, toggleTheme } = useTheme();
 
   // �� Sector switcher dropdown state ��������������������������������
   // Open on hover (desktop) OR click (touch). A 120ms close delay on
@@ -311,7 +313,7 @@ function SectorHeader({
             <div
               role="menu"
               aria-label="Main navigation"
-              className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
+              className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl"
             >
               <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
                 Main menu
@@ -327,8 +329,8 @@ function SectorHeader({
                     onClick={() => setMobileNavOpen(false)}
                     className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
                       active
-                        ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
-                        : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
+                        ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
+                        : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
                     }`}
                   >
                     {link.label}
@@ -355,9 +357,18 @@ function SectorHeader({
           onClick={openGlobalSearch}
           aria-label="Search WeThePeople"
           title="Search"
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70"
+          className="theme-nav-control flex h-9 w-9 items-center justify-center rounded-lg border"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={`${theme === 'light' ? 'Light' : 'Dark'} mode active. Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          title={`${theme === 'light' ? 'Light' : 'Dark'} mode active — switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          className="theme-toggle"
+        >
+          {theme === 'light' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
         </button>
       </div>
 
@@ -372,7 +383,7 @@ function SectorHeader({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label="Choose sector"
-          className="ml-auto flex h-9 max-w-[6.5rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 text-[13px] font-semibold capitalize text-[var(--color-text-1)]"
+          className="theme-nav-control ml-auto flex h-9 max-w-[6.5rem] items-center gap-1 rounded-md border px-2.5 text-[13px] font-semibold capitalize"
         >
           <span className="truncate">{sector}</span>
           <ChevronDown
@@ -386,7 +397,7 @@ function SectorHeader({
           <div
             role="menu"
             aria-label="Choose sector"
-            className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
+            className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl"
           >
             <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
               Switch sector
@@ -403,8 +414,8 @@ function SectorHeader({
                   onClick={() => setOpen(false)}
                   className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm no-underline transition-colors ${
                     isCurrent
-                      ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
-                      : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
+                      ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
+                      : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
                   }`}
                 >
                   <span
