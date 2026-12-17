@@ -104,11 +104,16 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
     const quickComposer = composer.closest('aside');
-    expect(quickComposer?.className).not.toContain('border');
+    expect(quickComposer?.className).toContain('border');
     expect(quickComposer?.className).toContain('max-w-full');
     expect(quickComposer?.className).toContain('overflow-hidden');
     expect(feed.className).toContain('overflow-x-clip');
     expect(feed.className).toContain('pt-0');
+    const tuneButton = screen.getByRole('button', { name: 'Tune my feed' });
+    const tuneControl = tuneButton.closest('[data-feed-tune-control]');
+    expect(tuneControl?.className).toContain('justify-center');
+    expect(tuneControl?.className).toContain('pt-5');
+    expect(tuneButton.className).toContain('min-h-11');
     expect(composer.closest('.sticky')).toBeNull();
     expect(quickComposer?.parentElement?.className).toContain('pt-0');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
@@ -119,7 +124,8 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent');
       expect(link.textContent).toContain('Agenda');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
       expect(link.className).toContain('border-white/10');
       expect(link.className).toContain('bg-white/[0.03]');
       expect(link.className).toContain('text-slate-200');
@@ -132,22 +138,24 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
       expect(link.textContent).toContain('Jobs');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
       expect(link.className).toContain('border-white/10');
       expect(link.className).toContain('bg-white/[0.03]');
       expect(link.className).toContain('text-slate-200');
       expect(link.className).not.toContain('border-[#38BDF8]/55');
     }
     const actLinks = screen.getAllByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLinks).toHaveLength(2);
+    expect(actLinks).toHaveLength(1);
     for (const link of actLinks) {
       expect(link.getAttribute('href')).toBe('/act#act-option-reps');
       expect(link.textContent).toContain('ACT');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
-      expect(link.className).toContain('border-white/10');
-      expect(link.className).toContain('bg-white/[0.03]');
-      expect(link.className).toContain('text-slate-200');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
+      expect(link.className).toContain('border-[#F5B800]/45');
+      expect(link.className).toContain('bg-[#F5B800]/[0.04]');
+      expect(link.className).toContain('text-[#F8C21A]');
       expect(link.className).not.toContain('border-[#22C55E]/55');
       expect(link.className).not.toContain('text-[#86EFAC]');
     }
