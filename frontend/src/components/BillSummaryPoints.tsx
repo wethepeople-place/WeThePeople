@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { billSummaryToPoints } from '../utils/summaryPoints';
 
 type CollectOptions = {
@@ -18,6 +18,7 @@ type Props = CollectOptions & {
   labelStyle?: CSSProperties;
   listStyle?: CSSProperties;
   itemStyle?: CSSProperties;
+  collapsedCount?: number;
 };
 
 export function collectBillSummaryPoints({
@@ -63,7 +64,9 @@ export default function BillSummaryPoints({
   labelStyle,
   listStyle,
   itemStyle,
+  collapsedCount,
 }: Props) {
+  const [expanded, setExpanded] = useState(false);
   const points = collectBillSummaryPoints({
     summary,
     title,
@@ -74,6 +77,8 @@ export default function BillSummaryPoints({
   });
 
   if (points.length === 0) return empty ? <>{empty}</> : null;
+  const canCollapse = Boolean(collapsedCount && points.length > collapsedCount);
+  const visiblePoints = canCollapse && !expanded ? points.slice(0, collapsedCount) : points;
 
   return (
     <div
@@ -105,7 +110,7 @@ export default function BillSummaryPoints({
         aria-label={`${label} bullet points`}
         style={{ margin: 0, paddingLeft: 19, display: 'grid', gap: 5, listStyleType: 'disc', ...listStyle }}
       >
-        {points.map((point, index) => (
+        {visiblePoints.map((point, index) => (
           <li
             key={`${index}-${point}`}
             style={{
@@ -121,6 +126,12 @@ export default function BillSummaryPoints({
           </li>
         ))}
       </ul>
+      {canCollapse && <button
+        type="button"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((value) => !value)}
+        style={{ marginTop: 10, border: 0, padding: 0, background: 'transparent', color: 'var(--color-accent-text)', fontWeight: 800, fontSize: 12, cursor: 'pointer' }}
+      >{expanded ? 'View less' : `View ${points.length - Number(collapsedCount)} more`}</button>}
     </div>
   );
 }
