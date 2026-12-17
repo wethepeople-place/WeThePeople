@@ -35,12 +35,12 @@ function PostReply({ reply, postId }: { reply: PublicDiscussionDetail['replies']
     await createDiscussion({ body: `Reposted a comment from ${reply.author.display_name}:\n\n"${quote}"\n\n${shareUrl}` });
   };
 
-  return <article className="border-b border-white/10 px-5 py-5">
+  return <article className="border-b border-[var(--color-border)] px-4 py-3.5">
     <div className="flex gap-3">
       <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{reply.author.display_name.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{reply.author.display_name}</p>
-        <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{reply.body}</p>
+        <p className="font-semibold text-[var(--color-accent-text)]">{reply.author.display_name}</p>
+        <p className="mt-0.5 whitespace-pre-wrap leading-5 text-[var(--color-text-1)]">{reply.body}</p>
         {reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-72 w-full rounded-2xl bg-black object-contain" />}
         <CommentActionBar
           authorName={reply.author.display_name}

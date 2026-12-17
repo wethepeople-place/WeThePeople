@@ -145,6 +145,8 @@ it('refreshes a community thread once after a reply is posted', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Post reply' }));
 
   expect(await screen.findByText('New reply')).toBeTruthy();
+  expect(screen.getByText('Bob').className).toContain('text-[var(--color-accent-text)]');
+  expect(screen.getByText('New reply').parentElement?.className).toContain('bg-[var(--color-surface-2)]');
   expect(onClose).not.toHaveBeenCalled();
   expect(screen.getByRole('dialog', { name: 'Comments for Housing video' })).toBeTruthy();
   expect(vi.mocked(fetch).mock.calls.filter(([, init]) => !init?.method || init.method === 'GET')).toHaveLength(2);

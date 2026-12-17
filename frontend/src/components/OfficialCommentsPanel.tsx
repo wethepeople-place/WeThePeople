@@ -21,12 +21,12 @@ function OfficialCommentItem({ comment, eventId }: { comment: GovernmentFeedComm
     await createDiscussion({ body: `Reposted a comment from ${current.author.display_name}:\n\n"${quote}"\n\n${shareUrl}` });
   };
 
-  return <article className="border-b border-white/10 px-5 py-5">
+  return <article className="border-b border-[var(--color-border)] px-4 py-3.5">
     <div className="flex gap-3">
       <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-white/10 font-bold">{current.author.display_name.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">{current.author.display_name}</p>
-        <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{current.body}</p>
+        <p className="font-semibold text-[var(--color-accent-text)]">{current.author.display_name}</p>
+        <p className="mt-0.5 whitespace-pre-wrap leading-5 text-[var(--color-text-1)]">{current.body}</p>
         <CommentActionBar
           authorName={current.author.display_name}
           body={current.body}

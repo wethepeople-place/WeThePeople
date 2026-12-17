@@ -60,9 +60,9 @@ function ReplyItem({ reply, videoId }: { reply: PublicDiscussionDetail['replies'
       : current.filter((value) => value !== reaction));
   };
 
-  return <div className="rounded-2xl bg-white/5 px-4 py-3">
-    <p className="text-sm font-semibold text-white">{reply.author.display_name}</p>
-    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-slate-200">{reply.body}</p>
+  return <div className="rounded-xl bg-[var(--color-surface-2)] px-3 py-2.5">
+    <p className="text-sm font-semibold text-[var(--color-accent-text)]">{reply.author.display_name}</p>
+    <p className="mt-0.5 whitespace-pre-wrap text-sm leading-5 text-[var(--color-text-1)]">{reply.body}</p>
     {reply.image && <img src={publicImageUrl(reply.image.url)} alt={reply.image.alt_text || ''} width={reply.image.width} height={reply.image.height} className="mt-3 max-h-64 w-full rounded-xl bg-black object-contain" />}
     <CommentActionBar
       authorName={reply.author.display_name}
@@ -159,15 +159,15 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
     finally { setSubmitting(false); }
   };
 
-  return <article className="border-b border-white/10 px-5 py-5">
-    <div className="flex gap-3">
-      <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-amber-300 font-bold text-slate-950">{post.author.display_name.slice(0, 1).toUpperCase()}</div>
+  return <article className="border-b border-[var(--color-border)] px-4 py-3.5">
+    <div className="flex gap-2.5">
+      <div aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[var(--color-accent)] font-bold text-[#18191A]">{post.author.display_name.slice(0, 1).toUpperCase()}</div>
       <div className="min-w-0 flex-1">
-        <p className="font-semibold text-white">{post.author.display_name}{post.author.is_demo && <span className="ml-2 rounded-full border border-amber-300/50 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">Demo data</span>}</p>
-        <p className="mt-1 whitespace-pre-wrap leading-6 text-slate-200">{post.body}</p>
+        <p className="font-semibold text-[var(--color-accent-text)]">{post.author.display_name}{post.author.is_demo && <span className="ml-2 rounded-full border border-[var(--color-accent)]/50 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[var(--color-accent-text)]">Demo data</span>}</p>
+        <p className="mt-0.5 whitespace-pre-wrap leading-5 text-[var(--color-text-1)]">{post.body}</p>
         {post.image && <img src={publicImageUrl(post.image.url)} alt={post.image.alt_text || ''} width={post.image.width} height={post.image.height} className="mt-3 max-h-72 w-full rounded-2xl bg-black object-contain" />}
-        <div className="mt-3 flex items-center">
-          <button type="button" className="inline-flex min-h-11 items-center gap-2 rounded-full px-2 text-sm font-semibold text-slate-300 outline-none hover:text-white focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-expanded={expanded} onClick={() => void toggle()}>
+        <div className="mt-1 flex items-center">
+          <button type="button" className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-1 text-sm font-semibold text-[var(--color-text-2)] outline-none hover:text-[var(--color-accent-text)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]" aria-expanded={expanded} onClick={() => void toggle()}>
             {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
             {post.reply_count ? `${post.reply_count} ${post.reply_count === 1 ? 'reply' : 'replies'}` : 'Reply'}
           </button>
@@ -188,17 +188,17 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
         />
       </div>
     </div>
-    {expanded && <div className="ml-12 mt-3 space-y-3">
+    {expanded && <div className="ml-11 mt-2 space-y-2">
       {detail?.replies.map((reply) => <ReplyItem key={reply.id} reply={reply} videoId={videoId} />)}
       {post.reply_count > 0 && !detail && !error && <p className="text-sm text-slate-400">Loading replies.</p>}
       {imagePreview && <div className="relative max-w-40"><img src={imagePreview} alt="Selected comment attachment" className="max-h-32 rounded-xl object-cover" /><button type="button" onClick={() => chooseImage()} aria-label="Remove selected image" className="absolute -right-2 -top-2 grid h-8 w-8 place-content-center rounded-full bg-slate-800"><X className="h-4 w-4" /></button></div>}
       {image && <input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-black/30 px-3 text-sm text-white" />}
       {isAuthenticated ? <form className="flex items-center gap-2" onSubmit={submit}>
         <label className="sr-only" htmlFor={`reply-${post.id}`}>Reply to {post.author.display_name}</label>
-        <textarea id={`reply-${post.id}`} maxLength={10000} rows={2} value={body} onChange={(event) => setBody(event.target.value)} className="min-h-12 flex-1 resize-none rounded-2xl border border-white/15 bg-black/30 px-4 py-3 text-sm text-white outline-none placeholder:text-slate-500 focus-visible:ring-4 focus-visible:ring-amber-300/70" placeholder="Write a reply." />
-        <label className="grid h-12 w-12 shrink-0 cursor-pointer place-content-center rounded-full bg-white/10" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
-        <button disabled={submitting || (!body.trim() && !image)} className="grid h-12 w-12 shrink-0 place-content-center rounded-full bg-amber-300 text-slate-950 outline-none focus-visible:ring-4 focus-visible:ring-white/70 disabled:opacity-60" aria-label="Post reply"><Send className="h-5 w-5" /></button>
-      </form> : <Link className="inline-block py-2 text-sm font-semibold text-amber-300 underline" to={`/login?next=${encodeURIComponent(`/discuss/${post.id}`)}`}>Sign in to reply</Link>}
+        <textarea id={`reply-${post.id}`} maxLength={10000} rows={1} value={body} onChange={(event) => setBody(event.target.value)} className="h-12 min-h-12 flex-1 resize-none rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg)] px-4 py-3 text-sm text-[var(--color-text-1)] outline-none placeholder:text-[var(--color-text-3)] focus-visible:ring-4 focus-visible:ring-[var(--color-accent)]/70" placeholder="Write a reply." />
+        <label className="grid h-12 w-12 shrink-0 cursor-pointer place-content-center rounded-full bg-[var(--color-surface-2)] text-[var(--color-text-2)]" aria-label="Add image"><ImagePlus className="h-5 w-5" /><input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(event) => chooseImage(event.target.files?.[0])} /></label>
+        <button disabled={submitting || (!body.trim() && !image)} className="grid h-12 w-12 shrink-0 place-content-center rounded-full bg-[var(--color-accent)] text-[#18191A] outline-none focus-visible:ring-4 focus-visible:ring-[var(--color-accent)]/70 disabled:opacity-60" aria-label="Post reply"><Send className="h-5 w-5" /></button>
+      </form> : <Link className="inline-block py-2 text-sm font-semibold text-[var(--color-accent-text)] underline" to={`/login?next=${encodeURIComponent(`/discuss/${post.id}`)}`}>Sign in to reply</Link>}
       {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
     </div>}
   </article>;
@@ -306,9 +306,9 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
 
   if (!open) return null;
   const panel = <aside aria-label={`Comments for ${videoCaption}`} aria-modal={embedded ? undefined : 'true'} role={embedded ? undefined : 'dialog'} className={`flex min-h-0 w-full flex-col overflow-hidden border-l border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] ${embedded ? 'h-full' : fullScreenOnMobile ? 'h-[100dvh] rounded-none shadow-2xl md:h-full md:max-w-md' : 'h-[86vh] rounded-t-3xl shadow-2xl md:h-full md:max-w-md md:rounded-none'}`}>
-      <header className={`flex items-start gap-4 border-b border-[var(--color-border)] px-5 py-4 ${embedded ? 'md:pr-20' : ''}`}>
-        <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-slate-400">{commentCount}</span></h2><p className={`mt-1 text-sm leading-5 text-slate-400 ${captionExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>{videoCaption}</p>{videoCaption.length > 120 && <button type="button" onClick={() => setCaptionExpanded((value) => !value)} className="mt-1 text-xs font-bold text-amber-300 underline">{captionExpanded ? 'See less' : 'See more...'}</button>}</div>
-        {!embedded && <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-white/10 outline-none hover:bg-white/15 focus-visible:ring-4 focus-visible:ring-amber-300/70" aria-label="Close comments"><X className="h-5 w-5" /></button>}
+      <header className={`flex items-start gap-3 border-b border-[var(--color-border)] px-4 py-3 ${embedded ? 'md:pr-20' : ''}`}>
+        <div className="min-w-0 flex-1"><h2 className="text-xl font-bold">Comments <span className="text-[var(--color-text-3)]">{commentCount}</span></h2><p className={`mt-0.5 text-sm leading-5 text-[var(--color-text-3)] ${captionExpanded ? 'whitespace-pre-wrap' : 'line-clamp-3'}`}>{videoCaption}</p>{videoCaption.length > 120 && <button type="button" onClick={() => setCaptionExpanded((value) => !value)} className="mt-1 text-xs font-bold text-[var(--color-accent-text)] underline">{captionExpanded ? 'See less' : 'See more...'}</button>}</div>
+        {!embedded && <button autoFocus type="button" onClick={onClose} className="grid min-h-11 min-w-11 shrink-0 place-content-center rounded-full bg-[var(--color-surface-2)] outline-none hover:brightness-110 focus-visible:ring-4 focus-visible:ring-[var(--color-accent)]/70" aria-label="Close comments"><X className="h-5 w-5" /></button>}
       </header>
       <div aria-label="Comment thread" className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain">
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
@@ -316,7 +316,7 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
         {!loading && !error && items.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond.</p></div>}
         {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} refreshRevision={threadRevision} autoExpand={Boolean(communityPostId)} initialDetail={communityDetail?.id === post.id ? communityDetail : null} onReplyCreated={(next) => { setThreadRevision((value) => value + 1); if (communityPostId) applyCommunityDetail(next); else void load(false); }} onReplyCountChange={syncReplyCount} />)}
       </div>
-      <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:pb-4">
+      <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] md:pb-3">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}
         {isAuthenticated ? <form onSubmit={submit} className="flex items-center gap-2">
           <label className="sr-only" htmlFor={`video-comment-${videoId}`}>Add a comment</label>
