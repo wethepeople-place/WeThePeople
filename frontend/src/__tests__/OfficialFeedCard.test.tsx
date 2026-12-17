@@ -76,7 +76,7 @@ describe('OfficialFeedCard', () => {
     expect(jobsLink.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(jobsLink.className).toContain('min-h-12');
     const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
+    expect(actLink.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
     expect(actLink.className).toContain('min-h-12');
     expect(actLink.className).toContain('sm:min-h-16');
     expect(actLink.className).toContain('border-[#F5B800]/45');
