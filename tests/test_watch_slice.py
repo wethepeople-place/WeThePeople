@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -15,7 +15,7 @@ from jobs.load_housing_rent_slice import load_fixture as load_housing
 from jobs.load_watch_fixture import WatchFixtureValidationError, load_fixture, validate_fixture
 from models.database import Base, get_db
 from models.auth_models import User
-from models.issue_models import Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
+from models.issue_models import Issue, Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink
 from middleware.security import SecurityHeadersMiddleware
 from routers.videos import _facebook_thumbnail_url, _mix_issue_categories, router
@@ -418,6 +418,11 @@ def test_community_watch_like_and_save_use_canonical_discussion_state(tmp_path):
     assert saved.json()["saved"] is True
     item = client.get(f"/videos/{video_id}").json()
     assert item["liked"] is True and item["saved"] is True and item["like_count"] == 1
+    feed_item = next(
+        video for video in client.get("/videos").json()["videos"]
+        if video["video_id"] == video_id
+    )
+    assert feed_item["liked"] is True and feed_item["saved"] is True and feed_item["like_count"] == 1
     private_collection = client.get("/videos/saved").json()
     assert private_collection["total"] == 1
     assert private_collection["videos"][0]["video_id"] == video_id
@@ -472,6 +477,11 @@ def test_watch_interactions_are_authenticated_idempotent_private_and_video_scope
     item = client.get("/videos/housing-rent-why-rents-move").json()
     assert item["liked"] is True and item["saved"] is True
     assert item["discussion_count"] == 2
+    feed_items = {video["video_id"]: video for video in client.get("/videos").json()["videos"]}
+    assert feed_items["housing-rent-why-rents-move"]["liked"] is True
+    assert feed_items["housing-rent-why-rents-move"]["saved"] is True
+    assert feed_items["housing-rent-why-rents-move"]["discussion_count"] == 2
+    assert feed_items["other-video"]["disliked"] is True
     assert "save_count" not in item and "savers" not in item
     private_collection = client.get("/videos/saved").json()
     assert private_collection["total"] == 1
@@ -506,6 +516,77 @@ def test_watch_cursor_is_deterministic_and_rejects_tampering(tmp_path):
     assert [item["video_id"] for item in second["videos"]] == ["development-video-2", "development-video-3"]
     assert second["has_more"] is False and second["next_cursor"] is None
     assert client.get("/videos", params={"cursor": first["next_cursor"] + "x"}).status_code == 400
+
+
+def test_watch_list_query_count_is_bounded_after_category_mixing(tmp_path, monkeypatch):
+    client, Session = _client(tmp_path)
+    monkeypatch.setattr("routers.videos.secrets.token_hex", lambda _length: "0123456789abcdef")
+    with Session() as session:
+        issues = [
+            Issue(slug="housing-rent", title="Housing & Rent"),
+            Issue(slug="education", title="Education"),
+            Issue(slug="health-care", title="Health Care"),
+        ]
+        author = User(email="feed-query-count@example.test", hashed_password="unused")
+        session.add_all([*issues, author])
+        session.flush()
+        newest_post_id = None
+        for index in range(45):
+            post = DiscussionPost(
+                author_id=author.id,
+                author_label="Feed performance fixture",
+                body=f"Community video {index}",
+                moderation_status="published",
+            )
+            post.video_link = DiscussionVideoLink(
+                provider="youtube",
+                provider_video_id=f"video{index:06d}",
+                canonical_url=f"https://www.youtube.com/watch?v=video{index:06d}",
+            )
+            post.attachments.append(DiscussionAttachment(
+                attachment_type="issue",
+                issue_slug=issues[index % len(issues)].slug,
+                label=issues[index % len(issues)].title,
+            ))
+            session.add(post)
+            session.flush()
+            newest_post_id = post.id
+            session.add_all((
+                DiscussionReply(
+                    post_id=post.id,
+                    author_id=author.id,
+                    body=f"Reply {index}",
+                    moderation_status="published",
+                ),
+                DiscussionReaction(
+                    user_id=author.id,
+                    target_type="post",
+                    target_id=post.id,
+                    reaction="like",
+                ),
+            ))
+        session.commit()
+
+    selects = []
+    engine = Session.kw["bind"]
+
+    def count_selects(_connection, _cursor, statement, _parameters, _context, _executemany):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    event.listen(engine, "before_cursor_execute", count_selects)
+    try:
+        response = client.get("/videos", params={"limit": 10})
+    finally:
+        event.remove(engine, "before_cursor_execute", count_selects)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 45
+    assert len(payload["videos"]) == 10
+    assert payload["videos"][0]["video_id"] == f"community-{newest_post_id}"
+    assert all(item["discussion_count"] == 1 and item["like_count"] == 1 for item in payload["videos"])
+    assert len(selects) <= 7
 
 
 def test_watch_loader_rejects_scope_before_writing(tmp_path):
