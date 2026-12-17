@@ -121,7 +121,7 @@ export default function CommunityFeedPost({
       : null;
 
   return <>
-    <article data-feed-post-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+    <article data-feed-post-id={item.id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
@@ -149,7 +149,7 @@ export default function CommunityFeedPost({
           </div>}
         </div>
 
-        {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
+        {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[var(--color-text-1)] sm:text-base">{visibleBody}</p>}
         {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
         {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'

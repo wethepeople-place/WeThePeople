@@ -22,7 +22,7 @@ type Props = {
   shareText: string;
 };
 
-const actionClass = 'inline-flex min-h-12 w-full min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg border border-[#334155] bg-[#0D131F] px-1 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:min-h-11 md:gap-1.5 md:px-3';
+const actionClass = 'inline-flex min-h-12 w-full min-w-0 touch-manipulation items-center justify-center gap-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-1 text-xs font-semibold text-[var(--color-text-2)] shadow-sm outline-none transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[#38BDF8] md:min-h-11 md:gap-1.5 md:px-3';
 
 export default function FeedActionBar({
   contentType,

@@ -169,18 +169,18 @@ function resetFeedScroll() {
 }
 
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="flex items-center gap-2 rounded-xl bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
-    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
-    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
-    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
-    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
+  return <aside className="flex items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 shadow-[0_16px_40px_rgba(0,0,0,.10)] sm:gap-3" aria-label="Create a civic post">
+    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[var(--color-surface-2)] text-sm font-bold text-[var(--color-text-1)]">I</span>
+    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-4 text-left text-sm text-[var(--color-text-2)] outline-none hover:border-[var(--color-border-hover)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
+    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
 }
 
 function FeedPageFrame({ children }: { children: ReactNode }) {
   const feedRef = useRef<HTMLDivElement>(null);
   useStableFeedScroll(feedRef);
-  return <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
+  return <main className="min-h-screen bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
     <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
       {children}
     </div>
@@ -263,7 +263,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     else node.pause();
   }, [active, playRequested, reducedMotion]);
 
-  return <article data-video-id={item.video_id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
+  return <article data-video-id={item.video_id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
         <FeedTopicPicker currentTopic={item.issue} topics={topics} />
@@ -324,14 +324,14 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
 }
 
 function CivicFallbackCard({ item }: { item: CivicFallback }) {
-  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <Link to={`/issues/${item.slug}`} className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">{item.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
     <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
     {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
     {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
     <div className="mt-4 grid w-full grid-cols-3 gap-2"><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}`} aria-label={`View ${item.title} agenda`}><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}#federal-jobs`} aria-label={`View ${item.title} jobs`}><span className="inline-flex items-center justify-center gap-1.5"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link to="/act#act-option-reps" aria-label={`Act on ${item.title}`} className="group inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#F5B800]/45 bg-[#F5B800]/[0.04] px-2 text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A] focus-visible:ring-2 focus-visible:ring-[#38BDF8] active:bg-[#F5B800] active:text-[#080E1A] sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-[#F8C21A]/70 group-hover:text-[#080E1A]/70 group-active:text-[#080E1A]/70 sm:line-clamp-1">{item.title}</span></Link></div>
   </article>;
-  return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+  return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>
     <h2 className="mt-3 text-xl font-bold">{item.title}</h2>
     {item.latestAction && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.latestAction}</p>}
@@ -1015,17 +1015,17 @@ export default function WatchVideoPage() {
   const commentsGovernment = governmentEvents.find((item) => item.id === commentsGovernmentId) || null;
   return <>
     <FeedPageFrame>
-        {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#475569] bg-[#161C28] p-4 sm:p-5" aria-label="Selected member feed">
+        {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5" aria-label="Selected member feed">
           <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#F5B800]">Posts &amp; videos by</p><h1 className="mt-1 text-xl font-bold">{authorLabel}</h1><p className="mt-1 text-sm text-[#94A3B8]">Only this member's posts are shown.</p></div>
           <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">Back to main feed</Link>
         </section> : <>
           <div className="flex justify-end">
-            <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
+            <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm font-bold text-[var(--color-text-1)] hover:border-[#F5B800] hover:text-[#A17F00]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
           </div>
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {mixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
-          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="rounded-xl border border-[#334155] bg-[#111827] px-4 py-4 text-center" aria-label="Loading older posts" role="status" aria-live="polite">
+          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-4 text-center" aria-label="Loading older posts" role="status" aria-live="polite">
             <p className="text-sm font-bold text-[#F5B800]">You're all caught up. Loading older posts…</p>
           </section>}
           {(!seenAtLoad.has(feedEntryKey(entry)) || revealPreviouslySeen) && (entry.kind === 'government'
@@ -1035,7 +1035,7 @@ export default function WatchVideoPage() {
               : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />)}
         </Fragment>)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
-        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[#94A3B8]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
+        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[var(--color-text-2)]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}

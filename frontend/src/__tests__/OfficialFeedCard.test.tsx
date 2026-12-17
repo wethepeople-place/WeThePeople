@@ -43,7 +43,7 @@ describe('OfficialFeedCard', () => {
     const { container } = render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
-    expect(card?.className).toContain('bg-[#161C28]');
+    expect(card?.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');

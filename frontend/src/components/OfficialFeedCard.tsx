@@ -696,7 +696,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     try { await task(); } finally { setBusy(''); }
   };
 
-  return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+  return <article data-official-event-id={item.id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
     <div className="p-4 sm:p-5">
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:flex sm:justify-between sm:gap-3">
         <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
