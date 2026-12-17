@@ -1,5 +1,6 @@
 from copy import deepcopy
 from datetime import datetime
+from io import BytesIO
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,6 +23,12 @@ from middleware.security import SecurityHeadersMiddleware
 from routers.videos import _facebook_thumbnail_url, _mix_issue_categories, router
 from services.jwt_auth import get_current_user, get_optional_user
 from tests.test_housing_rent_loader import _fixture as housing_fixture
+
+
+def _jpeg_bytes(size=(960, 1280)):
+    output = BytesIO()
+    Image.new("RGB", size, (38, 92, 135)).save(output, format="JPEG")
+    return output.getvalue()
 
 
 def _watch_fixture():
@@ -201,8 +209,10 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
         "total": 0, "videos": [], "next_cursor": None, "has_more": False,
     }
 
+    thumbnail = _jpeg_bytes()
+
     class ThumbnailResponse:
-        content = b"jpeg-thumbnail"
+        content = thumbnail
         headers = {"Content-Type": "image/jpeg"}
         def raise_for_status(self):
             return None
@@ -210,8 +220,18 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
     monkeypatch.setattr("routers.videos.requests.get", lambda *args, **kwargs: ThumbnailResponse())
     poster = client.get(f"/videos/community/{post_id}/poster")
     assert poster.status_code == 200
-    assert poster.headers["content-type"] == "image/jpeg"
-    assert poster.content == b"jpeg-thumbnail"
+    assert poster.headers["content-type"] == "image/webp"
+    assert len(poster.content) < len(thumbnail)
+    assert Image.open(BytesIO(poster.content)).size == (640, 360)
+
+    monkeypatch.setattr("routers.videos.requests.get", lambda *args, **kwargs: pytest.fail("cached poster fetched upstream"))
+    cached = client.get(f"/videos/community/{post_id}/poster")
+    assert cached.content == poster.content
+    assert cached.headers["cache-control"] == "public, max-age=2592000, immutable"
+    assert client.get(
+        f"/videos/community/{post_id}/poster",
+        headers={"If-None-Match": cached.headers["etag"]},
+    ).status_code == 304
 
 
 
@@ -255,9 +275,11 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
         def raise_for_status(self):
             return None
 
+    thumbnail = _jpeg_bytes()
+
     class ImageResponse:
         url = "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"
-        content = b"tiktok-thumbnail"
+        content = thumbnail
         text = ""
         headers = {"Content-Type": "image/jpeg"}
 
@@ -278,12 +300,12 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
 
     community_poster = client.get(f"/videos/community/{post_id}/poster")
     assert community_poster.status_code == 200
-    assert community_poster.headers["content-type"] == "image/jpeg"
-    assert community_poster.content == b"tiktok-thumbnail"
+    assert community_poster.headers["content-type"] == "image/webp"
+    assert Image.open(BytesIO(community_poster.content)).size == (640, 360)
 
     plain_link_poster = client.get("/videos/tiktok/poster", params={"url": "https://www.tiktok.com/t/ZPNCsyELV/"})
     assert plain_link_poster.status_code == 200
-    assert plain_link_poster.content == b"tiktok-thumbnail"
+    assert plain_link_poster.content == thumbnail
 
 
 

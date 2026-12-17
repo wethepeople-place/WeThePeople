@@ -105,6 +105,19 @@ def test_facebook_community_video_advertises_poster_endpoint():
     )
     issue = SimpleNamespace(slug="hemp-cannabis", title="Hemp & Cannabis")
 
-    result = videos._serialize_community(Db(), (post, link, None, issue))
+    result = videos._serialize_community(
+        Db(),
+        (post, link, None, issue),
+        interaction={
+            "discussion_post_id": post.id,
+            "discussion_count": 0,
+            "like_count": 0,
+            "dislike_count": 0,
+            "liked": False,
+            "disliked": False,
+            "saved": False,
+        },
+        summary_loaded=True,
+    )
 
     assert result["delivery"]["poster_url"] == "/videos/community/701/poster"
