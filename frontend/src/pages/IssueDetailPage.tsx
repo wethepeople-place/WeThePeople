@@ -52,6 +52,7 @@ const date = (value: string) => new Intl.DateTimeFormat('en-US', {
   year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
 }).format(new Date(value));
 const number = (value: number) => new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(value);
+const compactNumber = (value: number) => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 const phaseLabel = { past: 'Resolved', current: 'In progress', upcoming: 'Upcoming', enacted: 'Enacted' } as const;
 
 function videoThumbnail(video: IssueVideo) {
@@ -389,27 +390,27 @@ function EvidenceVisual({ series, moneySeries }: { series: EvidenceSeries; money
     ? ` ${moneySeries.title}, ${money.map((item) => `${new Date(item.date).getUTCFullYear()}: ${moneyLabel(item.value)}`).join(', ')}.`
     : '';
 
-  return <div className="rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[0_18px_55px_rgba(0,0,0,.22)] ring-1 ring-[var(--color-border)] sm:p-5" role="img" aria-label={`${series.title}, ${accessibleStats}.${accessibleMoney}`}>
+  return <div className="min-w-0 rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[0_18px_55px_rgba(0,0,0,.22)] ring-1 ring-[var(--color-border)] sm:p-5" role="img" aria-label={`${series.title}, ${accessibleStats}.${accessibleMoney}`}>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Statistics + federal dollars</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />{series.title}</span>{moneySeries && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>{moneySeries.title}</span>}</div>
+      <div className="min-w-0 max-w-full flex-1 flex-wrap items-center gap-3 sm:flex"><p className="mb-2 text-sm font-bold text-slate-700 sm:mb-0">Statistics + federal dollars</p><span className="flex min-w-0 max-w-full items-start gap-1.5 text-xs font-bold text-slate-500"><span className="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-sm bg-[#0A84FF]" /><span className="min-w-0 break-words">{series.title}</span></span>{moneySeries && <span className="mt-2 flex min-w-0 max-w-full items-start gap-1.5 text-xs font-bold text-slate-500 sm:mt-0"><span className="relative mt-1 h-[3px] w-6 shrink-0 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span><span className="min-w-0 break-words">{moneySeries.title}</span></span>}</div>
       {change !== null && previous && <p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p>}
     </div>
-    <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
-      {moneySeries && money.length > 0 && <section aria-label={`${moneySeries.title} trend`} className="rounded-2xl border border-emerald-400/30 bg-[var(--color-surface-2)] px-3 pb-2 pt-3">
-        <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">{moneySeries.title}</p><p className="shrink-0 text-[11px] font-bold text-emerald-700">$ billions</p></div>
-        {money.length > 1 ? <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
+    <div className="min-w-0 space-y-3">
+      {moneySeries && money.length > 0 && <section aria-label={`${moneySeries.title} trend`} className="min-w-0 rounded-2xl border border-emerald-400/30 bg-[var(--color-surface-2)] px-3 pb-2 pt-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-1"><p className="min-w-0 break-words text-xs font-black uppercase tracking-[.12em] text-emerald-800">{moneySeries.title}</p><p className="shrink-0 text-[11px] font-bold text-emerald-700">$ billions</p></div>
+        {money.length > 1 ? <svg aria-hidden="true" className="mt-1 block h-[98px] w-full min-w-0 overflow-visible" viewBox="0 0 620 98" preserveAspectRatio="none">
           <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={moneyPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
           {moneyPoints.map((point) => <g key={point.date}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">{moneyLabel(point.value)}</text><text x={point.x} y="96" textAnchor="middle" fill="#47705b" fontSize="11" fontWeight="700">{new Date(point.date).getUTCFullYear()}</text></g>)}
         </svg> : <p className="px-1 py-5 text-3xl font-black text-emerald-800">{moneyLabel(money[0].value)}</p>}
       </section>}
-      <section aria-label={`${series.title} statistics`} className="rounded-2xl border border-sky-400/30 bg-[var(--color-surface-2)] px-3 pb-1 pt-3">
-        <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">{series.title}</p><p className="shrink-0 text-[11px] font-bold text-[#075b9b]">{series.unit}</p></div>
-        {observations.length > 1 ? <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
-          {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
+      <section aria-label={`${series.title} statistics`} className="min-w-0 rounded-2xl border border-sky-400/30 bg-[var(--color-surface-2)] px-3 pb-1 pt-3">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-1"><p className="min-w-0 break-words text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">{series.title}</p><p className="shrink-0 text-[11px] font-bold text-[#075b9b]">{series.unit}</p></div>
+        {observations.length > 1 ? <div className="mt-2 grid min-w-0 items-end gap-1 border-b border-slate-300 pt-3 sm:gap-3 sm:px-2" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(0, 1fr))` }}>
+          {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[10px] font-black text-[#0b2745] sm:hidden">{compactNumber(item.value)}</span><span className="mb-2 hidden whitespace-nowrap text-xs font-black text-[#0b2745] sm:inline">{number(item.value)}</span><div className="w-full max-w-12 rounded-t-lg bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)] sm:max-w-16 sm:rounded-t-xl" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-[10px] font-black text-slate-600 sm:text-xs">{new Date(item.date).getUTCFullYear()}</span></div>)}
         </div> : <div className="px-1 py-4"><p className="text-4xl font-black tracking-[-.04em] text-[var(--color-text-1)]">{valueLabel(series, observations[0].value)}</p>{series.unit.toLowerCase().includes('percent') && <><div className="mt-4 h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF]" style={{ width: `${Math.max(0, Math.min(100, observations[0].value))}%` }} /></div><div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div></>}</div>}
       </section>
-    </div></div>
-    {moneySeries?.context_note && <p className="mt-3 text-xs leading-5 text-slate-500">{moneySeries.context_note}</p>}
+    </div>
+    {moneySeries?.context_note && <p className="mt-3 break-words text-xs leading-5 text-slate-500">{moneySeries.context_note}</p>}
   </div>;
 }
 

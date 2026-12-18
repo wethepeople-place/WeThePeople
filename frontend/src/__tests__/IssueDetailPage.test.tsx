@@ -96,6 +96,17 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
   });
 
+  it('fits evidence charts inside the mobile card without a horizontal scroller', async () => {
+    mockIssueFetch();
+    renderIssue();
+
+    const chart = await screen.findByRole('img', { name: /Net international migration to the United States/ });
+    expect(chart.className).toContain('min-w-0');
+    expect(chart.querySelector('.overflow-x-auto')).toBeNull();
+    expect(chart.querySelector('.min-w-\\[620px\\]')).toBeNull();
+    expect(chart.querySelector('[style*="minmax(0, 1fr)"]')).toBeTruthy();
+  });
+
   it('lands at the top for agenda links without a section hash', async () => {
     mockIssueFetch();
     renderIssue('/issues/economy');
