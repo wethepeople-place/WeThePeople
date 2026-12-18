@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import random
 import re
@@ -36,6 +37,7 @@ from services.rate_limit_store import check_rate_limit
 from services.video_summaries import _webshare_proxy_url
 
 router = APIRouter(prefix="/videos", tags=["videos"])
+logger = logging.getLogger(__name__)
 PUBLIC_WEB_ORIGIN = os.getenv("WTP_PUBLIC_WEB_ORIGIN", "https://wethepeople.place").rstrip("/")
 CURSOR_SECRET = os.getenv("WTP_VIDEO_CURSOR_SECRET", "development-only-watch-cursor").encode()
 WATCH_FIXTURE_PATH = Path(__file__).resolve().parents[1] / "data" / "watch_housing_rent.json"
@@ -963,8 +965,9 @@ def cache_community_video_poster(post_id: int) -> bool:
                 return False
             _cached_community_poster(db, video_link)
             return True
-        except (requests.RequestException, SQLAlchemyError, ValueError):
+        except (requests.RequestException, SQLAlchemyError, ValueError) as exc:
             db.rollback()
+            logger.warning("Community video poster cache failed for post_id=%s: %s", post_id, exc)
             return False
 
 
