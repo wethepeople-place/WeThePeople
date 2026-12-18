@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import base64
 import binascii
+import json
 from io import BytesIO
 from functools import lru_cache
 from typing import Literal, Optional
@@ -236,8 +237,11 @@ class DiscussionPostItem(BaseModel):
 
 class DiscussionFeedResponse(BaseModel):
     total: int
+    total_is_estimate: bool = False
     limit: int
     offset: int
+    next_cursor: Optional[str] = None
+    has_more: bool = False
     items: list[DiscussionPostItem]
 
 
@@ -731,6 +735,26 @@ def _base_query(db: Session):
     )
 
 
+def _discussion_cursor(row: DiscussionPost) -> str:
+    payload = json.dumps(
+        {"id": row.id},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _parse_discussion_cursor(value: str) -> int:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+        post_id = int(payload["id"])
+        if post_id < 1:
+            raise ValueError
+        return post_id
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError, binascii.Error):
+        raise HTTPException(status_code=422, detail="Discussion cursor is invalid") from None
+
+
 def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
     metadata = ""
     try:
@@ -965,6 +989,7 @@ def list_discussions(
     following: bool = Query(default=False),
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
+    cursor: Optional[str] = Query(default=None, min_length=1, max_length=500),
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -1003,8 +1028,20 @@ def list_discussions(
         ))
     if blocked:
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
-    total = query.count()
-    rows = query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).offset(offset).limit(limit).all()
+    if isinstance(cursor, str) and cursor:
+        if offset:
+            raise HTTPException(status_code=422, detail="Use either cursor or offset, not both")
+        query = query.filter(DiscussionPost.id < _parse_discussion_cursor(cursor))
+    # Post IDs are monotonic publication identities, making this ordering both
+    # deterministic and portable across SQLite and PostgreSQL timestamp rules.
+    ordered = query.order_by(DiscussionPost.id.desc())
+    # Offset remains as a bounded compatibility path for older mobile clients.
+    # Current web surfaces use the opaque keyset cursor.
+    if offset:
+        ordered = ordered.offset(offset)
+    page_rows = ordered.limit(limit + 1).all()
+    has_more = len(page_rows) > limit
+    rows = page_rows[:limit]
     post_ids = [row.id for row in rows]
     reply_counts_query = db.query(
         DiscussionReply.post_id,
@@ -1024,7 +1061,16 @@ def list_discussions(
         _post(row, reply_counts.get(row.id, 0), db, user, engagement[row.id])
         for row in rows
     ]
-    return {"total": total, "limit": limit, "offset": offset, "items": items}
+    lower_bound = offset + len(items) + (1 if has_more else 0)
+    return {
+        "total": lower_bound,
+        "total_is_estimate": has_more or isinstance(cursor, str),
+        "limit": limit,
+        "offset": offset,
+        "next_cursor": _discussion_cursor(rows[-1]) if has_more and rows else None,
+        "has_more": has_more,
+        "items": items,
+    }
 
 
 @router.get("/videos/{video_id}", response_model=DiscussionFeedResponse)
@@ -1061,9 +1107,12 @@ def list_video_comments(
     return list_discussions(
         issue_slug=None,
         video_id=video_id,
+        author_id=None,
         content="all",
+        following=False,
         limit=limit,
         offset=offset,
+        cursor=None,
         user=user,
         db=db,
     )
