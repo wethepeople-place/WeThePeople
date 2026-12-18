@@ -159,6 +159,29 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(card.querySelector('iframe')).toBeNull();
   });
 
+  it('falls back to the Facebook preview when the cached poster is unavailable', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'community-839', content_origin: 'community', caption: 'Facebook video about Food Quality', creator_label: 'Community member',
+      delivery: {
+        mode: 'official_embed', provider: 'facebook', provider_video_id: '2239507963262982',
+        canonical_url: 'https://www.facebook.com/reel/2239507963262982',
+        poster_url: '/videos/community/839/poster', source_label: 'Facebook', development_only: false,
+      },
+      issue: { slug: 'immigration', title: 'Immigration' },
+    }] });
+    renderIssue();
+
+    const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Food Quality' });
+    const poster = card.querySelector('img');
+    expect(poster).toBeTruthy();
+    fireEvent.error(poster!);
+
+    await waitFor(() => expect(card.querySelector('img')).toBeNull());
+    expect(card.querySelector('iframe')?.getAttribute('src')).toBe(
+      'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F2239507963262982&show_text=false&autoplay=0&muted=1',
+    );
+  });
+
   it('opens related videos and comments without losing the issue page', async () => {
     const relatedVideos = Array.from({ length: 6 }, (_, index) => ({
       video_id: `immigration-related-${index + 1}`, content_origin: 'reviewed', caption: `Immigration related ${index + 1}`, creator_label: 'Public broadcaster',

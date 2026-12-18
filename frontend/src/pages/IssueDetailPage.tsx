@@ -74,8 +74,9 @@ function facebookPreviewUrl(video: IssueVideo) {
 
 function IssueVideoPreview({ video, eager = false }: { video: IssueVideo; eager?: boolean }) {
   const thumbnail = videoThumbnail(video);
-  if (thumbnail) {
-    return <img src={thumbnail} alt="" className="aspect-video w-full bg-[var(--color-surface-2)] object-cover" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} />;
+  const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
+  if (thumbnail && thumbnail !== failedThumbnail) {
+    return <img src={thumbnail} alt="" className="aspect-video w-full bg-[var(--color-surface-2)] object-cover" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} onError={() => setFailedThumbnail(thumbnail)} />;
   }
   const facebookPreview = facebookPreviewUrl(video);
   if (facebookPreview) {
