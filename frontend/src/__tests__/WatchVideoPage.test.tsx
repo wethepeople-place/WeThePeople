@@ -108,6 +108,15 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(quickComposer?.className).toContain('max-w-full');
     expect(quickComposer?.className).toContain('overflow-hidden');
     expect(feed.className).toContain('overflow-x-clip');
+    expect(feedColumn?.className).toContain('overflow-x-clip');
+    const constrainedVideoCard = container.querySelector<HTMLElement>('[data-video-id]');
+    expect(constrainedVideoCard?.className).toContain('w-full');
+    expect(constrainedVideoCard?.className).toContain('min-w-0');
+    expect(constrainedVideoCard?.className).toContain('max-w-full');
+    const constrainedCommunityCard = container.querySelector<HTMLElement>('[data-feed-post-id]');
+    expect(constrainedCommunityCard?.className).toContain('w-full');
+    expect(constrainedCommunityCard?.className).toContain('min-w-0');
+    expect(constrainedCommunityCard?.className).toContain('max-w-full');
     expect(feed.className).toContain('pt-0');
     const tuneButton = screen.getByRole('button', { name: 'Tune my feed' });
     const tuneControl = tuneButton.closest('[data-feed-tune-control]');

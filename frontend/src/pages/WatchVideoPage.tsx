@@ -166,7 +166,9 @@ function appendUniqueVideoItems(current: Video[], incoming: Video[]) {
 
 function resetFeedScroll() {
   document.documentElement.scrollTop = 0;
+  document.documentElement.scrollLeft = 0;
   document.body.scrollTop = 0;
+  document.body.scrollLeft = 0;
 }
 
 export function FeedLoadingIndicator({ ariaLabel }: { ariaLabel: string }) {
@@ -205,7 +207,7 @@ function FeedPageFrame({ children }: { children: ReactNode }) {
   const feedRef = useRef<HTMLDivElement>(null);
   useStableFeedScroll(feedRef);
   return <main className="min-h-screen w-full min-w-0 max-w-full overflow-x-clip bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] space-y-4 sm:space-y-5">
+    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] overflow-x-clip space-y-4 sm:space-y-5">
       {children}
     </div>
   </main>;
@@ -333,9 +335,9 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     else node.pause();
   }, [active, playRequested, reducedMotion]);
 
-  return <article data-video-id={item.video_id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
-    <div className="p-4 sm:p-5">
-      <div className="flex items-start justify-between gap-3">
+  return <article data-video-id={item.video_id} className="feed-theme-card w-full min-w-0 max-w-full scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
+    <div className="min-w-0 max-w-full p-4 sm:p-5">
+      <div className="flex min-w-0 max-w-full items-start justify-between gap-3">
         <FeedTopicPicker currentTopic={item.issue} topics={topics} onAddAgenda={onAddAgenda} />
         {item.content_origin === 'community' && item.discussion_post_id && <PostOptionsMenu
           postId={item.discussion_post_id}
@@ -394,14 +396,14 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
 }
 
 function CivicFallbackCard({ item }: { item: CivicFallback }) {
-  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
+  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="feed-theme-card w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <Link to={`/issues/${item.slug}`} className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">{item.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
     <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
     {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
     {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
     <div className="mt-4 grid w-full grid-cols-3 gap-2"><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}`} aria-label={`View ${item.title} agenda`}><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}#federal-jobs`} aria-label={`View ${item.title} jobs`}><span className="inline-flex items-center justify-center gap-1.5"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link to={actPetitionSearchPath(item.slug, item.title)} aria-label={`Act on ${item.title}`} className="group inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#F5B800]/45 bg-[#F5B800]/[0.04] px-2 text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A] focus-visible:ring-2 focus-visible:ring-[#38BDF8] active:bg-[#F5B800] active:text-[#080E1A] sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-[#F8C21A]/70 group-hover:text-[#080E1A]/70 group-active:text-[#080E1A]/70 sm:line-clamp-1">{item.title}</span></Link></div>
   </article>;
-  return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
+  return <article data-feed-id={item.key} className="feed-theme-card w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>
     <h2 className="mt-3 text-xl font-bold">{item.title}</h2>
     {item.latestAction && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.latestAction}</p>}
@@ -533,6 +535,14 @@ export default function WatchVideoPage() {
   useEffect(() => {
     setRevealPreviouslySeen(false);
     unseenDiscoveryAttempts.current = 0;
+  }, [feedScrollStorageKey]);
+
+  // Mobile Safari can retain a horizontal page offset when the topic menu
+  // changes only the query string. Reset x independently so restoring a
+  // topic's saved vertical position cannot reopen the feed off-screen.
+  useLayoutEffect(() => {
+    document.documentElement.scrollLeft = 0;
+    document.body.scrollLeft = 0;
   }, [feedScrollStorageKey]);
 
   useEffect(() => () => {
