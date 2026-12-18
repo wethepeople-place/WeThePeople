@@ -1,13 +1,16 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ArrowRight, ChevronDown, ChevronUp, ExternalLink, FileText,
-  Landmark, MessageCircle, Play, Search, TrendingUp, Users, Vote,
+  Landmark, LoaderCircle, MessageCircle, Play, Search, TrendingUp, Users, Vote,
 } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   fetchIssueBills,
+  fetchIssueEvidence,
+  fetchIssueFederalJobs,
+  fetchIssueMoney,
   fetchIssueSummary,
-  fetchIssueSupplemental,
+  fetchIssueVideos,
   type EvidenceSeries,
   type FederalJob,
   type IssueBill,
@@ -36,6 +39,15 @@ type State = {
   availability: { evidence: boolean; money: boolean; bills: boolean; videos: boolean; federalJobs: boolean };
 };
 
+type LoadingState = { evidence: boolean; money: boolean; bills: boolean; videos: boolean; federalJobs: boolean };
+
+function LoadingStatus({ label, className = '' }: { label: string; className?: string }) {
+  return <p role="status" className={`flex items-center justify-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 text-sm font-bold text-[var(--color-text-2)] ${className}`}>
+    <LoaderCircle className="h-5 w-5 animate-spin text-[var(--color-accent)]" aria-hidden="true" />
+    <span>{label}</span>
+  </p>;
+}
+
 const date = (value: string) => new Intl.DateTimeFormat('en-US', {
   year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
 }).format(new Date(value));
@@ -60,7 +72,11 @@ function facebookPreviewUrl(video: IssueVideo) {
   }
 }
 
-function IssueVideoPreview({ video }: { video: IssueVideo }) {
+function IssueVideoPreview({ video, eager = false }: { video: IssueVideo; eager?: boolean }) {
+  const thumbnail = videoThumbnail(video);
+  if (thumbnail) {
+    return <img src={thumbnail} alt="" className="aspect-video w-full bg-[var(--color-surface-2)] object-cover" loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : 'auto'} />;
+  }
   const facebookPreview = facebookPreviewUrl(video);
   if (facebookPreview) {
     return <span aria-hidden="true" className="relative block aspect-video w-full overflow-hidden bg-slate-950">
@@ -75,10 +91,7 @@ function IssueVideoPreview({ video }: { video: IssueVideo }) {
       />
     </span>;
   }
-  const thumbnail = videoThumbnail(video);
-  return thumbnail
-    ? <img src={thumbnail} alt="" className="aspect-video w-full bg-slate-200 object-cover" loading="lazy" />
-    : <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-slate-200 text-[#245b87]"><Play className="h-10 w-10" /></span>;
+  return <span aria-hidden="true" className="grid aspect-video w-full place-items-center bg-[var(--color-surface-2)] text-[var(--color-text-3)]"><Play className="h-10 w-10" /></span>;
 }
 
 function valueLabel(series: EvidenceSeries, value: number) {
@@ -288,13 +301,15 @@ function FederalJobCard({
     <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
       <JobFact label="Pay" value={jobSalary(job)} important />
       <JobFact label="Apply by" value={jobDate(job.end_date)} important />
-      <JobFact label="Work schedule" value={job.schedule_type || 'Not listed'} />
-      <JobFact label="Appointment" value={job.appointment_type || 'Not listed'} />
-      <JobFact label="Who may apply" value={job.who_may_apply || job.hiring_paths?.join(', ') || 'Open to the public'} />
-      <JobFact label="Pay plan / grade" value={jobGrade(job)} />
+      <div className="hidden sm:contents">
+        <JobFact label="Work schedule" value={job.schedule_type || 'Not listed'} />
+        <JobFact label="Appointment" value={job.appointment_type || 'Not listed'} />
+        <JobFact label="Who may apply" value={job.who_may_apply || job.hiring_paths?.join(', ') || 'Open to the public'} />
+        <JobFact label="Pay plan / grade" value={jobGrade(job)} />
+      </div>
     </div>
 
-    {extraFacts.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{extraFacts.map((fact) => <span key={fact} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">{fact}</span>)}</div>}
+    {extraFacts.length > 0 && <div className="mt-3 hidden flex-wrap gap-2 sm:flex">{extraFacts.map((fact) => <span key={fact} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">{fact}</span>)}</div>}
 
     <button
       type="button"
@@ -307,6 +322,13 @@ function FederalJobCard({
     </button>
 
     {expanded && <div className="mt-2 rounded-xl border border-slate-200 bg-white px-4 py-4">
+      <div className="grid gap-2 sm:hidden">
+        <JobFact label="Work schedule" value={job.schedule_type || 'Not listed'} />
+        <JobFact label="Appointment" value={job.appointment_type || 'Not listed'} />
+        <JobFact label="Who may apply" value={job.who_may_apply || job.hiring_paths?.join(', ') || 'Open to the public'} />
+        <JobFact label="Pay plan / grade" value={jobGrade(job)} />
+        {extraFacts.length > 0 && <div className="mt-1 flex flex-wrap gap-2">{extraFacts.map((fact) => <span key={fact} className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700">{fact}</span>)}</div>}
+      </div>
       {highlights.length > 0 && <section className="rounded-xl border border-sky-100 bg-sky-50 p-4">
         <h4 className="text-sm font-black text-slate-950">Quick plain-language highlights</h4>
         <ul className="mt-2 space-y-2 pl-5 text-sm leading-5 text-slate-700">
@@ -366,24 +388,24 @@ function EvidenceVisual({ series, moneySeries }: { series: EvidenceSeries; money
     ? ` ${moneySeries.title}, ${money.map((item) => `${new Date(item.date).getUTCFullYear()}: ${moneyLabel(item.value)}`).join(', ')}.`
     : '';
 
-  return <div className="rounded-[1.4rem] border border-white/80 bg-gradient-to-br from-white to-[#f3f6fa] p-4 shadow-[0_18px_55px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 sm:p-5" role="img" aria-label={`${series.title}, ${accessibleStats}.${accessibleMoney}`}>
+  return <div className="rounded-[1.4rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-[0_18px_55px_rgba(0,0,0,.22)] ring-1 ring-[var(--color-border)] sm:p-5" role="img" aria-label={`${series.title}, ${accessibleStats}.${accessibleMoney}`}>
     <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-3"><p className="text-sm font-bold text-slate-700">Statistics + federal dollars</p><span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="h-2.5 w-2.5 rounded-sm bg-[#0A84FF]" />{series.title}</span>{moneySeries && <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500"><span className="relative h-[3px] w-6 rounded-full bg-[#30D158]"><span className="absolute left-2 top-1/2 h-2.5 w-2.5 -translate-y-1/2 rounded-full border-2 border-white bg-[#30D158] shadow-sm" /></span>{moneySeries.title}</span>}</div>
       {change !== null && previous && <p className={`rounded-full px-3 py-1 text-xs font-black ${change < 0 ? 'bg-[#d9fbe8] text-[#08783e]' : 'bg-sky-100 text-sky-900'}`}>{Math.abs(change)}% {change < 0 ? 'lower' : 'higher'} than {new Date(previous.date).getUTCFullYear()}</p>}
     </div>
     <div className="overflow-x-auto pb-1"><div className="min-w-[620px] space-y-3">
-      {moneySeries && money.length > 0 && <section aria-label={`${moneySeries.title} trend`} className="rounded-2xl border border-emerald-200/80 bg-gradient-to-b from-emerald-50 to-white px-3 pb-2 pt-3">
+      {moneySeries && money.length > 0 && <section aria-label={`${moneySeries.title} trend`} className="rounded-2xl border border-emerald-400/30 bg-[var(--color-surface-2)] px-3 pb-2 pt-3">
         <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-emerald-800">{moneySeries.title}</p><p className="shrink-0 text-[11px] font-bold text-emerald-700">$ billions</p></div>
         {money.length > 1 ? <svg aria-hidden="true" className="mt-1 h-[98px] w-full overflow-visible" viewBox="0 0 620 98">
           <polyline fill="none" stroke="#30D158" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5" points={moneyPoints.map((point) => `${point.x},${point.y}`).join(' ')} />
           {moneyPoints.map((point) => <g key={point.date}><circle cx={point.x} cy={point.y} r="7" fill="#30D158" stroke="white" strokeWidth="3" /><text x={point.x} y={Math.max(15, point.y - 13)} textAnchor="middle" fill="#08783e" fontSize="12" fontWeight="800">{moneyLabel(point.value)}</text><text x={point.x} y="96" textAnchor="middle" fill="#47705b" fontSize="11" fontWeight="700">{new Date(point.date).getUTCFullYear()}</text></g>)}
         </svg> : <p className="px-1 py-5 text-3xl font-black text-emerald-800">{moneyLabel(money[0].value)}</p>}
       </section>}
-      <section aria-label={`${series.title} statistics`} className="rounded-2xl border border-sky-200/80 bg-white px-3 pb-1 pt-3">
+      <section aria-label={`${series.title} statistics`} className="rounded-2xl border border-sky-400/30 bg-[var(--color-surface-2)] px-3 pb-1 pt-3">
         <div className="flex items-center justify-between gap-4 px-1"><p className="text-xs font-black uppercase tracking-[.12em] text-[#075b9b]">{series.title}</p><p className="shrink-0 text-[11px] font-bold text-[#075b9b]">{series.unit}</p></div>
         {observations.length > 1 ? <div className="mt-2 grid items-end gap-3 border-b border-slate-300 px-2 pt-3" style={{ gridTemplateColumns: `repeat(${observations.length}, minmax(88px, 1fr))` }}>
           {observations.map((item) => <div key={item.date} className="flex min-w-0 flex-col items-center justify-end"><span className="mb-2 whitespace-nowrap text-[11px] font-black text-[#0b2745] sm:text-xs">{number(item.value)}</span><div className="w-full max-w-16 rounded-t-xl bg-gradient-to-t from-[#006EDC] to-[#2c9cff] shadow-[0_10px_24px_rgba(10,132,255,.2)]" style={{ height: `${Math.max(18, (item.value / max) * 130)}px` }} /><span className="py-2 text-xs font-black text-slate-600">{new Date(item.date).getUTCFullYear()}</span></div>)}
-        </div> : <div className="px-1 py-4"><p className="text-4xl font-black tracking-[-.04em] text-[#111827]">{valueLabel(series, observations[0].value)}</p>{series.unit.toLowerCase().includes('percent') && <><div className="mt-4 h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF]" style={{ width: `${Math.max(0, Math.min(100, observations[0].value))}%` }} /></div><div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div></>}</div>}
+        </div> : <div className="px-1 py-4"><p className="text-4xl font-black tracking-[-.04em] text-[var(--color-text-1)]">{valueLabel(series, observations[0].value)}</p>{series.unit.toLowerCase().includes('percent') && <><div className="mt-4 h-5 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-[#0A84FF]" style={{ width: `${Math.max(0, Math.min(100, observations[0].value))}%` }} /></div><div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-500"><span>0%</span><span>50%</span><span>100%</span></div></>}</div>}
       </section>
     </div></div>
     {moneySeries?.context_note && <p className="mt-3 text-xs leading-5 text-slate-500">{moneySeries.context_note}</p>}
@@ -398,13 +420,13 @@ function GuidanceStep({ number: stepNumber, label, text, icon: Icon }: { number:
 }
 
 function ActionCard({ icon: Icon, title, text, to, accent = false }: { icon: typeof Users; title: string; text: string; to: string; accent?: boolean }) {
-  return <Link to={to} className={`group flex min-h-52 flex-col rounded-[1.35rem] border border-white/90 bg-gradient-to-br p-5 text-slate-950 shadow-[0_18px_45px_rgba(15,23,42,.08)] ring-1 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_24px_60px_rgba(15,23,42,.13)] focus-visible:ring-4 ${accent ? 'from-[#edf7ff] to-white ring-[#0A84FF]/25 focus-visible:ring-sky-200' : 'from-white to-[#f4f6fa] ring-slate-200/80 focus-visible:ring-sky-200'}`}>
-    <span className={`grid h-11 w-11 place-items-center rounded-full shadow-sm ${accent ? 'bg-[#0A84FF] text-white' : 'bg-white text-[#0071e3] ring-1 ring-slate-200'}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
+  return <Link to={to} className={`group flex min-h-52 flex-col rounded-[1.35rem] border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)] shadow-[0_18px_45px_rgba(0,0,0,.22)] ring-1 outline-none transition duration-200 hover:-translate-y-1 hover:border-[var(--color-border-hover)] hover:bg-[var(--color-surface-2)] hover:shadow-[0_24px_60px_rgba(0,0,0,.3)] focus-visible:ring-4 focus-visible:ring-[var(--color-ring)] ${accent ? 'ring-[var(--color-accent)]/40' : 'ring-[var(--color-border)]'}`}>
+    <span className={`grid h-11 w-11 place-items-center rounded-full shadow-sm ${accent ? 'bg-[var(--color-accent)] text-[#18191A]' : 'bg-[var(--color-surface-2)] text-[var(--color-accent-text)] ring-1 ring-[var(--color-border)]'}`}><Icon className="h-5 w-5" aria-hidden="true" /></span>
     <span className="mt-4 flex flex-1 flex-col">
       <span className="font-black leading-6 md:min-h-12">{title}</span>
-      <span className="mt-1 text-sm leading-5 text-slate-600">{text}</span>
+      <span className="mt-1 text-sm leading-5 text-[var(--color-text-2)]">{text}</span>
     </span>
-    <span className="mt-5 flex min-h-12 items-center justify-between rounded-xl bg-[#0878e8] px-4 text-sm font-black text-white shadow-[0_10px_24px_rgba(10,132,255,.28)] transition group-hover:bg-[#006edc]">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" /></span>
+    <span className="mt-5 flex min-h-12 items-center justify-between rounded-xl bg-[var(--color-accent)] px-4 text-sm font-black text-[#18191A] shadow-[0_10px_24px_rgba(197,160,40,.2)] transition group-hover:brightness-110">Start <ArrowRight className="h-4 w-4 transition group-hover:translate-x-0.5" aria-hidden="true" /></span>
   </Link>;
 }
 
@@ -459,7 +481,7 @@ export default function IssueDetailPage() {
   const [visibleJobCount, setVisibleJobCount] = useState(3);
   const [openJobKey, setOpenJobKey] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [supplementalLoading, setSupplementalLoading] = useState(false);
+  const [loading, setLoading] = useState<LoadingState>({ evidence: true, money: true, bills: true, videos: true, federalJobs: true });
   const videoTriggerRef = useRef<HTMLButtonElement | null>(null);
   const restoreVideoFocusRef = useRef(false);
   const selectedVideoId = new URLSearchParams(location.search).get('video');
@@ -473,7 +495,7 @@ export default function IssueDetailPage() {
     setShowAllBills(false);
     setVisibleJobCount(3);
     setOpenJobKey(null);
-    setSupplementalLoading(true);
+    setLoading({ evidence: true, money: true, bills: true, videos: true, federalJobs: true });
 
     fetchIssueSummary(slug)
       .then((summary) => {
@@ -492,17 +514,33 @@ export default function IssueDetailPage() {
           availability: { evidence: true, money: true, bills: true, videos: true, federalJobs: true },
         });
 
-        return fetchIssueSupplemental(slug)
-          .then((supplemental) => {
-            if (active) setData((current) => current ? { ...current, ...supplemental } : current);
-          })
-          .finally(() => {
-            if (active) setSupplementalLoading(false);
-          });
+        const finish = (key: keyof LoadingState) => {
+          if (active) setLoading((current) => ({ ...current, [key]: false }));
+        };
+        void fetchIssueEvidence(slug)
+          .then((value) => active && setData((current) => current ? { ...current, evidence: value.series } : current))
+          .catch(() => active && setData((current) => current ? { ...current, availability: { ...current.availability, evidence: false } } : current))
+          .finally(() => finish('evidence'));
+        void fetchIssueMoney(slug)
+          .then((value) => active && setData((current) => current ? { ...current, moneySeries: value.series } : current))
+          .catch(() => active && setData((current) => current ? { ...current, availability: { ...current.availability, money: false } } : current))
+          .finally(() => finish('money'));
+        void fetchIssueBills(slug)
+          .then((value) => active && setData((current) => current ? { ...current, bills: value.bills, billTotal: value.total || value.bills.length } : current))
+          .catch(() => active && setData((current) => current ? { ...current, availability: { ...current.availability, bills: false } } : current))
+          .finally(() => finish('bills'));
+        void fetchIssueVideos(slug)
+          .then((value) => active && setData((current) => current ? { ...current, videos: value.videos, videoTotal: value.total } : current))
+          .catch(() => active && setData((current) => current ? { ...current, availability: { ...current.availability, videos: false } } : current))
+          .finally(() => finish('videos'));
+        void fetchIssueFederalJobs(slug)
+          .then((value) => active && setData((current) => current ? { ...current, federalJobs: value.jobs, federalJobTotal: value.total, federalJobsSource: value.source } : current))
+          .catch(() => active && setData((current) => current ? { ...current, availability: { ...current.availability, federalJobs: false } } : current))
+          .finally(() => finish('federalJobs'));
       })
       .catch((reason) => {
         if (active) {
-          setSupplementalLoading(false);
+          setLoading({ evidence: false, money: false, bills: false, videos: false, federalJobs: false });
           setError(reason instanceof Error ? reason.message : 'Issue data is unavailable');
         }
       });
@@ -545,7 +583,7 @@ export default function IssueDetailPage() {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
     };
-  }, [slug, data?.availability.bills]);
+  }, [slug, data?.availability.bills, data?.bills.map((bill) => bill.summary_text?.trim() ? '' : bill.bill_id).join(',')]);
 
   useEffect(() => {
     if (!loadedSlug) return;
@@ -560,7 +598,7 @@ export default function IssueDetailPage() {
   }, [selectedVideoId]);
 
   if (error) return <main className="min-h-screen bg-[#edede9] px-6 py-16 text-slate-950"><div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-8"><h1 className="text-3xl font-black">Issue guide</h1><p className="mt-3 text-slate-600">We could not load this issue right now. Please try again. Your other pages are still available.</p></div></main>;
-  if (!data) return <main className="min-h-screen bg-[#edede9] p-16 text-center text-slate-600">Loading sourced issue data…</main>;
+  if (!data) return <main className="modern-theme-page grid min-h-screen place-items-center bg-[var(--color-bg)] p-6"><LoadingStatus label="Loading sourced issue data…" /></main>;
 
   const leadSeries = ISSUE_TRENDS[slug] || data.evidence.find((series) => series.observations.length > 1) || data.evidence[0];
   const moneySeries = data.moneySeries;
@@ -578,7 +616,7 @@ export default function IssueDetailPage() {
   };
   const updateVideo = (next: IssueVideo) => setData((current) => current ? { ...current, videos: current.videos.map((item) => item.video_id === next.video_id ? next : item) } : current);
 
-  return <main id="main-content" className="min-h-screen bg-[radial-gradient(circle_at_top,#ffffff_0,#f5f7fa_38%,#edf0f4_100%)] pb-40 text-slate-950 md:pb-28">
+  return <main id="main-content" className="modern-theme-page issue-detail-page min-h-screen bg-[var(--color-bg)] pb-40 text-[var(--color-text-1)] md:pb-28">
     <header className="border-b border-white/10 bg-[radial-gradient(circle_at_80%_0%,#17395f_0,#0b1727_36%,#070b12_100%)] px-5 py-7 text-white shadow-[0_18px_55px_rgba(2,8,23,.2)] md:py-11">
       <div className="mx-auto max-w-4xl">
         <Link to="/agenda" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-[#8ec5ff] transition hover:text-white"><ArrowLeft className="h-4 w-4" />Agenda</Link>
@@ -591,10 +629,10 @@ export default function IssueDetailPage() {
     <div className="mx-auto max-w-4xl space-y-14 px-4 py-7 sm:px-6 md:py-11">
       <section id="evidence" aria-labelledby="facts-heading" className="scroll-mt-24 rounded-[1.75rem] border border-white/90 bg-white/80 p-5 shadow-[0_20px_65px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-2xl sm:p-7">
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
-        {supplementalLoading && <p className="mt-6 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading sourced trends, videos, legislation, and jobs…</p>}
-        {!supplementalLoading && !data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
-        {!supplementalLoading && data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
-        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p>{!data.availability.money && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Federal-dollar context is temporarily unavailable.</p>}<div className="mt-4"><EvidenceVisual series={leadSeries} moneySeries={moneySeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{moneySeries && <SourceLink source={moneySeries.source} />}</div></article>}
+        {loading.evidence && <LoadingStatus label="Loading sourced trends…" className="mt-6" />}
+        {!loading.evidence && !data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
+        {!loading.evidence && data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}
+        {leadSeries && <article className="mt-6"><h3 className="text-xl font-black text-slate-950">{leadSeries.title}</h3><p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{evidenceExplanation(leadSeries, issueName)}</p>{loading.money && <LoadingStatus label="Loading federal-dollar context…" className="mt-4" />}{!loading.money && !data.availability.money && <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Federal-dollar context is temporarily unavailable.</p>}<div className="mt-4"><EvidenceVisual series={leadSeries} moneySeries={moneySeries} /></div><div className="mt-3 space-y-1"><SourceLink source={leadSeries.source} />{moneySeries && <SourceLink source={moneySeries.source} />}</div></article>}
       </section>
 
       <section id="watch" aria-labelledby="watch-heading" className="scroll-mt-24">
@@ -605,12 +643,12 @@ export default function IssueDetailPage() {
           <GuidanceStep number={3} icon={MessageCircle} label="Comment" text="Ask questions and respond on the video page." />
           <GuidanceStep number={4} icon={Users} label="Act" text="Contact officials or follow a bill." />
         </div>
-        {supplementalLoading ? <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading reviewed videos…</p>
+        {loading.videos ? <LoadingStatus label="Loading reviewed videos…" className="mt-5" />
           : !data.availability.videos ? <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Videos are temporarily unavailable. You can still review legislation and take action below.</p>
           : data.videos.length === 0 ? <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No reviewed videos are connected to {issueLower} yet. Continue below for official bills and actions.</p>
-            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 6).map((video) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
-              <span className="block p-4 pb-3 md:h-[12rem] md:overflow-hidden"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[#0071e3]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 line-clamp-3 text-base font-black leading-6 text-slate-950 group-hover:text-[#006edc]">{video.caption}</span><span className="mt-2 line-clamp-1 text-sm text-slate-600">{video.creator_label}</span><span className="mt-1 block text-xs text-slate-500">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span></span>
-              <IssueVideoPreview video={video} />
+            : <><div className="mt-5 grid gap-4 md:grid-cols-3">{data.videos.slice(0, showAllVideos ? data.videos.length : 6).map((video, index) => <button type="button" key={video.video_id} className="group flex min-h-full flex-col overflow-hidden rounded-[1.35rem] border border-white/90 bg-white/80 text-left shadow-[0_16px_42px_rgba(15,23,42,.09)] ring-1 ring-slate-200/70 outline-none transition duration-200 hover:-translate-y-1 hover:shadow-[0_22px_54px_rgba(15,23,42,.14)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={(event) => { videoTriggerRef.current = event.currentTarget; openVideo(video); }} aria-label={`Watch and discuss: ${video.caption}`}>
+              <span className="block p-4 pb-3 md:h-[12rem] md:overflow-hidden"><span className="block text-[11px] font-black uppercase tracking-[.14em] text-[var(--color-accent-text)]">{video.content_origin === 'community' ? 'Shared by a community member' : 'Reviewed source'}</span><span className="mt-2 line-clamp-3 text-base font-black leading-6 text-[var(--color-text-1)]">{video.caption}</span><span className="mt-2 line-clamp-1 text-sm text-[var(--color-text-2)]">{video.creator_label}</span><span className="mt-1 block text-xs text-[var(--color-text-3)]">Posted {video.published_at ? date(video.published_at) : 'Date unavailable'}</span></span>
+              <IssueVideoPreview video={video} eager={index < 3} />
               <span className="mt-auto block p-4"><span className="flex min-h-11 items-center justify-between rounded-xl bg-[#0878e8] px-4 text-sm font-black text-white shadow-[0_9px_22px_rgba(10,132,255,.25)] transition group-hover:bg-[#006edc]">Watch and comment <ArrowRight className="h-4 w-4" /></span></span>
             </button>)}</div>
             {data.videos.length > 6 && <button type="button" aria-expanded={showAllVideos} className="mt-5 flex w-full items-center justify-center gap-2 rounded-2xl border border-white/80 bg-white/[.82] px-4 py-3.5 font-black text-[#006edc] shadow-[0_12px_34px_rgba(15,23,42,.07)] ring-1 ring-slate-200/80 outline-none transition hover:bg-white hover:shadow-[0_16px_40px_rgba(15,23,42,.11)] focus-visible:ring-4 focus-visible:ring-sky-200" onClick={() => setShowAllVideos((current) => !current)}>{showAllVideos ? <><ChevronUp className="h-5 w-5" />Show fewer videos</> : <><ChevronDown className="h-5 w-5" />Show {data.videos.length - 6} more videos</>}</button>}
@@ -619,10 +657,10 @@ export default function IssueDetailPage() {
 
       <section id="federal-jobs" className="scroll-mt-24">
         <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><Users className="text-[#245b87]" /><h2 className="text-2xl font-black">{slug === 'jobs-unemployment' ? 'Federal jobs now open' : `Federal jobs related to ${issueName}`}</h2></div><Link className="font-bold text-[#164d78] underline underline-offset-4" to={slug === 'jobs-unemployment' ? '/jobs' : `/jobs?topic=${encodeURIComponent(slug)}`}>Browse and sort all jobs</Link></div>
-        {supplementalLoading && <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading current federal jobs…</p>}
-        {!supplementalLoading && !data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
-        {!supplementalLoading && data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
-        {!supplementalLoading && data.availability.federalJobs && data.federalJobs.length > 0 && <>
+        {loading.federalJobs && <LoadingStatus label="Loading current federal jobs…" className="mt-5" />}
+        {!loading.federalJobs && !data.availability.federalJobs && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">USAJOBS is temporarily unavailable.</p>}
+        {!loading.federalJobs && data.availability.federalJobs && data.federalJobs.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No matching public federal jobs are open right now.</p>}
+        {!loading.federalJobs && data.availability.federalJobs && data.federalJobs.length > 0 && <>
           <p className="mt-2 text-sm text-slate-600">{slug === 'jobs-unemployment'
             ? `${data.federalJobTotal.toLocaleString()} current USAJOBS listings. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} of ${data.federalJobs.length} loaded official listings.`
             : `${data.federalJobs.length} current public USAJOBS listings automatically matched to this feed topic by job title and agency. Showing ${Math.min(visibleJobCount, data.federalJobs.length)} at a time.`}</p>
@@ -657,9 +695,9 @@ export default function IssueDetailPage() {
 
       <section id="legislation" aria-labelledby="legislation-heading" className="scroll-mt-24">
         <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><Landmark className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 3 · Follow the decisions</p><h2 id="legislation-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} legislation</h2><p className="mt-2 text-sm leading-6 text-slate-600">See what each bill addresses, where it stands, and its latest official action before deciding what you think.</p></div></div>
-        {supplementalLoading && <p className="mt-5 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-950">Loading current legislation…</p>}
-        {!supplementalLoading && !data.availability.bills && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Legislation is temporarily unavailable. You can still contact representatives or prepare to vote below.</p>}
-        {!supplementalLoading && data.availability.bills && data.bills.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No official bills are connected yet. You can still contact representatives or prepare to vote below.</p>}
+        {loading.bills && <LoadingStatus label="Loading current legislation…" className="mt-5" />}
+        {!loading.bills && !data.availability.bills && <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Legislation is temporarily unavailable. You can still contact representatives or prepare to vote below.</p>}
+        {!loading.bills && data.availability.bills && data.bills.length === 0 && <p className="mt-5 rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">No official bills are connected yet. You can still contact representatives or prepare to vote below.</p>}
         <div className="mt-5 space-y-4">{data.bills.slice(0, showAllBills ? data.bills.length : 3).map((bill) => <article key={bill.bill_id} className="rounded-[1.4rem] border border-white/90 bg-white/82 p-5 shadow-[0_16px_45px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-xl sm:p-6">
           <div className="flex flex-col justify-between gap-3 sm:flex-row"><div><p className="text-xs font-black uppercase tracking-[.12em] text-[#245b87]">{bill.bill_type.toUpperCase()} {bill.bill_number} · {bill.congress}th Congress</p><h3 className="mt-2 text-xl font-black text-slate-950">{bill.title || bill.bill_id}</h3></div><span className="h-fit w-fit shrink-0 rounded-full bg-[#e8f0f7] px-3 py-1 text-xs font-black text-[#164d78]">{phaseLabel[bill.phase]}</span></div>
           <div className="mt-4 rounded-xl border border-sky-100 bg-[#f3f8fc] p-4">
@@ -670,9 +708,10 @@ export default function IssueDetailPage() {
                 subjects={bill.subjects_json || []}
                 label="What this bill would do"
                 containerStyle={{ margin: 0, padding: 0, borderLeft: 0, borderRadius: 0, background: 'transparent' }}
-                labelStyle={{ color: '#245b87', letterSpacing: '.12em' }}
+                labelStyle={{ color: 'var(--color-accent-text)', letterSpacing: '.12em' }}
                 listStyle={{ marginTop: 8, gap: 7, paddingLeft: 20 }}
-                itemStyle={{ color: '#1e293b', fontSize: 14, lineHeight: 1.5 }}
+                itemStyle={{ color: 'var(--color-text-2)', fontSize: 14, lineHeight: 1.5 }}
+                collapsedCount={2}
               />
               <p className="mt-2 text-[11px] font-bold text-slate-500">{bill.summary_source === 'crs'
                 ? 'Official Congressional Research Service summary'

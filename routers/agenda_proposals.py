@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -15,8 +13,16 @@ from sqlalchemy.orm import Session
 from models.auth_models import User
 from models.civic_models import AgendaProposal, AgendaProposalSupport
 from models.database import get_db
+from models.issue_models import Issue
 from models.social_models import DiscussionAttachment, DiscussionPost
+from services.agenda_proposals import (
+    approve_agenda_proposal,
+    create_agenda_proposal_record,
+    merge_agenda_proposal,
+    reject_agenda_proposal,
+)
 from services.jwt_auth import get_current_user, get_optional_user
+from services.rbac import require_role
 
 
 router = APIRouter(prefix="/agenda-proposals", tags=["agenda-proposals"])
@@ -37,10 +43,20 @@ class AgendaProposalSupportUpdate(BaseModel):
     active: bool = True
 
 
-def _slugify(value: str) -> str:
-    value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
-    value = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return value[:120] or "community-agenda"
+class AgendaProposalReview(BaseModel):
+    decision: Literal["approved", "merged", "rejected"]
+    review_note: str = Field(min_length=3, max_length=1000)
+    target_issue_slug: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @field_validator("review_note")
+    @classmethod
+    def strip_review_note(cls, value: str) -> str:
+        return " ".join(value.split())
+
+    @field_validator("target_issue_slug")
+    @classmethod
+    def strip_target_issue_slug(cls, value: str | None) -> str | None:
+        return value.strip() if value else None
 
 
 def _serialize(
@@ -84,6 +100,8 @@ def _serialize(
         "approved_issue_slug": proposal.approved_issue_slug,
         "duplicate_of_id": proposal.duplicate_of_id,
         "review_note": proposal.review_note,
+        "reviewed_by_user_id": proposal.reviewed_by_user_id,
+        "reviewed_at": proposal.reviewed_at.isoformat() if proposal.reviewed_at else None,
         "created_at": proposal.created_at.isoformat(),
         "updated_at": proposal.updated_at.isoformat(),
         "existing": existing,
@@ -143,46 +161,15 @@ def create_agenda_proposal(
             detail="A new agenda proposal must begin from a New / Uncategorized post",
         )
 
-    existing_for_post = (
-        db.query(AgendaProposal)
-        .filter_by(source_post_id=post.id)
-        .first()
-    )
-    if existing_for_post is not None:
-        return _serialize(existing_for_post, db, user, existing=True)
-
-    slug = _slugify(body.title)
-    existing = (
-        db.query(AgendaProposal)
-        .filter(
-            (func.lower(AgendaProposal.title) == body.title.lower())
-            | (AgendaProposal.slug == slug)
-        )
-        .order_by(AgendaProposal.created_at.desc())
-        .first()
-    )
-    if existing is not None and existing.status != "rejected":
-        return _serialize(existing, db, user, existing=True)
-
-    base_slug = slug
-    suffix = 2
-    while db.query(AgendaProposal.id).filter_by(slug=slug).first() is not None:
-        suffix_text = f"-{suffix}"
-        slug = f"{base_slug[:120 - len(suffix_text)]}{suffix_text}"
-        suffix += 1
-
-    proposal = AgendaProposal(
-        slug=slug,
+    proposal, existing = create_agenda_proposal_record(
+        db,
         author_id=user.id,
         source_post_id=post.id,
         title=body.title,
         summary=body.summary,
-        status="proposed",
-        support_count=1,
     )
-    db.add(proposal)
-    db.flush()
-    db.add(AgendaProposalSupport(proposal_id=proposal.id, user_id=user.id))
+    if existing:
+        return _serialize(proposal, db, user, existing=True)
     try:
         db.commit()
     except IntegrityError as exc:
@@ -190,6 +177,94 @@ def create_agenda_proposal(
         raise HTTPException(status_code=409, detail="This agenda proposal already exists") from exc
     db.refresh(proposal)
     return _serialize(proposal, db, user)
+
+
+@router.get("/admin/review-queue")
+def agenda_proposal_review_queue(
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    proposals = (
+        db.query(AgendaProposal)
+        .filter(AgendaProposal.status == "proposed")
+        .order_by(
+            AgendaProposal.support_count.desc(),
+            AgendaProposal.created_at.asc(),
+        )
+        .limit(100)
+        .all()
+    )
+    merge_targets = (
+        db.query(Issue)
+        .filter(Issue.slug != "uncategorized")
+        .order_by(Issue.title.asc())
+        .all()
+    )
+    return {
+        "items": [_serialize(item, db, admin) for item in proposals],
+        "merge_targets": [
+            {"slug": issue.slug, "title": issue.title}
+            for issue in merge_targets
+        ],
+    }
+
+
+@router.post("/admin/{slug}/review")
+def review_agenda_proposal(
+    slug: str,
+    body: AgendaProposalReview,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    proposal = db.query(AgendaProposal).filter_by(slug=slug).first()
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Agenda proposal not found")
+    if proposal.status != "proposed":
+        raise HTTPException(
+            status_code=409,
+            detail=f"This proposal has already been {proposal.status}",
+        )
+
+    try:
+        if body.decision == "approved":
+            approve_agenda_proposal(
+                db,
+                proposal,
+                reviewer_user_id=admin.id,
+                review_note=body.review_note,
+            )
+        elif body.decision == "merged":
+            if not body.target_issue_slug:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Choose an existing agenda before merging",
+                )
+            merge_agenda_proposal(
+                db,
+                proposal,
+                target_issue_slug=body.target_issue_slug,
+                reviewer_user_id=admin.id,
+                review_note=body.review_note,
+            )
+        else:
+            reject_agenda_proposal(
+                proposal,
+                reviewer_user_id=admin.id,
+                review_note=body.review_note,
+            )
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    db.refresh(proposal)
+    return _serialize(proposal, db, admin)
 
 
 @router.get("/{slug}")

@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -14,6 +14,7 @@ from models.database import get_db
 from models.issue_models import Issue
 from models.social_models import DiscussionAttachment, DiscussionPost, DiscussionVideoLink
 from routers.discussions import _social_link
+from routers.videos import cache_community_video_poster
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 
@@ -148,7 +149,7 @@ def list_revisions(solution_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("", status_code=201)
-def create_solution(body: SolutionCreate, request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def create_solution(body: SolutionCreate, request: Request, background_tasks: BackgroundTasks, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     _rate_limit(request, user, "solution_create", 5, db)
     if db.get(Issue, body.issue_slug) is None:
         raise HTTPException(status_code=404, detail="Issue not found")
@@ -176,6 +177,8 @@ def create_solution(body: SolutionCreate, request: Request, user: User = Depends
     db.add(SolutionRevision(solution_id=row.id, editor_user_id=user.id, revision_number=1, title=row.title,
                             summary=row.summary, body=row.body, change_note="Initial publication"))
     db.commit()
+    if video_link:
+        background_tasks.add_task(cache_community_video_poster, discussion.id)
     return _serialize(row, db, user, include_body=True)
 
 

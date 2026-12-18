@@ -3,8 +3,25 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
 import { FinanceSectorHeader, PoliticsSectorHeader } from '../components/SectorHeader';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 describe('SectorHeader mobile containment', () => {
+  it('exposes the persistent theme control in the mobile header', () => {
+    window.localStorage.clear();
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <ThemeProvider><PoliticsSectorHeader /></ThemeProvider>
+      </MemoryRouter>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Dark mode active. Switch to light mode' });
+    fireEvent.click(toggle);
+
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(window.localStorage.getItem('wtp-theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Light mode active. Switch to dark mode' })).toBeTruthy();
+  });
+
   it('marks Feed active on the root feed route', () => {
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -33,7 +50,8 @@ describe('SectorHeader mobile containment', () => {
     expect(trigger.className).not.toContain('overflow-x-auto');
     expect(desktopNav.className).toContain('hidden');
     expect(desktopNav.className).toContain('sm:flex');
-    expect(desktopNav.className).not.toContain('overflow-x-auto');
+    expect(desktopNav.className).toContain('overflow-x-auto');
+    expect(desktopNav.className).toContain('overscroll-x-contain');
 
     fireEvent.click(trigger);
     expect(screen.getByRole('menu', { name: 'Main navigation' })).toBeTruthy();
@@ -55,6 +73,36 @@ describe('SectorHeader mobile containment', () => {
     expect(menu).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: /Politics/ }).getAttribute('aria-current')).toBe('page');
     expect(within(menu).getByRole('menuitem', { name: 'Finance' }).getAttribute('href')).toBe('/finance');
+  });
+
+  it('keeps main-menu links mounted through mousedown so taps can navigate', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open main navigation' }));
+    const agenda = screen.getByRole('menuitem', { name: 'Agenda' });
+    fireEvent.mouseDown(agenda);
+    expect(screen.getByRole('menuitem', { name: 'Agenda' })).toBeTruthy();
+    fireEvent.click(agenda);
+    expect(screen.queryByRole('menu', { name: 'Main navigation' })).toBeNull();
+  });
+
+  it('keeps sector links mounted through mousedown so taps can navigate', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose sector' }));
+    const finance = within(screen.getByRole('menu', { name: 'Choose sector' })).getByRole('menuitem', { name: 'Finance' });
+    fireEvent.mouseDown(finance);
+    expect(within(screen.getByRole('menu', { name: 'Choose sector' })).getByRole('menuitem', { name: 'Finance' })).toBeTruthy();
+    fireEvent.click(finance);
+    expect(screen.queryByRole('menu', { name: 'Choose sector' })).toBeNull();
   });
 
   it('links the Sectors tab to the sector directory', () => {

@@ -1,5 +1,18 @@
 import { getApiBaseUrl } from './client';
 
+export type PromiseActionRecord = {
+  verdict: 'kept' | 'broken' | 'mixed' | 'pending' | string;
+  label: string;
+  supporting_actions: number;
+  contradicting_actions: number;
+  related_actions: number;
+  support_weight?: number;
+  contradict_weight?: number;
+  alignment_percent?: number | null;
+  explanation?: string | null;
+  basis?: string | null;
+};
+
 export type GovernmentFeedEvent = {
   id: string;
   event_type:
@@ -120,12 +133,14 @@ export type GovernmentFeedEvent = {
     title: string;
     description?: string | null;
     status?: string | null;
+    action_record?: PromiseActionRecord | null;
     category?: string | null;
     source_url?: string | null;
     promise_date?: string | null;
     path: string;
   }>;
   promise_status?: string | null;
+  promise_action_record?: PromiseActionRecord | null;
   promise_previous_status?: string | null;
   promise_progress?: number | null;
   promise_evidence_title?: string | null;
@@ -250,7 +265,24 @@ export type GovernmentFeedEvent = {
   saved?: boolean;
 };
 
-export type GovernmentFeedType = 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability';
+export type GovernmentFeedType =
+  | 'all' | 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability'
+  | 'money.donations' | 'money.trades' | 'money.lobbying' | 'money.contracts' | 'money.enforcement'
+  | 'accountability.recalls' | 'accountability.sanctions' | 'accountability.sec_filings'
+  | 'accountability.emissions' | 'accountability.fara' | 'accountability.regulatory_comments'
+  | 'accountability.state_bills' | 'accountability.anomalies' | 'accountability.influence_loops'
+  | 'accountability.insider_trades' | 'accountability.fda_safety'
+  | 'accountability.cfpb_complaints' | 'accountability.courts';
+
+export const GOVERNMENT_FEED_TYPES: GovernmentFeedType[] = [
+  'all', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'petitions', 'accountability',
+  'money.donations', 'money.trades', 'money.lobbying', 'money.contracts', 'money.enforcement',
+  'accountability.recalls', 'accountability.sanctions', 'accountability.sec_filings',
+  'accountability.emissions', 'accountability.fara', 'accountability.regulatory_comments',
+  'accountability.state_bills', 'accountability.anomalies', 'accountability.influence_loops',
+  'accountability.insider_trades', 'accountability.fda_safety',
+  'accountability.cfpb_complaints', 'accountability.courts',
+];
 
 export const FEED_PREFERENCE_KEYS = [
   'community', 'system', 'legislation', 'votes', 'money', 'forecasts', 'promises', 'accountability', 'petitions',

@@ -19,7 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     false,
 )
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
 
 from models.database import Base
@@ -73,6 +73,11 @@ class DiscussionVideoLink(Base):
     provider = Column(String(20), nullable=False)
     provider_video_id = Column(String(100), nullable=False, index=True)
     canonical_url = Column(String(500), nullable=False)
+    # Keep binary poster payloads out of feed/list queries; load only on the
+    # dedicated poster endpoint or cache warmer.
+    poster_data = deferred(Column(LargeBinary, nullable=True))
+    poster_content_type = Column(String(50), nullable=True)
+    poster_cached_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     post = relationship("DiscussionPost", back_populates="video_link")

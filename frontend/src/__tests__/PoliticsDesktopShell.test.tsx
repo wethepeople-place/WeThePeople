@@ -54,7 +54,7 @@ describe('PoliticsDesktopShell', () => {
     expect(screen.getByTestId('sector-desktop-shell').className).toContain('xl:grid-cols-[184px_minmax(0,1fr)]');
     const sidebar = screen.getByRole('complementary', { name: 'Politics navigation' });
     expect(sidebar.className).toContain('z-20');
-    expect(sidebar.className).toContain('bg-[#0D131F]');
+    expect(sidebar.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByRole('navigation', { name: 'Politics menu' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Feed' }).getAttribute('href')).toBe('/');
     expect(screen.getAllByRole('button', { name: 'Open AI BRAIN' })).toHaveLength(1);

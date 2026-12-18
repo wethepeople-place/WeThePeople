@@ -55,6 +55,18 @@ _SENSITIVE_PREFIXES = (
 )
 
 
+def _is_public_community_poster(path: str) -> bool:
+    """Return true only for immutable poster bytes, never personalized video data."""
+    canonical_path = path[3:] if path.startswith("/v1/") else path
+    parts = canonical_path.strip("/").split("/")
+    return (
+        len(parts) == 4
+        and parts[:2] == ["videos", "community"]
+        and parts[2].isdigit()
+        and parts[3] == "poster"
+    )
+
+
 # Tiered caching for public read-only endpoints. Browsers/CDNs serve
 # the cached response for `max-age` seconds without any network call,
 # then for the next `stale-while-revalidate` seconds they SERVE the
@@ -149,7 +161,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         has_credentials = bool(
             request.headers.get("authorization") or request.headers.get("cookie")
         )
-        if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES):
+        if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES) and not (
+            _is_public_community_poster(path)
+        ):
             # Preserve the established no-store contract for always-sensitive paths.
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"

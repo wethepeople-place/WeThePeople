@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry creator-video moderation and publish due videos
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/wethepeople/app/deploy/run-in-active-api-container.sh python -m jobs.publish_creator_videos --limit 10
+TimeoutStartSec=300
+NoNewPrivileges=true

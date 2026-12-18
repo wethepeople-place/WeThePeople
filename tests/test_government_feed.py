@@ -44,6 +44,57 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
     assert classify_bill_action(clerical, bill) is None
 
 
+def test_promise_feed_reactions_accept_published_event_keys(client, db_session):
+    user = User(
+        email="promise-reaction@example.test",
+        hashed_password="not-used",
+        display_name="Promise Reaction Tester",
+        role="free",
+    )
+    db_session.add(user)
+    db_session.commit()
+    token = create_access_token({"sub": user.email, "role": user.role, "user_id": user.id})
+    headers = {"Authorization": f"Bearer {token}"}
+    event_ids = (
+        "promise-batch:0123456789abcdef01234567:20261217",
+        "promise-evidence:0123456789abcdef01234567:89abcdef0123456789abcdef",
+        "promise-status:0123456789abcdef01234567:89abcdef0123",
+    )
+
+    try:
+        for event_id in event_ids:
+            endpoint = f"/feed/government/{event_id}/reaction"
+            liked = client.put(f"{endpoint}/like", json={"active": True}, headers=headers)
+            assert liked.status_code == 200
+            assert liked.json() == {
+                "like_count": 1,
+                "dislike_count": 0,
+                "comment_count": 0,
+                "liked": True,
+                "disliked": False,
+                "saved": False,
+            }
+
+            disliked = client.put(f"{endpoint}/disagree", json={"active": True}, headers=headers)
+            assert disliked.status_code == 200
+            assert disliked.json()["like_count"] == 0
+            assert disliked.json()["dislike_count"] == 1
+            assert disliked.json()["liked"] is False
+            assert disliked.json()["disliked"] is True
+
+            removed = client.put(f"{endpoint}/disagree", json={"active": False}, headers=headers)
+            assert removed.status_code == 200
+            assert removed.json()["dislike_count"] == 0
+            assert removed.json()["disliked"] is False
+    finally:
+        db_session.query(GovernmentFeedReaction).filter(
+            GovernmentFeedReaction.user_id == user.id,
+            GovernmentFeedReaction.event_id.in_(event_ids),
+        ).delete(synchronize_session=False)
+        db_session.delete(user)
+        db_session.commit()
+
+
 def test_legacy_bill_event_identity_moves_engagement_to_stable_source_key(db_session):
     user = User(
         email="stable-event-migration@example.test", hashed_password="not-used",
@@ -210,14 +261,25 @@ def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_ses
             payload={"label": "Forecast opened", "headline": "Forecast filter test", "summary": "Open forecast."},
         ),
         SystemEventDraft(
-            event_key="promise-batch:phase4-filter-test",
-            event_type="promise_created",
-            source_type="representative_promise_batch",
+            event_key="promise-evidence:phase4-filter-test",
+            event_type="promise_evidence_added",
+            source_type="promise_milestone",
             source_record_id="phase4-filter-promise",
             source_label="Official promise source",
             source_url="https://example.gov/promise",
             occurred_at=occurred_at,
-            payload={"label": "New representative promise", "headline": "Promise filter test", "summary": "New promise."},
+            payload={
+                "label": "Promise evidence added",
+                "headline": "Promise filter test",
+                "summary": "New promise evidence.",
+                "promise_action_record": {
+                    "verdict": "kept",
+                    "label": "Kept by actions",
+                    "supporting_actions": 1,
+                    "contradicting_actions": 0,
+                    "related_actions": 0,
+                },
+            },
         ),
     ]
     for draft in rows:
@@ -232,12 +294,14 @@ def test_phase4_feed_filters_keep_forecasts_and_promises_separate(client, db_ses
         forecast_items = forecasts.json()["items"]
         promise_items = promises.json()["items"]
         assert "forecast-opened:phase4-filter-test" in {item["id"] for item in forecast_items}
-        assert "promise-batch:phase4-filter-test" in {item["id"] for item in promise_items}
+        assert "promise-evidence:phase4-filter-test" in {item["id"] for item in promise_items}
+        promise_item = next(item for item in promise_items if item["id"] == "promise-evidence:phase4-filter-test")
+        assert promise_item["promise_action_record"]["verdict"] == "kept"
         assert all(item["event_type"].startswith("forecast_") for item in forecast_items)
         assert all(item["event_type"].startswith("promise_") for item in promise_items)
         legislation_ids = {item["id"] for item in legislation.json()["items"]}
         assert "forecast-opened:phase4-filter-test" not in legislation_ids
-        assert "promise-batch:phase4-filter-test" not in legislation_ids
+        assert "promise-evidence:phase4-filter-test" not in legislation_ids
     finally:
         db_session.query(SystemEvent).filter(SystemEvent.event_key.in_([draft.event_key for draft in rows])).delete(
             synchronize_session=False
@@ -514,6 +578,68 @@ def test_targeted_vote_refresh_republishes_bill_context_and_topic(db_session):
         db_session.commit()
 
 
+def test_roll_call_hydration_recovers_legacy_resolution_summary(db_session):
+    bill = Bill(
+        bill_id="hres1201-998",
+        congress=998,
+        bill_type="hres",
+        bill_number=1201,
+        title="Rule providing for consideration of the Civic Access Act",
+        summary_text="Provides the terms for House consideration of the Civic Access Act.",
+        status_bucket="passed_house",
+    )
+    vote = Vote(
+        congress=998,
+        chamber="house",
+        vote_session=2,
+        roll_number=361,
+        question="On Agreeing to the Resolution",
+        vote_date=datetime(2026, 12, 16, tzinfo=timezone.utc).date(),
+        result="Passed",
+        yea_count=213,
+        nay_count=211,
+        not_voting_count=8,
+        source_url="https://clerk.house.gov/Votes/2026361",
+        metadata_json={
+            "legislationType": "HRES",
+            "legislationNumber": "1201",
+            "legislationUrl": "https://api.congress.gov/v3/bill/998/hres/1201",
+        },
+    )
+    db_session.add_all([bill, vote])
+    db_session.flush()
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key="roll-call:998:2:house:361",
+        event_type="roll_call_vote",
+        source_type="roll_call_vote",
+        source_record_id="998:2:house:361",
+        source_label="Official roll call",
+        source_url=vote.source_url,
+        occurred_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        payload={
+            "label": "House roll call",
+            "headline": "House roll call on On Agreeing to the Resolution: Passed",
+            "summary": "On Agreeing to the Resolution. Result: Passed.",
+            "issue": {"slug": "legislation", "title": "Legislation"},
+        },
+        publish_state="published",
+    ))
+    db_session.commit()
+
+    try:
+        hydrated = _hydrate_published_events(db_session, [row], None)[0]
+        assert hydrated["bill_id"] == bill.bill_id
+        assert hydrated["bill_display"] == "H.Res. 1201"
+        assert hydrated["bill_title"] == bill.title
+        assert hydrated["bill_summary"] == bill.summary_text
+        assert hydrated["headline"] == "House roll call on H.Res. 1201: Passed"
+    finally:
+        db_session.delete(row)
+        db_session.delete(vote)
+        db_session.delete(bill)
+        db_session.commit()
+
+
 def test_topic_classifier_does_not_treat_every_armed_forces_bill_as_war(db_session):
     issue = Issue(slug="wars", title="Wars")
     bill = Bill(
@@ -652,6 +778,71 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
         db_session.delete(bill)
         db_session.delete(issue)
         db_session.delete(source)
+        db_session.commit()
+
+
+def test_promise_feed_actions_and_comments_accept_stable_event_ids(client, db_session):
+    user = User(
+        email="promise-engagement@example.test",
+        hashed_password="not-used",
+        display_name="Promise Reader",
+    )
+    db_session.add(user)
+    db_session.flush()
+    event_key = f"promise-batch:{'a' * 64}:20261216"
+    row = publish_system_event(db_session, SystemEventDraft(
+        event_key=event_key,
+        event_type="promise_created",
+        source_type="representative_promise_batch",
+        source_record_id=f"{'a' * 64}:20261216",
+        source_label="Promise source",
+        source_url="https://example.gov/promises",
+        occurred_at=datetime(2026, 12, 16, tzinfo=timezone.utc),
+        payload={
+            "label": "New representative promises",
+            "headline": "A representative added documented promises",
+            "summary": "Source-backed public commitments.",
+            "issue": {"slug": "legislation", "title": "Legislation"},
+        },
+        publish_state="published",
+    ))
+    db_session.commit()
+    token = create_access_token({"sub": user.email, "role": user.role, "user_id": user.id})
+    headers = {"Authorization": f"Bearer {token}"}
+
+    try:
+        liked = client.put(
+            f"/feed/government/{event_key}/reaction/like",
+            json={"active": True},
+            headers=headers,
+        )
+        assert liked.status_code == 200
+        assert liked.json()["liked"] is True
+        assert liked.json()["like_count"] == 1
+
+        saved = client.put(
+            f"/feed/government/{event_key}/bookmark",
+            json={"active": True},
+            headers=headers,
+        )
+        assert saved.status_code == 200
+        assert saved.json()["saved"] is True
+
+        created = client.post(
+            f"/feed/government/{event_key}/comments",
+            json={"body": "Please keep tracking this promise."},
+            headers=headers,
+        )
+        assert created.status_code == 201
+        listed = client.get(f"/feed/government/{event_key}/comments", headers=headers)
+        assert listed.status_code == 200
+        assert listed.json()[0]["body"] == "Please keep tracking this promise."
+    finally:
+        db_session.query(GovernmentFeedComment).filter_by(event_id=event_key).delete()
+        db_session.query(GovernmentFeedBookmark).filter_by(user_id=user.id, event_id=event_key).delete()
+        db_session.query(GovernmentFeedReaction).filter_by(user_id=user.id, event_id=event_key).delete()
+        db_session.delete(row)
+        db_session.delete(user)
         db_session.commit()
 
 

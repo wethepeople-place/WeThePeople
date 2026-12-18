@@ -6,6 +6,7 @@ import { getMessageSummary } from '../api/messages';
 
 interface UserMenuProps {
   messageCount?: number;
+  compact?: boolean;
 }
 
 const ROLE_COLORS: Record<string, string> = {
@@ -15,7 +16,7 @@ const ROLE_COLORS: Record<string, string> = {
   admin: 'text-red-400 bg-red-500/20',
 };
 
-export default function UserMenu({ messageCount: externalMessageCount }: UserMenuProps) {
+export default function UserMenu({ messageCount: externalMessageCount, compact = false }: UserMenuProps) {
   const { user, isAuthenticated, logout, authedFetch } = useAuth();
   const [open, setOpen] = useState(false);
   const [internalMessageCount, setInternalMessageCount] = useState(0);
@@ -63,18 +64,24 @@ export default function UserMenu({ messageCount: externalMessageCount }: UserMen
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 rounded-xl bg-zinc-900/85 backdrop-blur-md border border-white/15 px-3 py-2 text-sm text-zinc-300 hover:text-white hover:bg-zinc-900/95 hover:border-white/25 transition-colors shadow-lg shadow-black/30"
+        aria-label={compact ? 'Open account menu' : undefined}
+        title={compact ? 'Account menu' : undefined}
+        className={compact
+          ? 'theme-nav-control flex h-9 w-9 items-center justify-center rounded-lg border text-[var(--color-text-2)] transition hover:text-[var(--color-text-1)]'
+          : 'flex items-center gap-2 rounded-xl bg-zinc-900/85 backdrop-blur-md border border-white/15 px-3 py-2 text-sm text-zinc-300 hover:text-white hover:bg-zinc-900/95 hover:border-white/25 transition-colors shadow-lg shadow-black/30'}
       >
         <User size={14} />
-        <span className="max-w-[120px] truncate">{user?.display_name || user?.email?.split('@')[0]}</span>
-        <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${roleClass}`}>
-          {user?.role}
-        </span>
-        <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        {compact ? <span className="sr-only">{user?.display_name || user?.email?.split('@')[0]} ({user?.role})</span> : <>
+          <span className="max-w-[120px] truncate">{user?.display_name || user?.email?.split('@')[0]}</span>
+          <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${roleClass}`}>
+            {user?.role}
+          </span>
+          <ChevronDown size={12} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
+        </>}
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-2 w-48 rounded-xl border border-white/15 bg-zinc-900/95 backdrop-blur-md shadow-xl shadow-black/40 z-50 overflow-hidden">
+        <div className={`absolute right-0 top-full mt-2 ${compact ? 'w-60' : 'w-48'} max-h-[min(70vh,520px)] overflow-y-auto rounded-xl border border-white/15 bg-zinc-900/95 backdrop-blur-md shadow-xl shadow-black/40 z-[80]`}>
           <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Settings size={14} />
             Account
@@ -103,6 +110,10 @@ export default function UserMenu({ messageCount: externalMessageCount }: UserMen
           {user?.role === 'admin' && <Link to="/admin/system-posts" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
             <ShieldCheck size={14} />
             System event ledger
+          </Link>}
+          {user?.role === 'admin' && <Link to="/admin/agenda-proposals" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
+            <ShieldCheck size={14} />
+            Agenda proposal review
           </Link>}
           <Link to="/saved" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-zinc-300 hover:bg-zinc-800 hover:text-white transition-colors">
             <Bookmark size={14} />

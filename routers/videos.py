@@ -8,18 +8,23 @@ import os
 import random
 import re
 import secrets
+from io import BytesIO
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape, unescape
 from pathlib import Path
+from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, or_
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import and_, func, or_
+from sqlalchemy.exc import SQLAlchemyError
 import requests
 from fastapi.responses import HTMLResponse, Response
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from models.database import get_db
+from models.database import SessionLocal, get_db
 from models.auth_models import User
 from models.issue_models import Issue, Video, VideoBill, VideoDislike, VideoIssue, VideoLike, VideoSave
 from models.response_schemas import VideoInteractionState, VideoInteractionUpdate, VideoItem, VideoSharePreview, VideosResponse
@@ -52,6 +57,13 @@ FACEBOOK_META_CONTENT = re.compile(r"content\s*=\s*[\"']([^\"']+)[\"']", re.IGNO
 FACEBOOK_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 FACEBOOK_IMG_SRC = re.compile(r"src\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
+POSTER_SIZE = (640, 360)
+
+
+@dataclass(frozen=True)
+class _VideoFeedCandidate:
+    item_id: int | str
+    issue_slug: str
 
 
 def _fixture_metadata(video_id: str) -> tuple[dict | None, dict | None]:
@@ -131,7 +143,11 @@ def _decode_cursor(value: str) -> tuple[int, str]:
         raise HTTPException(status_code=400, detail="Invalid video cursor") from None
 
 
-def _mix_issue_categories(items: list[tuple[str, object]], seed: str) -> list[tuple[str, object]]:
+def _mix_issue_categories(
+    items: list[tuple[str, object]],
+    seed: str,
+    issue_slug_for: Callable[[str, object], str] | None = None,
+) -> list[tuple[str, object]]:
     """Pin the newest community share, then rotate the remaining issue categories."""
     remaining = list(items)
     featured: list[tuple[str, object]] = []
@@ -140,7 +156,9 @@ def _mix_issue_categories(items: list[tuple[str, object]], seed: str) -> list[tu
 
     groups: dict[str, list[tuple[str, object]]] = {}
     for origin, value in remaining:
-        issue_slug = value[3].slug if origin == "community" else value.issue_links[0].issue.slug
+        issue_slug = issue_slug_for(origin, value) if issue_slug_for else (
+            value[3].slug if origin == "community" else value.issue_links[0].issue.slug
+        )
         groups.setdefault(issue_slug, []).append((origin, value))
     categories = sorted(groups)
     random.Random(seed).shuffle(categories)
@@ -203,6 +221,145 @@ def _interaction_state(db: Session, row: Video, user: User | None) -> dict:
     }
 
 
+def _community_interaction_states(db: Session, post_ids: list[int], user: User | None) -> dict[int, dict]:
+    if not post_ids:
+        return {}
+    states = {
+        post_id: {
+            "discussion_post_id": post_id,
+            "discussion_count": 0,
+            "like_count": 0,
+            "dislike_count": 0,
+            "liked": False,
+            "disliked": False,
+            "saved": False,
+        }
+        for post_id in post_ids
+    }
+    for post_id, count in (
+        db.query(DiscussionReply.post_id, func.count(DiscussionReply.id))
+        .filter(
+            DiscussionReply.post_id.in_(post_ids),
+            DiscussionReply.moderation_status == "published",
+        )
+        .group_by(DiscussionReply.post_id)
+        .all()
+    ):
+        states[post_id]["discussion_count"] = count
+    for target_id, reaction, count in (
+        db.query(
+            DiscussionReaction.target_id,
+            DiscussionReaction.reaction,
+            func.count(DiscussionReaction.id),
+        )
+        .filter(
+            DiscussionReaction.target_type == "post",
+            DiscussionReaction.target_id.in_(post_ids),
+            DiscussionReaction.reaction.in_(("like", "disagree")),
+        )
+        .group_by(DiscussionReaction.target_id, DiscussionReaction.reaction)
+        .all()
+    ):
+        states[target_id]["like_count" if reaction == "like" else "dislike_count"] = count
+    if user is not None:
+        for target_id, reaction in (
+            db.query(DiscussionReaction.target_id, DiscussionReaction.reaction)
+            .filter(
+                DiscussionReaction.user_id == user.id,
+                DiscussionReaction.target_type == "post",
+                DiscussionReaction.target_id.in_(post_ids),
+                DiscussionReaction.reaction.in_(("like", "disagree")),
+            )
+            .all()
+        ):
+            states[target_id]["liked" if reaction == "like" else "disliked"] = True
+        for post_id, in (
+            db.query(DiscussionBookmark.post_id)
+            .filter(DiscussionBookmark.user_id == user.id, DiscussionBookmark.post_id.in_(post_ids))
+            .all()
+        ):
+            states[post_id]["saved"] = True
+    return states
+
+
+def _reviewed_interaction_states(db: Session, video_ids: list[str], user: User | None) -> dict[str, dict]:
+    if not video_ids:
+        return {}
+    post_ids_by_video: dict[str, list[int]] = {video_id: [] for video_id in video_ids}
+    for video_id, post_id in (
+        db.query(DiscussionAttachment.video_id, DiscussionAttachment.post_id)
+        .join(DiscussionPost, DiscussionPost.id == DiscussionAttachment.post_id)
+        .filter(
+            DiscussionAttachment.attachment_type == "video",
+            DiscussionAttachment.video_id.in_(video_ids),
+            DiscussionPost.moderation_status == "published",
+        )
+        .order_by(DiscussionAttachment.video_id, DiscussionAttachment.post_id)
+        .all()
+    ):
+        post_ids_by_video[video_id].append(post_id)
+    all_post_ids = [post_id for post_ids in post_ids_by_video.values() for post_id in post_ids]
+    reply_counts = {}
+    if all_post_ids:
+        reply_counts = {
+            post_id: count
+            for post_id, count in (
+                db.query(DiscussionReply.post_id, func.count(DiscussionReply.id))
+                .filter(
+                    DiscussionReply.post_id.in_(all_post_ids),
+                    DiscussionReply.moderation_status == "published",
+                )
+                .group_by(DiscussionReply.post_id)
+                .all()
+            )
+        }
+    like_counts = dict(
+        db.query(VideoLike.video_id, func.count(VideoLike.id))
+        .filter(VideoLike.video_id.in_(video_ids))
+        .group_by(VideoLike.video_id)
+        .all()
+    )
+    dislike_counts = dict(
+        db.query(VideoDislike.video_id, func.count(VideoDislike.id))
+        .filter(VideoDislike.video_id.in_(video_ids))
+        .group_by(VideoDislike.video_id)
+        .all()
+    )
+    liked: set[str] = set()
+    disliked: set[str] = set()
+    saved: set[str] = set()
+    if user is not None:
+        liked = {
+            video_id for video_id, in db.query(VideoLike.video_id).filter(
+                VideoLike.user_id == user.id, VideoLike.video_id.in_(video_ids)
+            ).all()
+        }
+        disliked = {
+            video_id for video_id, in db.query(VideoDislike.video_id).filter(
+                VideoDislike.user_id == user.id, VideoDislike.video_id.in_(video_ids)
+            ).all()
+        }
+        saved = {
+            video_id for video_id, in db.query(VideoSave.video_id).filter(
+                VideoSave.user_id == user.id, VideoSave.video_id.in_(video_ids)
+            ).all()
+        }
+    return {
+        video_id: {
+            "discussion_post_id": post_ids_by_video[video_id][0] if post_ids_by_video[video_id] else None,
+            "discussion_count": len(post_ids_by_video[video_id]) + sum(
+                reply_counts.get(post_id, 0) for post_id in post_ids_by_video[video_id]
+            ),
+            "like_count": like_counts.get(video_id, 0),
+            "dislike_count": dislike_counts.get(video_id, 0),
+            "liked": video_id in liked,
+            "disliked": video_id in disliked,
+            "saved": video_id in saved,
+        }
+        for video_id in video_ids
+    }
+
+
 def _serialize(row: Video, interaction: dict | None = None) -> dict:
     accessibility = _fixture_accessibility(row.video_id)
     summary_points = accessibility.get("overview_points", []) if accessibility and accessibility.get("text_kind") == "overview" else []
@@ -234,8 +391,33 @@ def _serialize(row: Video, interaction: dict | None = None) -> dict:
     }
 
 
+def _eligible_community_video_query(query):
+    return query.filter(
+        DiscussionPost.moderation_status == "published",
+        ~or_(
+            and_(
+                DiscussionVideoLink.provider == "facebook",
+                or_(
+                    DiscussionVideoLink.canonical_url.like("%/posts/%"),
+                    DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
+                ),
+                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
+                ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
+            ),
+            and_(
+                DiscussionVideoLink.provider == "instagram",
+                DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
+            ),
+            and_(
+                DiscussionVideoLink.provider == "tiktok",
+                DiscussionVideoLink.canonical_url.like("https://www.tiktok.com/@%/photo/%"),
+            ),
+        ),
+    )
+
+
 def _community_query(db: Session):
-    return (
+    return _eligible_community_video_query(
         db.query(DiscussionPost, DiscussionVideoLink, DiscussionAttachment, Issue)
         .join(DiscussionVideoLink, DiscussionVideoLink.post_id == DiscussionPost.id)
         .join(
@@ -246,26 +428,19 @@ def _community_query(db: Session):
             ),
         )
         .join(Issue, Issue.slug == DiscussionAttachment.issue_slug)
-        .filter(
-            DiscussionPost.moderation_status == "published",
-            ~or_(
-                and_(
-                    DiscussionVideoLink.provider == "facebook",
-                    or_(
-                        DiscussionVideoLink.canonical_url.like("%/posts/%"),
-                        DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/%"),
-                    ),
-                    ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/r/%"),
-                    ~DiscussionVideoLink.canonical_url.like("https://www.facebook.com/share/v/%"),
-                ),
-                and_(
-                    DiscussionVideoLink.provider == "instagram",
-                    DiscussionVideoLink.canonical_url.like("https://www.instagram.com/p/%"),
-                ),
-                and_(
-                    DiscussionVideoLink.provider == "tiktok",
-                    DiscussionVideoLink.canonical_url.like("https://www.tiktok.com/@%/photo/%"),
-                ),
+    )
+
+
+def _community_candidate_query(db: Session):
+    """Select only ordering identities; hydrate full cards after page slicing."""
+    return _eligible_community_video_query(
+        db.query(DiscussionPost.id, DiscussionAttachment.issue_slug)
+        .join(DiscussionVideoLink, DiscussionVideoLink.post_id == DiscussionPost.id)
+        .join(
+            DiscussionAttachment,
+            and_(
+                DiscussionAttachment.post_id == DiscussionPost.id,
+                DiscussionAttachment.attachment_type == "issue",
             ),
         )
     )
@@ -280,15 +455,33 @@ def _community_caption(post: DiscussionPost, provider_label: str, issue: Issue) 
     return f"{provider_label} video about {issue.title}" if neutral else post.body.strip()
 
 
-def _serialize_community(db: Session, row, user: User | None = None) -> dict:
+def _serialize_community(
+    db: Session,
+    row,
+    user: User | None = None,
+    *,
+    interaction: dict | None = None,
+    summary: DiscussionVideoSummary | None = None,
+    summary_loaded: bool = False,
+) -> dict:
     post, video_link, _, issue = row
     provider_label = PROVIDER_LABELS[video_link.provider]
     video_id = f"community-{post.id}"
-    reply_count = db.query(DiscussionReply).filter_by(post_id=post.id, moderation_status="published").count()
+    if interaction is None:
+        interaction = _community_interaction_states(db, [post.id], user)[post.id]
     delivery_mode = "official_embed" if video_link.provider in {"youtube", "tiktok", "facebook"} else "link_out"
-    poster_url = f"/videos/community/{post.id}/poster" if video_link.provider in {"youtube", "tiktok", "facebook"} else None
-    summary = db.get(DiscussionVideoSummary, post.id)
-    summary_points = summary.points if summary and summary.status == "ready" and isinstance(summary.points, list) else []
+    poster_url = (
+        f"/videos/community/{post.id}/poster"
+        if video_link.provider in {"youtube", "tiktok", "facebook"}
+        else None
+    )
+    if not summary_loaded:
+        summary = db.get(DiscussionVideoSummary, post.id)
+    summary_points = (
+        summary.points
+        if summary and summary.status == "ready" and isinstance(summary.points, list)
+        else []
+    )
     summary_status = summary.status if summary else "pending"
     return {
         "video_id": video_id,
@@ -319,15 +512,7 @@ def _serialize_community(db: Session, row, user: User | None = None) -> dict:
         },
         "issue": {"slug": issue.slug, "title": issue.title},
         "bills": [],
-        "discussion_post_id": post.id,
-        # The community post is the video card itself, not a comment on it.
-        # Only its published replies belong in the card's Comments count.
-        "discussion_count": reply_count,
-        "like_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="like").count(),
-        "dislike_count": db.query(DiscussionReaction).filter_by(target_type="post", target_id=post.id, reaction="disagree").count(),
-        "liked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="like").first()),
-        "disliked": bool(user and db.query(DiscussionReaction.id).filter_by(user_id=user.id, target_type="post", target_id=post.id, reaction="disagree").first()),
-        "saved": bool(user and db.query(DiscussionBookmark.id).filter_by(user_id=user.id, post_id=post.id).first()),
+        **interaction,
         "viewer_is_author": bool(user and post.author_id == user.id),
     }
 
@@ -343,8 +528,10 @@ def list_videos(
     db: Session = Depends(get_db),
 ):
     offset, feed_seed = _decode_cursor(cursor) if cursor else (0, secrets.token_hex(8))
-    community_query = _community_query(db)
-    reviewed_query = _query(db)
+    community_query = _community_candidate_query(db)
+    reviewed_query = db.query(Video.video_id, VideoIssue.issue_slug).join(
+        VideoIssue, VideoIssue.video_id == Video.video_id
+    )
     selected_author_id = author_id if isinstance(author_id, int) and not isinstance(author_id, bool) else None
     if selected_author_id is not None:
         community_query = community_query.filter(DiscussionPost.author_id == selected_author_id)
@@ -358,26 +545,82 @@ def list_videos(
         # relationship. Filter on that stored identity; never reclassify or
         # guess from captions while serving an Issue Hub.
         community_query = community_query.filter(DiscussionAttachment.issue_slug == issue_slug)
-        reviewed_query = reviewed_query.join(VideoIssue).filter(VideoIssue.issue_slug == issue_slug)
+        reviewed_query = reviewed_query.filter(VideoIssue.issue_slug == issue_slug)
     # Community shares form the live, newest-first feed. The small reviewed
     # catalog follows in its editorial order, preserving its existing contract.
     community = [
-        ("community", row)
-        for row in community_query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).all()
+        ("community", _VideoFeedCandidate(post_id, candidate_issue_slug))
+        for post_id, candidate_issue_slug in community_query.order_by(
+            DiscussionPost.created_at.desc(), DiscussionPost.id.desc()
+        ).all()
     ]
     reviewed = [] if following or selected_author_id is not None else [
-        ("reviewed", row)
-        for row in reviewed_query.order_by(Video.sort_order.asc(), Video.published_at.desc(), Video.video_id.asc()).all()
+        ("reviewed", _VideoFeedCandidate(video_id, candidate_issue_slug))
+        for video_id, candidate_issue_slug in reviewed_query.order_by(
+            Video.sort_order.asc(), Video.published_at.desc(), Video.video_id.asc()
+        ).all()
     ]
-    ordered = _mix_issue_categories([*community, *reviewed], feed_seed)
+    ordered = _mix_issue_categories(
+        [*community, *reviewed],
+        feed_seed,
+        issue_slug_for=lambda _origin, candidate: candidate.issue_slug,
+    )
     page = ordered[offset:offset + limit]
-    videos = [
-        _serialize_community(db, value, user) if origin == "community" else _serialize(value, _interaction_state(db, value, user))
-        for origin, value in page
-    ]
+    community_ids = list(dict.fromkeys(
+        int(candidate.item_id) for origin, candidate in page if origin == "community"
+    ))
+    reviewed_ids = list(dict.fromkeys(
+        str(candidate.item_id) for origin, candidate in page if origin == "reviewed"
+    ))
+    community_rows = {
+        row[0].id: row for row in (
+            _community_query(db).filter(DiscussionPost.id.in_(community_ids)).all()
+            if community_ids else []
+        )
+    }
+    reviewed_rows = {
+        row.video_id: row for row in (
+            _query(db).filter(Video.video_id.in_(reviewed_ids)).all()
+            if reviewed_ids else []
+        )
+    }
+    community_states = _community_interaction_states(db, community_ids, user)
+    reviewed_states = _reviewed_interaction_states(db, reviewed_ids, user)
+    summaries = {
+        row.post_id: row for row in (
+            db.query(DiscussionVideoSummary).filter(DiscussionVideoSummary.post_id.in_(community_ids)).all()
+            if community_ids else []
+        )
+    }
+    videos = []
+    for origin, candidate in page:
+        if origin == "community":
+            post_id = int(candidate.item_id)
+            row = community_rows.get(post_id)
+            if row is None:
+                raise HTTPException(status_code=503, detail="Community video changed while loading the feed")
+            videos.append(_serialize_community(
+                db,
+                row,
+                user,
+                interaction=community_states[post_id],
+                summary=summaries.get(post_id),
+                summary_loaded=True,
+            ))
+        else:
+            video_id = str(candidate.item_id)
+            row = reviewed_rows.get(video_id)
+            if row is None:
+                raise HTTPException(status_code=503, detail="Reviewed video changed while loading the feed")
+            videos.append(_serialize(row, reviewed_states[video_id]))
     next_offset = offset + len(page)
     has_more = next_offset < len(ordered)
-    return {"total": len(ordered), "videos": videos, "next_cursor": _cursor(next_offset, feed_seed) if has_more else None, "has_more": has_more}
+    return {
+        "total": len(ordered),
+        "videos": videos,
+        "next_cursor": _cursor(next_offset, feed_seed) if has_more else None,
+        "has_more": has_more,
+    }
 
 
 @router.get("/saved", response_model=VideosResponse)
@@ -671,6 +914,72 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
+def _optimized_poster(content: bytes) -> tuple[bytes, str]:
+    """Create the small, fixed-ratio derivative that issue cards actually render."""
+    try:
+        with Image.open(BytesIO(content)) as source:
+            source.load()
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
+            output = BytesIO()
+            image.save(output, format="WEBP", quality=78, method=6)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid poster image") from exc
+    optimized = output.getvalue()
+    if not optimized or len(optimized) > 500_000:
+        raise ValueError("Optimized poster is too large")
+    return optimized, "image/webp"
+
+
+def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.provider == "tiktok":
+        content, _ = _fetch_tiktok_poster(video_link.canonical_url)
+    elif video_link.provider == "facebook":
+        content, _ = _fetch_facebook_poster(video_link.canonical_url)
+    elif video_link.provider == "youtube":
+        content, _ = _fetch_youtube_poster(video_link.provider_video_id)
+    else:
+        raise ValueError("Unsupported poster provider")
+    return _optimized_poster(content)
+
+
+def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.poster_data and video_link.poster_content_type:
+        return video_link.poster_data, video_link.poster_content_type
+    content, media_type = _fetch_provider_poster(video_link)
+    video_link.poster_data = content
+    video_link.poster_content_type = media_type
+    video_link.poster_cached_at = datetime.now(timezone.utc)
+    db.commit()
+    return content, media_type
+
+
+def cache_community_video_poster(post_id: int) -> bool:
+    """Prefetch a new post's poster after the post response has been returned."""
+    with SessionLocal() as db:
+        try:
+            video_link = db.query(DiscussionVideoLink).filter_by(post_id=post_id).first()
+            if video_link is None or video_link.provider not in {"youtube", "tiktok", "facebook"}:
+                return False
+            _cached_community_poster(db, video_link)
+            return True
+        except (requests.RequestException, SQLAlchemyError, ValueError):
+            db.rollback()
+            return False
+
+
+def _poster_response(request: Request, content: bytes, media_type: str) -> Response:
+    etag = f'"{hashlib.sha256(content).hexdigest()}"'
+    headers = {
+        "Cache-Control": "public, max-age=2592000, immutable",
+        "ETag": etag,
+        "X-Content-Type-Options": "nosniff",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=content, media_type=media_type, headers=headers)
+
+
 @router.get("/youtube/poster", include_in_schema=False)
 def get_youtube_video_poster(url: str = Query(..., min_length=1, max_length=1000)):
     try:
@@ -718,28 +1027,16 @@ def get_video(video_id: str, user: User | None = Depends(get_optional_user), db:
 
 
 @router.get("/community/{post_id}/poster", include_in_schema=False)
-def get_community_video_poster(post_id: int, db: Session = Depends(get_db)):
+def get_community_video_poster(post_id: int, request: Request, db: Session = Depends(get_db)):
     row = _community_row(db, post_id)
     if row is None or row[1].provider not in {"youtube", "tiktok", "facebook"}:
         raise HTTPException(status_code=404, detail="Video poster not found")
-    provider = row[1].provider
     try:
-        if provider == "tiktok":
-            content, media_type = _fetch_tiktok_poster(row[1].canonical_url)
-            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
-        elif provider == "facebook":
-            content, media_type = _fetch_facebook_poster(row[1].canonical_url)
-            cache_control = "public, max-age=1800, stale-while-revalidate=21600"
-        else:
-            content, media_type = _fetch_youtube_poster(row[1].provider_video_id)
-            cache_control = "public, max-age=86400, stale-while-revalidate=604800"
+        content, media_type = _cached_community_poster(db, row[1])
     except (requests.RequestException, ValueError):
+        db.rollback()
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
-    return Response(
-        content=content,
-        media_type=media_type,
-        headers={"Cache-Control": cache_control, "X-Content-Type-Options": "nosniff"},
-    )
+    return _poster_response(request, content, media_type)
 
 
 def _set_interaction(video_id: str, active: bool, model, request: Request, user: User, db: Session) -> dict:

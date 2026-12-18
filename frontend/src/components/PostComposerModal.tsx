@@ -21,6 +21,11 @@ type Props = { open: boolean; onClose: () => void; onPublished?: (postId: number
 
 const NATIVE_VIDEO_UPLOADS_ENABLED = import.meta.env.VITE_ENABLE_CREATOR_VIDEO_UPLOADS === 'true';
 const modeFromAction = (action: ComposerAction): Mode => action === 'agenda' ? 'text' : action === 'photo' ? 'image' : action === 'video' && NATIVE_VIDEO_UPLOADS_ENABLED ? 'video-upload' : 'video-link';
+const agendaDescription = (title: string, context: string) => {
+  const cleanedContext = context.trim().replace(/\s+/g, ' ');
+  if (cleanedContext.length >= 20) return cleanedContext.slice(0, 1000);
+  return `Community agenda topic: ${title.trim()}.`;
+};
 
 function isXLink(value: string) {
   try {
@@ -39,7 +44,6 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const [issueSearch, setIssueSearch] = useState('');
   const [proposeNewAgenda, setProposeNewAgenda] = useState(false);
   const [agendaTitle, setAgendaTitle] = useState('');
-  const [agendaSummary, setAgendaSummary] = useState('');
   const [issues, setIssues] = useState<AgendaTopic[]>([]);
   const [topicStatus, setTopicStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [topicAttempt, setTopicAttempt] = useState(0);
@@ -100,7 +104,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const resetAndClose = () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     if (videoPreview) URL.revokeObjectURL(videoPreview);
-    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssuePickerOpen(false); setIssueSearch(''); setProposeNewAgenda(false); setAgendaTitle(''); setAgendaSummary(''); setImage(null);
+    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssuePickerOpen(false); setIssueSearch(''); setProposeNewAgenda(false); setAgendaTitle(''); setImage(null);
     setImagePreview(''); setAltText(''); setVideoFile(null); setVideoPreview(''); setRightsConfirmed(false); setScheduleFor(''); setClientUploadId(newClientUploadId()); setUploadProgress(0); setUploadStage(''); setUploadComplete(false); setError(''); setSubmitting(false); onClose();
   };
 
@@ -129,27 +133,37 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const filteredIssues = useMemo(() => normalizedIssueSearch
     ? issues.filter((issue) => `${issue.title} ${issue.slug}`.toLowerCase().includes(normalizedIssueSearch))
     : issues, [issues, normalizedIssueSearch]);
+  const exactIssueMatch = issues.some((issue) => issue.title.toLowerCase() === normalizedIssueSearch);
   const chooseIssue = (slug: string) => {
     setIssueSlug(slug);
     setIssuePickerOpen(false);
     setIssueSearch('');
     if (slug !== 'uncategorized') setProposeNewAgenda(false);
   };
+  const beginNewAgenda = () => {
+    const suggestedTitle = issueSearch.trim();
+    setIssueSlug('uncategorized');
+    setProposeNewAgenda(true);
+    if (suggestedTitle.length >= 3) setAgendaTitle(suggestedTitle);
+    setIssuePickerOpen(false);
+    setIssueSearch('');
+  };
   const canPublish = useMemo(() => {
     if (!issueSlug || submitting) return false;
-    if (agendaFlow) return agendaTitle.trim().length >= 3 && agendaSummary.trim().length >= 20;
-    if (issueSlug === 'uncategorized' && proposeNewAgenda && (agendaTitle.trim().length < 3 || agendaSummary.trim().length < 20)) return false;
+    if (agendaFlow) return agendaTitle.trim().length >= 3;
+    if (issueSlug === 'uncategorized' && proposeNewAgenda && agendaTitle.trim().length < 3) return false;
     if (mode === 'text') return Boolean(body.trim());
     if (mode === 'video-link') return Boolean(videoUrl.trim());
     if (mode === 'video-upload') return Boolean(videoFile && rightsConfirmed);
     return Boolean(image);
-  }, [agendaFlow, agendaSummary, agendaTitle, body, image, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
+  }, [agendaFlow, agendaTitle, body, image, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
 
   const publish = async (event: FormEvent) => {
     event.preventDefault();
     if (!canPublish) return;
     setSubmitting(true); setError('');
     try {
+      const proposedAgendaSummary = agendaDescription(agendaTitle, body);
       if (mode === 'video-upload' && videoFile) {
         setUploadStage('Preparing resumable upload');
         const authorization = await createCreatorVideoUpload({
@@ -158,6 +172,10 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           mime_type: videoFile.type as 'video/mp4' | 'video/quicktime',
           caption: body.trim(),
           issue_slug: issueSlug,
+          ...(proposeNewAgenda ? {
+            proposed_agenda_title: agendaTitle.trim(),
+            proposed_agenda_summary: proposedAgendaSummary,
+          } : {}),
           rights_confirmed: rightsConfirmed,
           ...(scheduleFor ? { scheduled_for: new Date(scheduleFor).toISOString() } : {}),
         });
@@ -175,13 +193,13 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         setSubmitting(false);
         return;
       }
-      const postBody = agendaFlow ? agendaSummary.trim() : body.trim();
+      const postBody = agendaFlow ? proposedAgendaSummary : body.trim();
       const xPost = mode === 'video-link' && isXLink(videoUrl.trim());
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
         : await createDiscussion({ body: postBody, issue_slug: issueSlug, ...(mode === 'video-link' ? xPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
       const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
-        ? await createAgendaProposal({ title: agendaTitle.trim(), summary: agendaSummary.trim(), source_post_id: result.id })
+        ? await createAgendaProposal({ title: agendaTitle.trim(), summary: proposedAgendaSummary, source_post_id: result.id })
         : null;
       const publishedKind: PublishedPostKind = ('content_kind' in result ? result.content_kind : undefined)
         || (mode === 'video-link' && !xPost ? 'video' : 'post');
@@ -205,7 +223,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   // desktop size at the sm breakpoint.
   const fieldClass = 'mt-2 w-full min-w-0 max-w-full rounded-lg border border-[#263042] bg-[#080E1A] px-3 py-3 text-base font-normal text-[#F1F5F9] outline-none placeholder:text-[#64748B] focus-visible:border-[#38BDF8] focus-visible:ring-2 focus-visible:ring-[#38BDF8]/30 sm:text-sm';
 
-  return <div className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0.5 backdrop-blur-sm sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) resetAndClose(); }}>
+  return <div className="modern-theme-page fixed inset-0 z-[100] flex items-end justify-center bg-black/75 p-0.5 backdrop-blur-sm sm:items-center sm:p-6" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) resetAndClose(); }}>
     <section role="dialog" aria-modal="true" aria-labelledby="feed-composer-title" className="max-h-[calc(100dvh-0.5rem)] w-full max-w-2xl min-w-0 overflow-x-hidden overflow-y-auto overscroll-contain rounded-t-xl border border-[#263042] bg-[#0D131F] text-[#F1F5F9] shadow-2xl sm:max-h-[94dvh] sm:rounded-xl">
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-[#263042] bg-[#0D131F] px-3 py-2 sm:px-5 sm:py-3">
         <button type="button" onClick={resetAndClose} aria-label="Close composer" className="grid h-11 w-11 place-content-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><X className="h-5 w-5" /></button>
@@ -213,7 +231,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         <span className="h-11 w-11" aria-hidden="true" />
       </header>
 
-      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]" to={`/login?next=${encodeURIComponent(agendaFlow ? '/agenda?compose=agenda' : '/videos?compose=1')}`}>Sign in</Link></div> : uploadComplete ? <div className="p-8 text-center"><div className="mx-auto grid h-14 w-14 place-content-center rounded-full bg-emerald-500/15 text-2xl text-emerald-300">�</div><h3 className="mt-4 text-xl font-bold">Video submitted</h3><p className="mt-2 text-sm leading-6 text-[#CBD5E1]">PoliticsGram received the video. A private AI safety check runs next; safe videos publish automatically, while uncertain videos stay private for human review.</p><button type="button" onClick={resetAndClose} className="mt-6 min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Done</button></div> : <form onSubmit={publish} className="min-w-0 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
+      {!isAuthenticated ? <div className="p-8 text-center"><p className="text-lg font-bold">Sign in to publish.</p><Link className="mt-5 inline-flex min-h-11 items-center rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]" to={`/login?next=${encodeURIComponent(agendaFlow ? '/agenda?compose=agenda' : '/videos?compose=1')}`}>Sign in</Link></div> : uploadComplete ? <div className="p-8 text-center"><div className="mx-auto grid h-14 w-14 place-content-center rounded-full bg-emerald-500/15 text-2xl text-emerald-300">?</div><h3 className="mt-4 text-xl font-bold">Video submitted</h3><p className="mt-2 text-sm leading-6 text-[#CBD5E1]">PoliticsGram received the video. A private AI safety check runs next; safe videos publish automatically, while uncertain videos stay private for human review.</p>{proposeNewAgenda && <p className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-6 text-[#BAE6FD]">When the video is published, <strong className="text-white">{agendaTitle.trim()}</strong> will be created as a public proposed agenda and linked to it.</p>}<button type="button" onClick={resetAndClose} className="mt-6 min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Done</button></div> : <form onSubmit={publish} className="min-w-0 p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5">
         {!agendaFlow && <div className={`grid min-w-0 auto-rows-fr gap-1.5 rounded-xl border border-[#263042] bg-[#161C28] p-1.5 sm:gap-2 sm:p-2 ${modes.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`} aria-label="Post type">
           {modes.map(({ id, label, icon: Icon }) => <button key={id} type="button" onClick={() => { setMode(id); setError(''); }} className={`flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-2 text-xs font-bold outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:min-h-11 sm:flex-row sm:gap-2 sm:px-2 sm:py-0 sm:text-sm ${mode === id ? 'bg-[#242D3F] text-[#F5B800]' : 'text-[#DDE2F4] hover:bg-[#1D2433]'}`}><Icon className="h-4 w-4 shrink-0" /><span className="leading-tight">{label}</span></button>)}
         </div>}
@@ -239,9 +257,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         {agendaFlow ? <fieldset className="mt-1 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <legend className="px-1 text-sm font-bold text-[#F5B800]">Propose a new topic</legend>
-          <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People’s Agenda. It will appear publicly for community support while it awaits review.</p>
+          <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People's Agenda. It will appear publicly for community support.</p>
           <label className="mt-4 block font-bold text-[#F1F5F9]">Agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
-          <label className="mt-4 block font-bold text-[#F1F5F9]">Why this should be on the agenda<textarea required minLength={20} maxLength={1000} rows={5} value={agendaSummary} onChange={(event) => setAgendaSummary(event.target.value)} placeholder="Briefly explain the issue and why people should be able to vote on it." className={`${fieldClass} resize-y`} /></label>
         </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
           <legend className="text-sm font-bold">Civic issue (Required)</legend>
           <button
@@ -253,13 +270,13 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
             onClick={() => setIssuePickerOpen((current) => !current)}
             className={`${fieldClass} flex min-h-12 items-center justify-between gap-3 text-left`}
           >
-            <span className={selectedIssue ? 'text-[#F1F5F9]' : 'text-[#94A3B8]'}>{selectedIssue?.title || 'Choose a topic'}</span>
+            <span className={proposeNewAgenda || selectedIssue ? 'text-[#F1F5F9]' : 'text-[#94A3B8]'}>{proposeNewAgenda ? `Proposed agenda: ${agendaTitle.trim() || 'New agenda'}` : selectedIssue?.title || 'Choose a topic'}</span>
             <ChevronDown className={`h-5 w-5 shrink-0 text-[#94A3B8] transition-transform ${issuePickerOpen ? 'rotate-180' : ''}`} />
           </button>
           {issuePickerOpen && <div ref={topicPanel} id="civic-issue-options" className="mt-2 min-w-0 rounded-lg border border-[#334155] bg-[#080E1A] p-2 shadow-xl">
-            {topicStatus === 'loading' ? <p role="status" className="p-3 text-sm">Loading topics…</p>
+            {topicStatus === 'loading' ? <p role="status" className="p-3 text-sm">Loading topics.</p>
               : topicStatus === 'error' ? <div role="alert" className="flex items-center justify-between gap-2 px-2 text-sm">
-                Couldn’t load topics.
+                Couldn't load topics.
                 <button type="button" className="min-h-11 px-3 font-bold text-[#F5B800]" onClick={() => setTopicAttempt((attempt) => attempt + 1)}>Retry</button>
               </div> : <>
             <label className="flex min-h-11 items-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 focus-within:border-[#38BDF8] focus-within:ring-2 focus-within:ring-[#38BDF8]/30">
@@ -289,6 +306,10 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
               </button>)}
               {filteredIssues.length === 0 && <p className="px-3 py-4 text-sm text-[#94A3B8]">No topics match that search.</p>}
             </div>
+            {!exactIssueMatch && <div className="mt-2 border-t border-[#334155] px-1 pt-2">
+              <p className="px-2 text-xs text-[#94A3B8]">Can't find the right agenda?</p>
+              <button type="button" onClick={beginNewAgenda} className="mt-1 min-h-11 w-full rounded-lg px-2 text-left text-sm font-bold text-[#F5B800] outline-none hover:bg-[#1D2433] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">{issueSearch.trim().length >= 3 ? `Create "${issueSearch.trim()}" as a new agenda` : 'Create a new agenda'}</button>
+            </div>}
             </>}
           </div>}
           {issueSlug === 'uncategorized' && <div className="mt-3 rounded-lg border border-[#38BDF8]/30 bg-[#0D2538] p-3 text-sm leading-5 text-[#BAE6FD]">
@@ -296,18 +317,21 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
             <label className="mt-3 flex cursor-pointer items-start gap-3 font-bold text-white"><input type="checkbox" checked={proposeNewAgenda} onChange={(event) => setProposeNewAgenda(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>Yes - create a proposed agenda from this post</span></label>
             {proposeNewAgenda && <div className="mt-3 rounded-lg border border-[#38BDF8]/25 bg-[#080E1A] p-3">
               <label className="block font-bold text-[#F1F5F9]">Proposed agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
-              <label className="mt-3 block font-bold text-[#F1F5F9]">Why this deserves its own agenda<textarea required minLength={20} maxLength={1000} rows={3} value={agendaSummary} onChange={(event) => setAgendaSummary(event.target.value)} placeholder="Briefly explain the civic issue and why people should be able to follow it." className={`${fieldClass} resize-y`} /></label>
-              <p className="mt-3 text-xs leading-5 text-[#94A3B8]">A public Proposed Agenda page will be created immediately. Other users can support it while it awaits review.</p>
+              <p className="mt-3 text-xs leading-5 text-[#94A3B8]">{mode === 'video-upload' ? 'The public proposed agenda will be created and linked when the video is published.' : 'A public Proposed Agenda page will be created immediately from this post.'}</p>
             </div>}
           </div>}
         </fieldset>}
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
-        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{agendaFlow ? 'Submit agenda' : proposeNewAgenda ? 'Publish & propose agenda' : mode === 'video-upload' ? 'Upload & submit' : 'Publish'}</button></div>
+        <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{agendaFlow ? 'Submit agenda' : mode === 'video-upload' ? proposeNewAgenda ? 'Upload & propose agenda' : 'Upload & submit' : proposeNewAgenda ? 'Publish & propose agenda' : 'Publish'}</button></div>
       </form>}
     </section>
   </div>;
 }
+
+
+
+
 
 
 

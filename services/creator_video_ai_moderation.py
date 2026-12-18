@@ -41,6 +41,7 @@ RETRYABLE_REASONS = (
     "Audio transcript is still processing; automated safety review will retry.",
     "Automated safety review unavailable; waiting for human review or retry.",
     "Automated safety review did not finish; waiting for human review or retry.",
+    "Automated safety review timed out; waiting for human review or retry.",
 )
 
 _SYSTEM_PROMPT = """You are the automated safety reviewer for a civic community video.
@@ -131,7 +132,10 @@ def _collect_review_transcript(provider_uid: str) -> tuple[str, str]:
     provider = CloudflareStreamClient.from_environment()
     captions = provider.list_captions(provider_uid)
     caption = next((item for item in captions if item.language == language), None)
-    if caption is None:
+    # Cloudflare documents generated-caption failures as retryable. A failed
+    # caption remains in the list with status=error, so treating every existing
+    # row as final leaves the video permanently stuck in the retry queue.
+    if caption is None or caption.status == "error":
         caption = provider.generate_caption(provider_uid, language)
     if caption.status == "inprogress":
         raise _TranscriptPending("creator_video_transcript_processing")
@@ -226,18 +230,29 @@ def _ai_decision(
 def _claim_review(upload_id: str) -> _ReviewSnapshot | None:
     """Atomically claim one review and return detached network-call inputs."""
     with SessionLocal() as db:
-        row = db.get(CreatorVideoUpload, upload_id)
-        if (
-            row is None
-            or row.upload_status != "ready"
-            or row.publication_status != "pending_review"
-            or row.moderation_status != "pending"
-        ):
+        claimed = (
+            db.query(CreatorVideoUpload)
+            .filter(
+                CreatorVideoUpload.id == upload_id,
+                CreatorVideoUpload.upload_status == "ready",
+                CreatorVideoUpload.publication_status == "pending_review",
+                CreatorVideoUpload.moderation_status == "pending",
+            )
+            .update(
+                {
+                    CreatorVideoUpload.moderation_status: "reviewing",
+                    CreatorVideoUpload.moderation_reason: "Automated safety review in progress.",
+                },
+                synchronize_session=False,
+            )
+        )
+        if claimed != 1:
+            db.rollback()
             return None
-        row.moderation_status = "reviewing"
-        row.moderation_reason = "Automated safety review in progress."
         db.commit()
-        db.refresh(row)
+        row = db.get(CreatorVideoUpload, upload_id)
+        if row is None:
+            return None
         return _ReviewSnapshot(
             provider_uid=row.provider_uid or "",
             duration_seconds=row.duration_seconds,
@@ -276,8 +291,8 @@ def recover_stale_creator_video_reviews(
         return len(rows)
 
 
-def process_pending_creator_video_reviews(limit: int = 10) -> int:
-    """Retry only moderation rows that are still mechanically retryable."""
+def pending_creator_video_review_ids(limit: int = 10) -> list[str]:
+    """Return mechanically retryable reviews in deterministic queue order."""
     if limit < 1:
         raise ValueError("limit must be positive")
     with SessionLocal() as db:
@@ -293,13 +308,18 @@ def process_pending_creator_video_reviews(limit: int = 10) -> int:
             .limit(limit)
             .all()
         )
-    upload_ids = [row.id for row in rows]
+    return [row.id for row in rows]
+
+
+def process_pending_creator_video_reviews(limit: int = 10) -> int:
+    """Retry only moderation rows that are still mechanically retryable."""
+    upload_ids = pending_creator_video_review_ids(limit=limit)
     for upload_id in upload_ids:
         moderate_creator_video(upload_id)
     return len(upload_ids)
 
 
-def _restore_pending(upload_id: str, reason: str) -> None:
+def restore_creator_video_review(upload_id: str, reason: str) -> None:
     with SessionLocal() as db:
         row = db.get(CreatorVideoUpload, upload_id)
         if row is None or row.moderation_status != "reviewing":
@@ -326,14 +346,14 @@ def moderate_creator_video(upload_id: str) -> None:
             frames=frames,
         )
     except _TranscriptPending:
-        _restore_pending(
+        restore_creator_video_review(
             upload_id,
             "Audio transcript is still processing; automated safety review will retry.",
         )
         return
     except Exception as exc:
         logger.warning("Creator video AI review unavailable for %s: %s", upload_id, exc)
-        _restore_pending(
+        restore_creator_video_review(
             upload_id,
             "Automated safety review unavailable; waiting for human review or retry.",
         )

@@ -198,9 +198,17 @@ def _anomaly_drafts(db: Session, limit: int, public_limit: int, backfill_status:
         person_id = row.entity_id if row.entity_type == "person" and row.entity_id in members else None
         entity_name = _text(row.entity_name, 180) or (members[person_id].display_name if person_id else row.entity_id)
         issue = _issue(f"{row.title} {row.description}")
+        evidence_source = next(
+            (
+                item.get("source_url")
+                for item in evidence
+                if isinstance(item, dict) and str(item.get("source_url") or "").startswith("https://")
+            ),
+            ANOMALY_SOURCE,
+        )
         drafts.append(SystemEventDraft(
             event_key=event_key, event_type="anomaly_detected", source_type="internal_anomaly_detector",
-            source_record_id=row.dedupe_hash, source_label="WeThePeople evidence review", source_url=ANOMALY_SOURCE,
+            source_record_id=row.dedupe_hash, source_label="Source-backed timing review", source_url=evidence_source,
             occurred_at=detected, publish_state=state, suppression_reason=suppression,
             backfill_status=backfill_status, importance=min(99, 65 + round(row.score * 3)), issue_slug=issue["slug"], person_id=person_id,
             payload={

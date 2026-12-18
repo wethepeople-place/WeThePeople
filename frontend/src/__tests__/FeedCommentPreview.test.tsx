@@ -45,6 +45,19 @@ describe('FeedCommentPreview', () => {
     expect(onComments).toHaveBeenCalledOnce();
   });
 
+  it('uses a full-width touch target to enter the comments view', async () => {
+    vi.mocked(fetchPublicDiscussion).mockResolvedValue({
+      replies: [{ id: 1, body: 'A useful comment', author: { display_name: 'Member 1' } }],
+    } as unknown as Awaited<ReturnType<typeof fetchPublicDiscussion>>);
+
+    renderPreview({ kind: 'post', id: 42, count: 1, onComments: vi.fn() });
+
+    const entry = await screen.findByRole('button', { name: 'Join the conversation' });
+    expect(entry.className).toContain('w-full');
+    expect(entry.className).toContain('min-h-11');
+    expect(entry.className).toContain('justify-center');
+  });
+
   it('leaves the feed unchanged when there are no comments', () => {
     renderPreview({ kind: 'post', id: 42, count: 0, onComments: vi.fn() });
     expect(screen.queryByLabelText('WeThePeople comment previews')).toBeNull();

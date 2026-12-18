@@ -1,4 +1,4 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 import pytest
@@ -149,6 +149,33 @@ def test_authenticated_gets_are_never_publicly_cacheable():
 
     cookie_session = client.get("/public", cookies={"session": "test"})
     assert cookie_session.headers["cache-control"].startswith("private, no-store")
+
+
+def test_public_community_poster_preserves_immutable_cache_control():
+    app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/videos/community/{post_id}/poster")
+    @app.get("/v1/videos/community/{post_id}/poster")
+    def poster(post_id: int):
+        return Response(
+            content=f"poster-{post_id}".encode(),
+            media_type="image/webp",
+            headers={"Cache-Control": "public, max-age=2592000, immutable"},
+        )
+
+    @app.get("/videos")
+    def personalized_videos():
+        return {"videos": []}
+
+    client = TestClient(app)
+    assert client.get("/videos/community/924/poster").headers["cache-control"] == (
+        "public, max-age=2592000, immutable"
+    )
+    assert client.get("/v1/videos/community/924/poster").headers["cache-control"] == (
+        "public, max-age=2592000, immutable"
+    )
+    assert client.get("/videos").headers["cache-control"].startswith("no-store")
 
 
 def test_pending_edit_is_published_only_after_allow_decision(tmp_path, monkeypatch):

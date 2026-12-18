@@ -39,11 +39,27 @@ const event: GovernmentFeedEvent = {
 };
 
 describe('OfficialFeedCard', () => {
+  it('uses graphite and gold tokens for decorative visuals and feed actions', () => {
+    render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
+
+    const sourceLink = screen.getByRole('link', { name: 'Congress.gov' });
+    expect(sourceLink.className).toContain('bg-[var(--color-bg)]');
+
+    const shareButton = screen.getByRole('button', { name: 'Share this official update' });
+    expect(shareButton.className).toContain('bg-[var(--color-bg)]');
+    expect(shareButton.className).toContain('focus-visible:ring-[var(--color-accent)]');
+
+    const issueVisual = screen.getByRole('img', { name: 'Related visual for Housing & Rent' });
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-surface-2)');
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-accent)');
+  });
+
   it('matches the current feed card and clearly identifies official sourcing', () => {
     const { container } = render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
-    expect(card?.className).toContain('bg-[#161C28]');
+    expect(card?.className).toContain('max-w-full');
+    expect(card?.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
@@ -51,9 +67,23 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Share this official update' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Choose feed type from Legislation' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
-    expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act#act-option-reps');
+    const agendaLink = screen.getByRole('link', { name: 'View Housing & Rent agenda' });
+    expect(agendaLink.getAttribute('href')).toBe('/issues/housing-rent');
+    expect(agendaLink.className).toContain('min-h-12');
+    expect(agendaLink.className).toContain('sm:min-h-16');
+    expect(agendaLink.className).toContain('border-white/10');
+    const jobsLink = screen.getByRole('link', { name: 'View Housing & Rent jobs' });
+    expect(jobsLink.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
+    expect(jobsLink.className).toContain('min-h-12');
+    const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
+    expect(actLink.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
+    expect(actLink.className).toContain('min-h-12');
+    expect(actLink.className).toContain('sm:min-h-16');
+    expect(actLink.className).toContain('border-[#F5B800]/45');
+    expect(actLink.className).toContain('bg-[#F5B800]/[0.04]');
+    expect(actLink.className).toContain('text-[#F8C21A]');
+    expect(actLink.className).toContain('hover:bg-[#F5B800]');
+    expect(actLink.className.split(' ')).not.toContain('bg-[#F5B800]');
     expect(screen.getByRole('button', { name: 'Like official update, 0 likes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Dislike official update, 0 dislikes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comments, 0' })).toBeTruthy();
@@ -92,6 +122,32 @@ describe('OfficialFeedCard', () => {
     expect(screen.getAllByText('Independent · Maryland · U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+  });
+
+  it('constrains official-card actions and long copy to the mobile viewport', () => {
+    const memberEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'member-action:mobile-width',
+      label: 'Member sponsored a bill with a long status label',
+      headline: 'Tim Sheehy sponsored S. 5736 with an exceptionally long title that must wrap on narrow screens',
+      person: {
+        person_id: 'mobile-width-representative',
+        display_name: 'Mobile Width Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+    };
+
+    const { container } = render(<MemoryRouter><OfficialFeedCard item={memberEvent} topics={[event.issue!]} /></MemoryRouter>);
+    const card = container.querySelector('[data-official-event-id="member-action:mobile-width"]');
+    const topActions = container.querySelector('[data-official-card-top-actions]');
+    expect(card?.className).toContain('max-w-full');
+    expect(topActions?.className).toContain('min-w-0');
+    expect(topActions?.className).toContain('overflow-hidden');
+    expect(screen.getByTitle(memberEvent.label).className).toContain('truncate');
+    expect(screen.getByRole('heading', { name: memberEvent.headline }).className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('falls back to the issue visual when a member photo cannot load', () => {
@@ -264,7 +320,9 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
     expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'View company record' }).getAttribute('href')).toBe('/transportation/example-motors');
+    const companyLink = screen.getByRole('link', { name: 'View company record' });
+    expect(companyLink.getAttribute('href')).toBe('/transportation/example-motors');
+    expect(companyLink.closest('[data-official-card-links]')?.className).toContain('grid-cols-3');
     expect(screen.getByRole('link', { name: 'NHTSA recall database' }).getAttribute('href')).toBe(recallEvent.source_url);
   });
 
@@ -626,7 +684,17 @@ describe('OfficialFeedCard', () => {
       promise_count: 4,
       promise_path: '/promises/test-representative',
       promise_items: [1, 2, 3, 4].map((id) => ({
-        id, title: `Promise ${id}`, status: 'pending', path: `/promises/test-representative/${id}`,
+        id,
+        title: `Promise ${id}`,
+        status: id === 1 ? 'in_progress' : 'pending',
+        action_record: {
+          verdict: id === 1 ? 'kept' : 'pending',
+          label: id === 1 ? 'Kept by actions' : 'Pending',
+          supporting_actions: id === 1 ? 1 : 0,
+          contradicting_actions: 0,
+          related_actions: 0,
+        },
+        path: `/promises/test-representative/${id}`,
       })),
       source_label: 'Official campaign source',
       source_url: 'https://example.gov/promises',
@@ -638,6 +706,9 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByText('Republican · Texas · U.S. House Representative')).toBeTruthy();
     expect(screen.getByText('Promise 1')).toBeTruthy();
+    expect(screen.getByText('In progress')).toBeTruthy();
+    expect(screen.getByText('Kept by actions')).toBeTruthy();
+    expect(screen.getByText(/Overall status tracks whether the promised result occurred/)).toBeTruthy();
     expect(screen.queryByText('Promise 4')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'View all 4 promises' }));
     expect(screen.getByText('Promise 4')).toBeTruthy();

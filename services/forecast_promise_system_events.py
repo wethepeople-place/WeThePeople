@@ -16,11 +16,12 @@ from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
 
-from models.civic_models import Milestone, Promise
+from models.civic_models import Milestone, Promise, PromiseEvidenceReview
 from models.database import TrackedMember
 from models.forecast_models import ExternalForecastMarket, ForecastMarket
 from models.issue_models import Issue
 from models.social_models import SystemEvent
+from services.promise_verdict import assess_promise_actions
 from services.system_events import SystemEventDraft, publish_system_event
 
 
@@ -140,6 +141,15 @@ def _promise_group_issue(db: Session, promises: Iterable[Promise]) -> dict[str, 
     return next(issue for issue in usable if issue["slug"] == winner)
 
 
+def _promise_action_record(db: Session, promise: Promise) -> dict[str, Any]:
+    """Return the current reviewed legislative-action assessment."""
+
+    reviews = db.query(PromiseEvidenceReview).filter(
+        PromiseEvidenceReview.promise_id == promise.id,
+    ).all()
+    return assess_promise_actions(reviews)
+
+
 def audit_promise_event_topics(db: Session) -> dict[str, int]:
     """Audit and repair the topic stored on every durable promise feed event."""
 
@@ -195,6 +205,84 @@ def audit_promise_event_topics(db: Session) -> dict[str, int]:
         payload["issue"] = issue
         row.payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
         stats["topic_updated"] += 1
+
+    db.flush()
+    return stats
+
+
+def audit_promise_event_verdicts(db: Session) -> dict[str, int]:
+    """Refresh lifecycle and action verdicts inside existing promise events.
+
+    System events keep their stable IDs and engagement. Only the promise
+    snapshot inside each payload is updated to the latest reviewed state.
+    """
+
+    rows = (
+        db.query(SystemEvent)
+        .filter(SystemEvent.event_type.in_((
+            "promise_created", "promise_evidence_added", "promise_status_changed",
+        )))
+        .all()
+    )
+    stats = {"verdict_scanned": len(rows), "verdict_updated": 0, "verdict_unresolved": 0}
+    for row in rows:
+        try:
+            payload = json.loads(row.payload_json or "{}")
+        except (TypeError, ValueError):
+            stats["verdict_unresolved"] += 1
+            continue
+
+        changed = False
+        if row.event_type == "promise_created":
+            items = payload.get("promise_items")
+            if not isinstance(items, list):
+                stats["verdict_unresolved"] += 1
+                continue
+            promise_ids = [
+                item.get("id") for item in items
+                if isinstance(item, dict) and item.get("id") is not None
+            ]
+            found = {
+                promise.id: promise
+                for promise in db.query(Promise).filter(Promise.id.in_(tuple(promise_ids))).all()
+            } if promise_ids else {}
+            unresolved = False
+            for item in items:
+                if not isinstance(item, dict):
+                    unresolved = True
+                    continue
+                promise = found.get(item.get("id"))
+                if promise is None:
+                    unresolved = True
+                    continue
+                action_record = _promise_action_record(db, promise)
+                if item.get("status") != promise.status:
+                    item["status"] = promise.status
+                    changed = True
+                if item.get("action_record") != action_record:
+                    item["action_record"] = action_record
+                    changed = True
+            if unresolved:
+                stats["verdict_unresolved"] += 1
+        else:
+            promise_id = payload.get("promise_id")
+            promise = db.query(Promise).filter(Promise.id == promise_id).first() if promise_id is not None else None
+            if promise is None:
+                stats["verdict_unresolved"] += 1
+                continue
+            current = {
+                "promise_status": promise.status,
+                "promise_progress": promise.progress,
+                "promise_action_record": _promise_action_record(db, promise),
+            }
+            for key, value in current.items():
+                if payload.get(key) != value:
+                    payload[key] = value
+                    changed = True
+
+        if changed:
+            row.payload_json = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            stats["verdict_updated"] += 1
 
     db.flush()
     return stats
@@ -509,6 +597,7 @@ def publish_promise_group(
                     "title": row.title,
                     "description": row.description,
                     "status": row.status,
+                    "action_record": _promise_action_record(db, row),
                     "category": row.category,
                     "source_url": row.source_url,
                     "promise_date": _utc(row.promise_date).isoformat() if row.promise_date else None,
@@ -560,6 +649,7 @@ def publish_promise_evidence(
             "promise_id": promise.id,
             "promise_title": promise.title,
             "promise_status": promise.status,
+            "promise_action_record": _promise_action_record(db, promise),
             "promise_evidence_title": milestone.title,
             "promise_evidence_status": milestone.status,
             "promise_path": f"/promises/{promise.person_id}/{promise.id}",
@@ -685,6 +775,7 @@ def reconcile_phase4_events(
             )
 
     counts.update(audit_promise_event_topics(db))
+    counts.update(audit_promise_event_verdicts(db))
     return counts
 
 
@@ -735,6 +826,7 @@ def publish_promise_status_changed(
             "promise_previous_status": previous_status,
             "promise_status": promise.status,
             "promise_progress": promise.progress,
+            "promise_action_record": _promise_action_record(db, promise),
             "promise_path": f"/promises/{promise.person_id}/{promise.id}",
         },
     )

@@ -43,9 +43,10 @@ const mockAgenda = () => {
 
 it('shows one unified People’s Agenda without source-ranking language', async () => {
   mockAgenda();
-  render(<MemoryRouter><AgendaPage /></MemoryRouter>);
+  const { container } = render(<MemoryRouter><AgendaPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'What should government work on?' })).toBeTruthy();
+  expect(container.querySelector('main')?.className).toContain('modern-theme-page');
   expect(screen.getByRole('button', { name: 'Add an agenda' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'The People’s Agenda' })).toBeTruthy();
   expect(screen.getByLabelText('Agenda rank 1').textContent).toBe('#1');

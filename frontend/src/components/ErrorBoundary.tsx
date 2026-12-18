@@ -11,6 +11,20 @@ interface ErrorBoundaryState {
 
 const ASSET_RELOAD_KEY = "wtp:last-stale-asset-reload";
 const ASSET_RELOAD_COOLDOWN_MS = 60_000;
+const ASSET_RELOAD_PARAM = "wtp_asset_reload";
+
+export function staleAssetRecoveryUrl(href: string, now = Date.now()): string {
+  const url = new URL(href);
+  url.searchParams.set(ASSET_RELOAD_PARAM, String(now));
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
+export function recoverFromStaleAsset(
+  location: Pick<Location, "href" | "replace"> = window.location,
+  now = Date.now(),
+): void {
+  location.replace(staleAssetRecoveryUrl(location.href, now));
+}
 
 export function isStaleAssetError(error: Error): boolean {
   const message = `${error.name} ${error.message}`.toLowerCase();
@@ -34,9 +48,11 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     if (!isStaleAssetError(error)) return;
 
     // A user can keep an older SPA build open while a new deploy replaces its
-    // hashed lazy-loaded chunks. Reload once to fetch the current entrypoint.
-    // The cooldown prevents a bad deploy or network outage from causing a
-    // reload loop; in that case the normal recovery screen remains visible.
+    // hashed lazy-loaded chunks. Navigate once with a cache-busting query so
+    // GitHub Pages and the browser must fetch the current HTML entrypoint.
+    // An ordinary reload can reuse cached HTML and request the missing chunk
+    // again. The cooldown prevents a bad deploy or network outage from causing
+    // a reload loop; in that case the normal recovery screen remains visible.
     const now = Date.now();
     try {
       const lastReload = Number(window.sessionStorage.getItem(ASSET_RELOAD_KEY) || 0);
@@ -46,7 +62,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
       // Storage can be unavailable in strict privacy modes. A single reload is
       // still the most useful recovery for a missing deploy asset.
     }
-    window.location.reload();
+    recoverFromStaleAsset();
   }
 
   render() {
@@ -57,7 +73,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
           <div className="mb-4">{this.state.error?.message}</div>
           <div className="flex items-center gap-3">
             <button
-              onClick={() => window.location.reload()}
+              onClick={() => recoverFromStaleAsset()}
               className="rounded-lg bg-red-500/20 border border-red-500/30 px-4 py-2 text-sm font-medium text-red-300 hover:bg-red-500/30 transition-colors"
             >
               Reload Page

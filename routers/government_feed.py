@@ -68,6 +68,17 @@ LEGISLATION_EVENT_TYPES = {
     "bill_passed_congress", "bill_sent_to_president", "bill_enacted", "bill_vetoed",
     "member_sponsored",
 }
+GovernmentFeedType = Literal[
+    "all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability",
+    "money.donations", "money.trades", "money.lobbying", "money.contracts", "money.enforcement",
+    "accountability.recalls", "accountability.sanctions", "accountability.sec_filings",
+    "accountability.emissions", "accountability.fara", "accountability.regulatory_comments",
+    "accountability.state_bills", "accountability.anomalies", "accountability.influence_loops",
+    "accountability.insider_trades", "accountability.fda_safety",
+    "accountability.cfpb_complaints", "accountability.courts",
+]
+
+
 PREFERENCE_EVENT_TYPES = {
     "legislation": LEGISLATION_EVENT_TYPES,
     "votes": {"roll_call_vote"},
@@ -263,6 +274,7 @@ class GovernmentFeedEvent(BaseModel):
     promise_count: int | None = None
     promise_items: list[dict[str, Any]] = Field(default_factory=list)
     promise_status: str | None = None
+    promise_action_record: dict[str, Any] | None = None
     promise_previous_status: str | None = None
     promise_progress: int | None = None
     promise_evidence_title: str | None = None
@@ -524,7 +536,34 @@ def _validate_event_id(event_id: str) -> None:
         r"\d+:(?:petition_launched|petition_updated|petition_milestone:(?:25|50|75|100))",
         value,
     ) is not None
-    if separator != ":" or not (numeric_event or donation_event or roll_call_event or recall_event or sanction_event or sec_event or emissions_event or fara_event or phase3_event or phase5_event or phase7_event or petition_event):
+    forecast_event = (
+        prefix in {"forecast-opened", "external-forecast"}
+        and re.fullmatch(r"(?:[0-9a-f]{24}|[0-9a-f]{64})", value) is not None
+    ) or (
+        prefix == "forecast-result"
+        and re.fullmatch(r"(?:[0-9a-f]{24}|[0-9a-f]{64}):[0-9a-f]{12}", value) is not None
+    ) or (
+        prefix == "forecast-move"
+        and re.fullmatch(r"(?:[0-9a-f]{24}|[0-9a-f]{64}):[0-9a-f]{16}", value) is not None
+    )
+    promise_event = (
+        prefix == "promise-batch"
+        and re.fullmatch(r"(?:[0-9a-f]{24}|[0-9a-f]{64}):\d{8}", value) is not None
+    ) or (
+        prefix == "promise-evidence"
+        and re.fullmatch(
+            r"(?:[0-9a-f]{24}|[0-9a-f]{64}):(?:[0-9a-f]{24}|[0-9a-f]{64})",
+            value,
+        ) is not None
+    ) or (
+        prefix == "promise-status"
+        and re.fullmatch(r"(?:[0-9a-f]{24}|[0-9a-f]{64}):[0-9a-f]{12}", value) is not None
+    )
+    if separator != ":" or not (
+        numeric_event or donation_event or roll_call_event or recall_event or sanction_event
+        or sec_event or emissions_event or fara_event or phase3_event or phase5_event
+        or phase7_event or petition_event or forecast_event or promise_event
+    ):
         raise HTTPException(status_code=404, detail="Official feed event not found")
 
 
@@ -635,6 +674,55 @@ def _hydrate_published_events(
                 if person_name:
                     item["headline"] = f"{person_name} voted {member_vote.position} on {display}"
 
+    # Older aggregate roll-call events may predate persisted bill references.
+    # Reconnect them from their stable Congress/session/chamber/roll identity so
+    # the existing bill-summary hydration below works without changing the
+    # event ID or losing engagement.
+    for row, item in zip(rows, items):
+        if row.source_type != "roll_call_vote":
+            continue
+        match = re.fullmatch(
+            r"(\d+):(\d+):(house|senate|congress):(\d+)",
+            str(row.source_record_id or ""),
+        )
+        if match is None:
+            continue
+        congress, session, chamber, roll_number = match.groups()
+        vote_query = db.query(Vote).filter(
+            Vote.congress == int(congress),
+            Vote.chamber == chamber,
+            Vote.roll_number == int(roll_number),
+        )
+        vote_query = vote_query.filter(
+            or_(Vote.vote_session == 0, Vote.vote_session.is_(None))
+            if int(session) == 0
+            else Vote.vote_session == int(session)
+        )
+        vote = vote_query.first()
+        if vote is None:
+            continue
+        item.update({
+            "vote_question": vote.question,
+            "vote_result": vote.result,
+            "vote_chamber": vote.chamber,
+            "vote_congress": vote.congress,
+            "vote_session": vote.vote_session,
+            "vote_roll_number": vote.roll_number,
+            "vote_yea_count": vote.yea_count,
+            "vote_nay_count": vote.nay_count,
+            "vote_present_count": vote.present_count,
+            "vote_not_voting_count": vote.not_voting_count,
+        })
+        reference = vote_bill_reference(vote)
+        if reference:
+            bill_congress, bill_type, number = reference
+            bill_id = normalize_bill_id(bill_congress, bill_type, number)
+            display = _bill_display(bill_type, number)
+            item["bill_id"] = bill_id
+            item["bill_display"] = display
+            chamber_label = (vote.chamber or "Congress").capitalize()
+            item["headline"] = f"{chamber_label} roll call on {display}: {vote.result or 'result recorded'}"
+
     bill_ids = {item["bill_id"] for item in items if item.get("bill_id")}
     bills = {
         bill.bill_id: bill
@@ -742,38 +830,15 @@ def _published_system_event_query(
     *,
     user: User | None,
     issue_slug: str | None,
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"],
+    feed_type: GovernmentFeedType,
     guest_hidden_types: list[str] | None = None,
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
-    if feed_type == "votes":
-        query = query.filter(SystemEvent.event_type == "roll_call_vote")
-    elif feed_type == "legislation":
-        query = query.filter(SystemEvent.event_type.notin_((
-            "member_vote", "roll_call_vote", "political_donation", "donation_batch",
-            "forecast_opened", "forecast_resolved", "forecast_movement",
-            "promise_created", "promise_evidence_added", "promise_status_changed",
-            "petition_launched", "petition_milestone", "petition_updated",
-            "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
-            "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
-            "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
-            "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event",
-        )))
-    elif feed_type == "money":
-        query = query.filter(SystemEvent.event_type.in_((
-            "donation_batch", "congressional_trade_batch", "lobbying_filing",
-            "government_contract_award", "enforcement_action",
-        )))
-    elif feed_type == "forecasts":
-        query = query.filter(SystemEvent.event_type.in_(("forecast_opened", "forecast_resolved", "forecast_movement")))
-    elif feed_type == "promises":
-        query = query.filter(SystemEvent.event_type.in_(("promise_created", "promise_evidence_added", "promise_status_changed")))
-    elif feed_type == "petitions":
-        query = query.filter(SystemEvent.event_type.in_(("petition_launched", "petition_milestone", "petition_updated")))
-    elif feed_type == "accountability":
-        query = query.filter(SystemEvent.event_type.in_(("product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch", "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop", "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event")))
-    elif feed_type == "all":
+    if feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
+    else:
+        event_types = PREFERENCE_EVENT_TYPES.get(feed_type, set())
+        query = query.filter(SystemEvent.event_type.in_(sorted(event_types)))
 
     if feed_type == "all":
         if user is not None:
@@ -816,7 +881,7 @@ def update_feed_preferences(
 def list_admin_system_events(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"] = Query("all"),
+    feed_type: GovernmentFeedType = Query("all"),
     event_type: str | None = Query(None, min_length=1, max_length=80),
     source_type: str | None = Query(None, min_length=1, max_length=80),
     publish_state: Literal["pending", "published", "suppressed"] | None = Query(None),
@@ -972,7 +1037,7 @@ def list_government_feed(
     limit: int = Query(6, ge=1, le=24),
     offset: int = Query(0, ge=0),
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
-    feed_type: Literal["all", "legislation", "votes", "money", "forecasts", "promises", "petitions", "accountability"] = Query("all"),
+    feed_type: GovernmentFeedType = Query("all"),
     hidden_types: str | None = Query(None, max_length=800),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),

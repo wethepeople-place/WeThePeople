@@ -1,7 +1,8 @@
-"""Controlled release of source-verified historical system events.
+"""Controlled release of source-verified density-limited system events.
 
 Phase 6 never republishes records rejected for quality or materiality. It only
-releases events whose sole suppression reason was the feed-density guardrail.
+releases live or historical events whose sole suppression reason was the
+feed-density guardrail.
 The caller owns the transaction so a release and its audit row commit together.
 """
 
@@ -20,8 +21,52 @@ from models.social_models import SystemEvent
 
 PHASE6_RELEASE_REASON = "batch_density_limit"
 PHASE6_MAX_RELEASES_PER_RUN = 5
-PHASE6_MAX_RELEASES_PER_DAY = 24
+PHASE6_MAX_RELEASES_PER_DAY = 120
 PHASE6_MIN_RELEASE_INTERVAL_MINUTES = 55
+
+# Broad feed categories are used before event-type diversity so each hourly
+# batch spans as much of the civic feed as the eligible queue permits.  The
+# second pass still fills the batch from distinct event types when fewer than
+# five broad categories currently have qualifying records.
+PHASE6_EVENT_CATEGORIES = {
+    "bill_introduced": "legislation",
+    "bill_committee": "legislation",
+    "bill_passed_house": "legislation",
+    "bill_passed_senate": "legislation",
+    "bill_passed_congress": "legislation",
+    "bill_sent_to_president": "legislation",
+    "bill_enacted": "legislation",
+    "bill_vetoed": "legislation",
+    "member_sponsored": "legislation",
+    "roll_call_vote": "votes",
+    "donation_batch": "money",
+    "congressional_trade_batch": "money",
+    "lobbying_filing": "money",
+    "government_contract_award": "money",
+    "enforcement_action": "money",
+    "forecast_opened": "forecasts",
+    "forecast_resolved": "forecasts",
+    "forecast_movement": "forecasts",
+    "promise_created": "promises",
+    "promise_evidence_added": "promises",
+    "promise_status_changed": "promises",
+    "petition_launched": "petitions",
+    "petition_milestone": "petitions",
+    "petition_updated": "petitions",
+    "product_recall": "accountability",
+    "sanctions_match": "accountability",
+    "sec_filing_batch": "accountability",
+    "emissions_report": "accountability",
+    "fara_registration_batch": "accountability",
+    "regulatory_comment": "accountability",
+    "state_bill_update": "accountability",
+    "anomaly_detected": "accountability",
+    "closed_influence_loop": "accountability",
+    "major_insider_trade": "accountability",
+    "health_safety_alert": "accountability",
+    "consumer_complaint_spike": "accountability",
+    "major_court_event": "accountability",
+}
 
 
 @dataclass(frozen=True)
@@ -90,7 +135,11 @@ def _eligible_events(
     query = db.query(SystemEvent).filter(
         SystemEvent.publish_state == "suppressed",
         SystemEvent.suppression_reason == PHASE6_RELEASE_REASON,
-        SystemEvent.backfill_status == "backfilled",
+        # Density-limited rows are the durable release queue.  Daily
+        # reconcilers create current overflow as ``live`` while deployment
+        # imports use ``backfilled``; excluding live rows left hundreds of
+        # auditable events permanently stranded in the admin ledger.
+        SystemEvent.backfill_status.in_(("live", "backfilled")),
         SystemEvent.published_at.is_(None),
         SystemEvent.importance >= policy.min_importance,
         SystemEvent.occurred_at >= cutoff,
@@ -111,12 +160,35 @@ def _eligible_events(
 
 
 def _diversified(candidates: Iterable[SystemEvent], *, limit: int, per_type_limit: int) -> list[SystemEvent]:
+    candidate_rows = list(candidates)
     selected: list[SystemEvent] = []
+    selected_keys: set[str] = set()
+    categories: set[str] = set()
     per_type: dict[str, int] = {}
-    for row in candidates:
+
+    # First take the strongest candidate from each broad feed category.
+    for row in candidate_rows:
+        category = PHASE6_EVENT_CATEGORIES.get(row.event_type, row.event_type)
+        if category in categories:
+            continue
         if per_type.get(row.event_type, 0) >= per_type_limit:
             continue
         selected.append(row)
+        selected_keys.add(row.event_key)
+        categories.add(category)
+        per_type[row.event_type] = per_type.get(row.event_type, 0) + 1
+        if len(selected) >= limit:
+            return selected
+
+    # If the queue does not contain enough broad categories, fill the batch
+    # with other event types while preserving the configured per-type limit.
+    for row in candidate_rows:
+        if row.event_key in selected_keys:
+            continue
+        if per_type.get(row.event_type, 0) >= per_type_limit:
+            continue
+        selected.append(row)
+        selected_keys.add(row.event_key)
         per_type[row.event_type] = per_type.get(row.event_type, 0) + 1
         if len(selected) >= limit:
             break
@@ -146,7 +218,9 @@ def run_phase6_historical_backfill(
     candidates: list[SystemEvent] = []
     selected: list[SystemEvent] = []
     if release_limit:
-        scan_limit = min(1000, max(100, release_limit * policy.per_type_limit * 20))
+        # Search deeply enough to find lower-volume categories even when a
+        # high-volume source dominates the top of the importance queue.
+        scan_limit = 1000
         candidates = _eligible_events(
             db,
             policy=policy,
@@ -172,7 +246,8 @@ def run_phase6_historical_backfill(
         prior_reason = row.suppression_reason or PHASE6_RELEASE_REASON
         row.publish_state = "published"
         row.suppression_reason = None
-        row.backfill_status = "backfilled"
+        # Preserve whether the event came from a live reconciler or a
+        # historical import; publication should not rewrite provenance.
         row.published_at = now
         row.updated_at = now
         db.add(SystemEventBackfillRelease(

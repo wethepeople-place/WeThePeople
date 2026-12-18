@@ -6,6 +6,11 @@ on:
     paths:
       - ".github/workflows/diagnose-hetzner.yml"
   workflow_dispatch:
+    inputs:
+      creator_upload_id:
+        description: Optional creator-video upload UUID for sanitized state inspection
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,10 +35,17 @@ jobs:
 
       - name: Inspect production state
         shell: bash
+        env:
+          CREATOR_UPLOAD_ID: ${{ inputs.creator_upload_id || '' }}
         run: |
           set -euo pipefail
-          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
+          if [[ -n "$CREATOR_UPLOAD_ID" && ! "$CREATOR_UPLOAD_ID" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+            echo "creator_upload_id must be a UUID" >&2
+            exit 2
+          fi
+          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" bash -s -- "$CREATOR_UPLOAD_ID" <<'REMOTE'
             set -u
+            creator_upload_id="${1:-}"
             echo "=== timestamp ==="
             date -u
             echo "=== disk ==="
@@ -76,13 +88,57 @@ jobs:
             echo "active_api_container=$active_api_container"
             if docker inspect "$active_api_container" > /dev/null 2>&1; then
               docker top "$active_api_container" -eo pid,etimes,args |
-                grep -E 'PID|[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes)' || true
+                grep -E 'PID|[j]obs[./](sync_donations|sync_congress_legislation|sync_votes|sync_senate_votes|publish_creator_videos)' || true
             fi
             echo "=== protected importer services ==="
-            for unit in wtp-congress-legislation-sync.service wtp-house-votes-sync.service wtp-senate-votes-sync.service; do
+            for unit in wtp-congress-legislation-sync.service wtp-house-votes-sync.service wtp-senate-votes-sync.service wtp-creator-video-publisher.service; do
               echo "unit=$unit"
               systemctl show "$unit" --property=ActiveState,SubState,Result,ExecMainStartTimestamp,ExecMainStatus --no-pager || true
             done
+            echo "=== creator-video publisher timer ==="
+            systemctl show wtp-creator-video-publisher.timer \
+              --property=LoadState,UnitFileState,ActiveState,SubState,Result,LastTriggerUSec,NextElapseUSecRealtime \
+              --no-pager || true
+            echo "=== creator-video publisher unit ==="
+            systemctl cat wtp-creator-video-publisher.service wtp-creator-video-publisher.timer \
+              --no-pager || true
+            echo "=== creator-video required configuration presence ==="
+            if docker inspect "$active_api_container" > /dev/null 2>&1; then
+              docker exec "$active_api_container" python -c 'import os; names=("CLOUDFLARE_ACCOUNT_ID","CLOUDFLARE_STREAM_API_TOKEN","CLOUDFLARE_STREAM_CUSTOMER_HOST","OPENROUTER_API_KEY","WTP_CREATOR_VIDEO_UPLOADS_ENABLED"); [print(f"{name}_present={bool(os.getenv(name))}") for name in names]'
+            fi
+            echo "=== creator-video publisher sanitized history ==="
+            journalctl -u wtp-creator-video-publisher.service --since '20 minutes ago' \
+              --no-pager -o cat 2>/dev/null |
+              grep -E '^(using_active_container=|Recovered [0-9]+ stale creator review\(s\); processed [0-9]+ pending transcript review\(s\); published [0-9]+ scheduled creator video\(s\)\.)$' || true
+            echo "=== creator-video failure category counts ==="
+            journalctl -u wtp-creator-video-publisher.service --since '20 minutes ago' \
+              --no-pager -o cat 2>/dev/null |
+              awk '
+                /Creator video AI review unavailable/ {
+                  line=tolower($0)
+                  category="unknown"
+                  if (line ~ /caption|transcript/) category="caption_or_transcript"
+                  else if (line ~ /thumbnail|playback/) category="thumbnail_or_playback"
+                  else if (line ~ /openrouter|chat\/completions/) category="model_http"
+                  else if (line ~ /timed out|timeout/) category="timeout"
+                  else if (line ~ /json|invalid_decision/) category="model_response"
+                  counts[category]++
+                }
+                END {
+                  total=0
+                  for (category in counts) total+=counts[category]
+                  print "creator_review_failure_total=" total
+                  for (category in counts) print "creator_review_failure_category=" category " count=" counts[category]
+                }
+              '
+            echo "=== creator-video private queue aggregates ==="
+            if docker inspect "$active_api_container" > /dev/null 2>&1; then
+              docker exec "$active_api_container" python -c 'from collections import Counter; from models.database import SessionLocal; from models.creator_video_models import CreatorVideoUpload; from services.creator_video_ai_moderation import RETRYABLE_REASONS; db=SessionLocal(); rows=db.query(CreatorVideoUpload.moderation_status,CreatorVideoUpload.moderation_reason).filter(CreatorVideoUpload.upload_status=="ready",CreatorVideoUpload.publication_status=="pending_review").all(); counts=Counter((status, reason in RETRYABLE_REASONS) for status,reason in rows); print(f"private_queue_total={len(rows)}"); [print(f"private_queue_status={status} retryable={retryable} count={count}") for (status,retryable),count in sorted(counts.items())]; db.close()'
+            fi
+            echo "=== requested creator-video sanitized state ==="
+            if [ -n "$creator_upload_id" ] && docker inspect "$active_api_container" > /dev/null 2>&1; then
+              docker exec -e STAGE3_CREATOR_UPLOAD_ID="$creator_upload_id" "$active_api_container" python -c 'import os; from models.database import SessionLocal; from models.creator_video_models import CreatorVideoUpload; from services.creator_video_ai_moderation import RETRYABLE_REASONS; db=SessionLocal(); row=db.get(CreatorVideoUpload, os.environ["STAGE3_CREATOR_UPLOAD_ID"]); print("requested_upload_found=False") if row is None else print(f"requested_upload_found=True upload_status={row.upload_status} publication_status={row.publication_status} moderation_status={row.moderation_status} retryable_reason={row.moderation_reason in RETRYABLE_REASONS} retry_reason_code={(RETRYABLE_REASONS.index(row.moderation_reason) if row.moderation_reason in RETRYABLE_REASONS else -1)} reviewed={row.reviewed_at is not None}"); db.close()'
+            fi
                         echo "=== local health ==="
             curl --fail --silent --show-error --max-time 10 http://127.0.0.1:8006/health || true
             echo

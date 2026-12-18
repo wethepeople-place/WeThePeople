@@ -87,13 +87,13 @@ export default function FeedDesktopSidebar({
 
   return (
     <aside
-      className="relative z-20 hidden border-r border-white/[.06] bg-[#0D131F] py-2 pr-2 xl:block"
+      className="relative z-20 hidden border-r border-[var(--color-border)] bg-[var(--color-surface)] py-2 pr-2 text-[var(--color-text-1)] xl:block"
       aria-label={`${label} navigation`}
       data-testid="sector-desktop-sidebar"
       data-sector={sector}
     >
       <div className="sticky top-[56px] max-h-[calc(100vh-60px)] overflow-y-auto pr-0.5 [scrollbar-width:thin]">
-        <div className="mb-1 px-2 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[#64748B]">
+        <div className="mb-1 px-2 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--color-text-3)]">
           {label}
         </div>
         <nav className="space-y-0.5" aria-label={`${label} menu`}>
@@ -106,7 +106,7 @@ export default function FeedDesktopSidebar({
                   type="button"
                   onClick={item.action}
                   aria-label="Open AI BRAIN"
-                  className="group flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium leading-none text-[#94A3B8] transition-colors hover:bg-white/[.05] hover:text-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2"
+                  className="group flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-medium leading-none text-[var(--color-text-2)] transition-colors hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus-visible:outline-none focus-visible:ring-2"
                 >
                   <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{item.label}</span>
@@ -135,7 +135,7 @@ export default function FeedDesktopSidebar({
                 className={`group flex h-8 items-center gap-2 rounded-md px-2 text-xs leading-none no-underline transition-colors focus-visible:outline-none focus-visible:ring-2 ${
                   active
                     ? 'font-bold'
-                    : 'font-medium text-[#94A3B8] hover:bg-white/[.05] hover:text-[#F1F5F9]'
+                    : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
                 }`}
                 style={active ? { backgroundColor: `${accent}26`, color: accent } : undefined}
               >

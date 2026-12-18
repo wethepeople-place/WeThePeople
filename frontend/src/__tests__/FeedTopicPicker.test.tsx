@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import FeedTopicPicker from '../components/FeedTopicPicker';
 
@@ -18,7 +18,7 @@ function Location() {
 }
 
 function renderPicker() {
-  return render(<MemoryRouter initialEntries={['/videos?issue=wars']}>
+  return render(<MemoryRouter initialEntries={['/?issue=wars']}>
     <FeedTopicPicker currentTopic={topics[0]} topics={topics} />
     <Location />
   </MemoryRouter>);
@@ -37,7 +37,7 @@ describe('FeedTopicPicker', () => {
     expect(screen.queryByRole('option', { name: 'Immigration' })).toBeNull();
 
     fireEvent.click(screen.getByRole('option', { name: 'Health Care Reform' }));
-    expect(screen.getByRole('status', { name: 'Current location' }).textContent).toBe('/videos?issue=health-care-reform');
+    expect(screen.getByRole('status', { name: 'Current location' }).textContent).toBe('/?issue=health-care-reform');
   });
 
   it('shows a clear empty state without hiding the main feed choices', () => {
@@ -49,5 +49,17 @@ describe('FeedTopicPicker', () => {
     expect(screen.getByText('No topics found')).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Watch only Wars' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'All topics' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add New Agenda' })).toBeTruthy();
+  });
+
+  it('opens the existing agenda composer from the topic menu', () => {
+    const onAddAgenda = vi.fn();
+    render(<MemoryRouter><FeedTopicPicker currentTopic={topics[0]} topics={topics} onAddAgenda={onAddAgenda} /></MemoryRouter>);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choose feed topic from Wars' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add New Agenda' }));
+
+    expect(onAddAgenda).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: 'Add New Agenda' })).toBeNull();
   });
 });

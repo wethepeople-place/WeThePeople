@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -117,6 +118,50 @@ Second line
 """
     assert moderation._vtt_to_text(value) == "First line Second line"
     assert moderation._vtt_to_text("WEBVTT\n\n") == "[No speech detected]"
+
+
+def test_failed_generated_caption_is_retried_and_remains_private_while_processing(monkeypatch):
+    calls = []
+
+    class FakeProvider:
+        def list_captions(self, provider_uid):
+            assert provider_uid == "cf-video-1"
+            return [SimpleNamespace(language="en", status="error", generated=True)]
+
+        def generate_caption(self, provider_uid, language):
+            calls.append((provider_uid, language))
+            return SimpleNamespace(language=language, status="inprogress", generated=True)
+
+    monkeypatch.setattr(
+        moderation.CloudflareStreamClient,
+        "from_environment",
+        classmethod(lambda cls: FakeProvider()),
+    )
+
+    with pytest.raises(moderation._TranscriptPending):
+        moderation._collect_review_transcript("cf-video-1")
+
+    assert calls == [("cf-video-1", "en")]
+
+
+def test_failed_generated_caption_retry_can_reach_ready(monkeypatch):
+    class FakeProvider:
+        def list_captions(self, provider_uid):
+            return [SimpleNamespace(language="en", status="error", generated=True)]
+
+        def generate_caption(self, provider_uid, language):
+            return SimpleNamespace(language=language, status="ready", generated=True)
+
+        def get_caption_vtt(self, provider_uid, language):
+            return "WEBVTT\n\n00:00.000 --> 00:01.000\nOrdinary speech.\n"
+
+    monkeypatch.setattr(
+        moderation.CloudflareStreamClient,
+        "from_environment",
+        classmethod(lambda cls: FakeProvider()),
+    )
+
+    assert moderation._collect_review_transcript("cf-video-1") == ("Ordinary speech.", "en")
 
 
 def test_speech_only_threat_stays_private(monkeypatch):
@@ -283,6 +328,21 @@ def test_network_review_inputs_are_detached_from_database_session(monkeypatch):
         assert row.publication_status == "pending_review"
 
 
+def test_pending_review_can_only_be_claimed_once(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+
+    first = moderation._claim_review(upload_id)
+    second = moderation._claim_review(upload_id)
+
+    assert first is not None
+    assert first.provider_uid == "cf-video-1"
+    assert second is None
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "reviewing"
+        assert row.moderation_reason == "Automated safety review in progress."
+
+
 def test_stale_review_claim_is_returned_to_private_queue(monkeypatch):
     Session, upload_id, _ = setup_video(monkeypatch)
     with Session() as db:
@@ -302,3 +362,24 @@ def test_stale_review_claim_is_returned_to_private_queue(monkeypatch):
         assert row.moderation_status == "pending"
         assert row.publication_status == "pending_review"
         assert "did not finish" in row.moderation_reason
+
+def test_hard_timeout_returns_claim_to_retryable_private_queue(monkeypatch):
+    Session, upload_id, _ = setup_video(monkeypatch)
+    assert moderation._claim_review(upload_id) is not None
+
+    moderation.restore_creator_video_review(
+        upload_id,
+        "Automated safety review timed out; waiting for human review or retry.",
+    )
+
+    with Session() as db:
+        row = db.get(CreatorVideoUpload, upload_id)
+        assert row.moderation_status == "pending"
+        assert row.publication_status == "pending_review"
+        assert row.moderation_reason in moderation.RETRYABLE_REASONS
+
+    calls = []
+    monkeypatch.setattr(moderation, "moderate_creator_video", calls.append)
+    assert moderation.process_pending_creator_video_reviews(limit=1) == 1
+    assert calls == [upload_id]
+

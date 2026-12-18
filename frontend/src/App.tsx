@@ -73,6 +73,7 @@ const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscovery
 const ForecastModerationPage = React.lazy(() => import("./pages/ForecastModerationPage"));
 const SystemPostsAdminPage = React.lazy(() => import("./pages/SystemPostsAdminPage"));
 const CreatorVideoModerationPage = React.lazy(() => import("./pages/CreatorVideoModerationPage"));
+const AgendaProposalModerationPage = React.lazy(() => import("./pages/AgendaProposalModerationPage"));
 
 function ElectionsEntry() {
   const location = useLocation();
@@ -252,8 +253,8 @@ const App: React.FC = () => (
       <RouteScrollManager />
       <PoliticsDesktopShell>
       <Suspense fallback={
-        <div className="flex h-screen items-center justify-center bg-slate-950">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />
+        <div role="status" aria-label="Loading page" className="flex h-screen items-center justify-center bg-[var(--color-bg)]">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[var(--color-accent)] border-t-transparent" />
         </div>
       }>
         <Routes>
@@ -322,6 +323,7 @@ const App: React.FC = () => (
           <Route path="/forecasts/moderation" element={<ForecastModerationPage />} />
           <Route path="/admin/system-posts" element={<SystemPostsAdminPage />} />
           <Route path="/admin/creator-videos" element={<CreatorVideoModerationPage />} />
+          <Route path="/admin/agenda-proposals" element={<AgendaProposalModerationPage />} />
           <Route path="/politics/trades" element={<PoliticsLayout><CongressionalTradesPage /></PoliticsLayout>} />
           <Route path="/politics/lobbying" element={<PoliticsLayout><SectorLobbyingPage /></PoliticsLayout>} />
           <Route path="/politics/contracts" element={<PoliticsLayout><SectorContractsPage /></PoliticsLayout>} />

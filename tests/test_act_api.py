@@ -16,6 +16,7 @@ from models.act_models import (
 )
 from models.auth_models import AuditLog, User
 from models.database import Base, Bill, TrackedMember, get_db
+from models.social_models import SystemEvent
 from jobs.load_official_office_contacts import ContactFixtureError, load_fixture
 from routers import act as act_router_module
 from routers.act import router
@@ -250,6 +251,14 @@ def test_petitions_are_moderated_verified_private_and_auditable():
     assert detail["updates"][0]["kind"] == "delivery"
     with Session() as session:
         assert session.get(Petition, petition_id).delivered_at is not None
+        events = session.query(SystemEvent).filter(
+            SystemEvent.event_key.in_([
+                f"petition:{petition_id}:petition_launched",
+                f"petition:{petition_id}:petition_updated",
+            ])
+        ).all()
+        assert {event.event_type for event in events} == {"petition_launched", "petition_updated"}
+        assert all(event.publish_state == "published" for event in events)
 
 
 def test_petition_feed_event_ids_are_safe_for_engagement():

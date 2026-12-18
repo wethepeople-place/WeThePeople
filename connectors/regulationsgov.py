@@ -17,6 +17,7 @@ on the same regulations they're trying to influence.
 import hashlib
 import logging
 import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -75,6 +76,28 @@ def _parse_date(val: Optional[str]) -> Optional[str]:
     return val
 
 
+def _organization_tokens(value: str) -> tuple[str, ...]:
+    """Normalize legal organization names without fuzzy person-name matching."""
+
+    tokens = re.findall(r"[a-z0-9]+", (value or "").lower())
+    ignored = {
+        "the", "inc", "incorporated", "corp", "corporation", "co", "company",
+        "llc", "ltd", "limited", "plc", "lp", "holdings", "holding",
+    }
+    return tuple(token for token in tokens if token not in ignored)
+
+
+def _organization_matches(expected: str, actual: str) -> bool:
+    expected_tokens = _organization_tokens(expected)
+    actual_tokens = _organization_tokens(actual)
+    if not expected_tokens or not actual_tokens:
+        return False
+    if expected_tokens == actual_tokens:
+        return True
+    # Agencies sometimes append a division to the submitted organization name.
+    return len(expected_tokens) >= 2 and set(expected_tokens).issubset(actual_tokens)
+
+
 def _api_get(path: str, params: Dict, api_key: str) -> ApiResult:
     """Make a GET request to Regulations.gov API.
 
@@ -110,14 +133,18 @@ def fetch_comments_by_org(
     org_name: str,
     api_key: str = "",
     agency_id: Optional[str] = None,
-    max_pages: int = 10,
+    max_pages: int = 1,
+    max_detail_checks: int = 50,
 ) -> List[Dict[str, Any]]:
-    """Search for comments submitted by an organization.
+    """Return only comments whose detail record verifies the organization.
 
-    Uses searchTerm to find comments mentioning the org name.
-    The organization field is not directly filterable in the API,
-    so we search by text and verify in detail responses.
+    Regulations.gov full-text search finds mentions, not submitters. The search
+    result is only candidate discovery; every returned row must have a matching
+    public organization field in the comment detail response. Comments where
+    the agency does not expose that field are held out rather than attributed
+    to the searched company.
     """
+
     api_key = api_key or _get_api_key()
     if not api_key:
         return []
@@ -130,53 +157,68 @@ def fetch_comments_by_org(
     if agency_id:
         params["filter[agencyId]"] = agency_id
 
-    results = []
-    seen_hashes = set()
+    results: List[Dict[str, Any]] = []
+    seen_ids = set()
+    detail_checks = 0
 
     for page_num in range(1, max_pages + 1):
         params["page[number]"] = page_num
-        result = _api_get("/comments", params, api_key)
-        if not result.ok:
+        search = _api_get("/comments", params, api_key)
+        if not search.ok:
             break
 
-        items = result.data.get("data", [])
+        items = (search.data or {}).get("data", [])
         if not items:
             break
 
         for item in items:
-            attrs = item.get("attributes", {})
-            comment_id = item.get("id", "")
-            title = attrs.get("title", "")
-            posted_date = _parse_date(attrs.get("postedDate"))
-            agency = attrs.get("agencyId", "")
-            doc_id = attrs.get("commentOnDocumentId", "")
-            docket_id = attrs.get("docketId", "")
-
-            h = _compute_hash(comment_id)
-            if h in seen_hashes:
+            comment_id = str(item.get("id") or "").strip()
+            if not comment_id or comment_id in seen_ids:
                 continue
-            seen_hashes.add(h)
+            seen_ids.add(comment_id)
+            if detail_checks >= max_detail_checks:
+                break
+            detail_checks += 1
+
+            detail = _api_get(f"/comments/{comment_id}", {}, api_key)
+            if not detail.ok:
+                continue
+            detail_item = (detail.data or {}).get("data", {})
+            attrs = detail_item.get("attributes", {}) or {}
+            organization = str(attrs.get("organization") or "").strip()
+            if not _organization_matches(org_name, organization):
+                continue
 
             results.append({
                 "comment_id": comment_id,
-                "document_id": doc_id,
-                "docket_id": docket_id,
-                "title": title,
-                "agency_id": agency,
-                "posted_date": posted_date,
-                "commenter_name": org_name,
-                "comment_text": (attrs.get("highlightedContent") or "")[:2000],
-                "dedupe_hash": h,
+                "document_id": (
+                    attrs.get("commentOnDocumentId")
+                    or attrs.get("commentOnId")
+                    or attrs.get("documentId")
+                    or ""
+                ),
+                "docket_id": attrs.get("docketId", ""),
+                "title": attrs.get("title", ""),
+                "agency_id": attrs.get("agencyId", ""),
+                "posted_date": _parse_date(attrs.get("postedDate")),
+                "commenter_name": organization,
+                "comment_text": (attrs.get("comment") or "")[:2000],
+                "dedupe_hash": _compute_hash(comment_id),
             })
 
-        meta = result.data.get("meta", {})
-        total_pages = meta.get("totalPages", 1)
-        if page_num >= total_pages:
+        if detail_checks >= max_detail_checks:
+            break
+        meta = (search.data or {}).get("meta", {})
+        if page_num >= meta.get("totalPages", 1):
             break
 
-    logger.info("Regulations.gov comments '%s': %d records", org_name, len(results))
+    logger.info(
+        "Regulations.gov verified organization comments '%s': %d records from %d detail checks",
+        org_name,
+        len(results),
+        detail_checks,
+    )
     return results
-
 
 def fetch_documents(
     agency_id: str,

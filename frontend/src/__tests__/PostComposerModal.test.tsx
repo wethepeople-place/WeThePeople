@@ -25,6 +25,7 @@ it('shows the video link field as soon as the composer opens', () => {
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
 
   expect(screen.getByRole('textbox', { name: /Video link/ })).toBeTruthy();
+  expect(screen.getByRole('dialog').parentElement?.className).toContain('modern-theme-page');
 });
 
 it('enables Publish as soon as the required civic issue is selected', async () => {
@@ -46,6 +47,19 @@ it('searches the topic list without opening the native mobile select menu', asyn
   fireEvent.click(screen.getByRole('option', { name: 'Hemp & Cannabis' }));
   expect(screen.getByRole('combobox', { name: /Civic issue/ }).textContent).toContain('Hemp & Cannabis');
   expect(screen.queryByRole('searchbox', { name: 'Search civic issues' })).toBeNull();
+});
+
+it('offers to create a missing agenda directly from the topic search', async () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
+  const search = await screen.findByRole('searchbox', { name: 'Search civic issues' });
+  fireEvent.change(search, { target: { value: 'Quality of Life' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create "Quality of Life" as a new agenda' }));
+
+  expect(screen.getByRole('combobox', { name: /Civic issue/ }).textContent).toContain('Proposed agenda: Quality of Life');
+  expect(screen.getByRole('textbox', { name: /Proposed agenda name/ })).toHaveProperty('value', 'Quality of Life');
+  expect(screen.queryByRole('textbox', { name: /Why this deserves/ })).toBeNull();
+  expect(screen.getByText('A public Proposed Agenda page will be created immediately from this post.')).toBeTruthy();
 });
 
 
@@ -171,12 +185,11 @@ it('creates a public proposed agenda from an uncategorized post', async () => {
   await selectIssue('New / Uncategorized');
   fireEvent.click(screen.getByRole('checkbox', { name: /create a proposed agenda/ }));
   fireEvent.change(screen.getByRole('textbox', { name: /Proposed agenda name/ }), { target: { value: 'AI in Schools' } });
-  fireEvent.change(screen.getByRole('textbox', { name: /Why this deserves/ }), { target: { value: 'How schools should use and regulate artificial intelligence.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Publish & propose agenda' }));
 
   await waitFor(() => expect(createAgendaProposal).toHaveBeenCalledWith({
     title: 'AI in Schools',
-    summary: 'How schools should use and regulate artificial intelligence.',
+    summary: 'Community agenda topic: AI in Schools.',
     source_post_id: 902,
   }));
   expect(onPublished).toHaveBeenCalledWith(902, 'post', 'ai-in-schools');
@@ -208,18 +221,19 @@ it('opens a focused agenda form and submits the proposal without the general pos
   expect(screen.queryByLabelText('Post type')).toBeNull();
   expect(screen.queryByRole('combobox', { name: /Civic issue/ })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: /Agenda name/ }), { target: { value: 'Public Transit Access' } });
-  fireEvent.change(screen.getByRole('textbox', { name: /Why this should be on the agenda/ }), { target: { value: 'Make reliable public transit available to more communities.' } });
+  expect(screen.queryByRole('textbox', { name: /Why this should be on the agenda/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Submit agenda' }));
 
   await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({
-    body: 'Make reliable public transit available to more communities.',
+    body: 'Community agenda topic: Public Transit Access.',
     issue_slug: 'uncategorized',
   }));
   expect(createAgendaProposal).toHaveBeenCalledWith({
     title: 'Public Transit Access',
-    summary: 'Make reliable public transit available to more communities.',
+    summary: 'Community agenda topic: Public Transit Access.',
     source_post_id: 903,
   });
   expect(onPublished).toHaveBeenCalledWith(903, 'post', 'public-transit-access');
 });
+
 

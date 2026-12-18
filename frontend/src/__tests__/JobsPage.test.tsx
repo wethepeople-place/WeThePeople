@@ -47,6 +47,7 @@ it('opens a dedicated jobs directory and sorts loaded listings by date posted', 
   render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Find work that serves the public.' })).toBeTruthy();
+  expect(screen.getByRole('main').className).toContain('modern-theme-page');
   const headings = await screen.findAllByRole('heading', { level: 3 });
   expect(headings.findIndex((node) => node.textContent === 'Newer role')).toBeLessThan(headings.findIndex((node) => node.textContent === 'Older role'));
 

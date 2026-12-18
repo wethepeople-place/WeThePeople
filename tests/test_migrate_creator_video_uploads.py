@@ -19,7 +19,13 @@ def test_creator_video_migration_creates_table_and_is_idempotent():
             column["name"]
             for column in inspect(connection).get_columns("creator_video_uploads")
         }
-        assert {"ingest_method", "source_host", "source_url_hash"} <= columns
+        assert {
+            "ingest_method",
+            "source_host",
+            "source_url_hash",
+            "proposed_agenda_title",
+            "proposed_agenda_summary",
+        } <= columns
         assert upgrade(connection) == []
 
 
@@ -41,11 +47,21 @@ def test_creator_video_migration_upgrades_initial_table_shape():
             "ingest_method",
             "source_host",
             "source_url_hash",
+            "proposed_agenda_title",
+            "proposed_agenda_summary",
         ]
         columns = {
             column["name"]
             for column in inspect(connection).get_columns("creator_video_uploads")
         }
-        assert {"ingest_method", "source_host", "source_url_hash"} <= columns
+        assert {
+            "ingest_method",
+            "source_host",
+            "source_url_hash",
+            "proposed_agenda_title",
+            "proposed_agenda_summary",
+        } <= columns
         assert upgrade(connection) == []
+
+
 

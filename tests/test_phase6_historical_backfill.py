@@ -73,30 +73,86 @@ def test_phase6_releases_only_density_limited_diversified_material_events(db_ses
     db_session.commit()
 
 
-def test_phase6_supports_one_hourly_release_with_a_24_hour_guard(db_session):
-    row = _event(db_session, "hourly-candidate", "product_recall", importance=100)
+def test_phase6_supports_five_hourly_releases_with_a_120_event_guard(db_session):
+    rows = [
+        _event(db_session, "hourly-recall", "product_recall", importance=100),
+        _event(db_session, "hourly-trade", "congressional_trade_batch", importance=99),
+        _event(db_session, "hourly-forecast", "forecast_opened", importance=98),
+        _event(db_session, "hourly-promise", "promise_created", importance=97),
+        _event(db_session, "hourly-vote", "roll_call_vote", importance=96),
+    ]
     db_session.commit()
 
     result = run_phase6_historical_backfill(
         db_session,
-        policy=Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=24),
+        policy=Phase6BackfillPolicy(total_limit=5, per_type_limit=1, daily_limit=120),
         apply=False,
         as_of=NOW,
         run_id="hourly-run",
     )
 
-    assert result["released"] == 1
-    assert result["daily_limit"] == 24
-    with pytest.raises(ValueError, match="daily_limit must be between 1 and 24"):
+    assert result["released"] == 5
+    assert result["daily_limit"] == 120
+    assert len({item["event_type"] for item in result["events"]}) == 5
+    with pytest.raises(ValueError, match="daily_limit must be between 1 and 120"):
         run_phase6_historical_backfill(
             db_session,
-            policy=Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=25),
+            policy=Phase6BackfillPolicy(total_limit=5, per_type_limit=1, daily_limit=121),
             apply=False,
             as_of=NOW,
             run_id="over-cap-run",
         )
 
+    for row in rows:
+        db_session.delete(row)
+    db_session.commit()
+
+
+def test_phase6_releases_density_limited_live_reconciler_overflow(db_session):
+    row = _event(db_session, "live-overflow", "lobbying_filing", importance=90, status="live")
+    db_session.commit()
+
+    result = run_phase6_historical_backfill(
+        db_session,
+        policy=Phase6BackfillPolicy(total_limit=1, per_type_limit=1, daily_limit=120),
+        apply=True,
+        as_of=NOW,
+        run_id="live-overflow-run",
+    )
+    db_session.commit()
+
+    assert result["released"] == 1
+    assert row.publish_state == "published"
+    assert row.backfill_status == "live"
+
+    db_session.query(SystemEventBackfillRelease).filter_by(event_key=row.event_key).delete()
     db_session.delete(row)
+    db_session.commit()
+
+
+def test_phase6_prioritizes_broad_category_rotation_before_filling(db_session):
+    rows = [
+        _event(db_session, "money-trade", "congressional_trade_batch", importance=100),
+        _event(db_session, "money-lobbying", "lobbying_filing", importance=99),
+        _event(db_session, "accountability-recall", "product_recall", importance=80),
+    ]
+    db_session.commit()
+
+    result = run_phase6_historical_backfill(
+        db_session,
+        policy=Phase6BackfillPolicy(total_limit=2, per_type_limit=1, daily_limit=120),
+        apply=False,
+        as_of=NOW,
+        run_id="category-rotation-run",
+    )
+
+    assert [item["event_key"] for item in result["events"]] == [
+        "phase6-test:money-trade",
+        "phase6-test:accountability-recall",
+    ]
+
+    for row in rows:
+        db_session.delete(row)
     db_session.commit()
 
 
@@ -168,7 +224,7 @@ def test_scheduler_has_hourly_phase6_release_fallback():
     assert job.interval_hours == 1
     assert job.script == "jobs/release_phase6_historical_events.py"
     assert job.args == [
-        "--apply", "--total-limit", "1", "--per-type-limit", "1",
-        "--daily-limit", "24", "--min-importance", "60", "--max-age-days", "730",
+        "--apply", "--total-limit", "5", "--per-type-limit", "1",
+        "--daily-limit", "120", "--min-importance", "60", "--max-age-days", "730",
     ]
 

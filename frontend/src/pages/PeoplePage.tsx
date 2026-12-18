@@ -890,11 +890,11 @@ export default function PeoplePage() {
                   outline: 'none',
                 }}
               >
-                <option value="all" style={{ background: '#0D1117', color: '#EBE5D5' }}>
+                <option value="all" style={{ background: 'var(--color-surface)', color: 'var(--color-text-1)' }}>
                   All states
                 </option>
                 {stateList.map(({ state, count }) => (
-                  <option key={state} value={state} style={{ background: '#0D1117', color: '#EBE5D5' }}>
+                  <option key={state} value={state} style={{ background: 'var(--color-surface)', color: 'var(--color-text-1)' }}>
                     {state} ({count})
                   </option>
                 ))}

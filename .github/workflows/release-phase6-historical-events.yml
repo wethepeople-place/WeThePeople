@@ -27,7 +27,7 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
 
-      - name: Release at most one historical event
+      - name: Release up to five cross-category events
         shell: bash
         run: |
           set -euo pipefail
@@ -45,9 +45,9 @@ jobs:
             export DATABASE_URL
             exec python -m jobs.release_phase6_historical_events \
               --apply \
-              --total-limit 1 \
+              --total-limit 5 \
               --per-type-limit 1 \
-              --daily-limit 24 \
+              --daily-limit 120 \
               --min-importance 60 \
               --max-age-days 730
           '
@@ -69,7 +69,7 @@ jobs:
               """), {"since": since}).mappings().all()
               payload = [dict(row) for row in rows]
               print(json.dumps({"released_last_24h": len(payload), "events": payload}, default=str, sort_keys=True))
-              if len(payload) > 24:
+              if len(payload) > 120:
                   raise SystemExit("Phase 6 rolling 24-hour release cap was exceeded")
           finally:
               db.close()

@@ -6,6 +6,7 @@ import { fetchForecastById, setForecastById } from '../api/civic';
 import type { GovernmentFeedEvent } from '../api/governmentFeed';
 import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
+import { actPetitionSearchPath } from '../lib/petitionSearch';
 import FeedActionBar from './FeedActionBar';
 import FeedCommentPreview from './FeedCommentPreview';
 import FeedTopicPicker, { type FeedTopic } from './FeedTopicPicker';
@@ -20,11 +21,12 @@ type Props = {
   onSave?: (active: boolean) => Promise<void> | void;
   onComments?: () => void;
   onHideType?: (type: 'legislation' | 'votes' | 'money' | 'forecasts' | 'promises' | 'petitions' | 'accountability') => void;
+  onAddAgenda?: () => void;
 };
 
 const legislationTopic: FeedTopic = { slug: 'legislation', title: 'Legislation' };
 
-const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-xs font-semibold text-[#CBD5E1] shadow-sm outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]';
+const actionClass = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-3 text-xs font-semibold text-[var(--color-text-2)] shadow-sm outline-none transition hover:border-[var(--color-border-hover)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
 const PARTY_NAMES: Record<string, string> = {
   D: 'Democratic',
@@ -103,18 +105,8 @@ function voteLabelClass(item: GovernmentFeedEvent) {
   return 'border-[#F5B800]/35 bg-[#F5B800]/10 text-[#F8C21A]';
 }
 
-const visualPalettes = [
-  ['#0B3B60', '#0D7490'],
-  ['#243B6B', '#4F46A5'],
-  ['#3F2C65', '#7C3D78'],
-  ['#124E46', '#167065'],
-  ['#5B321D', '#9A5A28'],
-] as const;
-
-function visualStyle(slug: string): CSSProperties {
-  const index = [...slug].reduce((total, character) => total + character.charCodeAt(0), 0) % visualPalettes.length;
-  const [from, to] = visualPalettes[index];
-  return { backgroundImage: `linear-gradient(135deg, ${from}, ${to})` };
+function visualStyle(_slug: string): CSSProperties {
+  return { backgroundImage: 'linear-gradient(135deg, var(--color-surface-2), color-mix(in srgb, var(--color-accent) 34%, var(--color-surface)))' };
 }
 
 function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
@@ -159,10 +151,10 @@ function OfficialPostVisual({ item }: { item: GovernmentFeedEvent }) {
 
 function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
   if (!item.bill_id || (!item.bill_current_status && !item.bill_next_step)) return null;
-  return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
+  return <section className="mt-4 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] p-4 sm:p-5" aria-labelledby={`bill-next-step-${item.id}`}>
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
-    {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4] sm:text-base"><span className="font-bold text-sky-200">Current status:</span> {item.bill_current_status}</p>}
-    {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.bill_next_step}</p>}
+    {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[var(--color-text-2)] sm:text-base"><span className="font-bold text-[var(--color-accent-text)]">Current status:</span> {item.bill_current_status}</p>}
+    {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[var(--color-text-2)] sm:text-base">{item.bill_next_step}</p>}
     {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
@@ -387,19 +379,39 @@ const promiseStatusLabel: Record<string, string> = {
   broken: 'Broken',
 };
 
+const promiseActionTone: Record<string, string> = {
+  kept: 'text-emerald-200',
+  broken: 'text-rose-200',
+  mixed: 'text-amber-200',
+  pending: 'text-[#CBD5E1]',
+};
+
 function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
   const [expanded, setExpanded] = useState(false);
   if (!item.event_type.startsWith('promise_')) return null;
   const promises = item.promise_items || [];
   const visible = expanded ? promises : promises.slice(0, 3);
+  const hasActionRecords = Boolean(item.promise_action_record || promises.some((promise) => promise.action_record));
   return <section className="mt-4 rounded-lg border border-violet-400/30 bg-violet-400/[0.07] p-4 sm:p-5" aria-labelledby={`promise-details-${item.id}`}>
     <h3 id={`promise-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">Promise tracker update</h3>
-    {item.promise_status && <p className="mt-3 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-violet-200">Status:</span> {promiseStatusLabel[item.promise_status] || item.promise_status.replaceAll('_', ' ')}</p>}
+    {(item.promise_status || item.promise_action_record) && <dl className="mt-3 grid gap-2 sm:grid-cols-2">
+      {item.promise_status && <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Overall promise status</dt>
+        <dd className="mt-1 text-sm font-bold text-violet-100 sm:text-base">{promiseStatusLabel[item.promise_status] || item.promise_status.replaceAll('_', ' ')}</dd>
+      </div>}
+      {item.promise_action_record && <div className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
+        <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Legislative action record</dt>
+        <dd className={`mt-1 text-sm font-bold sm:text-base ${promiseActionTone[item.promise_action_record.verdict] || 'text-violet-100'}`}>{item.promise_action_record.label}</dd>
+      </div>}
+    </dl>}
     {item.promise_evidence_title && <p className="mt-3 rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3 text-sm font-semibold text-[#E2E8F0]">{item.promise_evidence_title}</p>}
     {visible.length > 0 && <ul className="mt-3 grid gap-2" aria-label="Documented representative promises">
       {visible.map((promise) => <li key={promise.id} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <Link to={promise.path} className="text-sm font-bold text-[#E2E8F0] hover:underline sm:text-base">{promise.title}</Link>
-        {promise.status && <span className="mt-1 block text-xs font-semibold text-violet-200">{promiseStatusLabel[promise.status] || promise.status.replaceAll('_', ' ')}</span>}
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+          {promise.status && <span className="text-violet-200"><span className="text-[#94A3B8]">Outcome:</span> {promiseStatusLabel[promise.status] || promise.status.replaceAll('_', ' ')}</span>}
+          {promise.action_record && <span className={promiseActionTone[promise.action_record.verdict] || 'text-violet-100'}><span className="text-[#94A3B8]">Actions:</span> {promise.action_record.label}</span>}
+        </div>
       </li>)}
     </ul>}
     {promises.length > 3 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)} className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-violet-300/25 bg-[#0D131F] px-3 text-sm font-bold text-violet-100 outline-none transition hover:border-violet-300/50 focus-visible:ring-2 focus-visible:ring-violet-300">
@@ -407,6 +419,7 @@ function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
       {expanded ? 'Show fewer promises' : `View all ${promises.length} promises`}
       <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
     </button>}
+    {hasActionRecords && <p className="mt-3 text-xs leading-5 text-[#94A3B8]">Overall status tracks whether the promised result occurred. The action record measures approved votes and bill sponsorship separately.</p>}
   </section>;
 }
 
@@ -615,7 +628,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
   </section>;
 }
 
-export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType }: Props) {
+export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType, onAddAgenda }: Props) {
   const [busy, setBusy] = useState('');
   const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
@@ -675,21 +688,21 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     try { await task(); } finally { setBusy(''); }
   };
 
-  return <article data-official-event-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
-    <div className="p-4 sm:p-5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 sm:flex sm:justify-between sm:gap-3">
+  return <article data-official-event-id={item.id} className="feed-theme-card w-full min-w-0 max-w-full scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
+    <div className="min-w-0 max-w-full p-4 sm:p-5">
+      <div className="grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)_minmax(0,48%)] items-start gap-x-2 gap-y-2 sm:flex sm:justify-between sm:gap-3">
         <div className="contents sm:flex sm:min-w-0 sm:flex-col sm:items-start sm:gap-0.5">
           <FeedTypePicker currentType={feedType} onHideType={onHideType} />
           <div data-official-card-topic className="col-span-2 row-start-2 min-w-0 sm:block">
-            <FeedTopicPicker currentTopic={currentTopic} topics={topics} />
+            <FeedTopicPicker currentTopic={currentTopic} topics={topics} onAddAgenda={onAddAgenda} />
           </div>
         </div>
-        <div data-official-card-top-actions className="col-start-2 row-start-1 flex shrink-0 flex-col items-end gap-2">
-          <span className={`rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
+        <div data-official-card-top-actions className="col-start-2 row-start-1 flex min-w-0 max-w-full flex-col items-end gap-2 overflow-hidden sm:shrink-0 sm:overflow-visible">
+          <span title={item.label} className={`block max-w-full truncate rounded-full border px-3 py-1.5 text-[11px] font-bold ${voteLabelClass(item)}`}>{item.label}</span>
           {/* Cross-phase invariant: every representative-specific system card exposes both actions. */}
           {item.person ? <>
             <FollowButton entityType="person" entityId={item.person.person_id} entityName={item.person.display_name} compact />
-            <RepresentativeActPanel
+            <div className="max-w-full overflow-hidden"><RepresentativeActPanel
               personId={item.person.person_id}
               displayName={item.person.display_name}
               issueSlug={currentTopic.slug}
@@ -697,7 +710,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
               activityContext={representativeActivityContext}
               buttonLabel="Contact office"
               buttonVariant="compact"
-            />
+            /></div>
           </> : item.bill_id && <FollowButton entityType="bill" entityId={item.bill_id} entityName={item.bill_display || item.bill_title || item.bill_id} compact />}
         </div>
       </div>
@@ -712,7 +725,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </div>
 
 
-      <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.headline}</h2>
+      <h2 className="mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl">{item.headline}</h2>
       <MoneyDetails item={item} />
       <InfluenceDetails item={item} />
       <ForecastDetails item={item} />
@@ -742,12 +755,12 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <OfficialPostVisual item={item} />
 
       <div className="mt-4 grid w-full grid-cols-3 gap-2">
-        <Link to={`/issues/${currentTopic.slug}`} aria-label={`View ${currentTopic.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
-        <Link to={`/issues/${currentTopic.slug}#federal-jobs`} aria-label={`View ${currentTopic.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
-        <Link to="/act#act-option-reps" aria-label={`Act on ${currentTopic.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{currentTopic.title}</span></Link>
+        <Link to={`/issues/${currentTopic.slug}`} aria-label={`View ${currentTopic.title} agenda`} className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{currentTopic.title}</span></Link>
+        <Link to={`/issues/${currentTopic.slug}#federal-jobs`} aria-label={`View ${currentTopic.title} jobs`} className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{currentTopic.title}</span></Link>
+        <Link to={actPetitionSearchPath(currentTopic.slug, currentTopic.title)} aria-label={`Act on ${currentTopic.title}`} className="group inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#F5B800]/45 bg-[#F5B800]/[0.04] px-2 text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A] focus-visible:ring-2 focus-visible:ring-[#38BDF8] active:bg-[#F5B800] active:text-[#080E1A] sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-[#F8C21A]/70 group-hover:text-[#080E1A]/70 group-active:text-[#080E1A]/70 sm:line-clamp-1">{currentTopic.title}</span></Link>
       </div>
 
-      <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${isVoteEvent || isPromiseEvent ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
+      <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${isVoteEvent || isPromiseEvent || isAccountabilityEvent ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
         {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
         {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Promise</span><span className="hidden sm:inline">View promise</span></Link>}

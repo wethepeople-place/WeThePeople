@@ -66,6 +66,8 @@ class CreatorVideoUpload(Base):
 
     caption = Column(Text, nullable=False)
     issue_slug = Column(String(100), ForeignKey("issues.slug", ondelete="RESTRICT"), nullable=False, index=True)
+    proposed_agenda_title = Column(String(160), nullable=True)
+    proposed_agenda_summary = Column(String(1000), nullable=True)
     mime_type = Column(String(100), nullable=False)
     size_bytes = Column(BigInteger, nullable=False)
     max_duration_seconds = Column(Integer, nullable=False, server_default="180")
@@ -96,4 +98,6 @@ class CreatorVideoUpload(Base):
     reviewer = relationship("User", foreign_keys=[reviewed_by_user_id])
     issue = relationship("Issue")
     discussion_post = relationship("DiscussionPost", back_populates="creator_video")
+
+
 

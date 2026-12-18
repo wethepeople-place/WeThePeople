@@ -1,10 +1,11 @@
-import { ArrowRight, BriefcaseBusiness, ExternalLink, Image as ImageIcon, Mail, Play, SlidersHorizontal, SquarePen, Video as VideoIcon, Vote, Zap } from 'lucide-react';
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, BriefcaseBusiness, ExternalLink, Image as ImageIcon, LoaderCircle, Mail, Play, SlidersHorizontal, SquarePen, Video as VideoIcon, Vote, Zap } from 'lucide-react';
+import { Fragment, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
+import { fetchSeenFeedKeys, recordSeenFeedKeys } from '../api/feedImpressions';
 import { fetchPublicDiscussion, fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
-import { DEFAULT_FEED_PREFERENCES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
+import { DEFAULT_FEED_PREFERENCES, GOVERNMENT_FEED_TYPES, fetchFeedPreferences, fetchGovernmentFeed, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
 import FacebookVideoPlayer from '../components/FacebookVideoPlayer';
 import FeedActionBar from '../components/FeedActionBar';
@@ -22,6 +23,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
 import { getOfficialEmbedUrl } from '../features/watch/providers';
 import useStableFeedScroll from '../hooks/useStableFeedScroll';
+import { actPetitionSearchPath } from '../lib/petitionSearch';
 
 type Delivery = {
   mode: 'official_embed' | 'hosted_video' | 'link_out'; provider: string | null;
@@ -167,20 +169,43 @@ function resetFeedScroll() {
   document.body.scrollTop = 0;
 }
 
+export function FeedLoadingIndicator({ ariaLabel }: { ariaLabel: string }) {
+  return <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[var(--color-text-2)]" role="status" aria-label={ariaLabel} aria-live="polite">
+    <LoaderCircle className="h-5 w-5 animate-spin text-[#F5B800]" aria-hidden="true" />
+    <span>Loading</span>
+  </div>;
+}
+
+function FeedEntryPlaceholder({ kind }: { kind: MixedFeedEntry['kind'] }) {
+  const height = kind === 'post' ? 'min-h-[320px]' : 'min-h-[640px]';
+  return <section
+    aria-hidden="true"
+    data-feed-card-placeholder={kind}
+    className={`${height} rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5`}
+  >
+    <div className="animate-pulse space-y-4">
+      <div className="h-4 w-2/5 rounded bg-[var(--color-surface-2)]" />
+      <div className="h-7 w-4/5 rounded bg-[var(--color-surface-2)]" />
+      <div className="h-28 rounded-lg bg-[var(--color-surface-2)]" />
+      <div className="h-12 rounded-lg bg-[var(--color-surface-2)]" />
+    </div>
+  </section>;
+}
+
 function QuickComposer({ onOpen }: { onOpen: (action?: ComposerAction) => void }) {
-  return <aside className="flex items-center gap-2 rounded-xl bg-[#161C28] p-3 shadow-[0_16px_40px_rgba(0,0,0,.16)] sm:gap-3" aria-label="Create a civic post">
-    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[#242D3F] text-sm font-bold text-[#DDE2F4]">I</span>
-    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#263042] bg-[#080E1A] px-4 text-left text-sm text-[#94A3B8] outline-none hover:border-[#475569] hover:text-[#DDE2F4] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
-    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
-    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 place-items-center rounded-lg bg-[#1D2433] text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
+  return <aside className="flex w-full min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-[0_16px_40px_rgba(0,0,0,.10)] sm:gap-3 sm:p-3" aria-label="Create a civic post">
+    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-[var(--color-surface-2)] text-sm font-bold text-[var(--color-text-1)]">I</span>
+    <button type="button" onClick={() => onOpen()} className="min-h-11 min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] px-4 text-left text-sm text-[var(--color-text-2)] outline-none hover:border-[var(--color-border-hover)] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Share something with the community.</button>
+    <button type="button" onClick={() => onOpen('photo')} aria-label="Create an image post" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><ImageIcon className="h-4 w-4" /></button>
+    <button type="button" onClick={() => onOpen('video')} aria-label="Share a video link" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[var(--color-surface-2)] text-[var(--color-text-2)] outline-none hover:text-[#A17F00] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><VideoIcon className="h-4 w-4" /></button>
   </aside>;
 }
 
 function FeedPageFrame({ children }: { children: ReactNode }) {
   const feedRef = useRef<HTMLDivElement>(null);
   useStableFeedScroll(feedRef);
-  return <main className="min-h-screen bg-[#0D131F] px-3 pb-4 pt-0 text-[#F1F5F9] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full max-w-[740px] space-y-4 sm:space-y-5">
+  return <main className="min-h-screen w-full min-w-0 max-w-full overflow-x-clip bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
+    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] space-y-4 sm:space-y-5">
       {children}
     </div>
   </main>;
@@ -202,7 +227,7 @@ function VideoActions({ item, onChange, onComments }: { item: Video; onChange: (
     } finally { setBusy(''); }
   };
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#263042] pt-3">
-    <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${item.issue.slug}`} aria-label={`View ${item.issue.title} agenda`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link><Link to="/act#act-option-reps" aria-label={`Act on ${item.issue.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.issue.title}</span></Link></div>
+    <div className="grid w-full grid-cols-3 gap-2"><Link to={`/issues/${item.issue.slug}`} aria-label={`View ${item.issue.title} agenda`} className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.issue.title}</span></Link><Link to={`/issues/${item.issue.slug}#federal-jobs`} aria-label={`View ${item.issue.title} jobs`} className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.issue.title}</span></Link><Link to={actPetitionSearchPath(item.issue.slug, item.issue.title)} aria-label={`Act on ${item.issue.title}`} className="group inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#F5B800]/45 bg-[#F5B800]/[0.04] px-2 text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A] focus-visible:ring-2 focus-visible:ring-[#38BDF8] active:bg-[#F5B800] active:text-[#080E1A] sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-[#F8C21A]/70 group-hover:text-[#080E1A]/70 group-active:text-[#080E1A]/70 sm:line-clamp-1">{item.issue.title}</span></Link></div>
     <FeedActionBar contentType="video" likeCount={item.like_count} dislikeCount={item.dislike_count} commentCount={item.discussion_count} liked={item.liked} disliked={item.disliked} saved={item.saved} likeBusy={busy === 'like'} dislikeBusy={busy === 'dislike'} saveBusy={busy === 'save'} onLike={() => void toggle('like')} onDislike={() => void toggle('dislike')} onComments={onComments} onSave={() => void toggle('save')} shareUrl={`${window.location.origin}/watch/${item.video_id}`} shareTitle={item.caption} shareText={item.caption} />
   </div>;
 }
@@ -231,7 +256,53 @@ function Narrative({ item, onChange }: { item: Video; onChange: (next: Video) =>
   </details>;
 }
 
-function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void }) {
+function ExpandableVideoCaption({ caption }: { caption: string }) {
+  const captionId = useId();
+  const captionRef = useRef<HTMLHeadingElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useLayoutEffect(() => {
+    setExpanded(false);
+  }, [caption]);
+
+  useLayoutEffect(() => {
+    const heading = captionRef.current;
+    if (!heading || expanded) return;
+    const measure = () => setCanExpand(heading.scrollHeight > heading.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(heading);
+    return () => observer.disconnect();
+  }, [caption, expanded]);
+
+  return <div className="relative mt-4">
+    <h2
+      ref={captionRef}
+      id={captionId}
+      className={`text-xl font-bold leading-7 sm:text-2xl ${expanded ? '' : 'line-clamp-2 sm:line-clamp-3'}`}
+    >
+      {caption}
+    </h2>
+    {canExpand && <button
+      type="button"
+      aria-controls={captionId}
+      aria-expanded={expanded}
+      onClick={() => setExpanded((value) => !value)}
+      className={expanded
+        ? 'mt-1 text-sm font-bold text-[#F5B800] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8]'
+        : 'absolute bottom-0 right-0 bg-[var(--color-surface)] pl-2 text-sm font-bold leading-7 text-[#F5B800] outline-none before:absolute before:inset-y-0 before:right-full before:w-8 before:bg-gradient-to-r before:from-transparent before:to-[var(--color-surface)] hover:underline focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:text-base'}
+    >
+      {expanded ? 'See less' : '\u2026 See more'}
+    </button>}
+  </div>;
+}
+
+function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments, onAddAgenda }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void; onAddAgenda: () => void }) {
   const { isAuthenticated } = useAuth();
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
@@ -262,10 +333,10 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
     else node.pause();
   }, [active, playRequested, reducedMotion]);
 
-  return <article data-video-id={item.video_id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]" aria-label={`${item.creator_label}. ${item.caption}`}>
+  return <article data-video-id={item.video_id} className="feed-theme-card scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
-        <FeedTopicPicker currentTopic={item.issue} topics={topics} />
+        <FeedTopicPicker currentTopic={item.issue} topics={topics} onAddAgenda={onAddAgenda} />
         {item.content_origin === 'community' && item.discussion_post_id && <PostOptionsMenu
           postId={item.discussion_post_id}
           body={item.caption}
@@ -296,7 +367,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           {isAuthenticated && <Link to={newMessagePath(item.creator_user_id, item.creator_label)} className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#475569] px-2.5 text-[11px] font-bold text-[#DDE2F4] outline-none hover:border-[#F5B800] hover:text-[#F5B800] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={`Message ${item.creator_label}`}><Mail className="h-4 w-4" /><span>Message</span></Link>}
         </div>}
       </div>
-      <h2 className="mt-4 text-xl font-bold leading-7 sm:text-2xl">{item.caption}</h2>
+      <ExpandableVideoCaption caption={item.caption} />
       <p className="mt-1 text-xs text-[#94A3B8]">{item.source.publisher} - Original source</p>
 
       {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div
@@ -323,14 +394,14 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
 }
 
 function CivicFallbackCard({ item }: { item: CivicFallback }) {
-  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+  if (item.kind === 'agenda') return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <Link to={`/issues/${item.slug}`} className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">{item.title}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>
     <h2 className="mt-3 text-xl font-bold">Civic issue briefing</h2>
     {item.summary && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.summary}</p>}
     {item.evidenceNote && <p className="mt-3 rounded-lg bg-[#0D131F] p-4 text-sm leading-6 text-[#DDE2F4]">{item.evidenceNote}</p>}
-    <div className="mt-4 grid w-full grid-cols-3 gap-2"><Link className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm" to={`/issues/${item.slug}`} aria-label={`View ${item.title} agenda`}><span className="inline-flex items-center justify-center gap-2"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.title}</span></Link><Link className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm" to={`/issues/${item.slug}#federal-jobs`} aria-label={`View ${item.title} jobs`}><span className="inline-flex items-center justify-center gap-2"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.title}</span></Link><Link to="/act#act-option-reps" aria-label={`Act on ${item.title}`} className="inline-flex min-h-[68px] min-w-0 flex-col items-center justify-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-2"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="line-clamp-2 w-full text-center text-[10px] font-semibold leading-tight text-slate-400 sm:text-[11px]">{item.title}</span></Link></div>
+    <div className="mt-4 grid w-full grid-cols-3 gap-2"><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}`} aria-label={`View ${item.title} agenda`}><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm" to={`/issues/${item.slug}#federal-jobs`} aria-label={`View ${item.title} jobs`}><span className="inline-flex items-center justify-center gap-1.5"><BriefcaseBusiness className="h-4 w-4 shrink-0" /><span>Jobs</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{item.title}</span></Link><Link to={actPetitionSearchPath(item.slug, item.title)} aria-label={`Act on ${item.title}`} className="group inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-[#F5B800]/45 bg-[#F5B800]/[0.04] px-2 text-xs font-bold text-[#F8C21A] outline-none transition hover:border-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A] focus-visible:ring-2 focus-visible:ring-[#38BDF8] active:bg-[#F5B800] active:text-[#080E1A] sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Vote className="h-4 w-4 shrink-0" /><span>ACT</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-[#F8C21A]/70 group-hover:text-[#080E1A]/70 group-active:text-[#080E1A]/70 sm:line-clamp-1">{item.title}</span></Link></div>
   </article>;
-  return <article data-feed-id={item.key} className="rounded-xl border border-[#263042] bg-[#161C28] p-5 text-[#F1F5F9]">
+  return <article data-feed-id={item.key} className="feed-theme-card rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 text-[var(--color-text-1)]">
     <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#F5B800]">Legislation - {item.billId.toUpperCase()}</p>
     <h2 className="mt-3 text-xl font-bold">{item.title}</h2>
     {item.latestAction && <p className="mt-3 leading-6 text-[#DDE2F4]">{item.latestAction}</p>}
@@ -342,7 +413,7 @@ export default function WatchVideoPage() {
   const { videoId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { authedFetch, isAuthenticated, user } = useAuth();
+  const { authedFetch, isAuthenticated, loading: authLoading, user } = useAuth();
   const searchParams = new URLSearchParams(location.search);
   const selectedIssueSlug = searchParams.get('issue') || '';
   const parsedAuthorId = Number(searchParams.get('author'));
@@ -350,12 +421,18 @@ export default function WatchVideoPage() {
   const requestedAuthorName = searchParams.get('name')?.trim().slice(0, 80) || '';
   const authorFilterActive = selectedAuthorId !== null;
   const requestedFeedType = searchParams.get('feed');
-  const selectedFeedType: GovernmentFeedType = requestedFeedType === 'legislation' || requestedFeedType === 'votes' || requestedFeedType === 'money' || requestedFeedType === 'forecasts' || requestedFeedType === 'promises' || requestedFeedType === 'petitions' || requestedFeedType === 'accountability' ? requestedFeedType : 'all';
+  const selectedFeedType: GovernmentFeedType = requestedFeedType && GOVERNMENT_FEED_TYPES.includes(requestedFeedType as GovernmentFeedType)
+    ? requestedFeedType as GovernmentFeedType
+    : 'all';
   const canRestoreFeedPosition = !videoId && !searchParams.get('post') && !searchParams.get('compose');
   const seenStorageKey = `${SEEN_FEED_STORAGE_PREFIX}${user?.id || 'guest'}`;
   const feedScrollStorageKey = `${FEED_SCROLL_STORAGE_PREFIX}${user?.id || 'guest'}:${selectedIssueSlug}:${selectedFeedType}:${selectedAuthorId || 0}`;
-  const seenAtLoad = useMemo(() => readSeenFeedKeys(seenStorageKey), [seenStorageKey]);
+  const [seenAtLoad, setSeenAtLoad] = useState<Set<string>>(() => readSeenFeedKeys(seenStorageKey));
+  const [seenReady, setSeenReady] = useState(false);
   const seenDuringVisit = useRef(new Set(seenAtLoad));
+  const seenSyncQueue = useRef(new Set<string>());
+  const seenSyncTimer = useRef<number | null>(null);
+  const unseenDiscoveryAttempts = useRef(0);
   const restoreState = useRef<FeedScrollState | null>(canRestoreFeedPosition ? readFeedScrollState(feedScrollStorageKey) : null);
   const restoreStorageKey = useRef(feedScrollStorageKey);
   const restoringScroll = useRef(Boolean(restoreState.current));
@@ -405,6 +482,7 @@ export default function WatchVideoPage() {
   const [feedPreferences, setFeedPreferences] = useState<FeedPreferences>(DEFAULT_FEED_PREFERENCES);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const [revealPreviouslySeen, setRevealPreviouslySeen] = useState(false);
   const hiddenFeedTypes = useMemo(() => new Set(feedPreferences.hidden_types), [feedPreferences.hidden_types]);
   const communityEnabled = authorFilterActive || (selectedFeedType === 'all' && !hiddenFeedTypes.has('community'));
   const governmentEnabled = !authorFilterActive && (selectedFeedType !== 'all' || !hiddenFeedTypes.has('system'));
@@ -413,6 +491,54 @@ export default function WatchVideoPage() {
   const guestHiddenTypes = isAuthenticated ? undefined : feedPreferences.hidden_types;
   const continuationInFlight = useRef(false);
   const continuationSentinel = useRef<HTMLDivElement>(null);
+
+  const flushSeenSync = useCallback(async () => {
+    if (!isAuthenticated || !seenSyncQueue.current.size) return;
+    const keys = Array.from(seenSyncQueue.current).slice(0, 100);
+    keys.forEach((key) => seenSyncQueue.current.delete(key));
+    try {
+      await recordSeenFeedKeys(authedFetch, keys);
+    } catch {
+      // Keep failed writes queued. The local cache still prevents repetition
+      // in this browser and a later impression will retry the account sync.
+      keys.forEach((key) => seenSyncQueue.current.add(key));
+    }
+  }, [authedFetch, isAuthenticated]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    let active = true;
+    const controller = new AbortController();
+    setSeenReady(false);
+    setRevealPreviouslySeen(false);
+    unseenDiscoveryAttempts.current = 0;
+    const local = readSeenFeedKeys(seenStorageKey);
+    if (!isAuthenticated) {
+      setSeenAtLoad(local);
+      setSeenReady(true);
+      return () => { active = false; controller.abort(); };
+    }
+    void fetchSeenFeedKeys(authedFetch, controller.signal)
+      .then((serverKeys) => {
+        if (!active) return;
+        const merged = new Set([...local, ...serverKeys]);
+        persistSeenFeedKeys(seenStorageKey, merged);
+        setSeenAtLoad(merged);
+      })
+      .catch(() => { if (active) setSeenAtLoad(local); })
+      .finally(() => { if (active) setSeenReady(true); });
+    return () => { active = false; controller.abort(); };
+  }, [authLoading, authedFetch, isAuthenticated, seenStorageKey]);
+
+  useEffect(() => {
+    setRevealPreviouslySeen(false);
+    unseenDiscoveryAttempts.current = 0;
+  }, [feedScrollStorageKey]);
+
+  useEffect(() => () => {
+    if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
+    void flushSeenSync();
+  }, [flushSeenSync]);
 
   useEffect(() => {
     let active = true;
@@ -523,7 +649,7 @@ export default function WatchVideoPage() {
   useEffect(() => {
     const controller = new AbortController();
     const loadFeed = async () => {
-      if (!preferencesLoaded) return;
+      if (authLoading || !preferencesLoaded || !seenReady) return;
       if (!canRestoreFeedPosition || !readFeedScrollState(feedScrollStorageKey)) resetFeedScroll();
       setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
@@ -560,7 +686,7 @@ export default function WatchVideoPage() {
     };
     void loadFeed().catch((reason) => { if (reason.name !== 'AbortError') { setError(reason.message); setLoaded(true); } });
     return () => controller.abort();
-  }, [authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, selectedAuthorId, selectedFeedType, selectedIssueSlug]);
+  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, retryKey, seenReady, selectedAuthorId, selectedFeedType, selectedIssueSlug]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -823,6 +949,8 @@ export default function WatchVideoPage() {
     return prioritizeUnseenEntries(ordered, seenAtLoad, feedEntryKey);
   }, [governmentEvents, posts, seenAtLoad, videos]);
   const firstPreviouslySeenIndex = mixedItems.findIndex((entry) => seenAtLoad.has(feedEntryKey(entry)));
+  const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
+  const hasPreviouslySeen = firstPreviouslySeenIndex >= 0;
   const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
   const hasMoreFeed = authorFilterActive
     ? !videoCatalogExhausted || !communityCatalogExhausted
@@ -831,8 +959,26 @@ export default function WatchVideoPage() {
       : !governmentCatalogExhausted;
 
   useEffect(() => {
+    // The first API page is usually the same newest page a returning member
+    // saw last time. Search bounded continuation pages in the background so
+    // unseen content, when available, becomes the first thing on screen.
+    if (!loaded || !seenReady || seenAtLoad.size === 0 || restoreState.current || restoringScroll.current) return;
+    if (unseenCount >= 6 || !hasMoreFeed || loadingContinuation) return;
+    if (unseenDiscoveryAttempts.current >= 8) return;
+    unseenDiscoveryAttempts.current += 1;
+    void loadContinuation();
+  }, [hasMoreFeed, loadContinuation, loaded, loadingContinuation, seenAtLoad, seenReady, unseenCount]);
+
+  useEffect(() => {
     seenDuringVisit.current = new Set(seenAtLoad);
   }, [seenAtLoad]);
+
+  useEffect(() => {
+    if (!loaded || !seenReady || !hasPreviouslySeen || revealPreviouslySeen) return;
+    if (loadingContinuation && unseenCount < 6 && hasMoreFeed) return;
+    const timer = window.setTimeout(() => setRevealPreviouslySeen(true), 1200);
+    return () => window.clearTimeout(timer);
+  }, [hasMoreFeed, hasPreviouslySeen, loaded, loadingContinuation, revealPreviouslySeen, seenReady, unseenCount]);
 
   useEffect(() => {
     if (!canRestoreFeedPosition) return;
@@ -892,6 +1038,14 @@ export default function WatchVideoPage() {
       if (!key || seenDuringVisit.current.has(key)) return;
       seenDuringVisit.current.add(key);
       persistSeenFeedKeys(seenStorageKey, seenDuringVisit.current);
+      if (isAuthenticated) {
+        seenSyncQueue.current.add(key);
+        if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
+        seenSyncTimer.current = window.setTimeout(() => {
+          seenSyncTimer.current = null;
+          void flushSeenSync();
+        }, 1500);
+      }
     };
     const observer = new IntersectionObserver((entries) => {
       entries.forEach((entry) => {
@@ -916,47 +1070,52 @@ export default function WatchVideoPage() {
       observer.disconnect();
       timers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [loaded, mixedItems.length, seenStorageKey]);
+  }, [flushSeenSync, isAuthenticated, loaded, mixedItems.length, seenStorageKey]);
 
   if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
-  if (!loaded) return <FeedPageFrame><p className="min-h-[70vh] p-12 text-center">Loading Feed.</p></FeedPageFrame>;
+  if (!loaded) return <FeedPageFrame><section className="flex min-h-[70vh] items-center justify-center px-6 text-center">
+    <FeedLoadingIndicator ariaLabel="Loading feed" />
+  </section></FeedPageFrame>;
 
   const commentsVideo = videos.find((item) => item.video_id === commentsVideoId) || null;
   const commentsPost = posts.find((item) => item.id === commentsPostId) || null;
   const commentsGovernment = governmentEvents.find((item) => item.id === commentsGovernmentId) || null;
   return <>
     <FeedPageFrame>
-        {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#475569] bg-[#161C28] p-4 sm:p-5" aria-label="Selected member feed">
+        {authorFilterActive ? <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:p-5" aria-label="Selected member feed">
           <div><p className="text-xs font-bold uppercase tracking-[0.14em] text-[#F5B800]">Posts &amp; videos by</p><h1 className="mt-1 text-xl font-bold">{authorLabel}</h1><p className="mt-1 text-sm text-[#94A3B8]">Only this member's posts are shown.</p></div>
           <Link to="/" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#F5B800] px-4 text-sm font-bold text-[#F5B800] hover:bg-[#F5B800] hover:text-[#080E1A]">Back to main feed</Link>
         </section> : <>
-          <div className="flex justify-end">
-            <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[#475569] bg-[#161C28] px-3 text-sm font-bold text-[#DDE2F4] hover:border-[#F5B800] hover:text-[#F5B800]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
+          <div data-feed-tune-control className="flex justify-center pt-5 sm:pt-6">
+            <button type="button" onClick={() => setPreferencesOpen(true)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-4 text-sm font-bold text-[var(--color-text-1)] hover:border-[#F5B800] hover:text-[#A17F00]"><SlidersHorizontal className="h-4 w-4" />Tune my feed</button>
           </div>
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {mixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
-          {index === firstPreviouslySeenIndex && <section className="rounded-xl border border-[#334155] bg-[#111827] px-4 py-3 text-center" aria-label="Previously seen posts">
-            <p className="text-sm font-bold text-[#F5B800]">You're caught up</p>
-            <p className="mt-1 text-xs text-[#94A3B8]">Previously seen posts continue below.</p>
+          {index === firstPreviouslySeenIndex && !revealPreviouslySeen && !loadingContinuation && <section className="py-4 text-center">
+            <FeedLoadingIndicator ariaLabel="Loading older posts" />
           </section>}
-          {entry.kind === 'government'
-            ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} />
-            : entry.kind === 'post'
-              ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} />
-              : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} />}
+          {seenAtLoad.has(feedEntryKey(entry)) && !revealPreviouslySeen
+            ? <FeedEntryPlaceholder kind={entry.kind} />
+            : entry.kind === 'government'
+              ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} onAddAgenda={() => openComposer('agenda')} />
+              : entry.kind === 'post'
+                ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} onAddAgenda={() => openComposer('agenda')} />
+                : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} onAddAgenda={() => openComposer('agenda')} />}
         </Fragment>)}
         {fallbacks.map((item) => <CivicFallbackCard key={item.key} item={item} />)}
-        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[#263042] bg-[#161C28] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[#94A3B8]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
-        <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? 'Loading more posts.' : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
+        {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[var(--color-text-2)]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
+        <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{loadingContinuation ? <FeedLoadingIndicator ariaLabel="Loading more posts" /> : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
     {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
-    {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={() => setFeedRevision((value) => value + 1)} />}
+    {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={(replyCount) => updatePost({ ...commentsPost, reply_count: replyCount })} />}
     {commentsGovernment && <OfficialCommentsPanel item={commentsGovernment} open onClose={() => setCommentsGovernmentId('')} onComment={(commentCount) => updateGovernment({ ...commentsGovernment, comment_count: commentCount })} />}
     <FeedPreferencesPanel open={preferencesOpen} authenticated={isAuthenticated} value={feedPreferences} onClose={() => setPreferencesOpen(false)} onSave={saveFeedPreferences} />
     <PostComposerModal open={composerOpen} initialAction={composerAction} onClose={closeComposer} onPublished={(postId, kind, proposalSlug) => void insertPublishedItem(postId, kind, proposalSlug)} />
   </>;
 }
+
+
 
 
 
