@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import EcosystemNav from '../components/EcosystemNav';
-import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
+import WatchVideoPage, { publishedFeedPath, reconcilePublishedFeedItem } from '../pages/WatchVideoPage';
 
 let mockAuthenticated = false;
 let mockUser: { id: number } | null = null;
@@ -38,6 +38,20 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('uses the canonical video route after a video-link post is published', () => {
     expect(publishedFeedPath(687, 'video')).toBe('/watch/community-687');
     expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
+  });
+
+  it('reconciles only the newly published video card without reloading the feed', async () => {
+    const loadPost = vi.fn().mockResolvedValue({ id: 687, body: 'Updated after moderation' });
+    const loadVideo = vi.fn().mockResolvedValue({ video_id: 'community-687', summary_status: 'ready' });
+    const onPost = vi.fn();
+    const onVideo = vi.fn();
+
+    await reconcilePublishedFeedItem({ kind: 'video', loadPost, loadVideo, onPost, onVideo });
+
+    expect(loadPost).toHaveBeenCalledOnce();
+    expect(loadVideo).toHaveBeenCalledOnce();
+    expect(onPost).toHaveBeenCalledWith({ id: 687, body: 'Updated after moderation' });
+    expect(onVideo).toHaveBeenCalledWith({ video_id: 'community-687', summary_status: 'ready' });
   });
 
   it('shows a branded spinner while the feed loads', () => {

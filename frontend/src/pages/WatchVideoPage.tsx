@@ -137,6 +137,27 @@ export function publishedFeedPath(postId: number, kind: PublishedPostKind) {
   return kind === 'video' ? `/watch/community-${postId}` : `/?post=${postId}`;
 }
 
+export async function reconcilePublishedFeedItem<TPost, TVideo>({
+  kind,
+  loadPost,
+  loadVideo,
+  onPost,
+  onVideo,
+}: {
+  kind: PublishedPostKind;
+  loadPost: () => Promise<TPost>;
+  loadVideo: () => Promise<TVideo>;
+  onPost: (post: TPost) => void;
+  onVideo: (video: TVideo) => void;
+}) {
+  const [post, video] = await Promise.all([
+    loadPost().catch(() => null),
+    kind === 'video' ? loadVideo().catch(() => null) : Promise.resolve(null),
+  ]);
+  if (post) onPost(post);
+  if (video) onVideo(video);
+}
+
 function postedDate(value: string) {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? 'Date unavailable' : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(parsed);
@@ -640,8 +661,28 @@ export default function WatchVideoPage() {
     }
     navigate(route, { replace: true });
     resetFeedScroll();
-    // Reconcile the optimistic item after background moderation has run.
-    window.setTimeout(() => setFeedRevision((value) => value + 1), 10000);
+    // Background moderation, poster work, and summaries may finish after the
+    // optimistic insert. Refresh only this card so the whole feed never flashes
+    // back through its loading state ten seconds after a successful post.
+    window.setTimeout(() => {
+      void reconcilePublishedFeedItem({
+        kind,
+        loadPost: () => fetchPublicDiscussion(postId, true, true) as unknown as Promise<PublicDiscussionPost>,
+        loadVideo: async () => {
+          const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(`community-${postId}`)}`);
+          if (!response.ok) throw new Error('The published video is not available yet.');
+          return await response.json() as Video;
+        },
+        onPost: (next) => {
+          initialPostIds.current.add(next.id);
+          setPosts((current) => [next, ...current.filter((item) => item.id !== next.id)]);
+        },
+        onVideo: (next) => {
+          initialVideoIds.current.add(next.video_id);
+          setVideos((current) => [next, ...current.filter((item) => item.video_id !== next.video_id)]);
+        },
+      });
+    }, 10000);
   };
 
   useEffect(() => {
