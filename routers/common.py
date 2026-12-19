@@ -63,12 +63,14 @@ def health_check(db: Session = Depends(get_db)):
     status = "ok"
     db_ok = False
 
+    db_started = time.perf_counter()
     try:
         db.execute(text("SELECT 1"))
         db_ok = True
     except Exception as e:
         status = "degraded"
         logger.warning("Health check DB failure: %s", e)
+    db_latency_ms = round((time.perf_counter() - db_started) * 1000, 3)
 
     # Uptime
     uptime_seconds = round(time.time() - _START_TIME, 1)
@@ -101,7 +103,7 @@ def health_check(db: Session = Depends(get_db)):
 
     return {
         "status": status,
-        "database": {"connected": db_ok},
+        "database": {"connected": db_ok, "latency_ms": db_latency_ms},
         "uptime_seconds": uptime_seconds,
         "version": _GIT_SHA or "unknown",
         "memory_mb": memory_mb,
