@@ -7,8 +7,31 @@ on:
         description: Explicit HTTPS API origin to test (production or approved candidate)
         required: true
         type: string
+      target_label:
+        description: Stable evidence label, for example helsinki-control or ashburn-candidate
+        required: true
+        type: string
+      target_kind:
+        description: Whether this run is the current control or a candidate
+        required: true
+        type: choice
+        options:
+          - control
+          - candidate
+      monthly_cost_usd:
+        description: Total expected monthly origin and database cost in USD
+        required: true
+        type: string
+      deployment_notes:
+        description: Non-secret deployment and reliability evidence
+        required: true
+        type: string
+      rollback_notes:
+        description: Non-secret rollback rehearsal evidence
+        required: true
+        type: string
       confirmation:
-        description: Type RUN-POLITICSGRAM-LAUNCH-GATE to authorize the read-only 20-user test
+        description: Type RUN-POLITICSGRAM-LAUNCH-GATE to authorize three read-only 20-user tests
         required: true
         type: string
 
@@ -16,13 +39,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: politicsgram-launch-performance-${{ inputs.base_url }}
+  group: politicsgram-launch-performance-${{ inputs.target_label }}
   cancel-in-progress: false
 
 jobs:
   strict-read-gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
 
@@ -30,6 +53,7 @@ jobs:
         env:
           BASE_URL: ${{ inputs.base_url }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          MONTHLY_COST_USD: ${{ inputs.monthly_cost_usd }}
         run: |
           set -euo pipefail
           test "$CONFIRMATION" = "RUN-POLITICSGRAM-LAUNCH-GATE"
@@ -37,6 +61,12 @@ jobs:
             https://*) ;;
             *) echo "base_url must use HTTPS" >&2; exit 1 ;;
           esac
+          python - "$MONTHLY_COST_USD" <<'PY'
+          import sys
+          cost = float(sys.argv[1])
+          if cost < 0:
+              raise SystemExit("monthly_cost_usd must be zero or greater")
+          PY
 
       - name: Prepare evidence directory
         run: mkdir -p perf-results
@@ -44,26 +74,67 @@ jobs:
       - name: Pull pinned k6 image
         run: docker pull grafana/k6:1.0.0
 
-      - name: Run strict read-only launch gate
+      - name: Run three strict read-only launch gates
         env:
           BASE_URL: ${{ inputs.base_url }}
         run: |
-          set -o pipefail
-          docker run --rm \
-            --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace" \
-            -w /workspace \
-            -e BASE_URL="$BASE_URL" \
-            grafana/k6:1.0.0 run \
-            --summary-export=/workspace/perf-results/launch-gate-summary.json \
-            tests/load/launch-gate.js 2>&1 | tee perf-results/launch-gate.log
+          set -euo pipefail
+          exit_codes=()
+          for run in 1 2 3; do
+            set +e
+            docker run --rm \
+              --user "$(id -u):$(id -g)" \
+              -v "$PWD:/workspace" \
+              -w /workspace \
+              -e BASE_URL="$BASE_URL" \
+              grafana/k6:1.0.0 run \
+              --summary-trend-stats="avg,min,med,max,p(90),p(95),p(99)" \
+              --summary-export="/workspace/perf-results/launch-gate-summary-$run.json" \
+              tests/load/launch-gate.js 2>&1 | tee "perf-results/launch-gate-$run.log"
+            exit_codes+=("${PIPESTATUS[0]}")
+            set -e
+          done
+          python - "${exit_codes[@]}" <<'PY'
+          import json
+          import pathlib
+          import sys
+          pathlib.Path("perf-results/exit-codes.json").write_text(
+              json.dumps({"exit_codes": [int(value) for value in sys.argv[1:]]}) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Normalize repeatable evidence
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+          TARGET_LABEL: ${{ inputs.target_label }}
+          TARGET_KIND: ${{ inputs.target_kind }}
+          MONTHLY_COST_USD: ${{ inputs.monthly_cost_usd }}
+          DEPLOYMENT_NOTES: ${{ inputs.deployment_notes }}
+          ROLLBACK_NOTES: ${{ inputs.rollback_notes }}
+        run: |
+          python scripts/performance/launch_gate_report.py aggregate \
+            --exit-codes perf-results/exit-codes.json \
+            --label "$TARGET_LABEL" \
+            --kind "$TARGET_KIND" \
+            --base-url "$BASE_URL" \
+            --commit-sha "$GITHUB_SHA" \
+            --monthly-cost-usd "$MONTHLY_COST_USD" \
+            --deployment-notes "$DEPLOYMENT_NOTES" \
+            --rollback-notes "$ROLLBACK_NOTES" \
+            --output perf-results/launch-gate-report.json \
+            perf-results/launch-gate-summary-1.json \
+            perf-results/launch-gate-summary-2.json \
+            perf-results/launch-gate-summary-3.json
 
       - name: Preserve exact evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: politicsgram-launch-performance-gate
+          name: politicsgram-launch-performance-${{ inputs.target_label }}
           path: perf-results/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
+      - name: Enforce three-run gate
+        run: python scripts/performance/launch_gate_report.py validate perf-results/launch-gate-report.json

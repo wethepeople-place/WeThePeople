@@ -1,6 +1,6 @@
 # PoliticsGram launch performance gate
 
-Date: 2026-12-13
+Date: 2026-12-19
 
 Status: Required before creator outreach, store submission, or `politicsgram.com` DNS cutover
 
@@ -48,13 +48,36 @@ The feed must render useful text before external embeds load. Only one visible v
 
 1. Capture a read-only control from current production.
 2. Restore a sanitized/current database snapshot to the candidate without changing production.
-3. deploy the same commit and environment policy to the candidate.
+3. Deploy the same commit and environment policy to the candidate.
 4. Warm both origins identically, then run `tests/load/launch-gate.js` from the same U.S. runner at least three times.
 5. Record p50, p95, p99, failure rate, throughput, CPU, memory, database connections, slow queries, cache status, and cold-start behavior.
 6. Run a 50-user stress gate and recovery check only after the 20-user gate passes.
 7. Keep production and rollback intact. No public DNS change occurs during benchmarking.
 
 The candidate wins only when all three launch-gate runs pass and its median p95 improves on the production control by at least 20% without worse p99 or error rate.
+
+### Evidence workflow
+
+The manual `.github/workflows/launch-performance-gate.yml` workflow now runs the 20-user profile exactly three times and retains each raw k6 summary and log for 90 days. Operators must provide a target label, control/candidate classification, total monthly cost, and non-secret deployment and rollback evidence. The normalized report records:
+
+- p50, p95, and p99 for overall requests, feed, health, database connectivity, dashboard, people, and search;
+- failure rate, throughput, request count, target commit, concurrency, and all three k6 exit codes;
+- the measured `SELECT 1` database round-trip exposed by `/health`;
+- monthly cost plus deployment and rollback notes.
+
+Run the control and candidate from the same U.S. runner against the same commit. Download both `launch-gate-report.json` artifacts and apply the deterministic decision rule:
+
+```bash
+python scripts/performance/launch_gate_report.py compare \
+  helsinki-control.json ashburn-candidate.json \
+  --output hosting-decision.json
+```
+
+A passing comparison requires three passing runs for both targets, at least 20% candidate feed-p95 improvement, no feed-p99 or error-rate regression, candidate database p95 at or below 50 ms, and the same deployed commit. Cost, operational reliability, deployment, and rollback evidence remain owner-reviewed inputs; the script does not authorize a purchase or migration.
+
+### Durable progress — 2026-12-19
+
+Prepared the repeatable measurement machinery only. No candidate server or database was purchased, no live benchmark was launched, and production, DNS, mobile-store submissions, and public integrations were unchanged. The first real control run and any paid U.S. candidate remain approval-bound.
 
 ## Cutover order
 
