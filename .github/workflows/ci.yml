@@ -50,6 +50,7 @@ jobs:
           tests/test_messages_api.py
           tests/test_discussion_demo_fixture.py
           tests/test_discuss_mobile_contract.py
+          tests/test_mobile_domain_independence.py
           tests/test_act_api.py
           tests/test_act_web_contract.py
           tests/test_act_moderation_web_contract.py
@@ -124,3 +125,14 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npx tsc --noEmit
+      - name: Verify domain-independent release config
+        shell: bash
+        run: |
+          if WTP_REQUIRE_REMOTE_ORIGINS=1 npx expo config --type public >/tmp/politicsgram-mobile-config.json 2>/tmp/politicsgram-mobile-config.err; then
+            echo "Release config unexpectedly accepted missing origins"
+            exit 1
+          fi
+          WTP_REQUIRE_REMOTE_ORIGINS=1 \
+            WTP_API_URL=https://api.example.invalid \
+            WTP_PUBLIC_WEB_URL=https://app.example.invalid \
+            npx expo config --type public >/dev/null
