@@ -9,6 +9,8 @@ export type CreatorUploadDraft = {
   schema_version: 1;
   client_upload_id: string;
   upload_id: string | null;
+  upload_url: string | null;
+  upload_expires_at: string | null;
   file_uri: string;
   file_name: string;
   size_bytes: number;
@@ -31,6 +33,8 @@ function validDraft(value: unknown): value is CreatorUploadDraft {
   return draft.schema_version === DRAFT_SCHEMA_VERSION
     && typeof draft.client_upload_id === 'string'
     && (draft.upload_id === null || typeof draft.upload_id === 'string')
+    && (draft.upload_url === null || (typeof draft.upload_url === 'string' && draft.upload_url.startsWith('https://')))
+    && (draft.upload_expires_at === null || typeof draft.upload_expires_at === 'string')
     && typeof draft.file_uri === 'string'
     && draft.file_uri.startsWith('file://')
     && typeof draft.file_name === 'string'
