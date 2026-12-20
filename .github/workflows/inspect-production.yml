@@ -119,12 +119,14 @@ jobs:
 
           systemctl start --no-block wtp-congress-legislation-sync.service
           for attempt in $(seq 1 60); do
-            if systemctl is-active --quiet wtp-congress-legislation-sync.service; then
+            congress_state="$(systemctl show wtp-congress-legislation-sync.service --property=ActiveState --value)"
+            if [ "$congress_state" = 'active' ] || [ "$congress_state" = 'activating' ]; then
               break
             fi
             sleep 1
           done
-          systemctl is-active --quiet wtp-congress-legislation-sync.service
+          congress_state="$(systemctl show wtp-congress-legislation-sync.service --property=ActiveState --value)"
+          test "$congress_state" = 'active' || test "$congress_state" = 'activating'
           test "$(systemctl show wtp-house-votes-sync.service --property=ActiveState --value)" = 'inactive'
           test "$(systemctl show wtp-senate-votes-sync.service --property=ActiveState --value)" = 'inactive'
 
