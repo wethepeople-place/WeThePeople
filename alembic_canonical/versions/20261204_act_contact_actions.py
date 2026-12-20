@@ -138,8 +138,8 @@ def _insert_contact(bind, contact: dict) -> None:
                   FROM official_office_contacts AS existing
                   WHERE existing.person_id = tm.person_id
                     AND existing.office_type = :office_type
-                    AND COALESCE(existing.phone, '') = COALESCE(:phone, '')
-                    AND COALESCE(existing.contact_url, '') = COALESCE(:contact_url, '')
+                    AND COALESCE(existing.phone, '') = COALESCE(CAST(:phone AS VARCHAR), '')
+                    AND COALESCE(existing.contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR), '')
               )
             """
         ),
@@ -171,8 +171,8 @@ def downgrade() -> None:
                     SELECT person_id FROM tracked_members WHERE bioguide_id = :bioguide_id
                 )
                   AND office_type = :office_type
-                  AND COALESCE(phone, '') = COALESCE(:phone, '')
-                  AND COALESCE(contact_url, '') = COALESCE(:contact_url, '')
+                  AND COALESCE(phone, '') = COALESCE(CAST(:phone AS VARCHAR), '')
+                  AND COALESCE(contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR), '')
                 """
             ),
             contact,
