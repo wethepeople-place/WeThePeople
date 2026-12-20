@@ -60,6 +60,9 @@ def test_canonical_postgresql_offline_sql_has_no_sqlite_only_ddl():
     assert "coalesce(cast(" in sql
     assert "as varchar(30)), '')" in sql
     assert "as varchar(500)), '')" in sql
+    assert "cast(" in sql and "as varchar(100)" in sql
+    assert "cast(" in sql and "as varchar(300)" in sql
+    assert "cast(" in sql and "as text" in sql
     assert "pragma" not in sql
     assert "virtual table" not in sql
     assert "fts5" not in sql
