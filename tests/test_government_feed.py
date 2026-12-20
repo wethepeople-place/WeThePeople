@@ -1,4 +1,6 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import event
 
 from models.auth_models import User
 from models.database import Action, Bill, BillAction, MemberVote, SourceDocument, TrackedMember, Vote
@@ -735,6 +737,7 @@ def test_official_feed_publishes_durable_bill_and_member_records_once(client, db
     db_session.commit()
 
     try:
+        backfill_government_events(db_session, candidate_limit=100)
         response = client.get("/feed/government", params={"issue_slug": issue.slug, "limit": 10})
         assert response.status_code == 200
         payload = response.json()
@@ -903,7 +906,7 @@ def test_admin_system_event_ledger_exposes_source_state_and_suppression(client, 
         db_session.commit()
 
 
-def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(client, db_session, monkeypatch):
+def test_public_feed_is_read_only_and_does_not_reconcile(client, db_session, monkeypatch):
     row = publish_system_event(db_session, SystemEventDraft(
         event_key="bill-action:8899",
         event_type="bill_introduced",
@@ -923,10 +926,10 @@ def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(clien
     ))
     db_session.commit()
 
-    def locked(_db):
-        raise RuntimeError("database is locked")
+    def forbidden(_db):
+        raise AssertionError("public GET must not reconcile or write")
 
-    monkeypatch.setattr("routers.government_feed.ensure_recent_government_events", locked)
+    monkeypatch.setattr("services.government_system_events.ensure_recent_government_events", forbidden)
     try:
         response = client.get("/feed/government", params={"limit": 24})
         assert response.status_code == 200
@@ -935,5 +938,43 @@ def test_public_feed_serves_durable_events_when_reconciliation_is_deferred(clien
         db_session.delete(row)
         db_session.commit()
 
+
+def test_government_engagement_hydration_query_count_is_page_bounded(db_session):
+    now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+
+    def rows(count):
+        return [
+            SystemEvent(
+                event_key=f"bill-action:{990000 + index}",
+                event_type="bill_introduced",
+                source_type="test",
+                source_record_id=str(index),
+                source_label="Test source",
+                source_url="https://example.gov/event",
+                occurred_at=now - timedelta(minutes=index),
+                importance=1,
+                payload_json='{"label":"Test","headline":"Test","summary":"Test"}',
+            )
+            for index in range(count)
+        ]
+
+    engine = db_session.get_bind()
+
+    def query_count_for(page):
+        count = 0
+
+        def counted(*_args):
+            nonlocal count
+            count += 1
+
+        event.listen(engine, "before_cursor_execute", counted)
+        try:
+            hydrated = _hydrate_published_events(db_session, page, None)
+        finally:
+            event.remove(engine, "before_cursor_execute", counted)
+        assert len(hydrated) == len(page)
+        return count
+
+    assert query_count_for(rows(12)) == query_count_for(rows(1))
 
 

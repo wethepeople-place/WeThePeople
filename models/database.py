@@ -74,6 +74,16 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
         return
     start = start_times.pop()
     duration_ms = (time.monotonic() - start) * 1000
+    from utils.query_telemetry import sanitized_sql_fingerprint
+    fingerprint = sanitized_sql_fingerprint(statement)
+
+    try:
+        from middleware.tracing import record_db_query_telemetry
+        record_db_query_telemetry(duration_ms, fingerprint)
+    except ImportError:
+        pass
+    except Exception as e:
+        _db_logger.debug("record_db_query_telemetry failed: %s", e)
 
     # Record in metrics (via callback hook — no router imports in model layer)
     is_slow = duration_ms > _SLOW_QUERY_THRESHOLD_MS
@@ -86,8 +96,6 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
         _db_logger.debug("notify_db_query failed: %s", e)
 
     if is_slow:
-        # Truncate SQL for logging (avoid dumping huge INSERTs)
-        sql_preview = statement[:500] + "..." if len(statement) > 500 else statement
         trace_id = None
         try:
             from middleware.tracing import get_trace_id
@@ -97,11 +105,11 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
         except Exception as e:
             _db_logger.debug("get_trace_id failed: %s", e)
         _db_logger.warning(
-            "Slow query: %.1fms | %s",
-            duration_ms, sql_preview,
+            "Slow query: %.1fms | fingerprint=%s",
+            duration_ms, fingerprint,
             extra={
                 "duration_ms": round(duration_ms, 1),
-                "sql": sql_preview,
+                "sql_fingerprint": fingerprint,
                 "trace_id": trace_id,
             },
         )

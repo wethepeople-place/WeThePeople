@@ -108,6 +108,36 @@ def test_curated_thread_is_idempotent_paginated_and_source_backed():
     assert {"DiscussionFeedResponse", "DiscussionDetailResponse", "ReplyCreatedResponse"} <= set(schemas)
 
 
+def test_discussion_feed_uses_keyset_cursor_without_exact_count_query():
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        session.add_all([
+            DiscussionPost(author_label=f"Member {index}", body=f"Cursor post {index}", moderation_status="published")
+            for index in range(4)
+        ])
+        session.commit()
+
+    statements = []
+    engine = Session.kw["bind"]
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lower())
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        first = client.get("/discussions", params={"limit": 2}).json()
+        second = client.get("/discussions", params={"limit": 2, "cursor": first["next_cursor"]}).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    assert first["has_more"] is True and first["total_is_estimate"] is True
+    assert first["next_cursor"]
+    assert {item["id"] for item in first["items"]}.isdisjoint(item["id"] for item in second["items"])
+    assert not any("count(*)" in statement and "discussion_posts" in statement for statement in statements)
+    assert client.get("/discussions", params={"limit": 2, "offset": 1, "cursor": first["next_cursor"]}).status_code == 422
+
+
 def test_community_feed_filters_structured_proposals_and_videos_without_duplicate_stores():
     _, client, Session = _environment()
     _seed(Session)
