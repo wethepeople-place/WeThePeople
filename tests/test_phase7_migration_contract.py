@@ -53,6 +53,8 @@ def test_canonical_postgresql_offline_sql_has_no_sqlite_only_ddl():
     assert result.returncode == 0, result.stdout + result.stderr
     sql = (result.stdout + result.stderr).lower()
     assert "create table users" in sql
+    assert "version_num varchar(255)" in sql
+    assert "version_num varchar(32)" not in sql
     assert "pragma" not in sql
     assert "virtual table" not in sql
     assert "fts5" not in sql

@@ -35,8 +35,17 @@ def test_canonical_revision_and_tables_match_postgresql():
     scripts = ScriptDirectory.from_config(config)
     with engine.connect() as connection:
         current_heads = set(MigrationContext.configure(connection).get_current_heads())
+        version_length = connection.execute(
+            text(
+                "SELECT character_maximum_length FROM information_schema.columns "
+                "WHERE table_schema = 'public' "
+                "AND table_name = 'alembic_version_canonical' "
+                "AND column_name = 'version_num'"
+            )
+        ).scalar_one()
 
     assert current_heads == set(scripts.get_heads())
+    assert version_length == 255
 
     inspector = inspect(engine)
     actual_tables = set(inspector.get_table_names())
