@@ -1,0 +1,69 @@
+name: PostgreSQL rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/postgresql-rehearsal.yml"
+      - "alembic-canonical.ini"
+      - "alembic_canonical/**"
+      - "models/**"
+      - "tests/conftest.py"
+      - "tests/test_postgresql_rehearsal.py"
+      - "utils/db_compat.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: postgresql-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearse:
+    name: PostgreSQL 17 migration rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wtp_rehearsal
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wtp_rehearsal"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DISABLE_STARTUP_FETCH: "1"
+      NO_NETWORK: "1"
+      WTP_CANONICAL_DB_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/wtp_rehearsal
+      WTP_DB_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/wtp_rehearsal
+      WTP_ENV: development
+      WTP_JWT_SECRET: ci-only-secret-do-not-use-in-production
+      WTP_POSTGRES_REHEARSAL: "1"
+      WTP_REQUIRE_AUTH: "0"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install dependencies and PostgreSQL driver
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt "psycopg[binary]>=3.2,<4"
+      - name: Apply canonical migrations
+        run: python -m alembic -c alembic-canonical.ini upgrade head
+      - name: Verify PostgreSQL schema and runtime compatibility
+        run: python -m pytest --tb=short -q tests/test_postgresql_rehearsal.py
+      - name: Prove migration idempotence
+        run: python -m alembic -c alembic-canonical.ini upgrade head
+      - name: Prove zero canonical schema drift
+        run: python -m alembic -c alembic-canonical.ini check
+

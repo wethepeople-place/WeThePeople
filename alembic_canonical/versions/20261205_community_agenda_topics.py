@@ -41,8 +41,14 @@ def upgrade() -> None:
             sa.text(
                 """
                 INSERT INTO issues (slug, title, summary)
-                SELECT :slug, :title, :summary
-                WHERE NOT EXISTS (SELECT 1 FROM issues WHERE slug = :slug)
+                SELECT
+                    CAST(:slug AS VARCHAR(100)),
+                    CAST(:title AS VARCHAR(300)),
+                    CAST(:summary AS TEXT)
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM issues
+                    WHERE slug = CAST(:slug AS VARCHAR(100))
+                )
                 """
             ),
             topic,
@@ -51,10 +57,10 @@ def upgrade() -> None:
             sa.text(
                 """
                 UPDATE issues
-                SET title = :title,
-                    summary = COALESCE(summary, :summary),
+                SET title = CAST(:title AS VARCHAR(300)),
+                    summary = COALESCE(summary, CAST(:summary AS TEXT)),
                     updated_at = CURRENT_TIMESTAMP
-                WHERE slug = :slug
+                WHERE slug = CAST(:slug AS VARCHAR(100))
                 """
             ),
             topic,

@@ -7,8 +7,11 @@ The FastAPI TestClient wraps the app for synchronous HTTP calls.
 
 import os
 
-# Force in-memory SQLite BEFORE any model/app imports touch the engine
-os.environ["WTP_DB_URL"] = "sqlite://"
+# Force in-memory SQLite BEFORE any model/app imports touch the engine.  The
+# disposable PostgreSQL rehearsal is the one deliberate exception: it must
+# exercise the application's real runtime engine against the isolated service.
+if os.getenv("WTP_POSTGRES_REHEARSAL") != "1":
+    os.environ["WTP_DB_URL"] = "sqlite://"
 os.environ["DISABLE_STARTUP_FETCH"] = "1"
 os.environ["WTP_REQUIRE_AUTH"] = "0"
 os.environ.setdefault("WTP_JWT_SECRET", "test-secret-key-do-not-use-in-prod")
