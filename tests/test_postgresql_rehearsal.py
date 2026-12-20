@@ -34,7 +34,12 @@ def test_canonical_revision_and_tables_match_postgresql():
     config = Config("alembic-canonical.ini")
     scripts = ScriptDirectory.from_config(config)
     with engine.connect() as connection:
-        current_heads = set(MigrationContext.configure(connection).get_current_heads())
+        current_heads = set(
+            MigrationContext.configure(
+                connection,
+                opts={"version_table": "alembic_version_canonical"},
+            ).get_current_heads()
+        )
         version_length = connection.execute(
             text(
                 "SELECT character_maximum_length FROM information_schema.columns "
