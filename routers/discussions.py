@@ -83,6 +83,7 @@ KNOWN_FACEBOOK_SHARE_VIDEOS = {
     "1HGnBXSUdL": "1729816401824095",
 }
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
+INSTAGRAM_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
 
@@ -611,6 +612,59 @@ def _resolve_tiktok_short_url(raw_url: str) -> str:
     raise HTTPException(status_code=422, detail="TikTok share link redirected too many times")
 
 
+def _instagram_direct_post(parsed) -> Optional[tuple[str, str, str]]:
+    """Normalize a direct Instagram post URL after validating its host."""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in INSTAGRAM_HOSTS:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 2 or parts[0] not in {"p", "reel", "tv"}:
+        return None
+    post_id = parts[1]
+    if not INSTAGRAM_ID.fullmatch(post_id):
+        return None
+    return "instagram", post_id, f"https://www.instagram.com/{parts[0]}/{post_id}/"
+
+
+def _resolve_instagram_share_url(raw_url: str) -> tuple[str, str, str]:
+    """Resolve Instagram's opaque /share/<token> URL without leaving Instagram."""
+    url = raw_url.strip()
+    for _ in range(4):
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in INSTAGRAM_HOSTS:
+            raise HTTPException(status_code=422, detail="Instagram share link redirected outside Instagram")
+        response = None
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://wethepeople.place)"},
+                timeout=(2, 7),
+                allow_redirects=False,
+                stream=True,
+            )
+            response.raise_for_status()
+            if not response.is_redirect:
+                direct = _instagram_direct_post(urlparse(response.url))
+                if direct:
+                    return direct
+                raise HTTPException(status_code=422, detail="Instagram share link did not resolve to a public post")
+            location = response.headers.get("Location")
+            if not location:
+                raise HTTPException(status_code=422, detail="Instagram share link returned an invalid redirect")
+            url = urljoin(response.url, location)
+            direct = _instagram_direct_post(urlparse(url))
+            if direct:
+                return direct
+        except HTTPException:
+            raise
+        except requests.RequestException:
+            raise HTTPException(status_code=422, detail="Instagram share link could not be resolved") from None
+        finally:
+            if response is not None:
+                response.close()
+    raise HTTPException(status_code=422, detail="Instagram share link redirected too many times")
+
+
 def _social_link(raw_url: str) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
@@ -658,11 +712,12 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
                 return _resolve_facebook_video_share(raw_url)
             if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or (len(parts) == 3 and parts[1] == "p")):
                 return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
-    elif host in {"instagram.com", "www.instagram.com"}:
-        if len(parts) == 2 and parts[0] in {"p", "reel", "tv"}:
-            video_id = parts[1]
-        if video_id and INSTAGRAM_ID.fullmatch(video_id):
-            return "instagram", video_id, f"https://www.instagram.com/{parts[0]}/{video_id}/"
+    elif host in INSTAGRAM_HOSTS:
+        direct = _instagram_direct_post(parsed)
+        if direct:
+            return direct
+        if len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
+            return _resolve_instagram_share_url(raw_url)
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
 
 

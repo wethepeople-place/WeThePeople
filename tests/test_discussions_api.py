@@ -501,6 +501,59 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
     }
 
 
+def test_instagram_share_link_is_resolved_before_publish(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    share_url = "https://www.instagram.com/share/E8lLacCGM"
+
+    def resolve(url, **kwargs):
+        assert url == share_url
+        assert kwargs["allow_redirects"] is False
+        return _facebook_response(
+            url,
+            status=302,
+            location="https://www.instagram.com/reel/DhBY4UhBYpr/?dmpr=test",
+        )
+
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    created = client.post("/discussions", json={
+        "video_url": share_url,
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "instagram",
+        "provider_video_id": "DhBY4UhBYpr",
+        "canonical_url": "https://www.instagram.com/reel/DhBY4UhBYpr/",
+    }
+
+
+def test_instagram_share_link_rejects_redirect_outside_instagram(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    share_url = "https://www.instagram.com/share/UnsafeToken"
+
+    monkeypatch.setattr(
+        "routers.discussions.requests.get",
+        lambda url, **kwargs: _facebook_response(
+            url,
+            status=302,
+            location="https://evil.example/reel/DhBY4UhBYpr/",
+        ),
+    )
+    created = client.post("/discussions", json={
+        "video_url": share_url,
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 422
+    assert created.json()["detail"] == "Instagram share link redirected outside Instagram"
+
+
 def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
