@@ -39,7 +39,7 @@ import {
 const MAX_VIDEO_BYTES = 2_147_483_648;
 const NATIVE_UPLOADS_ENABLED = Constants.expoConfig?.extra?.creatorVideoUploadsEnabled === true;
 
-type UploadSession = { id: string; uploadUrl: string };
+type UploadSession = { id: string; uploadUrl: string; expiresAt: string | null };
 
 function formatBytes(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)} GB`;
@@ -106,7 +106,11 @@ export default function CreatorVideoUploadScreen() {
         setIssueSlug(draft.issue_slug);
         setRightsConfirmed(draft.rights_confirmed);
         setClientUploadId(draft.client_upload_id);
-        setSession(draft.upload_id ? { id: draft.upload_id, uploadUrl: '' } : null);
+        setSession(draft.upload_id ? {
+          id: draft.upload_id,
+          uploadUrl: draft.upload_url || '',
+          expiresAt: draft.upload_expires_at,
+        } : null);
         setProgress(draft.progress);
         setStage(draft.stage || 'Saved upload ready to resume');
         setDraftRestored(true);
@@ -126,6 +130,8 @@ export default function CreatorVideoUploadScreen() {
       saveCreatorUploadDraft(user.id, {
         client_upload_id: clientUploadId,
         upload_id: session?.id || null,
+        upload_url: session?.uploadUrl || null,
+        upload_expires_at: session?.expiresAt || null,
         file_uri: file.uri,
         file_name: file.name,
         size_bytes: file.size,
@@ -148,7 +154,9 @@ export default function CreatorVideoUploadScreen() {
     progress,
     restoringDraft,
     rightsConfirmed,
+    session?.expiresAt,
     session?.id,
+    session?.uploadUrl,
     stage,
     user?.id,
   ]);
@@ -215,8 +223,16 @@ export default function CreatorVideoUploadScreen() {
         if (currentStatus.upload_status === 'processing' || currentStatus.upload_status === 'ready') {
           uploadRequired = false;
         } else {
-          if (!currentStatus.upload_url) throw new Error('The upload session expired. Tap resume to request a new session.');
-          activeSession = { id: currentStatus.id, uploadUrl: currentStatus.upload_url };
+          const resumeUrl = currentStatus.upload_url || activeSession.uploadUrl;
+          if (!resumeUrl) throw new Error('The upload session expired. Discard it and choose the video again.');
+          if (activeSession.expiresAt && Date.parse(activeSession.expiresAt) <= Date.now()) {
+            throw new Error('The secure upload session expired. Discard it and choose the video again.');
+          }
+          activeSession = {
+            id: currentStatus.id,
+            uploadUrl: resumeUrl,
+            expiresAt: currentStatus.upload_expires_at || activeSession.expiresAt,
+          };
           setSession(activeSession);
         }
       }
@@ -232,7 +248,11 @@ export default function CreatorVideoUploadScreen() {
           rights_confirmed: rightsConfirmed,
         });
         if (!authorization.upload_url) throw new Error('The upload session expired. Tap retry to request a new session.');
-        activeSession = { id: authorization.id, uploadUrl: authorization.upload_url };
+        activeSession = {
+          id: authorization.id,
+          uploadUrl: authorization.upload_url,
+          expiresAt: authorization.upload_expires_at,
+        };
         currentStatus = authorization;
         setSession(activeSession);
       }
@@ -347,7 +367,7 @@ export default function CreatorVideoUploadScreen() {
       <Text style={styles.rightsText}>I created this video or have permission to publish it on PoliticsGram.</Text>
     </Pressable>
 
-    {draftRestored && <Text style={styles.resumeNotice}>Saved upload restored. PoliticsGram will request a fresh secure capability and continue from Cloudflare's confirmed offset.</Text>}
+    {draftRestored && <Text style={styles.resumeNotice}>Saved upload restored. PoliticsGram will re-check its private status and continue from Cloudflare's confirmed offset.</Text>}
     {(stage || submitting) && <View style={styles.progressCard} accessibilityLiveRegion="polite"><View style={styles.progressCopy}><Text style={styles.stage}>{stage || 'Preparing upload'}</Text><Text style={styles.stage}>{progress}%</Text></View><View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress}%` }]} /></View></View>}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
