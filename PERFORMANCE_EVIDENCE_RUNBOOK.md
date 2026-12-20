@@ -19,6 +19,8 @@ The collector emits load, CPU, iowait, memory/swap, filesystem capacity, block-d
 
 Store the output in the restricted operations evidence location, not in Git. Record the UTC start/end time and whether an importer was running separately.
 
+The repository's manually dispatched **Inspect production backend** workflow can perform the same bounded capture without exposing SSH credentials. Run it from the Gate A revision with `capture_host_telemetry=true` and set `capture_label` to `slow-feed` or `importer`. It discovers the active blue/green `wtp-api-release-*` container, streams this collector to the host, and uploads the JSONL plus UTC metadata as a restricted GitHub Actions artifact retained for seven days. Download the artifact into the restricted operations evidence location before it expires; do not commit it.
+
 ## Request/query sample
 
 For the same UTC windows, retain sanitized application logs for these routes:
