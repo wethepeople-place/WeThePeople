@@ -1,13 +1,32 @@
-import { apiClient, ApiError } from './client';
+import { ApiError, apiClient, DEFAULT_FETCH_TIMEOUT_MS } from './client';
 
 export async function cancelCreatorVideoUpload(uploadId: string): Promise<void> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), DEFAULT_FETCH_TIMEOUT_MS);
   try {
-    await apiClient.fetchJSON(
-      `/creator/videos/uploads/${encodeURIComponent(uploadId)}`,
-      { method: 'DELETE' },
+    const token = apiClient.getAuthToken();
+    const response = await fetch(
+      `${apiClient.base}/creator/videos/uploads/${encodeURIComponent(uploadId)}`,
+      {
+        method: 'DELETE',
+        headers: {
+          Accept: 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        signal: controller.signal,
+      },
     );
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) return;
+    if (response.status === 404 || response.status === 204) return;
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw new ApiError(response.status, `HTTP ${response.status}`, body.slice(0, 500));
+    }
+  } catch (error: any) {
+    if (error?.name === 'AbortError') {
+      throw new ApiError(0, 'Cancelling the saved upload timed out.');
+    }
     throw error instanceof Error ? error : new Error('The saved upload could not be cancelled.');
+  } finally {
+    clearTimeout(timeout);
   }
 }
