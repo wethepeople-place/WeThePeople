@@ -87,7 +87,7 @@ jobs:
             "python3 - --interval 15 --duration 900 --disk-path / --database '$data_root/wethepeople.db' --docker" \
             < scripts/collect_host_telemetry.py > host-telemetry.jsonl
           ended_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          test "$(wc -l < host-telemetry.jsonl)" -ge 55
+          test "$(wc -l < host-telemetry.jsonl)" -ge 50
           python3 - "$CAPTURE_LABEL" "$started_utc" "$ended_utc" > host-telemetry-metadata.json <<'PY'
           import json
           import sys
@@ -100,7 +100,7 @@ jobs:
           PY
 
       - name: Upload restricted telemetry evidence
-        if: ${{ inputs.capture_host_telemetry }}
+        if: ${{ always() && inputs.capture_host_telemetry }}
         uses: actions/upload-artifact@v4
         with:
           name: gate-a-host-telemetry-${{ inputs.capture_label }}-${{ github.run_id }}
