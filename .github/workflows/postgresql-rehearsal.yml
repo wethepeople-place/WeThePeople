@@ -9,6 +9,7 @@ on:
       - "alembic-canonical.ini"
       - "alembic_canonical/**"
       - "models/**"
+      - "tests/conftest.py"
       - "tests/test_postgresql_rehearsal.py"
       - "utils/db_compat.py"
 
