@@ -13,21 +13,11 @@ on:
         required: false
         default: slow-feed
         type: string
-      start_congress_importer_confirmation:
-        description: Exact confirmation token to start one isolated Congress importer
-        required: false
-        default: ""
-        type: string
       plan_disk_cleanup:
         description: Print an exact read-only disk cleanup plan
         required: false
         default: false
         type: boolean
-      apply_disk_cleanup_confirmation:
-        description: Exact confirmation token for the reviewed disk cleanup
-        required: false
-        default: ""
-        type: string
 
 permissions:
   contents: read
@@ -84,62 +74,6 @@ jobs:
           done
           echo "== disk =="
           df -h / /opt/wethepeople 2>/dev/null || df -h /
-          REMOTE
-
-      - name: Start confirmed isolated Congress importer
-        if: ${{ inputs.start_congress_importer_confirmation == 'CONFIRM_GATE_A_CONGRESS_IMPORTER_20261220' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          ssh root@api.wethepeople.place bash -s <<'REMOTE'
-          set -euo pipefail
-          importer_units=(
-            wtp-congress-legislation-sync.service
-            wtp-house-votes-sync.service
-            wtp-senate-votes-sync.service
-          )
-          active_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
-          test -n "$active_container"
-          test "$(docker inspect -f '{{.State.Running}}' "$active_container")" = 'true'
-          test -f /opt/wethepeople/data/wethepeople.db
-          test "$(df --output=avail -B1 / | tail -n 1 | tr -d ' ')" -ge 10737418240
-          docker exec "$active_container" python -c \
-            "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8006/health', timeout=10).read()"
-          curl --fail --silent --show-error --max-time 15 https://api.wethepeople.place/health > /dev/null
-
-          for unit in "${importer_units[@]}"; do
-            test "$(systemctl show "$unit" --property=ActiveState --value)" = 'inactive'
-          done
-          existing_importers="$(
-            docker top "$active_container" -eo args |
-              grep -E '[j]obs[./](sync_congress_legislation|sync_votes|sync_senate_votes)' || true
-          )"
-          test -z "$existing_importers"
-          systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
-
-          systemctl start --no-block wtp-congress-legislation-sync.service
-          for attempt in $(seq 1 60); do
-            congress_state="$(systemctl show wtp-congress-legislation-sync.service --property=ActiveState --value)"
-            if [ "$congress_state" = 'active' ] || [ "$congress_state" = 'activating' ]; then
-              break
-            fi
-            sleep 1
-          done
-          congress_state="$(systemctl show wtp-congress-legislation-sync.service --property=ActiveState --value)"
-          test "$congress_state" = 'active' || test "$congress_state" = 'activating'
-          test "$(systemctl show wtp-house-votes-sync.service --property=ActiveState --value)" = 'inactive'
-          test "$(systemctl show wtp-senate-votes-sync.service --property=ActiveState --value)" = 'inactive'
-
-          importer_processes="$(
-            docker top "$active_container" -eo args |
-              grep -E '[j]obs[./](sync_congress_legislation|sync_votes|sync_senate_votes)' || true
-          )"
-          test "$(printf '%s\n' "$importer_processes" | sed '/^$/d' | wc -l)" -eq 1
-          grep -Eq '[j]obs[./]sync_congress_legislation' <<< "$importer_processes"
-          echo 'isolated_importer=congress_legislation'
-          echo "active_container=$active_container"
-          systemctl show wtp-congress-legislation-sync.service \
-            --property=ActiveState,SubState,Result,ExecMainStartTimestamp --no-pager
           REMOTE
 
       - name: Capture sanitized host telemetry
@@ -233,103 +167,4 @@ jobs:
           docker system df
           echo "== current filesystem =="
           df -h /
-          REMOTE
-
-      - name: Apply confirmed disk cleanup
-        if: ${{ inputs.apply_disk_cleanup_confirmation == 'CONFIRM_GATE_A_DISK_CLEANUP_20261220' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          ssh root@api.wethepeople.place bash -s <<'REMOTE'
-          set -euo pipefail
-          expected_active='wtp-api-release-b031a11'
-          expected_rollback='wtp-api-rollback-1c7a0383d168'
-          expected_release_count=335
-          expected_release_bytes=6614048065
-          expected_containers=(
-            wtp-api-failed-dbd31a2-embed-flag
-            wtp-api-pre-fixture-mount-2ceae23-20260823T1320Z
-            wtp-api-release-01a8831
-            wtp-api-release-e849f6c
-          )
-          protected_releases=(
-            /opt/wethepeople/releases/64b07ddad1cca7a912507ed6f0d7217a53fa2177
-            /opt/wethepeople/releases/774bcb24b7bb11312f830f466dd56bd117ae7188
-            /opt/wethepeople/releases/8409b23
-            /opt/wethepeople/releases/b031a1149c81efa599f4cd0e1c5d5c3a4c676d0c
-          )
-
-          active_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
-          rollback_container="$(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}' | head -n 1)"
-          test "$active_container" = "$expected_active"
-          test "$rollback_container" = "$expected_rollback"
-          test -f /opt/wethepeople/data/wethepeople.db
-          for container in "$expected_active" "$expected_rollback" wtp-api-proxy wtp-caddy; do
-            docker inspect "$container" > /dev/null
-          done
-          for directory in "${protected_releases[@]}"; do
-            test -d "$directory"
-          done
-
-          mapfile -t actual_containers < <(
-            docker ps -a --format '{{.Names}}' |
-              grep -E '^wtp-api-(release-|failed-|pre-fixture-mount-)' |
-              grep -Fvx "$expected_active" |
-              grep -Fvx "$expected_rollback" |
-              sort
-          )
-          mapfile -t expected_sorted < <(printf '%s\n' "${expected_containers[@]}" | sort)
-          test "${#actual_containers[@]}" -eq "${#expected_sorted[@]}"
-          diff -u <(printf '%s\n' "${expected_sorted[@]}") <(printf '%s\n' "${actual_containers[@]}")
-
-          candidates="$(mktemp)"
-          trap 'rm -f "$candidates"' EXIT
-          while IFS= read -r directory; do
-            protected=0
-            for keep in "${protected_releases[@]}"; do
-              if [ "$directory" = "$keep" ]; then
-                protected=1
-                break
-              fi
-            done
-            if [ "$protected" -eq 0 ]; then
-              printf '%s\n' "$directory" >> "$candidates"
-            fi
-          done < <(find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -print | sort)
-          candidate_count="$(wc -l < "$candidates")"
-          candidate_bytes="$(while IFS= read -r directory; do du -sb "$directory"; done < "$candidates" | awk '{sum += $1} END {print sum + 0}')"
-          test "$candidate_count" -eq "$expected_release_count"
-          test "$candidate_bytes" -eq "$expected_release_bytes"
-
-          docker exec "$expected_active" python -c \
-            "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8006/health', timeout=10).read()"
-          curl --fail --silent --show-error --max-time 15 https://api.wethepeople.place/health > /dev/null
-          echo "before_cleanup"
-          df -h /
-          docker system df
-
-          docker rm -f "${expected_containers[@]}"
-          while IFS= read -r directory; do
-            resolved="$(realpath -e "$directory")"
-            test "$(dirname "$resolved")" = '/opt/wethepeople/releases'
-            for keep in "${protected_releases[@]}"; do
-              test "$resolved" != "$keep"
-            done
-            rm -rf -- "$resolved"
-          done < "$candidates"
-          docker image prune -a -f
-
-          test "$(tr -d '\r\n' < /run/wtp-api-proxy/target)" = "$expected_active"
-          test "$(docker inspect -f '{{.State.Running}}' "$expected_active")" = 'true'
-          docker inspect "$expected_rollback" > /dev/null
-          test -f /opt/wethepeople/data/wethepeople.db
-          for directory in "${protected_releases[@]}"; do
-            test -d "$directory"
-          done
-          docker exec "$expected_active" python -c \
-            "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8006/health', timeout=10).read()"
-          curl --fail --silent --show-error --max-time 15 https://api.wethepeople.place/health > /dev/null
-          echo "after_cleanup"
-          df -h /
-          docker system df
           REMOTE
