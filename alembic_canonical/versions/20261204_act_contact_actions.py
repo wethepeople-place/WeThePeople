@@ -132,7 +132,7 @@ def _insert_contact(bind, contact: dict) -> None:
                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             FROM tracked_members AS tm
             WHERE tm.bioguide_id = :bioguide_id
-              AND tm.is_active IS TRUE
+              AND tm.is_active = 1
               AND NOT EXISTS (
                   SELECT 1
                   FROM official_office_contacts AS existing
