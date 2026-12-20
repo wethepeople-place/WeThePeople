@@ -127,19 +127,26 @@ def _insert_contact(bind, contact: dict) -> None:
                 retrieved_at, verified_at, created_at, updated_at
             )
             SELECT
-                tm.person_id, :office_type, :label, :phone, :contact_url, NULL,
-                :source_url, :source_publisher, 'verified',
+                tm.person_id,
+                CAST(:office_type AS VARCHAR(20)),
+                CAST(:label AS VARCHAR(200)),
+                CAST(:phone AS VARCHAR(30)),
+                CAST(:contact_url AS VARCHAR(500)),
+                NULL,
+                CAST(:source_url AS VARCHAR(500)),
+                CAST(:source_publisher AS VARCHAR(200)),
+                'verified',
                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
             FROM tracked_members AS tm
-            WHERE tm.bioguide_id = :bioguide_id
+            WHERE tm.bioguide_id = CAST(:bioguide_id AS VARCHAR)
               AND tm.is_active = 1
               AND NOT EXISTS (
                   SELECT 1
                   FROM official_office_contacts AS existing
                   WHERE existing.person_id = tm.person_id
-                    AND existing.office_type = :office_type
-                    AND COALESCE(existing.phone, '') = COALESCE(CAST(:phone AS VARCHAR), '')
-                    AND COALESCE(existing.contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR), '')
+                    AND existing.office_type = CAST(:office_type AS VARCHAR(20))
+                    AND COALESCE(existing.phone, '') = COALESCE(CAST(:phone AS VARCHAR(30)), '')
+                    AND COALESCE(existing.contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR(500)), '')
               )
             """
         ),
@@ -168,11 +175,12 @@ def downgrade() -> None:
                 """
                 DELETE FROM official_office_contacts
                 WHERE person_id IN (
-                    SELECT person_id FROM tracked_members WHERE bioguide_id = :bioguide_id
+                    SELECT person_id FROM tracked_members
+                    WHERE bioguide_id = CAST(:bioguide_id AS VARCHAR)
                 )
-                  AND office_type = :office_type
-                  AND COALESCE(phone, '') = COALESCE(CAST(:phone AS VARCHAR), '')
-                  AND COALESCE(contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR), '')
+                  AND office_type = CAST(:office_type AS VARCHAR(20))
+                  AND COALESCE(phone, '') = COALESCE(CAST(:phone AS VARCHAR(30)), '')
+                  AND COALESCE(contact_url, '') = COALESCE(CAST(:contact_url AS VARCHAR(500)), '')
                 """
             ),
             contact,

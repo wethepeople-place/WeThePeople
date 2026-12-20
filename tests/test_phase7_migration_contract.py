@@ -58,7 +58,8 @@ def test_canonical_postgresql_offline_sql_has_no_sqlite_only_ddl():
     assert "tm.is_active = 1" in sql
     assert "tm.is_active is true" not in sql
     assert "coalesce(cast(" in sql
-    assert "as varchar), '')" in sql
+    assert "as varchar(30)), '')" in sql
+    assert "as varchar(500)), '')" in sql
     assert "pragma" not in sql
     assert "virtual table" not in sql
     assert "fts5" not in sql
