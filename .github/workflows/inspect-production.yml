@@ -13,6 +13,11 @@ on:
         required: false
         default: slow-feed
         type: string
+      plan_disk_cleanup:
+        description: Print an exact read-only disk cleanup plan
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -109,3 +114,57 @@ jobs:
             host-telemetry-metadata.json
           if-no-files-found: error
           retention-days: 7
+
+      - name: Plan safe disk cleanup
+        if: ${{ inputs.plan_disk_cleanup }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh root@api.wethepeople.place bash -s <<'REMOTE'
+          set -euo pipefail
+          active_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+          rollback_container="$(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}' | head -n 1)"
+          test -n "$active_container"
+          test -n "$rollback_container"
+
+          echo "== protected containers =="
+          printf '%s\n' "$active_container" "$rollback_container" wtp-api-proxy wtp-caddy
+
+          echo "== removable containers =="
+          while IFS= read -r name; do
+            case "$name" in
+              "$active_container"|"$rollback_container"|wtp-api-proxy|wtp-caddy)
+                ;;
+              wtp-api-release-*|wtp-api-pre-fixture-mount-*|wtp-api-failed-*)
+                echo "$name"
+                ;;
+              *)
+                echo "preserve_unknown=$name"
+                ;;
+            esac
+          done < <(docker ps -a --format '{{.Names}}' | sort)
+
+          protected_releases="$(mktemp)"
+          trap 'rm -f "$protected_releases"' EXIT
+          for container in "$active_container" "$rollback_container" wtp-api-proxy wtp-caddy; do
+            image="$(docker inspect -f '{{.Config.Image}}' "$container")"
+            tag="${image##*:}"
+            find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -name "${tag}*" -print 2>/dev/null || true
+            docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' "$container" |
+              awk -F/ '/^\/opt\/wethepeople\/releases\// {print "/opt/wethepeople/releases/" $5}'
+          done | sort -u > "$protected_releases"
+
+          echo "== protected release directories =="
+          cat "$protected_releases"
+          echo "== removable release directories (bytes path) =="
+          while IFS= read -r directory; do
+            if ! grep -Fxq "$directory" "$protected_releases"; then
+              du -sb "$directory"
+            fi
+          done < <(find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -print | sort)
+
+          echo "== current docker reclaimability =="
+          docker system df
+          echo "== current filesystem =="
+          df -h /
+          REMOTE
