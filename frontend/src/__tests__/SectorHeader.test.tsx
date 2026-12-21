@@ -90,6 +90,23 @@ describe('SectorHeader mobile containment', () => {
     expect(within(menu).getByRole('menuitem', { name: 'Finance' }).getAttribute('href')).toBe('/finance');
   });
 
+  it('does not open either menu when the home logo is hovered', () => {
+    render(
+      <MemoryRouter initialEntries={['/politics']}>
+        <PoliticsSectorHeader />
+      </MemoryRouter>,
+    );
+
+    fireEvent.mouseEnter(screen.getByRole('link', { name: 'WeThePeople home' }));
+
+    expect(screen.queryByRole('menu', { name: 'Switch sector' })).toBeNull();
+    expect(screen.queryByRole('menu', { name: 'Choose sector' })).toBeNull();
+    expect(screen.queryByRole('menu', { name: 'Main navigation' })).toBeNull();
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Switch sector' }));
+    expect(screen.getByRole('menu', { name: 'Switch sector' })).toBeTruthy();
+  });
+
   it('keeps main-menu links mounted through mousedown so taps can navigate', () => {
     render(
       <MemoryRouter initialEntries={['/politics']}>

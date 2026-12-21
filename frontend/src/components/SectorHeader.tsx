@@ -146,11 +146,6 @@ function SectorHeader({
         ref={wrapperRef}
         className="relative flex min-w-0 flex-1 items-center sm:flex-none"
         style={{ gap: 12 }}
-        onMouseEnter={() => {
-          cancelClose();
-          setOpen(true);
-        }}
-        onMouseLeave={scheduleClose}
       >
         <Link
           to="/"
@@ -163,10 +158,16 @@ function SectorHeader({
 
         <button
           type="button"
+          onMouseEnter={() => {
+            cancelClose();
+            setOpen(true);
+          }}
+          onMouseLeave={scheduleClose}
           onClick={() => {
             setMobileNavOpen(false);
             setOpen((v) => !v);
           }}
+          aria-label="Switch sector"
           aria-haspopup="menu"
           aria-expanded={open}
           className="hidden min-w-0 max-w-[7.25rem] items-center overflow-hidden no-underline transition-colors sm:flex sm:max-w-none sm:shrink-0"
@@ -202,6 +203,8 @@ function SectorHeader({
             role="menu"
             aria-label="Switch sector"
             className="hidden sm:block"
+            onMouseEnter={cancelClose}
+            onMouseLeave={scheduleClose}
             style={{
               position: 'absolute',
               top: 48,
