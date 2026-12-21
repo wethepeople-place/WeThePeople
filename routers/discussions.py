@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 import base64
 import binascii
+import json
 from io import BytesIO
 from functools import lru_cache
 from typing import Literal, Optional
@@ -44,6 +45,7 @@ from routers.issues import list_issue_agenda
 from routers.videos import _interaction_state as _video_interaction_state
 from routers.videos import _query as _video_query
 from routers.videos import _serialize as _serialize_video
+from routers.videos import cache_community_video_poster
 from models.response_schemas import IssueSource
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
@@ -81,6 +83,7 @@ KNOWN_FACEBOOK_SHARE_VIDEOS = {
     "1HGnBXSUdL": "1729816401824095",
 }
 INSTAGRAM_ID = re.compile(r"^[A-Za-z0-9_-]{5,64}$")
+INSTAGRAM_HOSTS = {"instagram.com", "www.instagram.com", "m.instagram.com"}
 X_STATUS_ID = re.compile(r"^[0-9]{5,30}$")
 DEMO_EMAIL_PREFIX = "demo.discussion."
 
@@ -235,8 +238,11 @@ class DiscussionPostItem(BaseModel):
 
 class DiscussionFeedResponse(BaseModel):
     total: int
+    total_is_estimate: bool = False
     limit: int
     offset: int
+    next_cursor: Optional[str] = None
+    has_more: bool = False
     items: list[DiscussionPostItem]
 
 
@@ -606,6 +612,59 @@ def _resolve_tiktok_short_url(raw_url: str) -> str:
     raise HTTPException(status_code=422, detail="TikTok share link redirected too many times")
 
 
+def _instagram_direct_post(parsed) -> Optional[tuple[str, str, str]]:
+    """Normalize a direct Instagram post URL after validating its host."""
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in INSTAGRAM_HOSTS:
+        return None
+    parts = [part for part in parsed.path.split("/") if part]
+    if len(parts) != 2 or parts[0] not in {"p", "reel", "tv"}:
+        return None
+    post_id = parts[1]
+    if not INSTAGRAM_ID.fullmatch(post_id):
+        return None
+    return "instagram", post_id, f"https://www.instagram.com/{parts[0]}/{post_id}/"
+
+
+def _resolve_instagram_share_url(raw_url: str) -> tuple[str, str, str]:
+    """Resolve Instagram's opaque /share/<token> URL without leaving Instagram."""
+    url = raw_url.strip()
+    for _ in range(4):
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or (parsed.hostname or "").lower() not in INSTAGRAM_HOSTS:
+            raise HTTPException(status_code=422, detail="Instagram share link redirected outside Instagram")
+        response = None
+        try:
+            response = requests.get(
+                url,
+                headers={"User-Agent": "WeThePeople-LinkResolver/1.0 (+https://wethepeople.place)"},
+                timeout=(2, 7),
+                allow_redirects=False,
+                stream=True,
+            )
+            response.raise_for_status()
+            if not response.is_redirect:
+                direct = _instagram_direct_post(urlparse(response.url))
+                if direct:
+                    return direct
+                raise HTTPException(status_code=422, detail="Instagram share link did not resolve to a public post")
+            location = response.headers.get("Location")
+            if not location:
+                raise HTTPException(status_code=422, detail="Instagram share link returned an invalid redirect")
+            url = urljoin(response.url, location)
+            direct = _instagram_direct_post(urlparse(url))
+            if direct:
+                return direct
+        except HTTPException:
+            raise
+        except requests.RequestException:
+            raise HTTPException(status_code=422, detail="Instagram share link could not be resolved") from None
+        finally:
+            if response is not None:
+                response.close()
+    raise HTTPException(status_code=422, detail="Instagram share link redirected too many times")
+
+
 def _social_link(raw_url: str) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
@@ -653,11 +712,12 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
                 return _resolve_facebook_video_share(raw_url)
             if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or (len(parts) == 3 and parts[1] == "p")):
                 return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
-    elif host in {"instagram.com", "www.instagram.com"}:
-        if len(parts) == 2 and parts[0] in {"p", "reel", "tv"}:
-            video_id = parts[1]
-        if video_id and INSTAGRAM_ID.fullmatch(video_id):
-            return "instagram", video_id, f"https://www.instagram.com/{parts[0]}/{video_id}/"
+    elif host in INSTAGRAM_HOSTS:
+        direct = _instagram_direct_post(parsed)
+        if direct:
+            return direct
+        if len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
+            return _resolve_instagram_share_url(raw_url)
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
 
 
@@ -728,6 +788,26 @@ def _base_query(db: Session):
     return db.query(DiscussionPost).options(*options).filter(
         DiscussionPost.moderation_status == "published"
     )
+
+
+def _discussion_cursor(row: DiscussionPost) -> str:
+    payload = json.dumps(
+        {"id": row.id},
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _parse_discussion_cursor(value: str) -> int:
+    try:
+        padded = value + "=" * (-len(value) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+        post_id = int(payload["id"])
+        if post_id < 1:
+            raise ValueError
+        return post_id
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError, binascii.Error):
+        raise HTTPException(status_code=422, detail="Discussion cursor is invalid") from None
 
 
 def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
@@ -819,6 +899,7 @@ def create_discussion(
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
     if video_link and not is_link_card:
+        background_tasks.add_task(cache_community_video_poster, post.id)
         background_tasks.add_task(summarize_discussion_video, post.id)
     return {
         "id": post.id,
@@ -963,6 +1044,7 @@ def list_discussions(
     following: bool = Query(default=False),
     limit: int = Query(20, ge=1, le=50),
     offset: int = Query(0, ge=0),
+    cursor: Optional[str] = Query(default=None, min_length=1, max_length=500),
     user: Optional[User] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
@@ -1001,8 +1083,20 @@ def list_discussions(
         ))
     if blocked:
         query = query.filter((DiscussionPost.author_id.is_(None)) | (~DiscussionPost.author_id.in_(blocked)))
-    total = query.count()
-    rows = query.order_by(DiscussionPost.created_at.desc(), DiscussionPost.id.desc()).offset(offset).limit(limit).all()
+    if isinstance(cursor, str) and cursor:
+        if offset:
+            raise HTTPException(status_code=422, detail="Use either cursor or offset, not both")
+        query = query.filter(DiscussionPost.id < _parse_discussion_cursor(cursor))
+    # Post IDs are monotonic publication identities, making this ordering both
+    # deterministic and portable across SQLite and PostgreSQL timestamp rules.
+    ordered = query.order_by(DiscussionPost.id.desc())
+    # Offset remains as a bounded compatibility path for older mobile clients.
+    # Current web surfaces use the opaque keyset cursor.
+    if offset:
+        ordered = ordered.offset(offset)
+    page_rows = ordered.limit(limit + 1).all()
+    has_more = len(page_rows) > limit
+    rows = page_rows[:limit]
     post_ids = [row.id for row in rows]
     reply_counts_query = db.query(
         DiscussionReply.post_id,
@@ -1022,7 +1116,16 @@ def list_discussions(
         _post(row, reply_counts.get(row.id, 0), db, user, engagement[row.id])
         for row in rows
     ]
-    return {"total": total, "limit": limit, "offset": offset, "items": items}
+    lower_bound = offset + len(items) + (1 if has_more else 0)
+    return {
+        "total": lower_bound,
+        "total_is_estimate": has_more or isinstance(cursor, str),
+        "limit": limit,
+        "offset": offset,
+        "next_cursor": _discussion_cursor(rows[-1]) if has_more and rows else None,
+        "has_more": has_more,
+        "items": items,
+    }
 
 
 @router.get("/videos/{video_id}", response_model=DiscussionFeedResponse)
@@ -1059,9 +1162,12 @@ def list_video_comments(
     return list_discussions(
         issue_slug=None,
         video_id=video_id,
+        author_id=None,
         content="all",
+        following=False,
         limit=limit,
         offset=offset,
+        cursor=None,
         user=user,
         db=db,
     )

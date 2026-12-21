@@ -57,6 +57,34 @@ MONEY_RULES = {
     "hemp-cannabis": MoneyRule("Agriculture", "Federal agriculture outlays", _CONTEXT),
 }
 
+# Community-created agendas do not require a code deploy before their federal
+# dollar context appears. Match the approved slug to the closest Treasury
+# budget function, then fall back to General Government with the same explicit
+# context caveat used by the reviewed rules above.
+_DYNAMIC_MONEY_RULES: tuple[tuple[tuple[str, ...], MoneyRule], ...] = (
+    (("food", "farm", "agriculture", "nutrition"), MoneyRule("Agriculture", "Federal agriculture outlays", _CONTEXT)),
+    (("quality-of-life", "wellbeing", "well-being", "poverty", "benefit"), MoneyRule("Income Security", "Federal income-security outlays", _CONTEXT)),
+    (("health", "medical", "hospital"), MoneyRule("Health", "Federal health outlays", _CONTEXT)),
+    (("education", "student", "school", "training"), MoneyRule("Education, Training, Employment, and Social Services", "Education, training, employment, and social-services outlays", _CONTEXT)),
+    (("housing", "rent", "mortgage"), MoneyRule("Commerce and Housing Credit", "Commerce and housing credit outlays", _CONTEXT)),
+    (("climate", "environment", "conservation"), MoneyRule("Natural Resources and Environment", "Natural-resources and environment outlays", _CONTEXT)),
+    (("crime", "police", "justice", "violence"), MoneyRule("Administration of Justice", "Administration-of-justice outlays", _CONTEXT)),
+    (("job", "employment", "wage", "labor"), MoneyRule("Education, Training, Employment, and Social Services", "Education, training, employment, and social-services outlays", _CONTEXT)),
+    (("trade", "business", "commerce", "economy"), MoneyRule("Commerce and Housing Credit", "Commerce and trade-related federal outlays", _CONTEXT)),
+    (("debt", "interest", "deficit"), MoneyRule("Net Interest", "Federal net-interest outlays", _CONTEXT)),
+)
+
+
+def money_rule_for_slug(slug: str) -> MoneyRule:
+    rule = MONEY_RULES.get(slug)
+    if rule is not None:
+        return rule
+    normalized_slug = _normalized(slug)
+    for terms, candidate in _DYNAMIC_MONEY_RULES:
+        if any(_normalized(term) in normalized_slug for term in terms):
+            return candidate
+    return MoneyRule("General Government", "General-government outlays", _CONTEXT)
+
 _ROWS_CACHE: TTLCache[int, list[dict]] = TTLCache(maxsize=8, ttl=6 * 60 * 60)
 _CACHE_LOCK = Lock()
 
@@ -136,9 +164,7 @@ def _immigration_series() -> dict:
 def agenda_money_series(slug: str, now: datetime | None = None) -> dict | None:
     if slug == "immigration":
         return _immigration_series()
-    rule = MONEY_RULES.get(slug)
-    if rule is None:
-        return None
+    rule = money_rule_for_slug(slug)
 
     clock = now or datetime.now(timezone.utc)
     latest_complete_year = clock.year if clock.month >= 10 else clock.year - 1

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, Search, Sparkles } from 'lucide-react';
+import { ChevronDown, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import Logo from './Logo';
 import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
+import { useTheme } from '../contexts/ThemeContext';
 
 export interface NavLink {
   label: string;
@@ -73,6 +74,7 @@ function SectorHeader({
   desktopSidebarMode = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
+  const { theme, toggleTheme } = useTheme();
 
   // �� Sector switcher dropdown state ��������������������������������
   // Open on hover (desktop) OR click (touch). A 120ms close delay on
@@ -97,10 +99,11 @@ function SectorHeader({
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      const insideMainNavigation = wrapperRef.current?.contains(target) ?? false;
+      const insideSectorNavigation = mobileNavRef.current?.contains(target) ?? false;
+      if (!insideMainNavigation && !insideSectorNavigation) {
         setOpen(false);
-      }
-      if (mobileNavRef.current && !mobileNavRef.current.contains(e.target as Node)) {
         setMobileNavOpen(false);
       }
     };
@@ -120,7 +123,6 @@ function SectorHeader({
 
   const isLinkActive = (link: NavLink) =>
     (link.to === '/agenda' && pathname.startsWith('/issues/')) ||
-    (link.to === '/videos' && pathname === '/') ||
     (link.to === '/'
       ? pathname === '/'
       : pathname === link.to || pathname.startsWith(link.to + '/'));
@@ -134,7 +136,7 @@ function SectorHeader({
       className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode || desktopSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
       style={{
         borderBottom: '1px solid var(--color-border)',
-        backgroundColor: 'rgba(7, 9, 12, 0.88)',
+        backgroundColor: 'var(--color-nav-bg)',
         backdropFilter: 'blur(12px)',
         WebkitBackdropFilter: 'blur(12px)',
       }}
@@ -307,37 +309,38 @@ function SectorHeader({
             />
           </button>
 
-          {mobileNavOpen && (
-            <div
-              role="menu"
-              aria-label="Main navigation"
-              className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
-            >
-              <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
-                Main menu
-              </div>
-              {links.map((link) => {
-                const active = link === activeLink;
-                return (
-                  <Link
-                    key={link.label}
-                    to={link.to}
-                    role="menuitem"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
-                      active
-                        ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
-                        : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
-                    }`}
-                  >
-                    {link.label}
-                  </Link>
-                );
-              })}
-            </div>
-          )}
         </div>
+
+        {mobileNavOpen && (
+          <div
+            role="menu"
+            aria-label="Main navigation"
+            className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl sm:hidden"
+          >
+            <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
+              Main menu
+            </div>
+            {links.map((link) => {
+              const active = link === activeLink;
+              return (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  role="menuitem"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
+                    active
+                      ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
+                      : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Mobile actions replace the hidden ecosystem row. */}
@@ -355,9 +358,18 @@ function SectorHeader({
           onClick={openGlobalSearch}
           aria-label="Search WeThePeople"
           title="Search"
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[.04] text-white/70"
+          className="theme-nav-control flex h-9 w-9 items-center justify-center rounded-lg border"
         >
           <Search className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          aria-label={`${theme === 'light' ? 'Light' : 'Dark'} mode active. Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          title={`${theme === 'light' ? 'Light' : 'Dark'} mode active — switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+          className="theme-toggle"
+        >
+          {theme === 'light' ? <Sun aria-hidden size={17} /> : <Moon aria-hidden size={17} />}
         </button>
       </div>
 
@@ -372,7 +384,7 @@ function SectorHeader({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label="Choose sector"
-          className="ml-auto flex h-9 max-w-[6.5rem] items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2.5 text-[13px] font-semibold capitalize text-[var(--color-text-1)]"
+          className="theme-nav-control ml-auto flex h-9 max-w-[6.5rem] items-center gap-1 rounded-md border px-2.5 text-[13px] font-semibold capitalize"
         >
           <span className="truncate">{sector}</span>
           <ChevronDown
@@ -386,7 +398,7 @@ function SectorHeader({
           <div
             role="menu"
             aria-label="Choose sector"
-            className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-white/10 bg-[#0d1117]/[0.98] p-2 shadow-2xl backdrop-blur-xl"
+            className="absolute right-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl"
           >
             <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
               Switch sector
@@ -403,8 +415,8 @@ function SectorHeader({
                   onClick={() => setOpen(false)}
                   className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 text-sm no-underline transition-colors ${
                     isCurrent
-                      ? 'bg-white/[0.08] font-semibold text-[var(--color-text-1)]'
-                      : 'font-medium text-[var(--color-text-2)] hover:bg-white/[0.05] hover:text-[var(--color-text-1)]'
+                      ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
+                      : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
                   }`}
                 >
                   <span
@@ -428,7 +440,7 @@ function SectorHeader({
       {/* Desktop: underline-style nav tabs */}
       <div
         data-testid="sector-desktop-nav"
-        className="ml-2 hidden min-w-0 flex-1 items-center sm:flex"
+        className="ml-2 hidden min-w-0 flex-1 items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden"
         style={{ gap: 4 }}
       >
         {links.map((link) => {
@@ -476,7 +488,7 @@ function SectorHeader({
 export const POLITICS_LINKS: NavLink[] = [
   { label: 'Sectors', to: '/sectors' },
   { label: 'Dashboard', to: '/politics' },
-  { label: 'Feed', to: '/videos' },
+  { label: 'Feed', to: '/' },
   { label: 'Agenda', to: '/agenda' },
   { label: 'Jobs', to: '/jobs' },
   { label: 'ACT', to: '/act' },

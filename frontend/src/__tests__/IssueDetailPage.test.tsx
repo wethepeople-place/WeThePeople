@@ -52,6 +52,8 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Immigration' })).toBeTruthy());
+    expect(screen.getByRole('main').className).toContain('modern-theme-page');
+    expect(screen.getByRole('main').className).toContain('issue-detail-page');
     expect(screen.getByText('Step 1 · Understand the data')).toBeTruthy();
     expect(screen.getByText('Step 2 · Learn and discuss')).toBeTruthy();
     expect(screen.getByText('Step 3 · Follow the decisions')).toBeTruthy();
@@ -63,7 +65,11 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.queryByText('Proposals')).toBeNull();
     expect(screen.queryByText(/Layout demo/)).toBeNull();
 
-    expect(screen.getByRole('link', { name: /Contact your representatives/ }).getAttribute('href')).toBe('/politics/find-rep?issue=immigration');
+    const contactAction = screen.getByRole('link', { name: /Contact your representatives/ });
+    expect(contactAction.getAttribute('href')).toBe('/politics/find-rep?issue=immigration');
+    expect(contactAction.className).toContain('bg-[var(--color-surface)]');
+    expect(contactAction.className).toContain('text-[var(--color-text-1)]');
+    expect(contactAction.className).not.toContain('from-[#edf7ff]');
     expect(screen.getByRole('link', { name: /Review the legislation/ }).getAttribute('href')).toBe('/issues/immigration#legislation');
     expect(screen.getByRole('link', { name: /Prepare to vote/ }).getAttribute('href')).toBe('/act?target_type=issue&target_id=immigration#act-option-vote');
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/discussions'))).toBe(false);
@@ -88,6 +94,17 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.queryByText('44%')).toBeNull();
     expect(screen.getByRole('link', { name: /U.S. Census Bureau/ })).toBeTruthy();
     expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
+  });
+
+  it('fits evidence charts inside the mobile card without a horizontal scroller', async () => {
+    mockIssueFetch();
+    renderIssue();
+
+    const chart = await screen.findByRole('img', { name: /Net international migration to the United States/ });
+    expect(chart.className).toContain('min-w-0');
+    expect(chart.querySelector('.overflow-x-auto')).toBeNull();
+    expect(chart.querySelector('.min-w-\\[620px\\]')).toBeNull();
+    expect(chart.querySelector('[style*="minmax(0, 1fr)"]')).toBeTruthy();
   });
 
   it('lands at the top for agenda links without a section hash', async () => {
@@ -120,6 +137,10 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(firstVideoTitle.compareDocumentPosition(firstVideoPreview!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstVideoPreview!.compareDocumentPosition(firstVideoAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstVideoTitle.className).toContain('line-clamp-3');
+    expect(firstVideoTitle.className).toContain('text-[var(--color-text-1)]');
+    expect(firstVideoTitle.className).not.toContain('group-hover:text');
+    expect(firstVideoPreview?.getAttribute('loading')).toBe('eager');
+    expect(firstVideoPreview?.getAttribute('fetchpriority')).toBe('high');
     expect(firstVideoTitle.className).not.toContain(' block ');
     expect(firstVideoTitle.parentElement?.className).toContain('md:h-[12rem]');
     expect(firstVideoTitle.parentElement?.className).toContain('md:overflow-hidden');
@@ -129,7 +150,7 @@ describe('IssueDetailPage guided issue journey', () => {
   });
 
 
-  it('renders Facebook agenda cards with a non-autoplay public player preview', async () => {
+  it('uses the cached Facebook poster instead of loading a live player in agenda cards', async () => {
     mockIssueFetch({ videos: [{
       video_id: 'community-701', content_origin: 'community', caption: 'Facebook video about Hemp & Cannabis', creator_label: 'Community member',
       delivery: {
@@ -142,13 +163,34 @@ describe('IssueDetailPage guided issue journey', () => {
     renderIssue();
 
     const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Hemp & Cannabis' });
-    const frame = card.querySelector('iframe');
-    expect(frame).toBeTruthy();
-    expect(frame?.getAttribute('src')).toBe('https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F1381393410775584&show_text=false&autoplay=0&muted=1');
-    expect(frame?.getAttribute('loading')).toBe('lazy');
-    expect(frame?.getAttribute('tabindex')).toBe('-1');
-    expect(frame?.className).toContain('pointer-events-none');
-    expect(card.querySelector('img')).toBeNull();
+    const poster = card.querySelector('img');
+    expect(poster).toBeTruthy();
+    expect(poster?.getAttribute('src')).toBe('/api/videos/community/701/poster');
+    expect(poster?.getAttribute('loading')).toBe('eager');
+    expect(card.querySelector('iframe')).toBeNull();
+  });
+
+  it('falls back to the Facebook preview when the cached poster is unavailable', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'community-839', content_origin: 'community', caption: 'Facebook video about Food Quality', creator_label: 'Community member',
+      delivery: {
+        mode: 'official_embed', provider: 'facebook', provider_video_id: '2239507963262982',
+        canonical_url: 'https://www.facebook.com/reel/2239507963262982',
+        poster_url: '/videos/community/839/poster', source_label: 'Facebook', development_only: false,
+      },
+      issue: { slug: 'immigration', title: 'Immigration' },
+    }] });
+    renderIssue();
+
+    const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Food Quality' });
+    const poster = card.querySelector('img');
+    expect(poster).toBeTruthy();
+    fireEvent.error(poster!);
+
+    await waitFor(() => expect(card.querySelector('img')).toBeNull());
+    expect(card.querySelector('iframe')?.getAttribute('src')).toBe(
+      'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F2239507963262982&show_text=false&autoplay=0&muted=1',
+    );
   });
 
   it('opens related videos and comments without losing the issue page', async () => {
@@ -159,11 +201,11 @@ describe('IssueDetailPage guided issue journey', () => {
     }));
     mockIssueFetch({ videos: [{
       video_id: 'immigration-video', content_origin: 'reviewed', caption: 'Immigration explained', creator_label: 'Public broadcaster',
-      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123', canonical_url: 'https://www.youtube.com/watch?v=abc123', source_label: 'YouTube', poster_url: null, development_only: false },
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'abc123xyz12', canonical_url: 'https://www.youtube.com/watch?v=abc123xyz12', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 4, discussion_count: 2,
     }, {
       video_id: 'immigration-follow-up', content_origin: 'reviewed', caption: 'Immigration follow-up', creator_label: 'Public broadcaster',
-      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456', canonical_url: 'https://www.youtube.com/watch?v=def456', source_label: 'YouTube', poster_url: null, development_only: false },
+      delivery: { mode: 'official_embed', provider: 'youtube', provider_video_id: 'def456uvw34', canonical_url: 'https://www.youtube.com/watch?v=def456uvw34', source_label: 'YouTube', poster_url: null, development_only: false },
       issue: { slug: 'immigration', title: 'Immigration' }, like_count: 1, discussion_count: 3,
     }, ...relatedVideos] });
     renderIssue();
@@ -199,7 +241,7 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(within(dialog).getByRole('button', { name: 'Contact your reps about Immigration' })).toBeTruthy();
     expect(within(dialog).getByRole('link', { name: 'View Immigration agenda' }).getAttribute('href')).toBe('/issues/immigration');
     expect(within(dialog).getByRole('link', { name: 'View Immigration jobs' }).getAttribute('href')).toBe('/jobs?topic=immigration');
-    expect(within(dialog).getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act#act-option-reps');
+    expect(within(dialog).getByRole('link', { name: 'Act on Immigration' }).getAttribute('href')).toBe('/act?topic=immigration&q=Immigration#act-option-petitions');
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Show 2 more videos' }));
     expect(within(dialog).getAllByRole('button', { name: /Watch and discuss:/ })).toHaveLength(7);
@@ -367,10 +409,14 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByText('Permanent')).toBeTruthy();
     expect(screen.getByText('The public')).toBeTruthy();
     expect(screen.getByText('GS 12–13')).toBeTruthy();
+    const secondaryFacts = screen.getByText('Work schedule').parentElement?.parentElement;
+    expect(secondaryFacts?.className).toContain('hidden');
+    expect(secondaryFacts?.className).toContain('sm:contents');
     expect(screen.getByText('Telework eligible')).toBeTruthy();
     expect(screen.getByText('4 openings')).toBeTruthy();
     expect(screen.getByText('View full job details')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'View full job details' }));
+    expect(screen.getAllByText('Work schedule')).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'Quick plain-language highlights' })).toBeTruthy();
     const dutiesButton = screen.getByRole('button', { name: 'Major duties' });
     const documentsButton = screen.getByRole('button', { name: 'Required documents' });

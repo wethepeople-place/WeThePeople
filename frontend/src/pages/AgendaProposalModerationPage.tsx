@@ -38,7 +38,7 @@ export default function AgendaProposalModerationPage() {
 
   useEffect(load, [load]);
 
-  if (authLoading) return <main className="min-h-screen bg-[#0B1326] p-8 text-[#DAE2FD]">Checking administrator access.</main>;
+  if (authLoading) return <main className="modern-theme-page min-h-screen bg-[#0B1326] p-8 text-[#DAE2FD]">Checking administrator access.</main>;
   if (!user) return <Navigate to={`/login?next=${encodeURIComponent('/admin/agenda-proposals')}`} replace />;
   if (user.role !== 'admin') return <Navigate to="/" replace />;
 
@@ -75,7 +75,7 @@ export default function AgendaProposalModerationPage() {
     }
   };
 
-  return <main className="min-h-screen bg-[#0B1326] px-4 py-10 text-[#DAE2FD] sm:px-6">
+  return <main className="modern-theme-page min-h-screen bg-[#0B1326] px-4 py-10 text-[#DAE2FD] sm:px-6">
     <div className="mx-auto max-w-5xl">
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>

@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import EcosystemNav from '../components/EcosystemNav';
+import { ThemeProvider } from '../contexts/ThemeContext';
 
 const authState = vi.hoisted(() => ({ isAuthenticated: false }));
 const getMessageSummaryMock = vi.hoisted(() => vi.fn());
@@ -14,12 +15,13 @@ vi.mock('../api/messages', () => ({
   getMessageSummary: (...args: unknown[]) => getMessageSummaryMock(...args),
 }));
 vi.mock('../components/UserMenu', () => ({
-  default: ({ messageCount }: { messageCount?: number }) => <div data-testid="user-menu" data-message-count={messageCount} />,
+  default: ({ messageCount, compact = false }: { messageCount?: number; compact?: boolean }) => <div data-testid="user-menu" data-message-count={messageCount} data-compact={compact ? 'true' : 'false'} />,
 }));
 
 beforeEach(() => {
   authState.isAuthenticated = false;
   getMessageSummaryMock.mockReset();
+  window.localStorage.clear();
 });
 
 it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
@@ -41,6 +43,27 @@ it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
 });
 
+it('switches themes and remembers the visitor preference', () => {
+  render(
+    <MemoryRouter>
+      <ThemeProvider>
+        <EcosystemNav active="core" />
+      </ThemeProvider>
+    </MemoryRouter>,
+  );
+
+  const toggle = screen.getByRole('button', { name: 'Dark mode active. Switch to light mode' });
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(toggle.textContent).toContain('Dark');
+
+  fireEvent.click(toggle);
+
+  expect(document.documentElement.dataset.theme).toBe('light');
+  expect(window.localStorage.getItem('wtp-theme')).toBe('light');
+  const lightToggle = screen.getByRole('button', { name: 'Light mode active. Switch to dark mode' });
+  expect(lightToggle.textContent).toContain('Light');
+});
+
 
 
 it('places desktop Messages between Search and the profile menu with the shared unread count', async () => {
@@ -52,15 +75,21 @@ it('places desktop Messages between Search and the profile menu with the shared 
   const search = screen.getByRole('button', { name: 'Search WeThePeople' });
   const aiBrain = screen.getByRole('button', { name: 'Open AI BRAIN' });
   const messages = await screen.findByRole('link', { name: 'Messages, 3 unread' });
-  const profileShell = screen.getByTestId('user-menu').parentElement;
+  const userMenus = screen.getAllByTestId('user-menu');
+  const mobileMenu = userMenus.find((menu) => menu.getAttribute('data-compact') === 'true');
+  const desktopMenu = userMenus.find((menu) => menu.getAttribute('data-compact') === 'false');
+  const profileShell = desktopMenu?.parentElement;
   const actions = search.parentElement;
   const children = Array.from(actions?.children || []);
 
   expect(messages.getAttribute('href')).toBe('/messages');
   expect(messages.className).toContain('md:inline-flex');
-  expect(screen.getByTestId('user-menu').getAttribute('data-message-count')).toBe('3');
+  expect(userMenus).toHaveLength(2);
+  expect(mobileMenu?.getAttribute('data-message-count')).toBe('3');
+  expect(mobileMenu?.parentElement?.className).toContain('md:hidden');
+  expect(desktopMenu?.getAttribute('data-message-count')).toBe('3');
   expect(children.indexOf(search)).toBeLessThan(children.indexOf(aiBrain));
   expect(children.indexOf(aiBrain)).toBeLessThan(children.indexOf(messages));
-  expect(profileShell).not.toBeNull();
+  expect(profileShell).toBeTruthy();
   expect(children.indexOf(messages)).toBeLessThan(children.indexOf(profileShell as Element));
 });

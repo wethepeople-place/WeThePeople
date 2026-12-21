@@ -53,6 +53,16 @@ def test_canonical_postgresql_offline_sql_has_no_sqlite_only_ddl():
     assert result.returncode == 0, result.stdout + result.stderr
     sql = (result.stdout + result.stderr).lower()
     assert "create table users" in sql
+    assert "version_num varchar(255)" in sql
+    assert "version_num varchar(32)" not in sql
+    assert "tm.is_active = 1" in sql
+    assert "tm.is_active is true" not in sql
+    assert "coalesce(cast(" in sql
+    assert "as varchar(30)), '')" in sql
+    assert "as varchar(500)), '')" in sql
+    assert "cast(" in sql and "as varchar(100)" in sql
+    assert "cast(" in sql and "as varchar(300)" in sql
+    assert "cast(" in sql and "as text" in sql
     assert "pragma" not in sql
     assert "virtual table" not in sql
     assert "fts5" not in sql
@@ -77,7 +87,7 @@ def test_canonical_graph_is_single_root_and_isolated_from_legacy():
     legacy_revisions = {item.revision for item in legacy.walk_revisions()}
     legacy_roots = {item.revision for item in legacy.walk_revisions() if item.down_revision is None}
 
-    assert canonical.get_heads() == ["canonical_agenda_reviews_033"]
+    assert canonical.get_heads() == ["canonical_video_poster_cache_034"]
     assert canonical.get_bases() == ["canonical_20260731"]
     assert canonical_revisions.isdisjoint(legacy_revisions)
     assert legacy_roots == {"001_initial", "auth001", "ratelimit001"}

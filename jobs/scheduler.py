@@ -112,13 +112,13 @@ JOB_REGISTRY: List[JobDef] = [
         name="release_phase6_historical_events",
         script="jobs/release_phase6_historical_events.py",
         args=[
-            "--apply", "--total-limit", "1", "--per-type-limit", "1",
-            "--daily-limit", "24", "--min-importance", "60",
+            "--apply", "--total-limit", "5", "--per-type-limit", "1",
+            "--daily-limit", "120", "--min-importance", "60",
             "--max-age-days", "730",
         ],
         interval_hours=1,
         timeout_sec=300,
-        description="Release at most one source-verified historical system event per hour",
+        description="Release up to five source-verified, cross-category system events per hour",
     ),
     JobDef(
         name="publish_creator_videos",

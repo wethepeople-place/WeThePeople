@@ -18,22 +18,36 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
     });
   }
   const method = options?.method || 'GET';
-  const res = await fetch(url.toString(), {
-    method,
-    cache: options?.cache,
-    signal: options?.signal,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
-    },
-    ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ detail: res.statusText }));
-    throw new Error(err.detail || res.statusText);
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort();
+  options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), 30_000);
+  try {
+    const res = await fetch(url.toString(), {
+      method,
+      cache: options?.cache,
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
+      },
+      ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: res.statusText }));
+      throw new Error(err.detail || res.statusText);
+    }
+    if (res.status === 204) return undefined as T;
+    return res.json();
+  } catch (reason) {
+    if ((reason as { name?: string })?.name === 'AbortError') {
+      throw new Error(options?.signal?.aborted ? 'The request was cancelled.' : 'The request timed out. Please try again.');
+    }
+    throw reason;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    options?.signal?.removeEventListener('abort', abortFromCaller);
   }
-  if (res.status === 204) return undefined as T;
-  return res.json();
 }
 
 // Promises
@@ -512,6 +526,16 @@ export interface PublicDiscussionPost {
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
 
+export type PublicDiscussionPage = {
+  total: number;
+  total_is_estimate?: boolean;
+  limit: number;
+  offset: number;
+  next_cursor: string | null;
+  has_more: boolean;
+  items: PublicDiscussionPost[];
+};
+
 const COMMENT_CACHE_TTL_MS = 60_000;
 type CommentCacheEntry<T> = { value: T; expiresAt: number };
 type VideoCommentsResponse = { total: number; limit: number; offset: number; items: PublicDiscussionPost[] };
@@ -559,8 +583,14 @@ export function invalidateVideoComments(videoId: string) {
   for (const key of videoCommentsCache.keys()) if (key.includes(marker)) videoCommentsCache.delete(key);
 }
 
-export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), ...(authorId ? { author_id: authorId } : {}), offset, limit }, signal });
+export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number, cursor?: string | null) {
+  return apiFetch<PublicDiscussionPage>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), ...(authorId ? { author_id: authorId } : {}), ...(cursor ? { cursor } : { offset }), limit }, signal })
+    .then((page) => ({
+      ...page,
+      total_is_estimate: page.total_is_estimate ?? false,
+      next_cursor: page.next_cursor ?? null,
+      has_more: page.has_more ?? page.items.length < page.total,
+    }));
 }
 
 export type DiscussionContinuation = {

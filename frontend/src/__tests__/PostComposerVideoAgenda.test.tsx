@@ -47,9 +47,7 @@ it('carries a new agenda through a native video upload and moderation handoff', 
   fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
   fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'Quality of Life' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create "Quality of Life" as a new agenda' }));
-  fireEvent.change(screen.getByRole('textbox', { name: /Why this deserves/ }), {
-    target: { value: 'Improve everyday living, public spaces, affordability, and community wellbeing.' },
-  });
+  expect(screen.queryByRole('textbox', { name: /Why this deserves/ })).toBeNull();
   const submit = screen.getByRole('button', { name: 'Upload & propose agenda' });
   await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
   fireEvent.submit(submit.closest('form')!);
@@ -57,11 +55,11 @@ it('carries a new agenda through a native video upload and moderation handoff', 
   await waitFor(() => expect(createCreatorVideoUpload).toHaveBeenCalledWith(expect.objectContaining({
     issue_slug: 'uncategorized',
     proposed_agenda_title: 'Quality of Life',
-    proposed_agenda_summary: 'Improve everyday living, public spaces, affordability, and community wellbeing.',
+    proposed_agenda_summary: 'Community agenda topic: Quality of Life.',
     rights_confirmed: true,
   })));
   await screen.findByRole('heading', { name: 'Video submitted' });
   expect(screen.getByRole('dialog').textContent).toContain('Quality of Life');
-  expect(screen.getByRole('dialog').textContent).toContain('will be created as a proposed agenda');
+  expect(screen.getByRole('dialog').textContent).toContain('will be created as a public proposed agenda');
 });
 

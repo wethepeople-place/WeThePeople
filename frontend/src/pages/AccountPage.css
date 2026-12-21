@@ -1,5 +1,7 @@
 .account-page {
   --account-yellow: #facc15;
+  background: var(--color-bg);
+  color: var(--color-text-1);
   overflow-x: clip;
 }
 
@@ -13,7 +15,7 @@
   padding: 22px 24px 18px;
   border: 1px solid var(--color-border);
   border-radius: 14px 14px 0 0;
-  background: #111725;
+  background: var(--color-surface);
 }
 
 .account-page__brandline,
@@ -69,7 +71,7 @@
   padding: 10px;
   border: 1px solid var(--color-border);
   border-top: 0;
-  background: #111725;
+  background: var(--color-surface);
 }
 .account-primary-tabs button,
 .account-tool-nav button {
@@ -93,7 +95,7 @@
   border: 1px solid var(--color-border);
   border-top: 0;
   border-radius: 0 0 14px 14px;
-  background: rgba(17, 23, 37, .72);
+  background: var(--color-surface);
 }
 .account-tool-nav > span { display: block; margin-bottom: 8px; color: var(--color-text-3); font: 700 9px/1 var(--font-mono, monospace); letter-spacing: .12em; text-transform: uppercase; }
 .account-tool-nav > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -108,7 +110,7 @@
   padding: 20px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: #111725;
+  background: var(--color-surface);
 }
 .account-profile__identity-card,
 .account-profile__edit-card,
@@ -149,10 +151,10 @@
 .account-profile__card-heading { justify-content: space-between; gap: 12px; }
 .account-profile__card-heading strong,
 .account-profile__card-heading span { color: var(--account-yellow); font: 700 11px/1 var(--font-mono, monospace); text-transform: uppercase; }
-.account-profile__progress { height: 7px; margin-top: 16px; overflow: hidden; border-radius: 99px; background: #283043; }
+.account-profile__progress { height: 7px; margin-top: 16px; overflow: hidden; border-radius: 99px; background: var(--color-surface-2); }
 .account-profile__progress span { display: block; height: 100%; border-radius: inherit; background: var(--account-yellow); }
 .account-profile__chips { display: flex; gap: 8px; margin: 16px 0 12px; flex-wrap: wrap; }
-.account-profile__chips span { padding: 8px 10px; border-radius: 7px; background: #20283a; color: var(--color-text-1); font: 600 11px/1.2 var(--font-sans, sans-serif); }
+.account-profile__chips span { padding: 8px 10px; border-radius: 7px; background: var(--color-surface-2); color: var(--color-text-1); font: 600 11px/1.2 var(--font-sans, sans-serif); }
 .account-profile__text-action { min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--account-yellow); font: 700 12px/1 var(--font-sans, sans-serif); text-decoration: underline; cursor: pointer; }
 .account-profile__edit-card > h3,
 .account-profile__details > h3,
@@ -160,7 +162,7 @@
 .account-profile__security > h3 { margin-bottom: 16px; }
 .account-profile__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
 .account-profile__fields label { display: block; margin-bottom: 6px; color: var(--color-text-2); font: 700 10px/1 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
-.account-profile__fields input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: #090d15; color: var(--color-text-1); font-size: 16px; }
+.account-profile__fields input { box-sizing: border-box; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 7px; background: var(--color-bg); color: var(--color-text-1); font-size: 16px; }
 .account-profile__fields input[readonly] { color: var(--color-text-2); }
 .account-profile__fields small { display: block; margin-top: 6px; color: var(--color-text-3); font-size: 10px; }
 .account-profile__message { margin: 9px 0 0 !important; color: #70db98 !important; }

@@ -105,7 +105,7 @@ jobs:
                   assert gap >= timedelta(minutes=55), (
                       f"Latest Phase 6 cadence violation: {previous.event_key} -> {current.event_key}"
                   )
-              assert len(releases) <= 24, "Phase 6 rolling 24-hour cap exceeded"
+              assert len(releases) <= 120, "Phase 6 rolling 24-hour cap exceeded"
 
               payload = {
                   "published_total": len(published),

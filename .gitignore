@@ -80,6 +80,7 @@ _check_db.py
 _sync_*.py
 _chain_*.py
 backups/
+stage3-evidence/
 
 # ── Markdown policy ────────────────────────────────────────────────
 # Per the May 4 2026 cleanup: NO markdown files in this repo except

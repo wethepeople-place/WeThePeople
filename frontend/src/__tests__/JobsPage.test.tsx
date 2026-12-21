@@ -47,6 +47,7 @@ it('opens a dedicated jobs directory and sorts loaded listings by date posted', 
   render(<MemoryRouter initialEntries={['/jobs']}><JobsPage /></MemoryRouter>);
 
   expect(await screen.findByRole('heading', { name: 'Find work that serves the public.' })).toBeTruthy();
+  expect(screen.getByRole('main').className).toContain('modern-theme-page');
   const headings = await screen.findAllByRole('heading', { level: 3 });
   expect(headings.findIndex((node) => node.textContent === 'Newer role')).toBeLessThan(headings.findIndex((node) => node.textContent === 'Older role'));
 
@@ -81,7 +82,7 @@ it('keeps complete USAJOBS details available inside the Stitch job card', async 
     jobs: [{
       ...job('Immigration Services Officer', '2026-12-01'),
       major_duties: 'Review immigration benefit applications. Interview applicants and document decisions.',
-      qualifications: 'One year of specialized experience.',
+      qualifications: 'One year of specialized experience. https://www.usajobs.gov/qualifications/this-is-an-intentionally-long-unbroken-mobile-path',
       education: 'A bachelor degree may substitute for experience.',
       requirements: 'You must be a U.S. citizen. A background investigation is required.',
       required_documents: 'Resume. Supporting transcripts when using education.',
@@ -106,5 +107,8 @@ it('keeps complete USAJOBS details available inside the Stitch job card', async 
   expect(screen.getByRole('heading', { name: 'Required documents' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Benefits' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'How to apply' })).toBeTruthy();
+  const longQualification = screen.getByText(/intentionally-long-unbroken-mobile-path/);
+  expect(longQualification.className).toContain('[overflow-wrap:anywhere]');
+  expect(longQualification.closest('article')?.className).toContain('overflow-hidden');
 });
 

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import re
+from copy import deepcopy
 from dataclasses import dataclass
+from threading import Lock
 from typing import Callable
+
+from cachetools import TTLCache
 
 from connectors.usajobs import search_jobs
 
@@ -60,6 +64,8 @@ ISSUE_JOB_PROFILES: dict[str, IssueJobProfile] = {
 SearchJobs = Callable[..., dict]
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP_WORDS = {"and", "the", "for", "reform", "costs", "care"}
+_RESULT_CACHE: TTLCache[tuple[str, str, int], dict] = TTLCache(maxsize=128, ttl=5 * 60)
+_CACHE_LOCK = Lock()
 
 
 def _normalized(value: object) -> str:
@@ -108,10 +114,22 @@ def search_issue_jobs(
 ) -> dict:
     """Return current public jobs ranked against a feed topic's canonical issue."""
 
+    use_cache = searcher is None
+    cache_key = (issue_slug, issue_title, limit)
+    if use_cache:
+        with _CACHE_LOCK:
+            cached = _RESULT_CACHE.get(cache_key)
+        if cached is not None:
+            return deepcopy(cached)
+
     searcher = searcher or search_jobs
     if issue_slug == "jobs-unemployment":
         result = searcher(limit=limit)
-        return {**result, "selection": "all-current-public"}
+        response = {**result, "selection": "all-current-public"}
+        if use_cache and "error" not in response:
+            with _CACHE_LOCK:
+                _RESULT_CACHE[cache_key] = deepcopy(response)
+        return response
 
     profile = ISSUE_JOB_PROFILES.get(issue_slug) or _fallback_profile(issue_title)
     candidate_limit = min(100, max(24, limit * 2))
@@ -152,10 +170,14 @@ def search_issue_jobs(
         ),
     )
     jobs = [item["job"] for item in ranked[:limit]]
-    return {
+    response = {
         "total": len(candidates),
         "jobs": jobs,
         "selection": "topic-relevance",
     }
+    if use_cache:
+        with _CACHE_LOCK:
+            _RESULT_CACHE[cache_key] = deepcopy(response)
+    return response
 
 

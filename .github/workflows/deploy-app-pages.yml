@@ -9,6 +9,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -36,6 +37,31 @@ jobs:
           VITE_API_BASE_URL: https://api.wethepeople.place
           VITE_ENABLE_CREATOR_VIDEO_UPLOADS: ${{ vars.VITE_ENABLE_CREATOR_VIDEO_UPLOADS || 'false' }}
         run: npm run build
+      - name: Verify stale-asset retention helper
+        run: node --test scripts/retain-previous-assets.test.mjs
+      - name: Retain the previous release's hashed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous_root="${RUNNER_TEMP}/previous-pages"
+          artifact_zip="${RUNNER_TEMP}/previous-pages.zip"
+          mkdir -p "$previous_root"
+
+          artifact_id="$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/artifacts?name=github-pages&per_page=10" \
+            --jq '[.artifacts[] | select(.expired == false)] | sort_by(.created_at) | reverse | .[0].id // empty')"
+
+          if [ -n "$artifact_id" ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}/zip" > "$artifact_zip"
+            unzip -q "$artifact_zip" -d "$previous_root"
+            tar -xf "$previous_root/artifact.tar" -C "$previous_root"
+            node scripts/retain-previous-assets.mjs dist "$previous_root"
+          else
+            echo "No previous Pages artifact found; recording the first asset manifest."
+            node scripts/retain-previous-assets.mjs dist
+          fi
       - name: Verify generated GitHub Pages SPA fallback
         run: test -f dist/404.html && ! grep -q 'rel="canonical"' dist/404.html
       - uses: actions/configure-pages@v5

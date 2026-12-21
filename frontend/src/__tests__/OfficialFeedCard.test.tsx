@@ -39,11 +39,27 @@ const event: GovernmentFeedEvent = {
 };
 
 describe('OfficialFeedCard', () => {
+  it('uses graphite and gold tokens for decorative visuals and feed actions', () => {
+    render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
+
+    const sourceLink = screen.getByRole('link', { name: 'Congress.gov' });
+    expect(sourceLink.className).toContain('bg-[var(--color-bg)]');
+
+    const shareButton = screen.getByRole('button', { name: 'Share this official update' });
+    expect(shareButton.className).toContain('bg-[var(--color-bg)]');
+    expect(shareButton.className).toContain('focus-visible:ring-[var(--color-accent)]');
+
+    const issueVisual = screen.getByRole('img', { name: 'Related visual for Housing & Rent' });
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-surface-2)');
+    expect(issueVisual.getAttribute('style')).toContain('var(--color-accent)');
+  });
+
   it('matches the current feed card and clearly identifies official sourcing', () => {
     const { container } = render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
     const card = container.querySelector('[data-official-event-id="bill-action:44"]');
     expect(card?.className).toContain('rounded-xl');
-    expect(card?.className).toContain('bg-[#161C28]');
+    expect(card?.className).toContain('max-w-full');
+    expect(card?.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
     expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
@@ -60,7 +76,7 @@ describe('OfficialFeedCard', () => {
     expect(jobsLink.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
     expect(jobsLink.className).toContain('min-h-12');
     const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
+    expect(actLink.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
     expect(actLink.className).toContain('min-h-12');
     expect(actLink.className).toContain('sm:min-h-16');
     expect(actLink.className).toContain('border-[#F5B800]/45');
@@ -106,6 +122,32 @@ describe('OfficialFeedCard', () => {
     expect(screen.getAllByText('Independent · Maryland · U.S. House Representative').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
+  });
+
+  it('constrains official-card actions and long copy to the mobile viewport', () => {
+    const memberEvent: GovernmentFeedEvent = {
+      ...event,
+      id: 'member-action:mobile-width',
+      label: 'Member sponsored a bill with a long status label',
+      headline: 'Tim Sheehy sponsored S. 5736 with an exceptionally long title that must wrap on narrow screens',
+      person: {
+        person_id: 'mobile-width-representative',
+        display_name: 'Mobile Width Representative',
+        party: 'I',
+        state: 'MD',
+        chamber: 'house',
+        photo_url: null,
+      },
+    };
+
+    const { container } = render(<MemoryRouter><OfficialFeedCard item={memberEvent} topics={[event.issue!]} /></MemoryRouter>);
+    const card = container.querySelector('[data-official-event-id="member-action:mobile-width"]');
+    const topActions = container.querySelector('[data-official-card-top-actions]');
+    expect(card?.className).toContain('max-w-full');
+    expect(topActions?.className).toContain('min-w-0');
+    expect(topActions?.className).toContain('overflow-hidden');
+    expect(screen.getByTitle(memberEvent.label).className).toContain('truncate');
+    expect(screen.getByRole('heading', { name: memberEvent.headline }).className).toContain('[overflow-wrap:anywhere]');
   });
 
   it('falls back to the issue visual when a member photo cannot load', () => {

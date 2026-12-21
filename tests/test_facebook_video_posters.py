@@ -1,9 +1,13 @@
 from datetime import datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from routers import videos
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeResponse:
@@ -105,6 +109,31 @@ def test_facebook_community_video_advertises_poster_endpoint():
     )
     issue = SimpleNamespace(slug="hemp-cannabis", title="Hemp & Cannabis")
 
-    result = videos._serialize_community(Db(), (post, link, None, issue))
+    result = videos._serialize_community(
+        Db(),
+        (post, link, None, issue),
+        interaction={
+            "discussion_post_id": post.id,
+            "discussion_count": 0,
+            "like_count": 0,
+            "dislike_count": 0,
+            "liked": False,
+            "disliked": False,
+            "saved": False,
+        },
+        summary_loaded=True,
+    )
 
     assert result["delivery"]["poster_url"] == "/videos/community/701/poster"
+
+
+def test_hetzner_deploy_adds_poster_columns_before_querying_video_links():
+    script = (ROOT / ".github" / "scripts" / "deploy-backend.sh").read_text(
+        encoding="utf-8"
+    )
+
+    poster_migration = script.index("python -m jobs.migrate_community_video_posters")
+    facebook_migration = script.index("python -m jobs.migrate_facebook_share_video_links")
+    poster_backfill = script.index("python -m jobs.backfill_community_video_posters")
+
+    assert poster_migration < facebook_migration < poster_backfill

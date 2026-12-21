@@ -91,7 +91,9 @@ describe('DiscussionsPage', () => {
     await waitFor(() => expect(screen.getByText('What should Congress do next?')).toBeTruthy());
     expect(screen.getByRole('link', { name: 'About Housing & Rent' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByText('Civic neighbor')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '1 reply' }).getAttribute('href')).toBe('/discuss/7');
+    const replyLink = screen.getByRole('link', { name: 'Sign in to reply' });
+    expect(replyLink.getAttribute('href')).toBe('/login?next=%2Fdiscuss%2F7%2Freply');
+    expect(replyLink.textContent).toContain('1');
     expect(screen.getByRole('link', { name: 'Sign in to like' }).textContent).toContain('2');
   });
 

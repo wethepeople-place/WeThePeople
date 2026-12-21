@@ -25,6 +25,7 @@ type Props = {
   onChange: (next: PublicDiscussionPost) => void;
   onDeleted: () => void;
   onComments: () => void;
+  onAddAgenda?: () => void;
 };
 
 function postedDate(value: string) {
@@ -77,6 +78,7 @@ export default function CommunityFeedPost({
   onChange,
   onDeleted,
   onComments,
+  onAddAgenda,
 }: Props) {
   const { isAuthenticated, user } = useAuth();
   const [busy, setBusy] = useState('');
@@ -121,10 +123,10 @@ export default function CommunityFeedPost({
       : null;
 
   return <>
-    <article data-feed-post-id={item.id} className="scroll-mt-28 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] text-[#F1F5F9] shadow-[0_16px_40px_rgba(0,0,0,.16)]">
+    <article data-feed-post-id={item.id} className="feed-theme-card w-full min-w-0 max-w-full scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]">
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
-          {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} /> : <span />}
+          {issue ? <FeedTopicPicker currentTopic={{ slug: issue.reference_id, title: issue.label || issue.reference_id }} topics={topics} onAddAgenda={onAddAgenda} /> : <span />}
           <PostOptionsMenu
             postId={item.id}
             body={item.body}
@@ -149,11 +151,18 @@ export default function CommunityFeedPost({
           </div>}
         </div>
 
-        {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[#F1F5F9] sm:text-base">{visibleBody}</p>}
+        {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[var(--color-text-1)] sm:text-base">{visibleBody}</p>}
         {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
         {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'
           ? <DiscussionVideoEmbed video={item.video_link} title={`TikTok photo post shared by ${item.author.display_name}`} postId={item.id} />
+          : socialVideo?.kind === 'video' && item.video_link
+            ? <Link data-feed-scroll-anchor to={`/watch/community-${item.id}`} aria-label={`Play ${socialVideo.provider} video on WeThePeople`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none [contain:layout_paint] [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
+              {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
+              <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />
+              <span className="absolute inset-0 grid place-items-center"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-black shadow-xl"><Play className="ml-1 h-7 w-7 fill-current" /></span></span>
+              <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">Watch on WeThePeople</span>
+            </Link>
           : socialVideo && <a data-feed-scroll-anchor href={socialVideo.url} target="_blank" rel="noreferrer" aria-label={`Open ${socialVideo.provider} ${socialVideo.kind}`} className="relative mt-4 block aspect-video overflow-hidden rounded-lg border border-[#263042] bg-gradient-to-br from-[#15171F] via-[#090A0F] to-[#22131C] outline-none [contain:layout_paint] [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-[#38BDF8]">
           {!socialPosterFailed && <img src={socialPosterUrl} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setSocialPosterFailed(true)} />}
           <span className="absolute inset-0 bg-gradient-to-b from-black/15 via-black/25 to-black/75" />

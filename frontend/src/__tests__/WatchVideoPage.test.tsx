@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import EcosystemNav from '../components/EcosystemNav';
-import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
+import WatchVideoPage, { publishedFeedPath, reconcilePublishedFeedItem } from '../pages/WatchVideoPage';
 
 let mockAuthenticated = false;
 let mockUser: { id: number } | null = null;
@@ -40,13 +40,27 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
   });
 
+  it('reconciles only the newly published video card without reloading the feed', async () => {
+    const loadPost = vi.fn().mockResolvedValue({ id: 687, body: 'Updated after moderation' });
+    const loadVideo = vi.fn().mockResolvedValue({ video_id: 'community-687', summary_status: 'ready' });
+    const onPost = vi.fn();
+    const onVideo = vi.fn();
+
+    await reconcilePublishedFeedItem({ kind: 'video', loadPost, loadVideo, onPost, onVideo });
+
+    expect(loadPost).toHaveBeenCalledOnce();
+    expect(loadVideo).toHaveBeenCalledOnce();
+    expect(onPost).toHaveBeenCalledWith({ id: 687, body: 'Updated after moderation' });
+    expect(onVideo).toHaveBeenCalledWith({ video_id: 'community-687', summary_status: 'ready' });
+  });
+
   it('shows a branded spinner while the feed loads', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
 
     const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
     expect(screen.getByRole('status', { name: 'Loading feed' })).toBeTruthy();
-    expect(screen.getByText('Loading Feed…')).toBeTruthy();
+    expect(screen.getByText('Loading')).toBeTruthy();
     expect(container.querySelector('.animate-spin')).toBeTruthy();
   });
 
@@ -104,8 +118,25 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByRole('button', { name: 'Share something with the community.' })).toBeTruthy();
     const composer = screen.getByRole('button', { name: /Share something with the community/ });
     const quickComposer = composer.closest('aside');
-    expect(quickComposer?.className).not.toContain('border');
+    expect(quickComposer?.className).toContain('border');
+    expect(quickComposer?.className).toContain('max-w-full');
+    expect(quickComposer?.className).toContain('overflow-hidden');
+    expect(feed.className).toContain('overflow-x-clip');
+    expect(feedColumn?.className).toContain('overflow-x-clip');
+    const constrainedVideoCard = container.querySelector<HTMLElement>('[data-video-id]');
+    expect(constrainedVideoCard?.className).toContain('w-full');
+    expect(constrainedVideoCard?.className).toContain('min-w-0');
+    expect(constrainedVideoCard?.className).toContain('max-w-full');
+    const constrainedCommunityCard = container.querySelector<HTMLElement>('[data-feed-post-id]');
+    expect(constrainedCommunityCard?.className).toContain('w-full');
+    expect(constrainedCommunityCard?.className).toContain('min-w-0');
+    expect(constrainedCommunityCard?.className).toContain('max-w-full');
     expect(feed.className).toContain('pt-0');
+    const tuneButton = screen.getByRole('button', { name: 'Tune my feed' });
+    const tuneControl = tuneButton.closest('[data-feed-tune-control]');
+    expect(tuneControl?.className).toContain('justify-center');
+    expect(tuneControl?.className).toContain('pt-5');
+    expect(tuneButton.className).toContain('min-h-11');
     expect(composer.closest('.sticky')).toBeNull();
     expect(quickComposer?.parentElement?.className).toContain('pt-0');
     expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
@@ -116,7 +147,8 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent');
       expect(link.textContent).toContain('Agenda');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
       expect(link.className).toContain('border-white/10');
       expect(link.className).toContain('bg-white/[0.03]');
       expect(link.className).toContain('text-slate-200');
@@ -129,22 +161,24 @@ describe('WatchVideoPage civic feed redesign', () => {
       expect(link.getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
       expect(link.textContent).toContain('Jobs');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
       expect(link.className).toContain('border-white/10');
       expect(link.className).toContain('bg-white/[0.03]');
       expect(link.className).toContain('text-slate-200');
       expect(link.className).not.toContain('border-[#38BDF8]/55');
     }
     const actLinks = screen.getAllByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLinks).toHaveLength(2);
+    expect(actLinks).toHaveLength(1);
     for (const link of actLinks) {
-      expect(link.getAttribute('href')).toBe('/act#act-option-reps');
+      expect(link.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
       expect(link.textContent).toContain('ACT');
       expect(link.textContent).toContain('Housing & Rent');
-      expect(link.className).toContain('min-h-[68px]');
-      expect(link.className).toContain('border-white/10');
-      expect(link.className).toContain('bg-white/[0.03]');
-      expect(link.className).toContain('text-slate-200');
+      expect(link.className).toContain('min-h-12');
+      expect(link.className).toContain('sm:min-h-16');
+      expect(link.className).toContain('border-[#F5B800]/45');
+      expect(link.className).toContain('bg-[#F5B800]/[0.04]');
+      expect(link.className).toContain('text-[#F8C21A]');
       expect(link.className).not.toContain('border-[#22C55E]/55');
       expect(link.className).not.toContain('text-[#86EFAC]');
     }
@@ -155,6 +189,37 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(videoCommentsButton).toBeTruthy();
     expect(videoCommentPreview).toBeTruthy();
     expect(Boolean(videoCommentsButton && videoCommentPreview && (videoCommentsButton.compareDocumentPosition(videoCommentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  });
+
+  it('clamps long video captions and expands them on request', async () => {
+    const longCaption = 'The Department of Education announced a major agreement affecting millions of student loan borrowers. The plan changes when payments resume and explains how legal challenges affect borrowers across the country.';
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'H2' ? 112 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'H2' && this.className.includes('line-clamp-') ? 56 : 112;
+    });
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ caption: longCaption })], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    const heading = await screen.findByRole('heading', { name: longCaption });
+    const more = screen.getByRole('button', { name: '\u2026 See more' });
+    expect(heading.className).toContain('line-clamp-2');
+    expect(heading.className).toContain('sm:line-clamp-3');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(more);
+
+    expect(heading.className).not.toContain('line-clamp-');
+    expect(screen.getByRole('button', { name: 'See less' }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('shows profile, Follow, and Message actions beside every member-authored live-feed item', async () => {
@@ -302,7 +367,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(jobsLink.className).toContain('border-white/10');
     expect(jobsLink.className).toContain('bg-white/[0.03]');
     const actLink = screen.getByRole('link', { name: 'Act on Housing & Rent' });
-    expect(actLink.getAttribute('href')).toBe('/act#act-option-reps');
+    expect(actLink.getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
     expect(actLink.className).toContain('min-h-12');
     expect(actLink.className).toContain('sm:min-h-16');
     expect(actLink.className).toContain('border-[#F5B800]/45');
@@ -435,7 +500,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.getByText('Reviewed issue summary.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View Housing & Rent agenda' }).getAttribute('href')).toBe('/issues/housing-rent');
     expect(screen.getByRole('link', { name: 'View Housing & Rent jobs' }).getAttribute('href')).toBe('/issues/housing-rent#federal-jobs');
-    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act#act-option-reps');
+    expect(screen.getByRole('link', { name: 'Act on Housing & Rent' }).getAttribute('href')).toBe('/act?topic=housing-rent&q=Housing+%26+Rent#act-option-petitions');
   });
 
   it('routes issue-only video actions to the issue agenda', async () => {
@@ -474,7 +539,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/" element={<WatchVideoPage />} /><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     const selector = await screen.findByRole('button', { name: 'Choose feed topic from Housing & Rent' });
     fireEvent.click(selector);
     expect(screen.getByRole('listbox', { name: 'Feed topics' })).toBeTruthy();
@@ -522,8 +587,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('loads ten mixed records first and paginates videos and community posts together', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: string) => {
@@ -564,8 +629,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('stops a hung continuation request and keeps content returned by the healthy feed source', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -593,7 +658,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     vi.useFakeTimers();
 
     await act(async () => { intersect?.([{ isIntersecting: true }]); });
-    expect(screen.getByText('Loading more posts.')).toBeTruthy();
+    expect(screen.getByText('Loading')).toBeTruthy();
     await act(async () => {
       vi.advanceTimersByTime(12_000);
       await Promise.resolve();
@@ -621,6 +686,53 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByText(tiktokUrl)).toBeNull();
     expect(preview.querySelector('img')?.getAttribute('src')).toContain('/videos/tiktok/poster?url=');
     expect(container.querySelector('[data-feed-post-id="688"]')).toBeTruthy();
+  });
+
+  it('routes a resolved TikTok community video into the optimized WeThePeople player when its video card is not in the current page', async () => {
+    const tiktokUrl = 'https://www.tiktok.com/@creator/video/7718245373420031263';
+    const tiktokPost = {
+      ...post,
+      id: 897,
+      body: 'Shared a TikTok video.',
+      video_link: {
+        provider: 'tiktok' as const,
+        provider_video_id: '7718245373420031263',
+        canonical_url: tiktokUrl,
+      },
+    };
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.endsWith('/videos/community-897')) return Promise.resolve({ ok: true, json: async () => makeVideo({
+        video_id: 'community-897',
+        creator_label: 'ilusha42',
+        creator_user_id: 1,
+        caption: 'Shared a TikTok video.',
+        media_url: tiktokUrl,
+        delivery: {
+          ...makeVideo().delivery,
+          provider: 'tiktok',
+          provider_video_id: '7718245373420031263',
+          canonical_url: tiktokUrl,
+          source_label: 'TikTok',
+        },
+        source: { url: tiktokUrl, publisher: 'TikTok' },
+        discussion_post_id: 897,
+      }) });
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [tiktokPost] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/?author=1&name=ilusha42']}><RouteProbe /><Routes><Route path="/" element={<WatchVideoPage />} /><Route path="/watch/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    const play = await screen.findByRole('link', { name: 'Play TikTok video on WeThePeople' });
+    expect(play.getAttribute('href')).toBe('/watch/community-897');
+    expect(play.getAttribute('target')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open TikTok video' })).toBeNull();
+    fireEvent.click(play);
+    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/watch/community-897'));
+    await waitFor(() => expect(container.querySelector('[data-video-id="community-897"]')).not.toBeNull());
+    await waitFor(() => expect(container.querySelector('iframe')?.getAttribute('src')).toContain('/player/v1/7718245373420031263'));
   });
 
   it('renders a resolved TikTok photo post in the official image-post player', async () => {
@@ -651,8 +763,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     const postText = screen.getByText('Shared a TikTok post.');
     expect(card).toBeTruthy();
     expect(commentPreview).toBeTruthy();
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(postText) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (postText.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (frame.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {
@@ -698,6 +810,7 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
     expect(screen.queryByText(post.body)).toBeNull();
+    expect(document.querySelector('[data-feed-card-placeholder="post"]')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /previously seen posts/i })).toBeNull();
     expect(await screen.findByRole('status', { name: 'Loading older posts' })).toBeTruthy();
     expect(await screen.findByText(post.body, {}, { timeout: 2500 })).toBeTruthy();
