@@ -108,6 +108,36 @@ def test_curated_thread_is_idempotent_paginated_and_source_backed():
     assert {"DiscussionFeedResponse", "DiscussionDetailResponse", "ReplyCreatedResponse"} <= set(schemas)
 
 
+def test_discussion_feed_uses_keyset_cursor_without_exact_count_query():
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        session.add_all([
+            DiscussionPost(author_label=f"Member {index}", body=f"Cursor post {index}", moderation_status="published")
+            for index in range(4)
+        ])
+        session.commit()
+
+    statements = []
+    engine = Session.kw["bind"]
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement.lower())
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        first = client.get("/discussions", params={"limit": 2}).json()
+        second = client.get("/discussions", params={"limit": 2, "cursor": first["next_cursor"]}).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    assert first["has_more"] is True and first["total_is_estimate"] is True
+    assert first["next_cursor"]
+    assert {item["id"] for item in first["items"]}.isdisjoint(item["id"] for item in second["items"])
+    assert not any("count(*)" in statement and "discussion_posts" in statement for statement in statements)
+    assert client.get("/discussions", params={"limit": 2, "offset": 1, "cursor": first["next_cursor"]}).status_code == 422
+
+
 def test_community_feed_filters_structured_proposals_and_videos_without_duplicate_stores():
     _, client, Session = _environment()
     _seed(Session)
@@ -469,6 +499,59 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
         "provider_video_id": "7512345678901234567",
         "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
     }
+
+
+def test_instagram_share_link_is_resolved_before_publish(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    share_url = "https://www.instagram.com/share/E8lLacCGM"
+
+    def resolve(url, **kwargs):
+        assert url == share_url
+        assert kwargs["allow_redirects"] is False
+        return _facebook_response(
+            url,
+            status=302,
+            location="https://www.instagram.com/reel/DhBY4UhBYpr/?dmpr=test",
+        )
+
+    monkeypatch.setattr("routers.discussions.requests.get", resolve)
+    created = client.post("/discussions", json={
+        "video_url": share_url,
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["video_link"] == {
+        "provider": "instagram",
+        "provider_video_id": "DhBY4UhBYpr",
+        "canonical_url": "https://www.instagram.com/reel/DhBY4UhBYpr/",
+    }
+
+
+def test_instagram_share_link_rejects_redirect_outside_instagram(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    share_url = "https://www.instagram.com/share/UnsafeToken"
+
+    monkeypatch.setattr(
+        "routers.discussions.requests.get",
+        lambda url, **kwargs: _facebook_response(
+            url,
+            status=302,
+            location="https://evil.example/reel/DhBY4UhBYpr/",
+        ),
+    )
+    created = client.post("/discussions", json={
+        "video_url": share_url,
+        "issue_slug": "housing-rent",
+    })
+
+    assert created.status_code == 422
+    assert created.json()["detail"] == "Instagram share link redirected outside Instagram"
 
 
 def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):

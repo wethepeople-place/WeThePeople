@@ -52,19 +52,26 @@ jobs:
           trap 'code=$?; echo "REMOTE_BACKUP_FAILED line=${LINENO} exit=${code}" >&2' ERR
           name="$1"
           container="wtp-api"
+          proxy_target_file="/run/wtp-api-proxy/target"
           timer="wtp-congress-legislation-sync.timer"
           service="wtp-congress-legislation-sync.service"
           timer_was_active="$(systemctl is-active "$timer" 2>/dev/null || true)"
 
+          if [ -s "$proxy_target_file" ]; then
+            container="$(tr -d '\r\n' < "$proxy_target_file")"
+          fi
           if ! docker inspect "$container" >/dev/null 2>&1; then
             echo "Expected production container is not present" >&2
             exit 1
           fi
           echo "remote_stage=container_validated"
-          if [ "$(systemctl is-active "$service" 2>/dev/null || true)" = "active" ]; then
-            echo "Congress legislation synchronization is active; aborting without taking a backup" >&2
-            exit 1
-          fi
+          service_state="$(systemctl is-active "$service" 2>/dev/null || true)"
+          case "$service_state" in
+            active|activating)
+              echo "Congress legislation synchronization is ${service_state}; aborting without taking a backup" >&2
+              exit 1
+              ;;
+          esac
 
           restore_timer() {
             if [ "$timer_was_active" = "active" ]; then

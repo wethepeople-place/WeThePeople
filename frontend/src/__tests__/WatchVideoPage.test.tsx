@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import EcosystemNav from '../components/EcosystemNav';
-import WatchVideoPage, { publishedFeedPath } from '../pages/WatchVideoPage';
+import WatchVideoPage, { publishedFeedPath, reconcilePublishedFeedItem } from '../pages/WatchVideoPage';
 
 let mockAuthenticated = false;
 let mockUser: { id: number } | null = null;
@@ -38,6 +38,20 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('uses the canonical video route after a video-link post is published', () => {
     expect(publishedFeedPath(687, 'video')).toBe('/watch/community-687');
     expect(publishedFeedPath(683, 'post')).toBe('/?post=683');
+  });
+
+  it('reconciles only the newly published video card without reloading the feed', async () => {
+    const loadPost = vi.fn().mockResolvedValue({ id: 687, body: 'Updated after moderation' });
+    const loadVideo = vi.fn().mockResolvedValue({ video_id: 'community-687', summary_status: 'ready' });
+    const onPost = vi.fn();
+    const onVideo = vi.fn();
+
+    await reconcilePublishedFeedItem({ kind: 'video', loadPost, loadVideo, onPost, onVideo });
+
+    expect(loadPost).toHaveBeenCalledOnce();
+    expect(loadVideo).toHaveBeenCalledOnce();
+    expect(onPost).toHaveBeenCalledWith({ id: 687, body: 'Updated after moderation' });
+    expect(onVideo).toHaveBeenCalledWith({ video_id: 'community-687', summary_status: 'ready' });
   });
 
   it('shows a branded spinner while the feed loads', () => {
@@ -108,6 +122,15 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(quickComposer?.className).toContain('max-w-full');
     expect(quickComposer?.className).toContain('overflow-hidden');
     expect(feed.className).toContain('overflow-x-clip');
+    expect(feedColumn?.className).toContain('overflow-x-clip');
+    const constrainedVideoCard = container.querySelector<HTMLElement>('[data-video-id]');
+    expect(constrainedVideoCard?.className).toContain('w-full');
+    expect(constrainedVideoCard?.className).toContain('min-w-0');
+    expect(constrainedVideoCard?.className).toContain('max-w-full');
+    const constrainedCommunityCard = container.querySelector<HTMLElement>('[data-feed-post-id]');
+    expect(constrainedCommunityCard?.className).toContain('w-full');
+    expect(constrainedCommunityCard?.className).toContain('min-w-0');
+    expect(constrainedCommunityCard?.className).toContain('max-w-full');
     expect(feed.className).toContain('pt-0');
     const tuneButton = screen.getByRole('button', { name: 'Tune my feed' });
     const tuneControl = tuneButton.closest('[data-feed-tune-control]');
@@ -516,7 +539,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/" element={<WatchVideoPage />} /><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     const selector = await screen.findByRole('button', { name: 'Choose feed topic from Housing & Rent' });
     fireEvent.click(selector);
     expect(screen.getByRole('listbox', { name: 'Feed topics' })).toBeTruthy();
@@ -564,8 +587,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('loads ten mixed records first and paginates videos and community posts together', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: string) => {
@@ -606,8 +629,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('stops a hung continuation request and keeps content returned by the healthy feed source', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -740,8 +763,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     const postText = screen.getByText('Shared a TikTok post.');
     expect(card).toBeTruthy();
     expect(commentPreview).toBeTruthy();
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(postText) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (postText.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (frame.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {

@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import case, false, func, or_
+from sqlalchemy import and_, case, false, func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User
@@ -30,10 +30,9 @@ from models.social_models import (
     SystemEventSourceControl,
     UserFeedPreference,
 )
-from services.bill_ai_summary import cached_ai_summary, schedule_summary_generation
+from services.bill_ai_summary import cached_ai_summary
 from services.government_system_events import (
     classify_bill_action,
-    ensure_recent_government_events,
 )
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
@@ -470,53 +469,109 @@ def _feed_bill_summary(bill: Bill) -> str | None:
 
 
 def _engagement(db: Session, event_id: str, user: User | None) -> dict[str, Any]:
-    counts = {"like": 0, "disagree": 0}
-    for reaction, count in (
-        db.query(GovernmentFeedReaction.reaction, func.count(GovernmentFeedReaction.id))
-        .filter(GovernmentFeedReaction.event_id == event_id)
-        .group_by(GovernmentFeedReaction.reaction)
+    return _engagement_map(db, [event_id], user)[event_id]
+
+
+def _engagement_map(db: Session, event_ids: list[str], user: User | None) -> dict[str, dict[str, Any]]:
+    """Load card engagement in a bounded number of queries per page."""
+    unique_ids = list(dict.fromkeys(event_ids))
+    result = {
+        event_id: {
+            "like_count": 0,
+            "dislike_count": 0,
+            "comment_count": 0,
+            "liked": False,
+            "disliked": False,
+            "saved": False,
+        }
+        for event_id in unique_ids
+    }
+    if not unique_ids:
+        return result
+    for event_id, reaction, count in (
+        db.query(
+            GovernmentFeedReaction.event_id,
+            GovernmentFeedReaction.reaction,
+            func.count(GovernmentFeedReaction.id),
+        )
+        .filter(GovernmentFeedReaction.event_id.in_(unique_ids))
+        .group_by(GovernmentFeedReaction.event_id, GovernmentFeedReaction.reaction)
         .all()
     ):
-        counts[reaction] = count
-    viewer = set()
-    saved = False
+        result[event_id]["like_count" if reaction == "like" else "dislike_count"] = count
+    for event_id, count in (
+        db.query(GovernmentFeedComment.event_id, func.count(GovernmentFeedComment.id))
+        .filter(GovernmentFeedComment.event_id.in_(unique_ids))
+        .group_by(GovernmentFeedComment.event_id)
+        .all()
+    ):
+        result[event_id]["comment_count"] = count
     if user is not None:
-        viewer = {
-            value for value, in db.query(GovernmentFeedReaction.reaction).filter_by(
-                user_id=user.id, event_id=event_id
-            ).all()
+        for event_id, reaction in db.query(
+            GovernmentFeedReaction.event_id,
+            GovernmentFeedReaction.reaction,
+        ).filter(
+            GovernmentFeedReaction.user_id == user.id,
+            GovernmentFeedReaction.event_id.in_(unique_ids),
+        ).all():
+            result[event_id]["liked" if reaction == "like" else "disliked"] = True
+        for event_id, in db.query(GovernmentFeedBookmark.event_id).filter(
+            GovernmentFeedBookmark.user_id == user.id,
+            GovernmentFeedBookmark.event_id.in_(unique_ids),
+        ).all():
+            result[event_id]["saved"] = True
+    return result
+
+
+def _comment_engagement_map(
+    db: Session,
+    comment_ids: list[int],
+    user: User | None,
+) -> dict[int, dict[str, Any]]:
+    unique_ids = list(dict.fromkeys(comment_ids))
+    result = {
+        comment_id: {
+            "reactions": {"like": 0, "disagree": 0},
+            "viewer_reactions": [],
+            "viewer_bookmarked": False,
         }
-        saved = db.query(GovernmentFeedBookmark.id).filter_by(user_id=user.id, event_id=event_id).first() is not None
-    comment_count = db.query(func.count(GovernmentFeedComment.id)).filter_by(event_id=event_id).scalar() or 0
-    return {
-        "like_count": counts["like"],
-        "dislike_count": counts["disagree"],
-        "comment_count": comment_count,
-        "liked": "like" in viewer,
-        "disliked": "disagree" in viewer,
-        "saved": saved,
+        for comment_id in unique_ids
     }
+    if not unique_ids:
+        return result
+    for comment_id, reaction, count in db.query(
+        GovernmentFeedCommentReaction.comment_id,
+        GovernmentFeedCommentReaction.reaction,
+        func.count(GovernmentFeedCommentReaction.id),
+    ).filter(
+        GovernmentFeedCommentReaction.comment_id.in_(unique_ids)
+    ).group_by(
+        GovernmentFeedCommentReaction.comment_id,
+        GovernmentFeedCommentReaction.reaction,
+    ).all():
+        result[comment_id]["reactions"][reaction] = count
+    if user is not None:
+        for comment_id, reaction in db.query(
+            GovernmentFeedCommentReaction.comment_id,
+            GovernmentFeedCommentReaction.reaction,
+        ).filter(
+            GovernmentFeedCommentReaction.user_id == user.id,
+            GovernmentFeedCommentReaction.comment_id.in_(unique_ids),
+        ).order_by(
+            GovernmentFeedCommentReaction.comment_id.asc(),
+            GovernmentFeedCommentReaction.reaction.asc(),
+        ).all():
+            result[comment_id]["viewer_reactions"].append(reaction)
+        for comment_id, in db.query(GovernmentFeedCommentBookmark.comment_id).filter(
+            GovernmentFeedCommentBookmark.user_id == user.id,
+            GovernmentFeedCommentBookmark.comment_id.in_(unique_ids),
+        ).all():
+            result[comment_id]["viewer_bookmarked"] = True
+    return result
 
 
 def _comment_engagement(db: Session, comment_id: int, user: User | None) -> dict[str, Any]:
-    counts = {"like": 0, "disagree": 0}
-    for reaction, count in (
-        db.query(GovernmentFeedCommentReaction.reaction, func.count(GovernmentFeedCommentReaction.id))
-        .filter(GovernmentFeedCommentReaction.comment_id == comment_id)
-        .group_by(GovernmentFeedCommentReaction.reaction)
-        .all()
-    ):
-        counts[reaction] = count
-    viewer_reactions: list[str] = []
-    viewer_bookmarked = False
-    if user is not None:
-        viewer_reactions = [value for value, in db.query(GovernmentFeedCommentReaction.reaction).filter_by(
-            user_id=user.id, comment_id=comment_id
-        ).order_by(GovernmentFeedCommentReaction.reaction.asc()).all()]
-        viewer_bookmarked = db.query(GovernmentFeedCommentBookmark.id).filter_by(
-            user_id=user.id, comment_id=comment_id
-        ).first() is not None
-    return {"reactions": counts, "viewer_reactions": viewer_reactions, "viewer_bookmarked": viewer_bookmarked}
+    return _comment_engagement_map(db, [comment_id], user)[comment_id]
 
 
 def _validate_event_id(event_id: str) -> None:
@@ -678,27 +733,41 @@ def _hydrate_published_events(
     # Reconnect them from their stable Congress/session/chamber/roll identity so
     # the existing bill-summary hydration below works without changing the
     # event ID or losing engagement.
+    roll_call_items: list[tuple[tuple[int, int, str, int], dict[str, Any]]] = []
     for row, item in zip(rows, items):
-        if row.source_type != "roll_call_vote":
-            continue
-        match = re.fullmatch(
-            r"(\d+):(\d+):(house|senate|congress):(\d+)",
-            str(row.source_record_id or ""),
-        )
-        if match is None:
-            continue
-        congress, session, chamber, roll_number = match.groups()
-        vote_query = db.query(Vote).filter(
-            Vote.congress == int(congress),
-            Vote.chamber == chamber,
-            Vote.roll_number == int(roll_number),
-        )
-        vote_query = vote_query.filter(
+        if row.source_type == "roll_call_vote":
+            match = re.fullmatch(
+                r"(\d+):(\d+):(house|senate|congress):(\d+)",
+                str(row.source_record_id or ""),
+            )
+            if match is not None:
+                congress, session, chamber, roll_number = match.groups()
+                roll_call_items.append(((int(congress), int(session), chamber, int(roll_number)), item))
+    roll_call_filters = []
+    for congress, session, chamber, roll_number in {identity for identity, _ in roll_call_items}:
+        session_filter = (
             or_(Vote.vote_session == 0, Vote.vote_session.is_(None))
-            if int(session) == 0
-            else Vote.vote_session == int(session)
+            if session == 0
+            else Vote.vote_session == session
         )
-        vote = vote_query.first()
+        roll_call_filters.append(and_(
+            Vote.congress == congress,
+            Vote.chamber == chamber,
+            Vote.roll_number == roll_number,
+            session_filter,
+        ))
+    votes_by_identity: dict[tuple[int, int, str, int], Vote] = {}
+    if roll_call_filters:
+        for vote in db.query(Vote).filter(or_(*roll_call_filters)).all():
+            identity = (
+                vote.congress,
+                int(vote.vote_session or 0),
+                vote.chamber,
+                vote.roll_number,
+            )
+            votes_by_identity[identity] = vote
+    for identity, item in roll_call_items:
+        vote = votes_by_identity.get(identity)
         if vote is None:
             continue
         item.update({
@@ -728,7 +797,6 @@ def _hydrate_published_events(
         bill.bill_id: bill
         for bill in db.query(Bill).filter(Bill.bill_id.in_(tuple(bill_ids))).all()
     } if bill_ids else {}
-    scheduled_summaries = 0
     for item in items:
         bill = bills.get(item.get("bill_id"))
         if bill is not None:
@@ -739,10 +807,9 @@ def _hydrate_published_events(
             item["bill_next_step"] = next_step
             item["bill_latest_action"] = bill.latest_action_text
             item["bill_latest_action_date"] = _iso(bill.latest_action_date) if bill.latest_action_date else None
-            if not item.get("bill_summary") and scheduled_summaries < 2:
-                if schedule_summary_generation(bill.bill_id):
-                    scheduled_summaries += 1
-        item.update(_engagement(db, item["id"], user))
+    engagement = _engagement_map(db, [item["id"] for item in items], user)
+    for item in items:
+        item.update(engagement[item["id"]])
     return items
 
 
@@ -1043,14 +1110,6 @@ def list_government_feed(
     db: Session = Depends(get_db),
 ):
     """Return published durable events, newest first."""
-    try:
-        ensure_recent_government_events(db)
-    except Exception:
-        # Reconciliation is best-effort on this read path.  A Congress sync may
-        # temporarily own SQLite's writer lock; existing durable events must
-        # remain readable while that importer finishes.
-        db.rollback()
-        logger.exception("Government event reconciliation deferred; serving the durable ledger")
     query = _published_system_event_query(
         db,
         user=user,
@@ -1125,13 +1184,14 @@ def list_government_feed_comments(
     )
     ordering = (GovernmentFeedComment.created_at.desc(), GovernmentFeedComment.id.desc()) if limit else (GovernmentFeedComment.created_at.asc(), GovernmentFeedComment.id.asc())
     rows = query.order_by(*ordering).limit(limit).all() if limit else query.order_by(*ordering).all()
+    engagement = _comment_engagement_map(db, [row.id for row in rows], user)
     return [
         {
             "id": row.id,
             "body": row.body,
             "created_at": row.created_at,
             "author": {"display_name": row.author.display_name or row.author.email.split("@", 1)[0]},
-            **_comment_engagement(db, row.id, user),
+            **engagement[row.id],
         }
         for row in rows
     ]

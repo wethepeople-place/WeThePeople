@@ -85,12 +85,12 @@ function bullets(value?: string, limit = 4) {
 
 function DetailList({ title, items }: { title: string; items: string[] }) {
   if (items.length === 0) return null;
-  return <div>
+  return <div className="min-w-0">
     <h4 className="text-xs font-bold uppercase tracking-[.08em] text-[#8b91a0]">{title}</h4>
-    <ul className="mt-2 space-y-2 text-sm leading-5 text-[#c0c6d6]">
-      {items.map((item, index) => <li key={`${item}-${index}`} className="flex gap-2">
+    <ul className="mt-2 min-w-0 space-y-2 text-sm leading-5 text-[#c0c6d6]">
+      {items.map((item, index) => <li key={`${item}-${index}`} className="flex min-w-0 gap-2">
         <span className="mt-[.45rem] h-1.5 w-1.5 shrink-0 rounded-full bg-[#4fdbc8]" aria-hidden="true" />
-        <span>{item}</span>
+        <span className="min-w-0 break-words [overflow-wrap:anywhere]">{item}</span>
       </li>)}
     </ul>
   </div>;
@@ -112,7 +112,7 @@ function JobCard({ job }: { job: FederalJob }) {
   const howToApply = bullets(job.how_to_apply, 4);
   const officialUrl = job.url || job.apply_url || 'https://www.usajobs.gov/';
 
-  return <article className="rounded-xl border border-[#414754] bg-[#161c25] p-4 transition-colors duration-150 hover:bg-[#1a2029] sm:p-6">
+  return <article className="min-w-0 overflow-hidden rounded-xl border border-[#414754] bg-[#161c25] p-4 transition-colors duration-150 hover:bg-[#1a2029] sm:p-6">
     <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
       <div className="min-w-0 lg:col-span-7">
         <div className="flex flex-wrap items-center gap-2">
@@ -148,8 +148,8 @@ function JobCard({ job }: { job: FederalJob }) {
           <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
           Job details
         </summary>
-        <div className="mt-3 w-full rounded-lg border border-[#414754] bg-[#0e141d] p-4 sm:absolute sm:right-0 sm:z-10 sm:w-[min(680px,calc(100vw-3rem))] sm:shadow-2xl">
-          <div className="grid gap-5 sm:grid-cols-2">
+        <div className="mt-3 min-w-0 w-full overflow-hidden rounded-lg border border-[#414754] bg-[#0e141d] p-4 sm:absolute sm:right-0 sm:z-10 sm:w-[min(680px,calc(100vw-3rem))] sm:shadow-2xl">
+          <div className="grid min-w-0 gap-5 sm:grid-cols-2">
             <DetailList title="Appointment & schedule" items={appointment} />
             <DetailList title="Responsibilities" items={responsibilities} />
             <DetailList title="Qualifications" items={qualifications} />
@@ -250,7 +250,7 @@ export default function JobsPage() {
     setVisible(20);
   }
 
-  return <main className="modern-theme-page min-h-screen bg-[#0e141d] px-4 pb-32 pt-6 text-[#dde2f0] sm:px-6 sm:pt-8 lg:px-8" style={pageFont}>
+  return <main className="modern-theme-page min-h-screen min-w-0 overflow-x-clip bg-[#0e141d] px-4 pb-32 pt-6 text-[#dde2f0] sm:px-6 sm:pt-8 lg:px-8" style={pageFont}>
     <div className="mx-auto flex max-w-[1120px] flex-col gap-5 sm:gap-6">
       <section aria-labelledby="jobs-hero-heading" className="rounded-2xl border border-[#414754] bg-[#161c25] p-5 sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-3">

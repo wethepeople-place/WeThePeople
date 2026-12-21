@@ -40,6 +40,21 @@ describe('DiscussionVideoEmbed', () => {
     expect(player?.className).toContain('aspect-video');
   });
 
+  it('uses a centered portrait frame for Facebook share videos', () => {
+    const { container } = render(<DiscussionVideoEmbed
+      title="Facebook shared video"
+      video={{
+        provider: 'facebook',
+        provider_video_id: '1FaBaUwmUD',
+        canonical_url: 'https://www.facebook.com/share/v/1FaBaUwmUD/?mibextid=wwXIfr',
+      }}
+    />);
+
+    const player = container.querySelector('[data-video-layout="portrait"]');
+    expect(player).not.toBeNull();
+    expect(player?.className).toContain('aspect-[9/16]');
+  });
+
   it('keeps standard videos in a landscape frame', () => {
     const { container } = render(<DiscussionVideoEmbed
       title="YouTube video"

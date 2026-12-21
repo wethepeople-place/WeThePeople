@@ -96,6 +96,17 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(screen.getByRole('link', { name: /Future Years Homeland Security Program/ })).toBeTruthy();
   });
 
+  it('fits evidence charts inside the mobile card without a horizontal scroller', async () => {
+    mockIssueFetch();
+    renderIssue();
+
+    const chart = await screen.findByRole('img', { name: /Net international migration to the United States/ });
+    expect(chart.className).toContain('min-w-0');
+    expect(chart.querySelector('.overflow-x-auto')).toBeNull();
+    expect(chart.querySelector('.min-w-\\[620px\\]')).toBeNull();
+    expect(chart.querySelector('[style*="minmax(0, 1fr)"]')).toBeTruthy();
+  });
+
   it('lands at the top for agenda links without a section hash', async () => {
     mockIssueFetch();
     renderIssue('/issues/economy');
@@ -157,6 +168,29 @@ describe('IssueDetailPage guided issue journey', () => {
     expect(poster?.getAttribute('src')).toBe('/api/videos/community/701/poster');
     expect(poster?.getAttribute('loading')).toBe('eager');
     expect(card.querySelector('iframe')).toBeNull();
+  });
+
+  it('falls back to the Facebook preview when the cached poster is unavailable', async () => {
+    mockIssueFetch({ videos: [{
+      video_id: 'community-839', content_origin: 'community', caption: 'Facebook video about Food Quality', creator_label: 'Community member',
+      delivery: {
+        mode: 'official_embed', provider: 'facebook', provider_video_id: '2239507963262982',
+        canonical_url: 'https://www.facebook.com/reel/2239507963262982',
+        poster_url: '/videos/community/839/poster', source_label: 'Facebook', development_only: false,
+      },
+      issue: { slug: 'immigration', title: 'Immigration' },
+    }] });
+    renderIssue();
+
+    const card = await screen.findByRole('button', { name: 'Watch and discuss: Facebook video about Food Quality' });
+    const poster = card.querySelector('img');
+    expect(poster).toBeTruthy();
+    fireEvent.error(poster!);
+
+    await waitFor(() => expect(card.querySelector('img')).toBeNull());
+    expect(card.querySelector('iframe')?.getAttribute('src')).toBe(
+      'https://www.facebook.com/plugins/video.php?href=https%3A%2F%2Fwww.facebook.com%2Freel%2F2239507963262982&show_text=false&autoplay=0&muted=1',
+    );
   });
 
   it('opens related videos and comments without losing the issue page', async () => {
