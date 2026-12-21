@@ -1022,10 +1022,12 @@ export default function WatchVideoPage() {
       appendedOrganic.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
       appendedOfficial.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
     ));
-    // Preserve the order of every completed continuation batch. Newer API
-    // records must never be inserted above content the reader already passed.
-    const ordered = [...interleaveOfficialUpdates(initialOrganic, initialOfficial), ...appendedItems] as MixedFeedEntry[];
-    return prioritizeUnseenEntries(ordered, seenAtLoad, feedEntryKey);
+    // Establish the first screen once, then keep every background continuation
+    // batch beneath it. A newly discovered unseen item must not replace or move
+    // cards that the reader is already looking at.
+    const initialItems = interleaveOfficialUpdates(initialOrganic, initialOfficial) as MixedFeedEntry[];
+    const stableInitialItems = prioritizeUnseenEntries(initialItems, seenAtLoad, feedEntryKey);
+    return [...stableInitialItems, ...appendedItems] as MixedFeedEntry[];
   }, [governmentEvents, posts, seenAtLoad, videos]);
   const firstPreviouslySeenIndex = mixedItems.findIndex((entry) => seenAtLoad.has(feedEntryKey(entry)));
   const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
