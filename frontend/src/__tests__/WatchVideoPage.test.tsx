@@ -91,6 +91,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     window.sessionStorage.clear();
     Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     vi.stubGlobal('IntersectionObserver', class { observe() {} unobserve() {} disconnect() {} });
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -189,6 +190,47 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(videoCommentsButton).toBeTruthy();
     expect(videoCommentPreview).toBeTruthy();
     expect(Boolean(videoCommentsButton && videoCommentPreview && (videoCommentsButton.compareDocumentPosition(videoCommentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  });
+
+  it('removes a deleted post locally and repairs retained horizontal feed scroll', async () => {
+    mockAuthenticated = true;
+    mockUser = { id: 2 };
+    const ownedPost = { ...post, viewer_is_author: true };
+    const fetchMock = vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/discussions/7') && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true, status: 204 });
+      }
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [ownedPost] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { callback(0); return 1; });
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText(post.body)).toBeTruthy();
+    const feedRoot = container.querySelector<HTMLElement>('[data-feed-scroll-root]');
+    const feedScrollTo = vi.fn(() => { feedRoot!.scrollLeft = 0; });
+    Object.defineProperty(feedRoot!, 'scrollTo', { configurable: true, value: feedScrollTo });
+    document.documentElement.scrollLeft = 48;
+    document.body.scrollLeft = 48;
+    feedRoot!.scrollLeft = 48;
+    const discussionLoadsBeforeDelete = fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/discussions') && (!init || init.method !== 'DELETE')).length;
+
+    fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
+
+    await waitFor(() => expect(screen.queryByText(post.body)).toBeNull());
+    expect(document.documentElement.scrollLeft).toBe(0);
+    expect(document.body.scrollLeft).toBe(0);
+    expect(feedRoot!.scrollLeft).toBe(0);
+    expect(feedScrollTo).toHaveBeenCalledWith({ left: 0, behavior: 'auto' });
+    expect(fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/discussions') && (!init || init.method !== 'DELETE'))).toHaveLength(discussionLoadsBeforeDelete);
+    expect(screen.queryByRole('status', { name: 'Loading feed' })).toBeNull();
   });
 
   it('clamps long video captions and expands them on request', async () => {
@@ -391,6 +433,7 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('shows the full TikTok thumbnail in a portrait frame before playback', async () => {
+    Object.defineProperty(window, 'matchMedia', { configurable: true, value: vi.fn().mockReturnValue({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }) });
     const videoUrl = 'https://www.tiktok.com/@creator/video/7718245373420031263';
     const video = makeVideo({
       video_id: 'community-780',
@@ -544,8 +587,15 @@ describe('WatchVideoPage civic feed redesign', () => {
     fireEvent.click(selector);
     expect(screen.getByRole('listbox', { name: 'Feed topics' })).toBeTruthy();
     expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(false);
+    document.documentElement.scrollLeft = 48;
+    document.body.scrollLeft = 48;
     fireEvent.click(await screen.findByRole('option', { name: 'Immigration' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
+    await waitFor(() => {
+      expect(document.documentElement.scrollLeft).toBe(0);
+      expect(document.body.scrollLeft).toBe(0);
+    });
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: window.scrollY, left: 0, behavior: 'auto' });
   });
 
   it('tracks the card at the viewport anchor without scrolling back or rotating routes', async () => {

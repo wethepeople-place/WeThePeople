@@ -192,6 +192,28 @@ function resetFeedScroll() {
   document.body.scrollLeft = 0;
 }
 
+function resetFeedHorizontalScroll() {
+  window.scrollTo({ top: window.scrollY, left: 0, behavior: 'auto' });
+  document.documentElement.scrollLeft = 0;
+  document.body.scrollLeft = 0;
+  const feedRoot = document.querySelector<HTMLElement>('[data-feed-scroll-root]');
+  if (feedRoot && typeof feedRoot.scrollTo === 'function') feedRoot.scrollTo({ left: 0, behavior: 'auto' });
+  else if (feedRoot) feedRoot.scrollLeft = 0;
+}
+
+function settleFeedHorizontalScroll() {
+  resetFeedHorizontalScroll();
+  let secondFrame = 0;
+  const firstFrame = window.requestAnimationFrame(() => {
+    resetFeedHorizontalScroll();
+    secondFrame = window.requestAnimationFrame(resetFeedHorizontalScroll);
+  });
+  return () => {
+    window.cancelAnimationFrame(firstFrame);
+    if (secondFrame) window.cancelAnimationFrame(secondFrame);
+  };
+}
+
 export function FeedLoadingIndicator({ ariaLabel }: { ariaLabel: string }) {
   return <div className="flex items-center justify-center gap-2 text-sm font-semibold text-[var(--color-text-2)]" role="status" aria-label={ariaLabel} aria-live="polite">
     <LoaderCircle className="h-5 w-5 animate-spin text-[#F5B800]" aria-hidden="true" />
@@ -559,8 +581,7 @@ export default function WatchVideoPage() {
   // changes only the query string. Reset x independently so restoring a
   // topic's saved vertical position cannot reopen the feed off-screen.
   useLayoutEffect(() => {
-    document.documentElement.scrollLeft = 0;
-    document.body.scrollLeft = 0;
+    return settleFeedHorizontalScroll();
   }, [feedScrollStorageKey]);
 
   useEffect(() => () => {
@@ -609,8 +630,17 @@ export default function WatchVideoPage() {
   const updateVideo = (next: Video) => setVideos((current) => current.map((item) => item.video_id === next.video_id ? next : item));
   const updatePost = (next: PublicDiscussionPost) => setPosts((current) => current.map((item) => item.id === next.id ? next : item));
   const updateGovernment = (next: GovernmentFeedEvent) => setGovernmentEvents((current) => current.map((item) => item.id === next.id ? next : item));
-  const removeVideo = (removedId: string) => setVideos((current) => current.filter((item) => item.video_id !== removedId));
-  const removePost = (removedId: number) => setPosts((current) => current.filter((item) => item.id !== removedId));
+  const settleFeedAfterRemoval = () => {
+    settleFeedHorizontalScroll();
+  };
+  const removeVideo = (removedId: string) => {
+    setVideos((current) => current.filter((item) => item.video_id !== removedId));
+    settleFeedAfterRemoval();
+  };
+  const removePost = (removedId: number) => {
+    setPosts((current) => current.filter((item) => item.id !== removedId));
+    settleFeedAfterRemoval();
+  };
   const openComposer = (action: ComposerAction = '') => { setComposerAction(action); setComposerOpen(true); };
   const closeComposer = () => { setComposerOpen(false); setComposerAction(''); if (new URLSearchParams(location.search).get('compose') === '1') navigate('/', { replace: true }); };
   const openComments = (item: Video) => { commentsTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setCommentsVideoId(item.video_id); };
