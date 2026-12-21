@@ -43,9 +43,9 @@ def test_act_hub_exposes_truthful_voting_and_representative_tools():
         "Find officials",
         "Plan my vote",
         "nothing is sent without your say",
-        "Find or start a petition",
+        "Search community petitions",
         "Search first",
-        "Start a new petition only when none fit.",
+        "Name one clear action.",
     ):
         assert anchor in HUB
     assert 'src="/elections?embed=1"' in HUB

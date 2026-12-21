@@ -49,11 +49,9 @@ describe('ActHubPage', () => {
     expect(screen.queryByText('Activities')).toBeNull()
     expect(screen.queryByText('About future legal pathways')).toBeNull()
     expect(screen.queryByText(/Explore civic forecasts/)).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Find or start a petition' })).toBeTruthy()
-    expect(screen.getByText('Search for petitions about your issue.')).toBeTruthy()
-    expect(screen.getByText('Support one that already matches your goal.')).toBeTruthy()
-    expect(screen.getByText('Start a new petition only when none fit.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Search community petitions' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Search petitions' })).toBeTruthy()
+    expect(screen.queryByText('Name one clear action.')).toBeNull()
     expect(screen.queryByRole('link', { name: /Start a petition/ })).toBeNull()
     expect(fetchPetitionsMock).not.toHaveBeenCalled()
   })
@@ -72,7 +70,8 @@ describe('ActHubPage', () => {
 
     expect((screen.getByRole('textbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis')
     await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }))
-    expect(await screen.findByText('No match found')).toBeTruthy()
+    expect(await screen.findByText('No matching petitions found')).toBeTruthy()
+    expect(screen.getByText('No match found')).toBeTruthy()
     expect(screen.getByText('Name one clear action.')).toBeTruthy()
     expect((await screen.findByRole('link', { name: 'Start a Hemp & Cannabis petition' })).getAttribute('href'))
       .toBe('/act/petitions/new?topic=hemp-cannabis&q=Hemp+%26+Cannabis')
@@ -97,10 +96,11 @@ describe('ActHubPage', () => {
 
     render(<MemoryRouter initialEntries={['/act?q=hemp#act-option-petitions']}><ActHubPage /></MemoryRouter>)
 
-    expect(await screen.findByText('Matches found')).toBeTruthy()
+    expect(await screen.findByText('Matching petitions')).toBeTruthy()
     const petitionLink = screen.getByRole('link', { name: 'Immediately reverse the hemp ban' })
     const createLink = screen.getByRole('link', { name: 'Start a different petition' })
     expect(Boolean(petitionLink.compareDocumentPosition(createLink) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
+    expect(screen.getByText('Name one clear action.')).toBeTruthy()
   })
 
 })
