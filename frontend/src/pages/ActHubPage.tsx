@@ -119,12 +119,7 @@ export default function ActHubPage() {
           <span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span>
           <div className="min-w-0">
             <p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p>
-            <h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Find or start a petition</h2>
-            <ul className="mt-3 grid gap-2 text-sm leading-6 text-[#BCC7D8] sm:text-base">
-              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Search for petitions about your issue.</span></li>
-              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Support one that already matches your goal.</span></li>
-              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Start a new petition only when none fit.</span></li>
-            </ul>
+            <h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Search community petitions</h2>
           </div>
         </div>
 
@@ -142,21 +137,23 @@ export default function ActHubPage() {
 
         {petitionError && <p role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-red-200">{petitionError}</p>}
         {petitionSearched && petitionLoading && <p className="mt-6 text-[#BCC7D8]">Loading petitions.</p>}
-        {petitionSearched && !petitionLoading && !petitionError && petitions.length === 0 && <div className="mt-5 rounded-xl border border-[#6B5730] bg-[#151A22] p-5 sm:p-6">
-          <div className="flex items-start gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#F2B84B]/60 text-sm font-black text-[#F2B84B]">2</span><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#F2B84B]">No match found</p><h3 className="mt-1 text-xl font-bold">Start a focused petition</h3></div></div>
-          <ul className="mt-4 grid gap-2 text-sm leading-6 text-[#A8B4C7]">
-            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Name one clear action.</span></li>
-            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Choose who can make the change.</span></li>
-            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Invite others to support it.</span></li>
-          </ul>
-          <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#F2B84B] px-5 text-center font-black text-[#070B14] hover:bg-[#FFD37B] sm:w-auto">Start a {petitionContext.query || petitionQuery.trim()} petition</Link>
-        </div>}
+        {petitionSearched && !petitionLoading && !petitionError && petitions.length === 0 && <div role="status" className="mt-5 rounded-xl border border-[#3A465A] bg-[#0D1626] p-5 text-center"><p className="text-xs font-black uppercase tracking-[0.16em] text-[#A8B4C7]">Search results</p><h3 className="mt-1 text-lg font-extrabold text-white">No matching petitions found</h3></div>}
         {petitionSearched && !petitionLoading && petitions.length > 0 && <>
-          <div className="mt-6 flex items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-emerald-400/50 text-sm font-black text-emerald-300">2</span><div><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-300">Matches found</p><h3 className="font-extrabold text-white">Review before starting another</h3></div></div>
+          <div className="mt-6"><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-300">Search results</p><h3 className="mt-1 text-xl font-extrabold text-white">Matching petitions</h3></div>
           <div className="mt-4 grid gap-5 lg:grid-cols-2" aria-label="Matching community petitions">{petitions.map((petition) => <PetitionCard key={petition.id} petition={petition} />)}</div>
           <Link to={petitionSearchPath(petitionContext.topicSlug, petitionContext.query || petitionQuery)} className="mt-5 inline-flex text-sm font-black text-[#F2B84B] hover:underline">View all petition results</Link>
-          <div className="mt-5 border-t border-[#3A465A] pt-5"><p className="text-sm font-bold text-[#BCC7D8]">None of these match your goal?</p><Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl border border-[#F2B84B]/60 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a different petition</Link></div>
         </>}
+        {petitionSearched && !petitionLoading && !petitionError && <div className="mt-6 border-t border-[#3A465A] pt-6">
+          <div className="rounded-xl border border-[#6B5730] bg-[#151A22] p-5 sm:p-6">
+            <div className="flex items-start gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#F2B84B]/60 text-sm font-black text-[#F2B84B]">2</span><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#F2B84B]">{petitions.length > 0 ? 'None fit?' : 'No match found'}</p><h3 className="mt-1 text-xl font-bold">{petitions.length > 0 ? 'Start a different petition' : 'Start a focused petition'}</h3></div></div>
+            <ul className="mt-4 grid gap-2 text-sm leading-6 text-[#A8B4C7]">
+              <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Name one clear action.</span></li>
+              <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Choose who can make the change.</span></li>
+              <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Invite others to support it.</span></li>
+            </ul>
+            <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#F2B84B] px-5 text-center font-black text-[#070B14] hover:bg-[#FFD37B] sm:w-auto">{petitions.length > 0 ? 'Start a different petition' : `Start a ${petitionContext.query || petitionQuery.trim()} petition`}</Link>
+          </div>
+        </div>}
       </section>
 
       <div aria-label="ACT options" className="mt-9 sm:mt-12">
