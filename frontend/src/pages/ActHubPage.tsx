@@ -115,23 +115,47 @@ export default function ActHubPage() {
       </header>
 
       <section id="act-option-petitions" aria-labelledby="petitions-heading" className="mt-9 overflow-hidden rounded-2xl border border-[#745A22] bg-[var(--color-surface)] p-5 shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:p-7">
-        <div className="grid gap-5 md:grid-cols-[1fr_auto] md:items-center">
-          <div className="flex items-start gap-4"><span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p><h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Petitions that lead to action</h2><p className="mt-2 max-w-2xl leading-7 text-[#BCC7D8]">Search for an existing petition, gather verified signatures, build an organizing team, deliver it, and track the response publicly.</p></div></div>
-          <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="inline-flex min-h-12 items-center justify-center rounded-xl border border-[#F2B84B]/50 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a petition</Link>
+        <div className="flex items-start gap-4">
+          <span className="grid h-11 w-11 shrink-0 place-content-center rounded-xl bg-[#F2B84B] text-[#070B14]"><Signature className="h-5 w-5" aria-hidden="true" /></span>
+          <div className="min-w-0">
+            <p className="text-xs font-black uppercase tracking-[0.18em] text-[#F2B84B]">Community organizing</p>
+            <h2 id="petitions-heading" className="mt-1 text-2xl font-extrabold sm:text-3xl">Find or start a petition</h2>
+            <ul className="mt-3 grid gap-2 text-sm leading-6 text-[#BCC7D8] sm:text-base">
+              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Search for petitions about your issue.</span></li>
+              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Support one that already matches your goal.</span></li>
+              <li className="flex gap-2"><span className="font-black text-[#F2B84B]" aria-hidden="true">•</span><span>Start a new petition only when none fit.</span></li>
+            </ul>
+          </div>
         </div>
 
-        <form onSubmit={searchPetitions} className="mt-6 flex flex-col gap-2 sm:flex-row" role="search">
-          <label className="sr-only" htmlFor="act-petition-search">Search petitions</label>
-          <input id="act-petition-search" value={petitionQuery} onChange={(event) => setPetitionQuery(event.target.value)} minLength={2} maxLength={100} className="min-h-12 min-w-0 flex-1 rounded-xl border border-[#6B5730] bg-[#0D1626] px-4 text-white placeholder:text-[#738299]" placeholder="Search by issue, target, or petition title" />
-          <button type="submit" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]"><Search className="h-4 w-4" />Search petitions</button>
-        </form>
+        <div className="mt-6 rounded-xl border border-[#3A465A] bg-[#0D1626] p-4 sm:p-5">
+          <div className="flex items-center gap-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#F2B84B] text-sm font-black text-[#070B14]">1</span>
+            <div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#F2B84B]">Search first</p><h3 className="font-extrabold text-white">Find an existing petition</h3></div>
+          </div>
+          <form onSubmit={searchPetitions} className="mt-4 flex flex-col gap-2 sm:flex-row" role="search">
+            <label className="sr-only" htmlFor="act-petition-search">Search petitions</label>
+            <input id="act-petition-search" value={petitionQuery} onChange={(event) => setPetitionQuery(event.target.value)} minLength={2} maxLength={100} className="min-h-12 min-w-0 flex-1 rounded-xl border border-[#526078] bg-[#070B14] px-4 text-white placeholder:text-[#738299]" placeholder="Issue, target, or petition title" />
+            <button type="submit" className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]"><Search className="h-4 w-4" />Search petitions</button>
+          </form>
+        </div>
 
         {petitionError && <p role="alert" className="mt-5 rounded-xl border border-red-400/30 bg-red-400/10 p-4 text-red-200">{petitionError}</p>}
         {petitionSearched && petitionLoading && <p className="mt-6 text-[#BCC7D8]">Loading petitions.</p>}
-        {petitionSearched && !petitionLoading && !petitionError && petitions.length === 0 && <div className="mt-6 rounded-xl border border-[#6B5730] bg-[#0D1626] p-6 text-center"><h3 className="text-xl font-bold">No matching petitions yet</h3><p className="mt-2 text-[#A8B4C7]">Be the first to propose a focused, achievable action.</p><Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-4 inline-flex min-h-11 items-center justify-center rounded-xl bg-[#F2B84B] px-5 font-black text-[#070B14] hover:bg-[#FFD37B]">Start a {petitionContext.query || petitionQuery.trim()} petition</Link></div>}
+        {petitionSearched && !petitionLoading && !petitionError && petitions.length === 0 && <div className="mt-5 rounded-xl border border-[#6B5730] bg-[#151A22] p-5 sm:p-6">
+          <div className="flex items-start gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#F2B84B]/60 text-sm font-black text-[#F2B84B]">2</span><div><p className="text-xs font-black uppercase tracking-[0.16em] text-[#F2B84B]">No match found</p><h3 className="mt-1 text-xl font-bold">Start a focused petition</h3></div></div>
+          <ul className="mt-4 grid gap-2 text-sm leading-6 text-[#A8B4C7]">
+            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Name one clear action.</span></li>
+            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Choose who can make the change.</span></li>
+            <li className="flex gap-2"><span className="text-[#F2B84B]" aria-hidden="true">•</span><span>Invite others to support it.</span></li>
+          </ul>
+          <Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-5 inline-flex min-h-12 w-full items-center justify-center rounded-xl bg-[#F2B84B] px-5 text-center font-black text-[#070B14] hover:bg-[#FFD37B] sm:w-auto">Start a {petitionContext.query || petitionQuery.trim()} petition</Link>
+        </div>}
         {petitionSearched && !petitionLoading && petitions.length > 0 && <>
-          <div className="mt-6 grid gap-5 lg:grid-cols-2" aria-label="Matching community petitions">{petitions.map((petition) => <PetitionCard key={petition.id} petition={petition} />)}</div>
+          <div className="mt-6 flex items-center gap-3"><span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-emerald-400/50 text-sm font-black text-emerald-300">2</span><div><p className="text-xs font-black uppercase tracking-[0.16em] text-emerald-300">Matches found</p><h3 className="font-extrabold text-white">Review before starting another</h3></div></div>
+          <div className="mt-4 grid gap-5 lg:grid-cols-2" aria-label="Matching community petitions">{petitions.map((petition) => <PetitionCard key={petition.id} petition={petition} />)}</div>
           <Link to={petitionSearchPath(petitionContext.topicSlug, petitionContext.query || petitionQuery)} className="mt-5 inline-flex text-sm font-black text-[#F2B84B] hover:underline">View all petition results</Link>
+          <div className="mt-5 border-t border-[#3A465A] pt-5"><p className="text-sm font-bold text-[#BCC7D8]">None of these match your goal?</p><Link to={newPetitionPath(petitionContext.topicSlug, petitionContext.query)} className="mt-3 inline-flex min-h-11 items-center justify-center rounded-xl border border-[#F2B84B]/60 px-5 font-black text-[#F2B84B] hover:bg-[#F2B84B]/10">Start a different petition</Link></div>
         </>}
       </section>
 
