@@ -243,7 +243,7 @@ export default function InstitutionDirectoryPage() {
 
   return (
     <div className="min-h-screen">
-      <div className="mx-auto max-w-[1400px] px-8 py-10 lg:px-16 lg:py-14">
+      <div className="mx-auto max-w-[1400px] px-4 py-6 sm:px-8 sm:py-10 lg:px-16 lg:py-14">
         <FinanceSectorHeader />
 
         {/* Header */}
@@ -281,12 +281,31 @@ export default function InstitutionDirectoryPage() {
           </div>
         </motion.div>
 
-        {/* Sector filters */}
+        {/* Sector filters: native selection avoids a hidden horizontal menu on phones. */}
+        <div className="mb-6 md:hidden">
+          <label className="block font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-white/50" htmlFor="institution-sector-filter">
+            Institution category
+          </label>
+          <select
+            id="institution-sector-filter"
+            value={sectorFilter || ''}
+            onChange={(event) => setSectorFilter(event.target.value || null)}
+            className="mt-2 min-h-12 w-full rounded-xl border border-white/10 bg-[#111111] px-4 font-body text-base text-white outline-none focus:border-[#34D399]"
+          >
+            <option value="">All institutions ({allInstitutions.length})</option>
+            {sectors.map((sector) => (
+              <option key={sector} value={sector}>
+                {SECTOR_LABELS[sector] || sector.toUpperCase()} ({sectorCounts[sector] || 0})
+              </option>
+            ))}
+          </select>
+        </div>
         <motion.div
+          aria-label="Institution category shortcuts"
           initial={{ opacity: 0 }}
           animate={headerInView ? { opacity: 1 } : {}}
           transition={{ duration: 0.6, delay: 0.2 }}
-          className="flex gap-3 overflow-x-auto pb-4 mb-6"
+          className="mb-6 hidden gap-3 overflow-x-auto pb-4 md:flex"
           style={{ touchAction: 'pan-x' }}
         >
           <FilterPill

@@ -60,6 +60,19 @@ describe('SectorHeader mobile containment', () => {
     expect(screen.getByRole('menuitem', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
+  it('collapses the menu label to an icon on narrow phones', () => {
+    render(
+      <MemoryRouter initialEntries={['/finance/institutions']}>
+        <FinanceSectorHeader />
+      </MemoryRouter>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Open main navigation' });
+    expect(trigger.className).toContain('max-[380px]:w-9');
+    expect(trigger.querySelector('span')?.className).toContain('max-[380px]:hidden');
+    expect(trigger.querySelector('svg')).toBeTruthy();
+  });
+
   it('opens the sector switcher from the right-side mobile trigger', () => {
     render(
       <MemoryRouter initialEntries={['/politics']}>

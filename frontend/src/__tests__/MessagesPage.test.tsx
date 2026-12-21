@@ -13,8 +13,9 @@ let resolveRecipient: ((value: {
   conversation_id: null;
 }) => void) | null = null;
 
-const getMessageUser = vi.fn(() => new Promise((resolve) => {
-  resolveRecipient = resolve;
+const mocks = vi.hoisted(() => ({
+  authedFetch: vi.fn(),
+  getMessageUser: vi.fn(),
 }));
 
 vi.mock('../contexts/AuthContext', () => ({
@@ -22,7 +23,7 @@ vi.mock('../contexts/AuthContext', () => ({
     user: { id: 1, username: 'owner' },
     isAuthenticated: true,
     loading: false,
-    authedFetch: vi.fn(),
+    authedFetch: mocks.authedFetch,
   }),
 }));
 
@@ -32,7 +33,7 @@ vi.mock('../api/messages', () => ({
   declineMessageRequest: vi.fn(),
   getConversation: vi.fn(),
   getMessagePreferences: vi.fn(async () => ({ policy: 'requests' })),
-  getMessageUser,
+  getMessageUser: mocks.getMessageUser,
   listConversations: vi.fn(async () => ({ items: [], unread_count: 0 })),
   markConversationRead: vi.fn(),
   newClientMessageId: vi.fn(() => 'test-message-id'),
@@ -46,8 +47,12 @@ vi.mock('../api/messages', () => ({
 
 describe('MessagesPage recipient compose', () => {
   beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
     resolveRecipient = null;
-    getMessageUser.mockClear();
+    mocks.getMessageUser.mockReset();
+    mocks.getMessageUser.mockImplementation(() => new Promise((resolve) => {
+      resolveRecipient = resolve as typeof resolveRecipient;
+    }));
   });
 
   it('names the selected recipient immediately and keeps their display name above the username', async () => {
@@ -75,5 +80,8 @@ describe('MessagesPage recipient compose', () => {
     expect(await screen.findByRole('heading', { name: 'Start a conversation with Stuart Hanz' })).toBeTruthy();
     expect(screen.getAllByText('@member').length).toBeGreaterThan(0);
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy();
+    expect(screen.getByRole('form', { name: 'Message composer' }).className).toContain('shrink-0');
+    expect(document.querySelector('main')?.className).toContain('h-[calc(100dvh-44px)]');
+    expect(screen.getByLabelText('Stuart Hanz').className).toContain('pb-[calc(4.75rem+env(safe-area-inset-bottom))]');
   });
 });
