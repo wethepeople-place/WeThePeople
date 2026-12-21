@@ -153,6 +153,7 @@ export default function CongressionalTradesPage() {
   const [search, setSearch] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [visibleMobileRows, setVisibleMobileRows] = useState(25);
 
   // Trade timeline state
   const [timelineTrades, setTimelineTrades] = useState<TradeMarker[]>([]);
@@ -214,6 +215,10 @@ export default function CongressionalTradesPage() {
   });
 
   const { rows } = table.getRowModel();
+
+  useEffect(() => {
+    setVisibleMobileRows(25);
+  }, [filter, search, memberSearch, sorting]);
 
   // Virtual scrolling
   const tableContainerRef = useRef<HTMLDivElement>(null);
@@ -348,11 +353,47 @@ export default function CongressionalTradesPage() {
             <p className="text-sm mt-2">Trade data will appear once the sync job runs.</p>
           </div>
         ) : (
-          <div
-            ref={tableContainerRef}
-            className="bg-white/[0.03] border border-white/10 rounded-xl overflow-auto"
-            style={{ maxHeight: '70vh' }}
-          >
+          <>
+            <div className="space-y-3 md:hidden" role="list" aria-label="Congressional trades">
+              {rows.slice(0, visibleMobileRows).map((row) => {
+                const trade = row.original;
+                const purchase = trade.transaction_type === 'purchase';
+                return <article key={row.id} role="listitem" className="min-w-0 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <Link to={`/politics/people/${trade.person_id}`} className="block truncate text-sm font-semibold text-blue-400 no-underline">
+                        {trade.member_name}
+                      </Link>
+                      <p className="mt-1 truncate text-xs text-white/45">{trade.asset_name || 'Asset not listed'}</p>
+                    </div>
+                    <span className={`inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-[11px] font-semibold ${purchase ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'}`}>
+                      {purchase ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
+                      {(trade.transaction_type || '').toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="mt-4 grid grid-cols-2 gap-3 border-t border-white/10 pt-3 text-xs">
+                    <div><span className="block text-white/35">Ticker</span><strong className="mt-1 block font-mono text-sm text-white">{trade.ticker || '—'}</strong></div>
+                    <div><span className="block text-white/35">Amount</span><strong className="mt-1 block text-sm text-white/80">{trade.amount_range || '—'}</strong></div>
+                    <div><span className="block text-white/35">Trade date</span><span className="mt-1 block text-white/65">{trade.transaction_date || '—'}</span></div>
+                    <div><span className="block text-white/35">Filing delay</span><span className="mt-1 block text-white/65">{trade.reporting_gap || '—'}</span></div>
+                  </div>
+                  {trade.source_url && <a href={trade.source_url} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex min-h-11 items-center gap-1 text-sm text-blue-400">Source filing <ExternalLink className="h-3.5 w-3.5" /></a>}
+                </article>;
+              })}
+              {visibleMobileRows < rows.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleMobileRows((count) => Math.min(count + 25, rows.length))}
+                  className="min-h-12 w-full rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+                >
+                  Show {Math.min(25, rows.length - visibleMobileRows)} more trades
+                </button>
+              )}
+            </div>
+            <div
+              ref={tableContainerRef}
+              className="hidden max-h-[70vh] overflow-auto rounded-xl border border-white/10 bg-white/[0.03] md:block"
+            >
             <table className="w-full min-w-[800px]">
               <thead className="sticky top-0 z-10 bg-zinc-900/95 backdrop-blur-sm">
                 {table.getHeaderGroups().map((hg) => (
@@ -425,7 +466,8 @@ export default function CongressionalTradesPage() {
                 )}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>

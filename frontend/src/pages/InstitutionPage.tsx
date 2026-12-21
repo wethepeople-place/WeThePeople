@@ -303,8 +303,8 @@ export default function InstitutionPage() {
   const ACCENT = 'var(--color-green)';
 
   return (
-    <div className="flex flex-col w-full h-screen relative">
-      <div className="relative z-10 px-6 pt-4 shrink-0">
+    <div className="relative flex min-h-screen w-full flex-col overflow-x-clip md:h-screen md:min-h-0">
+      <div className="relative z-10 shrink-0 px-3 pt-3 sm:px-6 sm:pt-4">
         <FinanceSectorHeader />
         <div className="mb-2">
           <Breadcrumbs items={[
@@ -317,28 +317,28 @@ export default function InstitutionPage() {
 
       {/* Top Bar */}
       <div
-        className="w-full px-6 py-3 flex items-center justify-between shrink-0 z-10 shadow-md"
+        className="z-10 flex w-full shrink-0 flex-col items-stretch gap-3 px-4 py-4 shadow-md sm:px-6 md:flex-row md:items-center md:justify-between md:py-3"
         style={{ background: ACCENT }}
       >
-        <div className="flex items-center gap-6">
+        <div className="grid min-w-0 flex-1 grid-cols-2 gap-x-4 gap-y-3 md:flex md:items-center md:gap-6">
           {[
             ['ENTITY', detail.display_name],
             ['SECTOR', (detail.sector_type || '').replace(/_/g, ' ').toUpperCase()],
             ['CIK', detail.sec_cik || '\u2014'],
           ].map(([label, value]) => (
-            <span key={label} className="text-sm tracking-wider" style={{ fontFamily: "'JetBrains Mono', monospace" }}>
-              <span className="text-white/70">{label}: </span>
-              <span className="text-white font-bold">{value}</span>
+            <span key={label} className={`${label === 'ENTITY' ? 'col-span-2' : ''} min-w-0 text-xs tracking-wider md:text-sm`} style={{ fontFamily: "'JetBrains Mono', monospace" }}>
+              <span className="block text-white/70">{label}</span>
+              <span className="mt-0.5 block break-words font-bold text-white [overflow-wrap:anywhere]">{value}</span>
             </span>
           ))}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 self-start md:self-auto">
           <ShareButton url={window.location.href} title={`${detail.display_name} — WeThePeople`} />
         </div>
       </div>
 
       {/* Main Content: Sidebar + Data */}
-      <div className="flex flex-1 min-h-0">
+      <div className="flex min-h-0 flex-1">
         {/* Left Sidebar */}
         <div
           className="hidden md:flex flex-col w-[30%] lg:w-[25%] border-r p-8 overflow-y-auto shrink-0"
@@ -469,17 +469,17 @@ export default function InstitutionPage() {
         </div>
 
         {/* Right Panel */}
-        <div className="flex-1 flex flex-col min-h-0" style={{ background: 'transparent' }}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ background: 'transparent' }}>
           {/* Tabs */}
-          <div className="relative flex gap-8 border-b px-8 pt-4 shrink-0" style={{ borderColor: 'rgba(235,229,213,0.08)' }}>
+          <div className="relative grid shrink-0 grid-cols-2 gap-1 border-b px-3 pt-2 sm:grid-cols-3 md:flex md:gap-8 md:px-8 md:pt-4" aria-label="Institution profile sections" style={{ borderColor: 'rgba(235,229,213,0.08)' }}>
             {TABS.map((tab) => (
               <button
                 key={tab.key}
                 onClick={() => setActiveTab(tab.key)}
-                className="relative pb-4 cursor-pointer bg-transparent border-0"
+                className="relative min-h-11 min-w-0 cursor-pointer border-0 bg-transparent px-1 pb-3 pt-2 md:min-h-0 md:px-0 md:pb-4 md:pt-0"
                 style={{
                   fontFamily: "'JetBrains Mono', monospace",
-                  fontSize: '14px',
+                  fontSize: '13px',
                   color: activeTab === tab.key ? ACCENT : 'rgba(255,255,255,0.4)',
                   fontWeight: activeTab === tab.key ? 700 : 400,
                 }}
@@ -497,7 +497,7 @@ export default function InstitutionPage() {
           </div>
 
           {/* Tab Content */}
-          <div className="flex-1 overflow-y-auto p-8" style={{ scrollbarWidth: 'thin', scrollbarColor: 'rgba(235,229,213,0.1) transparent' }}>
+          <div className="min-w-0 flex-1 overflow-y-visible p-4 md:overflow-y-auto md:p-8" style={{ scrollbarWidth: 'thin', scrollbarColor: 'rgba(235,229,213,0.1) transparent' }}>
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -511,7 +511,7 @@ export default function InstitutionPage() {
           {activeTab === 'insider' && (
             <div className="flex flex-col">
               {/* Filter */}
-              <div className="mb-4 flex items-center gap-3 shrink-0">
+              <div className="mb-4 flex shrink-0 flex-wrap items-center gap-2 sm:gap-3">
                 <span className="font-mono text-xs text-white/40">FILTER:</span>
                 {[{ label: 'ALL', value: null }, { label: 'PURCHASE', value: 'P' }, { label: 'SALE', value: 'S' }, { label: 'AWARD', value: 'A' }].map((opt) => {
                   const active = tradeFilter === opt.value;
@@ -533,11 +533,11 @@ export default function InstitutionPage() {
                 })}
               </div>
               {/* Table */}
-              <div className="rounded-xl border border-white/10 bg-white/[0.03]">
+              <div className="max-w-full overflow-x-auto rounded-xl border border-white/10 bg-white/[0.03]">
                 {!tradesLoaded ? (
                   <div className="flex h-32 items-center justify-center"><div className="h-6 w-6 animate-spin rounded-full border-2" style={{ borderColor: 'var(--color-green)', borderTopColor: 'transparent' }} /></div>
                 ) : (
-                  <table className="w-full">
+                  <table className="w-full min-w-[680px]">
                     <thead className="sticky top-0 z-10 bg-white/[0.05]">
                       <tr className="border-b border-white/10">
                         <th className="px-4 py-4 text-left font-mono text-xs text-white/50">DATE</th>
@@ -600,17 +600,17 @@ export default function InstitutionPage() {
                 <div className="space-y-3">
                   <p className="font-mono text-xs text-white/40 mb-4">{lobbyingTotal} total filings</p>
                   {lobbyingData.map((f) => (
-                    <div key={f.id} className="rounded-lg border border-white/10 bg-white/5 p-4">
-                      <div className="flex items-start justify-between mb-2">
-                        <div>
-                          <span className="font-mono text-sm font-bold text-white">{f.registrant_name || 'Unknown Firm'}</span>
-                          {f.client_name && <span className="text-white/40 text-xs ml-2">for {f.client_name}</span>}
+                    <div key={f.id} className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-white/5 p-4">
+                      <div className="mb-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <span className="block break-words font-mono text-sm font-bold text-white [overflow-wrap:anywhere]">{f.registrant_name || 'Unknown Firm'}</span>
+                          {f.client_name && <span className="mt-1 block break-words text-xs text-white/40 [overflow-wrap:anywhere]">for {f.client_name}</span>}
                         </div>
-                        <div className="text-right">
+                        <div className="shrink-0 sm:text-right">
                           {f.income != null && <span className="font-mono text-sm font-bold" style={{ color: 'var(--color-green)' }}>{fmtDollar(f.income)}</span>}
                         </div>
                       </div>
-                      <div className="flex gap-3 text-xs text-white/40 font-mono">
+                      <div className="flex flex-wrap gap-3 font-mono text-xs text-white/40">
                         <span>{f.filing_year} {f.filing_period || ''}</span>
                         {f.filing_uuid && (
                           <a
@@ -623,7 +623,7 @@ export default function InstitutionPage() {
                           </a>
                         )}
                       </div>
-                      {f.lobbying_issues && <p className="text-xs text-white/30 mt-2 line-clamp-1">{f.lobbying_issues}</p>}
+                      {f.lobbying_issues && <p className="mt-2 break-words text-xs text-white/30 [overflow-wrap:anywhere] sm:line-clamp-2">{f.lobbying_issues}</p>}
                     </div>
                   ))}
                 </div>
@@ -642,12 +642,12 @@ export default function InstitutionPage() {
                 <div className="space-y-3">
                   <p className="font-mono text-xs text-white/40 mb-4">{contractsTotal} total contracts</p>
                   {contractsData.map((c) => (
-                    <div key={c.id} className="rounded-lg border border-white/10 bg-white/5 p-4">
-                      <div className="flex items-start justify-between mb-2">
-                        <p className="font-body text-sm text-white flex-1 mr-4 line-clamp-2">{c.description || 'No description'}</p>
+                    <div key={c.id} className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-white/5 p-4">
+                      <div className="mb-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <p className="min-w-0 flex-1 break-words font-body text-sm text-white [overflow-wrap:anywhere] sm:mr-4 sm:line-clamp-2">{c.description || 'No description'}</p>
                         {c.award_amount != null && <span className="font-mono text-sm font-bold whitespace-nowrap" style={{ color: 'var(--color-green)' }}>{fmtDollar(c.award_amount)}</span>}
                       </div>
-                      <div className="flex gap-3 text-xs text-white/40 font-mono">
+                      <div className="flex flex-wrap gap-3 font-mono text-xs text-white/40">
                         {c.awarding_agency && <span>{c.awarding_agency}</span>}
                         {c.start_date && <span>{c.start_date}</span>}
                         {c.award_id && (
@@ -683,9 +683,9 @@ export default function InstitutionPage() {
                     {enforcementPenalties > 0 && <span className="font-mono text-xs" style={{ color: 'var(--color-red)' }}>Total penalties: {fmtDollar(enforcementPenalties)}</span>}
                   </div>
                   {enforcementData.map((a) => (
-                    <div key={a.id} className="rounded-lg border border-white/10 bg-white/5 p-4">
-                      <div className="flex items-start justify-between mb-2">
-                        <p className="font-body text-sm font-medium text-white flex-1 mr-4">{a.case_title}</p>
+                    <div key={a.id} className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-white/5 p-4">
+                      <div className="mb-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <p className="min-w-0 flex-1 break-words font-body text-sm font-medium text-white [overflow-wrap:anywhere] sm:mr-4">{a.case_title}</p>
                         {a.penalty_amount != null && a.penalty_amount > 0 && (
                           <span className="font-mono text-sm font-bold whitespace-nowrap" style={{ color: 'var(--color-red)' }}>{fmtDollar(a.penalty_amount)}</span>
                         )}
@@ -731,15 +731,15 @@ export default function InstitutionPage() {
                 <div className="space-y-3">
                   <p className="font-mono text-xs text-white/40 mb-4">{donationsTotal} total donations</p>
                   {donationsData.map((d) => (
-                    <div key={d.id} className="rounded-lg border border-white/10 bg-white/5 p-4">
-                      <div className="flex items-start justify-between mb-2">
-                        <div>
-                          <span className="font-body text-sm font-medium text-white">{d.candidate_name || d.committee_name || 'Unknown'}</span>
-                          {d.committee_name && d.candidate_name && <span className="text-white/40 text-xs ml-2">via {d.committee_name}</span>}
+                    <div key={d.id} className="min-w-0 overflow-hidden rounded-lg border border-white/10 bg-white/5 p-4">
+                      <div className="mb-2 flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0">
+                          <span className="block break-words font-body text-sm font-medium text-white [overflow-wrap:anywhere]">{d.candidate_name || d.committee_name || 'Unknown'}</span>
+                          {d.committee_name && d.candidate_name && <span className="mt-1 block break-words text-xs text-white/40 [overflow-wrap:anywhere]">via {d.committee_name}</span>}
                         </div>
                         {d.amount != null && <span className="font-mono text-sm font-bold" style={{ color: 'var(--color-green)' }}>{fmtDollar(d.amount)}</span>}
                       </div>
-                      <div className="flex gap-3 text-xs text-white/40 font-mono">
+                      <div className="flex flex-wrap gap-3 font-mono text-xs text-white/40">
                         {d.cycle && <span>Cycle: {d.cycle}</span>}
                         {d.donation_date && <span>{d.donation_date}</span>}
                         {d.person_id && (

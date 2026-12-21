@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ChevronDown, Moon, Search, Sparkles, Sun } from 'lucide-react';
+import { ChevronDown, Menu as MenuIcon, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import Logo from './Logo';
 import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
@@ -299,13 +299,14 @@ function SectorHeader({
             aria-haspopup="menu"
             aria-expanded={mobileNavOpen}
             aria-label="Open main navigation"
-            className="flex h-9 items-center gap-1 rounded-md border border-transparent bg-transparent px-2.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-1)]"
+            className="flex h-9 items-center gap-1 rounded-md border border-transparent bg-transparent px-2.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-[var(--color-text-1)] max-[380px]:w-9 max-[380px]:justify-center max-[380px]:px-0"
           >
-            <span>Menu</span>
+            <MenuIcon aria-hidden="true" className="hidden h-4 w-4 max-[380px]:block" />
+            <span className="max-[380px]:hidden">Menu</span>
             <ChevronDown
               aria-hidden="true"
               size={14}
-              className={`shrink-0 transition-transform ${mobileNavOpen ? 'rotate-180' : ''}`}
+              className={`shrink-0 transition-transform max-[380px]:hidden ${mobileNavOpen ? 'rotate-180' : ''}`}
             />
           </button>
 
