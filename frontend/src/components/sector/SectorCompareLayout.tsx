@@ -124,9 +124,10 @@ function EntityDropdown({
   const selected = entities.find((e) => e.id === value);
 
   return (
-    <div ref={ref} style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+    <div ref={ref} className="sector-compare-entity-dropdown" style={{ position: 'relative', flex: 1, minWidth: 0 }}>
       <span style={fieldLabel}>{label}</span>
       <button
+        type="button"
         onClick={() => setOpen(!open)}
         onKeyDown={(e) => {
           if (e.key === 'Escape') setOpen(false);
@@ -141,6 +142,7 @@ function EntityDropdown({
         }}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={`${label}: ${selected ? selected.name : 'Select a company'}`}
         style={{
           display: 'flex',
           width: '100%',
@@ -229,6 +231,7 @@ function EntityDropdown({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name or ticker…"
+              aria-label={`Search ${label}`}
               autoFocus
               style={{
                 width: '100%',
@@ -243,7 +246,7 @@ function EntityDropdown({
               }}
             />
           </div>
-          <div style={{ overflowY: 'auto' }} role="listbox">
+          <div style={{ overflowY: 'auto' }} role="listbox" aria-label={`${label} options`}>
             {filtered.length === 0 ? (
               <p
                 style={{
@@ -545,9 +548,10 @@ export function SectorCompareLayout<
 
       <Header />
 
-      <div style={contentWrap}>
+      <div className="sector-compare-content" style={contentWrap}>
         {/* Eyebrow */}
         <div
+          className="sector-compare-selector"
           style={{
             display: 'inline-flex',
             alignItems: 'center',
@@ -644,6 +648,7 @@ export function SectorCompareLayout<
           />
 
           <div
+            className="sector-compare-versus"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -679,6 +684,8 @@ export function SectorCompareLayout<
           />
 
           <button
+            type="button"
+            className="sector-compare-submit"
             onClick={onCompare}
             disabled={!idA || !idB || idA === idB || comparing}
             style={{
@@ -1017,6 +1024,47 @@ export function SectorCompareLayout<
           75%, 100% { transform: scale(2.2); opacity: 0; }
         }
         @keyframes spin { to { transform: rotate(360deg); } }
+        @media (max-width: 640px) {
+          .sector-compare-content {
+            padding: 24px 16px 96px !important;
+          }
+          .sector-compare-selector {
+            display: grid !important;
+            grid-template-columns: minmax(0, 1fr) !important;
+            align-items: stretch !important;
+            gap: 12px !important;
+            margin: 24px 0 !important;
+          }
+          .sector-compare-entity-dropdown {
+            width: 100% !important;
+            min-width: 0 !important;
+            flex: none !important;
+          }
+          .sector-compare-entity-dropdown > button {
+            min-height: 50px !important;
+            padding-inline: 14px !important;
+          }
+          .sector-compare-versus {
+            width: 100% !important;
+            height: 24px !important;
+            border: 0 !important;
+            background: transparent !important;
+          }
+          .sector-compare-versus::before,
+          .sector-compare-versus::after {
+            content: '';
+            height: 1px;
+            flex: 1;
+            background: rgba(235,229,213,0.08);
+          }
+          .sector-compare-versus span {
+            padding-inline: 12px;
+          }
+          .sector-compare-submit {
+            width: 100% !important;
+            min-height: 50px !important;
+          }
+        }
       `}</style>
     </main>
   );
