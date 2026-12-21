@@ -21,7 +21,7 @@ export default function ActHubPage() {
   const [petitionSearched, setPetitionSearched] = useState(Boolean(petitionContext.topicSlug || petitionContext.query));
 
   useEffect(() => {
-    const targetId = window.location.hash.slice(1);
+    const targetId = location.hash.slice(1);
     if (!targetId) return;
     document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
   }, [location.hash]);
@@ -136,43 +136,37 @@ export default function ActHubPage() {
       </section>
 
       <div aria-label="ACT options" className="mt-9 sm:mt-12">
-        <section aria-labelledby="act-option-reps" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
-          <div className="flex items-start gap-4 border-b border-[#315A91] bg-[#173B70] p-5 sm:items-center sm:p-7">
-            <span className="inline-flex min-h-8 shrink-0 items-center rounded-full bg-[#F2B84B] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#070B14]">Step 1</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#B9CBE7]">Step 1 of 2 &middot; Representation</p>
-              <h2 id="act-option-reps" className="mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">Find everyone who represents me</h2>
-              <p className="mt-2 text-sm leading-6 text-[#D5E2F5] sm:text-base">Start with county, city, school-board, and state officials, then see your members of Congress. Contact the office that can actually act on your issue.</p>
-            </div>
-            <Users className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
-          </div>
+        <nav aria-label="Your two-step action path" className="grid grid-cols-2 gap-2 rounded-2xl border border-[#2A3A52] bg-[#0D1626] p-2">
+          <a href="#act-option-reps" aria-label="Representation: Find my officials" className="flex min-h-16 items-center gap-3 rounded-xl border border-[#6B5730] bg-[#171A1D] px-4 py-3 text-left no-underline transition hover:border-[#F2B84B]/70 hover:bg-[#1D2024] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#F2B84B] text-sm font-black text-[#070B14]">1</span>
+            <span className="min-w-0 font-extrabold leading-tight text-white">Find officials</span>
+            <Users className="ml-auto hidden h-5 w-5 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
+          </a>
+          <a href="#act-option-vote" aria-label="Elections: Plan my vote" className="flex min-h-16 items-center gap-3 rounded-xl px-4 py-3 text-left no-underline transition hover:bg-[#17243A] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[#4B5C74] bg-[#1E2E47] text-sm font-black text-[#D8E1ED]">2</span>
+            <span className="min-w-0 font-extrabold leading-tight text-white">Plan my vote</span>
+            <Vote className="ml-auto hidden h-5 w-5 shrink-0 text-[#8FA0B8] sm:block" aria-hidden="true" />
+          </a>
+        </nav>
+
+        <section id="act-option-reps" aria-labelledby="act-option-reps-heading" className="mt-4 overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)] sm:mt-5">
+          <h2 id="act-option-reps-heading" className="sr-only">Find my representatives</h2>
           <iframe ref={representativesFrame} title="Step 1: Contact my representatives" src="/politics/find-rep?embed=1&local=1" onLoad={() => { if (sharedZip) representativesFrame.current?.contentWindow?.postMessage({ type: 'wtp:act-zip', zip: sharedZip }, window.location.origin); }} style={{ height: frameHeights.representatives }} className="block w-full border-0 bg-[#0b111b]" loading="eager" />
         </section>
 
-        <div className="relative flex min-h-28 items-center justify-center py-5" aria-label="Continue to step 2">
+        <div className="relative flex items-center justify-center py-4 sm:py-5" aria-label="Continue to step 2">
           <span aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-[#2A3A52]" />
           <a
             href="#act-option-vote"
-            className="group relative flex min-h-14 w-full max-w-md items-center justify-between gap-4 rounded-xl border border-[#3A4B64] bg-[#17243A] px-5 text-sm font-extrabold text-[#F8FAFC] shadow-xl shadow-black/25 transition hover:-translate-y-0.5 hover:border-[#F2B84B]/70 hover:bg-[#1E2E47] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25 sm:w-auto sm:min-w-96"
+            className="group relative inline-flex min-h-11 items-center gap-3 rounded-full border border-[#3A4B64] bg-[#101827] px-4 text-sm font-extrabold text-[#D8E1ED] transition hover:border-[#F2B84B]/70 hover:text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F2B84B]/25"
           >
-            <span className="hidden sm:inline">Next: see my next election</span>
-            <span className="sm:hidden">Continue to step 2</span>
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#262015] text-[#F2B84B]">
-              <ArrowDown className="h-4 w-4 transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
-            </span>
+            <span>Next: plan my vote</span>
+            <ArrowDown className="h-4 w-4 text-[#F2B84B] transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
           </a>
         </div>
 
-        <section aria-labelledby="act-option-vote" className="overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
-          <div className="flex items-start gap-4 border-b border-[#2A3A52] bg-[#121F33] p-5 sm:items-center sm:p-7">
-            <span className="inline-flex min-h-8 shrink-0 items-center rounded-full border border-[#4B5C74] bg-[#1E2E47] px-3 text-xs font-black uppercase tracking-[0.12em] text-[#D8E1ED]">Step 2</span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold uppercase tracking-[0.18em] text-[#8FA0B8]">Step 2 of 2 &middot; Elections</p>
-              <h2 id="act-option-vote" className="mt-1 text-2xl font-extrabold tracking-tight text-[#F8FAFC] sm:text-3xl">See my next election</h2>
-              <p className="mt-2 text-sm leading-6 text-[#A8B4C7] sm:text-base">See the next published election and deadlines first. Enter your address only when exact ballot or polling-place information is available.</p>
-            </div>
-            <Vote className="mt-1 hidden h-7 w-7 shrink-0 text-[#F2B84B] sm:block" aria-hidden="true" />
-          </div>
+        <section id="act-option-vote" aria-labelledby="act-option-vote-heading" className="scroll-mt-28 overflow-hidden rounded-2xl border border-[#2A3A52] bg-[#0D1626] shadow-[0_24px_70px_rgba(0,0,0,0.25)]">
+          <h2 id="act-option-vote-heading" className="sr-only">Plan my vote</h2>
           <iframe ref={electionsFrame} title="Step 2: See my next election" src="/elections?embed=1" style={{ height: frameHeights.elections }} className="block w-full border-0 bg-[#eef1f5]" loading="lazy" />
         </section>
       </div>
