@@ -47,6 +47,19 @@ export function getOfficialEmbedUrl(delivery: ProviderDelivery, autoplay = true)
   return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(delivery.canonical_url)}&show_text=false&autoplay=${autoplay ? 'true' : 'false'}`
 }
 
+export function usesPortraitVideoFrame(delivery: ProviderDelivery): boolean {
+  const provider = delivery.provider?.toLowerCase()
+  if (provider === 'tiktok') return true
+  if (provider !== 'facebook') return false
+  try {
+    const parts = new URL(delivery.canonical_url).pathname.split('/').filter(Boolean)
+    return parts.includes('reel')
+      || (parts[0] === 'share' && (parts[1] === 'r' || parts[1] === 'v'))
+  } catch {
+    return false
+  }
+}
+
 export function getProviderPrivacyUrl(provider: WatchProvider): string {
   if (provider === 'youtube') return 'https://policies.google.com/privacy'
   if (provider === 'tiktok') return 'https://www.tiktok.com/legal/page/us/privacy-policy/en'
