@@ -57,6 +57,9 @@ export default function DiscussionsPage() {
   const composer = useRef<HTMLElement>(null);
   const [items, setItems] = useState<PublicDiscussionPost[]>([]);
   const [total, setTotal] = useState(0);
+  const [totalIsEstimate, setTotalIsEstimate] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState('');
@@ -122,7 +125,7 @@ export default function DiscussionsPage() {
     let active = true;
     setLoading(true); setError(''); setItems([]);
     fetchPublicDiscussions(issue || undefined, videoId || undefined, 0, PAGE_SIZE, view)
-      .then((result) => { if (active) { setItems(result.items); setTotal(result.total); } })
+      .then((result) => { if (active) { setItems(result.items); setTotal(result.total); setTotalIsEstimate(Boolean(result.total_is_estimate)); setNextCursor(result.next_cursor); setHasMore(result.has_more); } })
       .catch((reason) => active && setError(reason instanceof Error ? reason.message : `${proposalsOnly ? 'Proposals' : 'Discussions'} could not load.`))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
@@ -137,8 +140,8 @@ export default function DiscussionsPage() {
   const loadMore = async () => {
     setLoadingMore(true); setError('');
     try {
-      const result = await fetchPublicDiscussions(issue || undefined, videoId || undefined, items.length, PAGE_SIZE, view);
-      setItems((current) => [...current, ...result.items]); setTotal(result.total);
+      const result = await fetchPublicDiscussions(issue || undefined, videoId || undefined, nextCursor ? 0 : items.length, PAGE_SIZE, view, undefined, false, undefined, nextCursor);
+      setItems((current) => [...current, ...result.items]); setTotal(result.total); setTotalIsEstimate(Boolean(result.total_is_estimate)); setNextCursor(result.next_cursor); setHasMore(result.has_more);
     } catch (reason) { setError(reason instanceof Error ? reason.message : `More ${proposalsOnly ? 'proposals' : 'discussions'} could not load.`); }
     finally { setLoadingMore(false); }
   };
@@ -162,6 +165,9 @@ export default function DiscussionsPage() {
         const refreshed = await fetchPublicDiscussions(issue || undefined, videoId || undefined, 0, PAGE_SIZE, view);
         setItems(refreshed.items);
         setTotal(refreshed.total);
+        setTotalIsEstimate(Boolean(refreshed.total_is_estimate));
+        setNextCursor(refreshed.next_cursor);
+        setHasMore(refreshed.has_more);
       }
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to submit post.'); }
     finally { setSubmitting(false); }
@@ -196,10 +202,10 @@ export default function DiscussionsPage() {
           {error && <div role="alert" className="mt-6 rounded-2xl border border-red-300 bg-red-50 p-5 text-red-800">{error}<button type="button" onClick={() => window.location.reload()} className="ml-3 font-bold underline">Try again</button></div>}
           {!loading && !error && items.length === 0 && <div className="mt-6 rounded-2xl border border-dashed border-border bg-surface p-8 text-center"><h2 className="text-xl font-semibold">No {proposalsOnly ? 'proposals' : 'discussions'} here yet</h2><p className="mt-2 text-text-2">{videoId ? 'No published conversation is connected to this video yet.' : proposalsOnly ? 'Open an Agenda issue to propose a solution.' : 'Be the first to start a text conversation or share a supporting link.'}</p><Link className="mt-5 inline-block font-semibold text-accent-text underline" to={proposalsOnly ? '/agenda' : '/discuss?compose=1#composer'}>{proposalsOnly ? 'Explore the Agenda' : 'Start a discussion'}</Link></div>}
 
-          {!loading && !error && items.length > 0 && <div className="mt-5 flex items-center justify-between gap-3"><p className="shrink-0 text-sm text-text-3">{total} {total === 1 ? (proposalsOnly ? 'proposal' : 'thread') : (proposalsOnly ? 'proposals' : 'threads')}</p><label className="sr-only" htmlFor="discussion-sort">Sort</label><select id="discussion-sort" value={sort} onChange={(event) => setSort(event.target.value as DiscussionSort)} className="min-h-10 rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30"><option value="recent">Most recent</option><option value="popular">Most popular</option><option value="discussed">Most discussed</option></select></div>}
+          {!loading && !error && items.length > 0 && <div className="mt-5 flex items-center justify-between gap-3"><p className="shrink-0 text-sm text-text-3">{totalIsEstimate ? `Showing ${items.length}` : total} {total === 1 ? (proposalsOnly ? 'proposal' : 'thread') : (proposalsOnly ? 'proposals' : 'threads')}</p><label className="sr-only" htmlFor="discussion-sort">Sort</label><select id="discussion-sort" value={sort} onChange={(event) => setSort(event.target.value as DiscussionSort)} className="min-h-10 rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30"><option value="recent">Most recent</option><option value="popular">Most popular</option><option value="discussed">Most discussed</option></select></div>}
           {!loading && !error && hasDemoItems && <aside role="note" className="mt-4 rounded-xl border border-amber-500/40 bg-amber-300/10 p-4 text-sm leading-6 text-text-2"><strong className="text-text-1">Visual demo:</strong> Latin placeholder posts, numbered test users, replies, and reactions are shown here to test the civic feed. They are not real civic participation.</aside>}
           <section aria-label="Latest civic discussions" className="mt-4 space-y-4 sm:space-y-5">{sortedItems.map((item) => <DiscussionPostCard key={item.id} item={item} isAuthenticated={isAuthenticated} mode={proposalsOnly ? 'proposal' : 'discussion'} />)}</section>
-          {items.length < total && <div className="mt-6 text-center"><button type="button" disabled={loadingMore} onClick={() => void loadMore()} className="min-h-11 rounded-full border border-border bg-surface px-6 font-bold text-text-1 disabled:opacity-60">{loadingMore ? 'Loading…' : `Load more (${total - items.length} remaining)`}</button></div>}
+          {hasMore && <div className="mt-6 text-center"><button type="button" disabled={loadingMore} onClick={() => void loadMore()} className="min-h-11 rounded-full border border-border bg-surface px-6 font-bold text-text-1 disabled:opacity-60">{loadingMore ? 'Loading…' : 'Load more'}</button></div>}
         </div>
       </div>
     </div>
