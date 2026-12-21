@@ -52,6 +52,23 @@ describe('FeedTopicPicker', () => {
     expect(screen.getByRole('button', { name: 'Add New Agenda' })).toBeTruthy();
   });
 
+  it('does not auto-focus or trigger Safari zoom on touch devices', () => {
+    vi.stubGlobal('matchMedia', vi.fn().mockReturnValue({ matches: false }));
+    try {
+      renderPicker();
+
+      const trigger = screen.getByRole('button', { name: 'Choose feed topic from Wars' });
+      fireEvent.click(trigger);
+      const search = screen.getByRole('searchbox', { name: 'Search topics' });
+
+      expect(document.activeElement).not.toBe(search);
+      expect(search.className).toContain('text-base');
+      expect(search.className).toContain('sm:text-sm');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('opens the existing agenda composer from the topic menu', () => {
     const onAddAgenda = vi.fn();
     render(<MemoryRouter><FeedTopicPicker currentTopic={topics[0]} topics={topics} onAddAgenda={onAddAgenda} /></MemoryRouter>);

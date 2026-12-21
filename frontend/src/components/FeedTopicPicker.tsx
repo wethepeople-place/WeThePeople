@@ -24,7 +24,11 @@ export default function FeedTopicPicker({ currentTopic, topics, onAddAgenda }: P
       setQuery('');
       return;
     }
-    search.current?.focus();
+    // iOS Safari zooms the page when a small input is focused. Keep the
+    // desktop keyboard shortcut, but let touch users opt into the search
+    // field by tapping it so changing topics cannot leave the feed zoomed.
+    const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? true;
+    if (finePointer) search.current?.focus();
     const closeOutside = (event: PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -79,7 +83,7 @@ export default function FeedTopicPicker({ currentTopic, topics, onAddAgenda }: P
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search topics"
           autoComplete="off"
-          className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] py-2 pl-9 pr-3 text-sm text-[var(--color-text-1)] outline-none placeholder:text-[var(--color-text-3)] focus:border-[var(--color-text-3)] focus:ring-1 focus:ring-[var(--color-text-3)]"
+          className="min-h-10 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface-2)] py-2 pl-9 pr-3 text-base text-[var(--color-text-1)] outline-none placeholder:text-[var(--color-text-3)] focus:border-[var(--color-text-3)] focus:ring-1 focus:ring-[var(--color-text-3)] sm:text-sm"
         />
       </label>
       <div role="listbox" aria-label="Feed topics" className="max-h-72 overflow-y-auto p-1.5 pt-0">
