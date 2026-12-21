@@ -526,6 +526,16 @@ export interface PublicDiscussionPost {
 
 export type CommunityView = 'all' | 'discussions' | 'proposals' | 'videos';
 
+export type PublicDiscussionPage = {
+  total: number;
+  total_is_estimate?: boolean;
+  limit: number;
+  offset: number;
+  next_cursor: string | null;
+  has_more: boolean;
+  items: PublicDiscussionPost[];
+};
+
 const COMMENT_CACHE_TTL_MS = 60_000;
 type CommentCacheEntry<T> = { value: T; expiresAt: number };
 type VideoCommentsResponse = { total: number; limit: number; offset: number; items: PublicDiscussionPost[] };
@@ -573,8 +583,14 @@ export function invalidateVideoComments(videoId: string) {
   for (const key of videoCommentsCache.keys()) if (key.includes(marker)) videoCommentsCache.delete(key);
 }
 
-export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number) {
-  return apiFetch<{ total: number; limit: number; offset: number; items: PublicDiscussionPost[] }>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), ...(authorId ? { author_id: authorId } : {}), offset, limit }, signal });
+export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number, cursor?: string | null) {
+  return apiFetch<PublicDiscussionPage>('/discussions', { params: { ...(issueSlug ? { issue_slug: issueSlug } : {}), ...(videoId ? { video_id: videoId } : {}), ...(content !== 'all' ? { content } : {}), ...(following ? { following: 1 } : {}), ...(authorId ? { author_id: authorId } : {}), ...(cursor ? { cursor } : { offset }), limit }, signal })
+    .then((page) => ({
+      ...page,
+      total_is_estimate: page.total_is_estimate ?? false,
+      next_cursor: page.next_cursor ?? null,
+      has_more: page.has_more ?? page.items.length < page.total,
+    }));
 }
 
 export type DiscussionContinuation = {

@@ -21,7 +21,7 @@ import OfficialCommentsPanel from '../components/OfficialCommentsPanel';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
-import { getOfficialEmbedUrl } from '../features/watch/providers';
+import { getOfficialEmbedUrl, usesPortraitVideoFrame } from '../features/watch/providers';
 import useStableFeedScroll from '../hooks/useStableFeedScroll';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
 
@@ -337,11 +337,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const posterUrl = delivery?.poster_url?.startsWith('/') ? `${getApiBaseUrl()}${delivery.poster_url}` : delivery?.poster_url;
   const native = !delivery || delivery.mode === 'hosted_video';
   const isFacebook = delivery?.provider?.toLowerCase() === 'facebook';
-  const isFacebookReel = isFacebook && (() => {
-    try { return new URL(delivery.canonical_url).pathname.split('/').filter(Boolean).includes('reel'); }
-    catch { return false; }
-  })();
-  const isPortrait = isFacebookReel || delivery?.provider?.toLowerCase() === 'tiktok';
+  const isPortrait = Boolean(delivery && usesPortraitVideoFrame(delivery));
   const facebookPreviewUrl = isFacebook && delivery ? getOfficialEmbedUrl(delivery, false) : null;
   const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
 
@@ -488,6 +484,7 @@ export default function WatchVideoPage() {
   const [nextVideoCursor, setNextVideoCursor] = useState<string | null>(null);
   const [videoCatalogExhausted, setVideoCatalogExhausted] = useState(false);
   const [communityCatalogExhausted, setCommunityCatalogExhausted] = useState(false);
+  const [communityCursor, setCommunityCursor] = useState<string | null>(null);
   const [communityOffset, setCommunityOffset] = useState(0);
   const [governmentOffset, setGovernmentOffset] = useState(0);
   const [governmentCatalogExhausted, setGovernmentCatalogExhausted] = useState(false);
@@ -702,12 +699,12 @@ export default function WatchVideoPage() {
     const loadFeed = async () => {
       if (authLoading || !preferencesLoaded || !seenReady) return;
       if (!canRestoreFeedPosition || !readFeedScrollState(feedScrollStorageKey)) resetFeedScroll();
-      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
+      setLoaded(false); setError(''); setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityCursor(null); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
       const authorFilter = selectedAuthorId ? `&author_id=${selectedAuthorId}` : '';
       const [feedResponse, community, government] = await Promise.all([
         communityEnabled ? authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}${issueFilter}${authorFilter}${followingOnly ? '&following=true' : ''}`, { signal: controller.signal }) : Promise.resolve(new Response(JSON.stringify({ videos: [], next_cursor: null, has_more: false }), { status: 200 })),
-        communityEnabled ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', controller.signal, followingOnly, selectedAuthorId || undefined).catch(() => ({ total: 0, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, items: [] as PublicDiscussionPost[] }),
+        communityEnabled ? fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, 0, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', controller.signal, followingOnly, selectedAuthorId || undefined).catch(() => ({ total: 0, total_is_estimate: false, limit: COMMUNITY_PAGE_SIZE, offset: 0, next_cursor: null, has_more: false, items: [] as PublicDiscussionPost[] })) : Promise.resolve({ total: 0, total_is_estimate: false, limit: COMMUNITY_PAGE_SIZE, offset: 0, next_cursor: null, has_more: false, items: [] as PublicDiscussionPost[] }),
         governmentEnabled ? fetchGovernmentFeed(authedFetch, { limit: GOVERNMENT_PAGE_SIZE, issueSlug: selectedIssueSlug || undefined, feedType: selectedFeedType, hiddenTypes: guestHiddenTypes, signal: controller.signal }).catch(() => ({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false })) : Promise.resolve({ items: [] as GovernmentFeedEvent[], next_offset: null, has_more: false }),
 
       ]);
@@ -728,8 +725,9 @@ export default function WatchVideoPage() {
       continuationBatchByKey.current.clear();
       continuationBatchCounter.current = 0;
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems); setGovernmentEvents(governmentItems);
+      setCommunityCursor(community.next_cursor);
       setCommunityOffset(communityItems.length);
-      setCommunityCatalogExhausted(!communityEnabled || communityItems.length === 0 || communityItems.length >= community.total);
+      setCommunityCatalogExhausted(!communityEnabled || !community.has_more);
       setGovernmentOffset(government.next_offset ?? governmentItems.length);
       setGovernmentCatalogExhausted(!governmentEnabled || !government.has_more);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!communityEnabled || !feed.has_more || !feed.next_cursor);
@@ -783,13 +781,13 @@ export default function WatchVideoPage() {
       }
       if (communityEnabled && !communityCatalogExhausted) {
         realContentRequests.push((async () => {
-          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityOffset, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', signal, followingOnly, selectedAuthorId || undefined));
+          const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityCursor ? 0 : communityOffset, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', signal, followingOnly, selectedAuthorId || undefined, communityCursor));
           const items = Array.isArray(page.items) ? page.items : [];
           appendUniquePosts(items, continuationBatch);
-          const pageOffset = Number.isFinite(page.offset) ? page.offset : communityOffset;
-          const nextOffset = pageOffset + items.length;
-          setCommunityOffset(nextOffset);
-          setCommunityCatalogExhausted(items.length === 0 || nextOffset >= page.total);
+          const stalledCursor = Boolean(communityCursor && page.has_more && page.next_cursor === communityCursor);
+          setCommunityCursor(stalledCursor ? null : page.next_cursor);
+          setCommunityOffset((current) => current + items.length);
+          setCommunityCatalogExhausted(items.length === 0 || !page.has_more || stalledCursor);
         })());
       }
       if (governmentEnabled && !governmentCatalogExhausted) {
@@ -831,7 +829,7 @@ export default function WatchVideoPage() {
       const nextOffset = billOffset + bills.length; setBillOffset(nextOffset); setBillCatalogExhausted(bills.length === 0 || nextOffset >= page.total);
     } catch (reason) { setContinuationError(reason instanceof Error ? reason.message : 'More civic material is temporarily unavailable.'); }
     finally { continuationInFlight.current = false; setLoadingContinuation(false); }
-  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authorFilterActive, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityEnabled, communityOffset, followingOnly, governmentCatalogExhausted, governmentEnabled, governmentOffset, guestHiddenTypes, legislationEnabled, nextVideoCursor, selectedAuthorId, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
+  }, [agendaLoaded, appendUniqueFallbacks, appendUniqueGovernmentEvents, appendUniquePosts, appendUniqueVideos, authorFilterActive, authedFetch, billCatalogExhausted, billOffset, communityCatalogExhausted, communityCursor, communityEnabled, communityOffset, followingOnly, governmentCatalogExhausted, governmentEnabled, governmentOffset, guestHiddenTypes, legislationEnabled, nextVideoCursor, selectedAuthorId, selectedFeedType, selectedIssueSlug, videoCatalogExhausted]);
 
   useEffect(() => { if (loaded && !error && !videos.length && !posts.length && !governmentEvents.length && !billCatalogExhausted) void loadContinuation(); }, [billCatalogExhausted, error, governmentEvents.length, loadContinuation, loaded, posts.length, videos.length]);
   useEffect(() => {

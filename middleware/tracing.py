@@ -17,8 +17,10 @@ Usage:
 """
 
 import contextvars
+import threading
 import time
 import uuid
+from collections import defaultdict
 from typing import Optional
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -33,9 +35,11 @@ logger = get_logger(__name__)
 _trace_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "trace_id", default=""
 )
+_db_stats_var: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
+    "db_request_stats", default=None
+)
 
 # Simple atomic counter for active connections
-import threading
 _active_count = 0
 _active_lock = threading.Lock()
 
@@ -51,6 +55,31 @@ def get_active_request_count() -> int:
     return _active_count
 
 
+def record_db_query_telemetry(duration_ms: float, fingerprint: str) -> None:
+    """Accumulate sanitized database work for the active request."""
+    stats = _db_stats_var.get()
+    if stats is None:
+        return
+    stats["query_count"] += 1
+    stats["db_time_ms"] += duration_ms
+    stats["fingerprints"][fingerprint].append(duration_ms)
+
+
+def _fingerprint_summary(samples: dict[str, list[float]]) -> list[dict]:
+    summaries = []
+    for fingerprint, durations in samples.items():
+        ordered = sorted(durations)
+        p95_index = max(0, min(len(ordered) - 1, round(0.95 * len(ordered) + 0.5) - 1))
+        summaries.append({
+            "fingerprint": fingerprint,
+            "count": len(ordered),
+            "total_ms": round(sum(ordered), 1),
+            "p95_ms": round(ordered[p95_index], 1),
+            "max_ms": round(ordered[-1], 1),
+        })
+    return sorted(summaries, key=lambda item: (-item["total_ms"], item["fingerprint"]))[:5]
+
+
 class TracingMiddleware(BaseHTTPMiddleware):
     """FastAPI/Starlette middleware that assigns a trace_id to every request."""
 
@@ -60,6 +89,12 @@ class TracingMiddleware(BaseHTTPMiddleware):
         # Generate trace ID (accept client-provided header for distributed tracing)
         trace_id = request.headers.get("X-Trace-ID") or uuid.uuid4().hex[:16]
         _trace_id_var.set(trace_id)
+        db_stats = {
+            "query_count": 0,
+            "db_time_ms": 0.0,
+            "fingerprints": defaultdict(list),
+        }
+        _db_stats_var.set(db_stats)
 
         # Track active connections
         with _active_lock:
@@ -72,6 +107,9 @@ class TracingMiddleware(BaseHTTPMiddleware):
             response = await call_next(request)
             status_code = response.status_code
             response.headers["X-Trace-ID"] = trace_id
+            response.headers["Server-Timing"] = (
+                f'db;dur={db_stats["db_time_ms"]:.1f};desc="{db_stats["query_count"]} queries"'
+            )
             return response
         except Exception:
             raise
@@ -110,9 +148,13 @@ class TracingMiddleware(BaseHTTPMiddleware):
                         "path": path,
                         "status_code": status_code,
                         "duration_ms": duration_ms,
+                        "query_count": db_stats["query_count"],
+                        "db_time_ms": round(db_stats["db_time_ms"], 1),
+                        "db_fingerprints": _fingerprint_summary(db_stats["fingerprints"]),
                         "client_ip": client_ip,
                     },
                 )
 
             # Clear context
             _trace_id_var.set("")
+            _db_stats_var.set(None)

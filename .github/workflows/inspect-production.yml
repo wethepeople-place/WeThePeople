@@ -2,6 +2,22 @@ name: Inspect production backend
 
 on:
   workflow_dispatch:
+    inputs:
+      capture_host_telemetry:
+        description: Capture a sanitized 15-minute host telemetry window
+        required: false
+        default: false
+        type: boolean
+      capture_label:
+        description: Evidence label (for example slow-feed or importer)
+        required: false
+        default: slow-feed
+        type: string
+      plan_disk_cleanup:
+        description: Print an exact read-only disk cleanup plan
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -10,8 +26,12 @@ jobs:
   inspect:
     name: Inspect Hetzner production layout
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
+      - name: Check out requested revision
+        if: ${{ inputs.capture_host_telemetry }}
+        uses: actions/checkout@v4
+
       - name: Set up Hetzner SSH key
         uses: webfactory/ssh-agent@v0.9.0
         with:
@@ -28,15 +48,17 @@ jobs:
           set -euo pipefail
           ssh root@api.wethepeople.place bash -s <<'REMOTE'
           set -euo pipefail
+          api_container="$(docker ps --filter 'name=^/wtp-api-release-' --format '{{.Names}}' | head -n 1)"
+          test -n "$api_container"
           echo "== container =="
-          docker ps --filter name='^wtp-api$' --format 'name={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}'
-          docker inspect -f 'image={{.Config.Image}} workdir={{.Config.WorkingDir}} entrypoint={{json .Config.Entrypoint}} cmd={{json .Config.Cmd}}' wtp-api
+          docker ps --filter "name=^/${api_container}$" --format 'name={{.Names}} image={{.Image}} status={{.Status}} ports={{.Ports}}'
+          docker inspect -f 'image={{.Config.Image}} workdir={{.Config.WorkingDir}} entrypoint={{json .Config.Entrypoint}} cmd={{json .Config.Cmd}}' "$api_container"
           echo "== labels =="
-          docker inspect -f '{{range $key, $value := .Config.Labels}}{{$key}}={{$value}}{{println}}{{end}}' wtp-api | sort
+          docker inspect -f '{{range $key, $value := .Config.Labels}}{{$key}}={{$value}}{{println}}{{end}}' "$api_container" | sort
           echo "== mounts =="
-          docker inspect -f '{{range .Mounts}}{{.Type}} source={{.Source}} destination={{.Destination}} rw={{.RW}}{{println}}{{end}}' wtp-api
+          docker inspect -f '{{range .Mounts}}{{.Type}} source={{.Source}} destination={{.Destination}} rw={{.RW}}{{println}}{{end}}' "$api_container"
           echo "== restart and network =="
-          docker inspect -f 'restart={{.HostConfig.RestartPolicy.Name}} network={{.HostConfig.NetworkMode}} ports={{json .HostConfig.PortBindings}}' wtp-api
+          docker inspect -f 'restart={{.HostConfig.RestartPolicy.Name}} network={{.HostConfig.NetworkMode}} ports={{json .HostConfig.PortBindings}}' "$api_container"
           echo "== candidate source trees =="
           for directory in /opt/wethepeople /opt/wethepeople/app /home/dshon/wethepeople-backend /srv/wethepeople; do
             if [ -d "$directory" ]; then
@@ -52,4 +74,97 @@ jobs:
           done
           echo "== disk =="
           df -h / /opt/wethepeople 2>/dev/null || df -h /
+          REMOTE
+
+      - name: Capture sanitized host telemetry
+        if: ${{ inputs.capture_host_telemetry }}
+        shell: bash
+        env:
+          CAPTURE_LABEL: ${{ inputs.capture_label }}
+        run: |
+          set -euo pipefail
+          started_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          api_container="$(ssh root@api.wethepeople.place "docker ps --filter 'name=^/wtp-api-release-' --format '{{.Names}}' | head -n 1")"
+          test -n "$api_container"
+          data_root="$(ssh root@api.wethepeople.place "docker inspect -f '{{range .Mounts}}{{if eq .Destination \"/app/data\"}}{{.Source}}{{end}}{{end}}' '$api_container'")"
+          test -n "$data_root"
+          ssh root@api.wethepeople.place \
+            "python3 - --interval 15 --duration 900 --disk-path / --database '$data_root/wethepeople.db' --docker" \
+            < scripts/collect_host_telemetry.py > host-telemetry.jsonl
+          ended_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          test "$(wc -l < host-telemetry.jsonl)" -ge 50
+          python3 - "$CAPTURE_LABEL" "$started_utc" "$ended_utc" > host-telemetry-metadata.json <<'PY'
+          import json
+          import sys
+
+          print(json.dumps({
+              "label": sys.argv[1],
+              "started_utc": sys.argv[2],
+              "ended_utc": sys.argv[3],
+          }, separators=(",", ":")))
+          PY
+
+      - name: Upload restricted telemetry evidence
+        if: ${{ always() && inputs.capture_host_telemetry }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-a-host-telemetry-${{ inputs.capture_label }}-${{ github.run_id }}
+          path: |
+            host-telemetry.jsonl
+            host-telemetry-metadata.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Plan safe disk cleanup
+        if: ${{ inputs.plan_disk_cleanup }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh root@api.wethepeople.place bash -s <<'REMOTE'
+          set -euo pipefail
+          active_container="$(tr -d '\r\n' < /run/wtp-api-proxy/target)"
+          rollback_container="$(docker ps -a --filter 'name=^/wtp-api-rollback-' --format '{{.Names}}' | head -n 1)"
+          test -n "$active_container"
+          test -n "$rollback_container"
+
+          echo "== protected containers =="
+          printf '%s\n' "$active_container" "$rollback_container" wtp-api-proxy wtp-caddy
+
+          echo "== removable containers =="
+          while IFS= read -r name; do
+            case "$name" in
+              "$active_container"|"$rollback_container"|wtp-api-proxy|wtp-caddy)
+                ;;
+              wtp-api-release-*|wtp-api-pre-fixture-mount-*|wtp-api-failed-*)
+                echo "$name"
+                ;;
+              *)
+                echo "preserve_unknown=$name"
+                ;;
+            esac
+          done < <(docker ps -a --format '{{.Names}}' | sort)
+
+          protected_releases="$(mktemp)"
+          trap 'rm -f "$protected_releases"' EXIT
+          for container in "$active_container" "$rollback_container" wtp-api-proxy wtp-caddy; do
+            image="$(docker inspect -f '{{.Config.Image}}' "$container")"
+            tag="${image##*:}"
+            find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -name "${tag}*" -print 2>/dev/null || true
+            docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' "$container" |
+              awk -F/ '/^\/opt\/wethepeople\/releases\// {print "/opt/wethepeople/releases/" $5}'
+          done | sort -u > "$protected_releases"
+
+          echo "== protected release directories =="
+          cat "$protected_releases"
+          echo "== removable release directories (bytes path) =="
+          while IFS= read -r directory; do
+            if ! grep -Fxq "$directory" "$protected_releases"; then
+              du -sb "$directory"
+            fi
+          done < <(find /opt/wethepeople/releases -mindepth 1 -maxdepth 1 -type d -print | sort)
+
+          echo "== current docker reclaimability =="
+          docker system df
+          echo "== current filesystem =="
+          df -h /
           REMOTE

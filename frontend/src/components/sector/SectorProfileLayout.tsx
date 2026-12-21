@@ -1073,14 +1073,13 @@ export function SectorProfileLayout({
           }
 
           .sector-profile-tabbar {
-            position: sticky;
-            top: 0;
-            z-index: 5;
+            position: static;
+            display: grid !important;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
             width: 100%;
             max-width: 100%;
-            padding: 0 12px !important;
-            background: color-mix(in srgb, var(--color-bg) 94%, transparent);
-            backdrop-filter: blur(14px);
+            overflow: visible !important;
+            padding: 12px !important;
           }
 
           .sector-profile-sidebar-toggle {
@@ -1089,9 +1088,13 @@ export function SectorProfileLayout({
 
           .sector-profile-tab-button {
             min-height: 44px;
-            flex: 0 0 auto;
-            padding: 10px 12px !important;
-            letter-spacing: 0.08em !important;
+            min-width: 0;
+            width: 100%;
+            justify-content: center;
+            padding: 10px 4px !important;
+            font-size: 10px !important;
+            letter-spacing: 0.04em !important;
+            line-height: 1.25;
           }
 
           .sector-profile-tab-content {
@@ -1140,7 +1143,7 @@ export function SectorProfileLayout({
           }
 
           .sector-profile-tab-button {
-            padding-inline: 10px !important;
+            padding-inline: 3px !important;
           }
         }
       `}</style>
@@ -1279,6 +1282,7 @@ export function SectorProfileLayout({
           {/* Tab bar */}
           <div
             className="sector-profile-tabbar"
+            aria-label="Company profile sections"
             style={{
               display: 'flex',
               gap: '6px',

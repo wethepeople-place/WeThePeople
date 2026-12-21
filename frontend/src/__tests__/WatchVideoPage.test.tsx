@@ -539,7 +539,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/" element={<WatchVideoPage />} /><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
     const selector = await screen.findByRole('button', { name: 'Choose feed topic from Housing & Rent' });
     fireEvent.click(selector);
     expect(screen.getByRole('listbox', { name: 'Feed topics' })).toBeTruthy();
@@ -587,8 +587,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('loads ten mixed records first and paginates videos and community posts together', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: string) => {
@@ -629,8 +629,8 @@ describe('WatchVideoPage civic feed redesign', () => {
   it('stops a hung continuation request and keeps content returned by the healthy feed source', async () => {
     let intersect: ((entries: Array<{ isIntersecting: boolean }>) => void) | undefined;
     vi.stubGlobal('IntersectionObserver', class {
-      constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) { intersect = callback; }
-      observe() {}
+      constructor(private callback: (entries: Array<{ isIntersecting: boolean }>) => void) {}
+      observe(target: Element) { if (target.getAttribute('aria-live') === 'polite') intersect = this.callback; }
       disconnect() {}
     });
     const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
@@ -763,8 +763,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     const postText = screen.getByText('Shared a TikTok post.');
     expect(card).toBeTruthy();
     expect(commentPreview).toBeTruthy();
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(postText) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-    expect(Boolean(commentPreview && (commentPreview.compareDocumentPosition(frame) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (postText.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+    expect(Boolean(commentPreview && (frame.compareDocumentPosition(commentPreview) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   });
 
   it('turns a pasted YouTube share URL into a thumbnail preview card', async () => {

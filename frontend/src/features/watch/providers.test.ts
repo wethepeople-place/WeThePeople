@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { getOfficialEmbedUrl, getValidatedProvider } from './providers'
+import { getOfficialEmbedUrl, getValidatedProvider, usesPortraitVideoFrame } from './providers'
 
 describe('Watch provider adapters', () => {
   it.each([
@@ -32,6 +32,19 @@ describe('Watch provider adapters', () => {
     })
     expect(url).toContain('muted=1')
     expect(url).not.toContain('mute=1')
+  })
+
+  it.each([
+    ['https://www.facebook.com/reel/1381393410775584', true],
+    ['https://www.facebook.com/share/r/1ALhfU2adW/', true],
+    ['https://www.facebook.com/share/v/1FaBaUwmUD/', true],
+    ['https://www.facebook.com/watch/?v=9988776655443322', false],
+  ])('classifies the responsive frame for Facebook URL %s', (canonical_url, expected) => {
+    expect(usesPortraitVideoFrame({
+      provider: 'facebook',
+      provider_video_id: '1FaBaUwmUD',
+      canonical_url,
+    })).toBe(expected)
   })
 
   it.each([

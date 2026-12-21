@@ -309,37 +309,38 @@ function SectorHeader({
             />
           </button>
 
-          {mobileNavOpen && (
-            <div
-              role="menu"
-              aria-label="Main navigation"
-              className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl"
-            >
-              <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
-                Main menu
-              </div>
-              {links.map((link) => {
-                const active = link === activeLink;
-                return (
-                  <Link
-                    key={link.label}
-                    to={link.to}
-                    role="menuitem"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setMobileNavOpen(false)}
-                    className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
-                      active
-                        ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
-                        : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
-                    }`}
-                  >
-                    {link.label}
-                  </Link>
-                );
-              })}
-            </div>
-          )}
         </div>
+
+        {mobileNavOpen && (
+          <div
+            role="menu"
+            aria-label="Main navigation"
+            className="absolute left-0 top-11 z-[60] max-h-[min(70vh,440px)] w-[min(280px,calc(100vw-1rem))] overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 shadow-2xl backdrop-blur-xl sm:hidden"
+          >
+            <div className="px-3 pb-2 pt-1 font-mono text-[9px] font-bold uppercase tracking-[0.18em] text-[var(--color-text-3)]">
+              Main menu
+            </div>
+            {links.map((link) => {
+              const active = link === activeLink;
+              return (
+                <Link
+                  key={link.label}
+                  to={link.to}
+                  role="menuitem"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setMobileNavOpen(false)}
+                  className={`flex min-h-11 items-center rounded-lg px-3 text-sm no-underline transition-colors ${
+                    active
+                      ? 'bg-[var(--color-surface-2)] font-semibold text-[var(--color-text-1)]'
+                      : 'font-medium text-[var(--color-text-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-text-1)]'
+                  }`}
+                >
+                  {link.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Mobile actions replace the hidden ecosystem row. */}

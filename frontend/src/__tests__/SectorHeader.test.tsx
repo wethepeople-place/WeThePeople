@@ -54,7 +54,9 @@ describe('SectorHeader mobile containment', () => {
     expect(desktopNav.className).toContain('overscroll-x-contain');
 
     fireEvent.click(trigger);
-    expect(screen.getByRole('menu', { name: 'Main navigation' })).toBeTruthy();
+    const menu = screen.getByRole('menu', { name: 'Main navigation' });
+    expect(menu.className).toContain('left-0');
+    expect(menu.parentElement?.querySelector('a[aria-label="WeThePeople home"]')).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Legislation' }).getAttribute('aria-current')).toBe('page');
   });
 
