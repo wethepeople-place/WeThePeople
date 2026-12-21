@@ -566,7 +566,7 @@ export default function PersonProfilePage() {
 
   return (
     <div
-      className="flex flex-col w-full h-screen relative"
+      className="relative flex min-h-screen w-full flex-col md:h-screen md:min-h-0"
       style={{ background: 'var(--color-bg)', color: 'var(--color-text-1)' }}
     >
       {/* Header area */}
@@ -1095,7 +1095,7 @@ export default function PersonProfilePage() {
 
           {/* Mobile navigation: every section remains visible in a symmetric 2x3 grid. */}
           <div
-            className="grid w-full max-w-full shrink-0 grid-cols-2 md:hidden"
+            className="grid w-full max-w-full grid-cols-2 md:hidden"
             aria-label="Representative profile sections"
             style={{
               borderBottom: '1px solid var(--color-border)',
@@ -1151,7 +1151,7 @@ export default function PersonProfilePage() {
 
           {/* Tab Content */}
           <div
-            className="flex-1 overflow-y-auto"
+            className="min-w-0 flex-1 overflow-y-visible md:overflow-y-auto"
             style={{
               padding: '20px 24px',
               scrollbarWidth: 'thin',

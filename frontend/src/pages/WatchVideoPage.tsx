@@ -21,7 +21,7 @@ import OfficialCommentsPanel from '../components/OfficialCommentsPanel';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
-import { getOfficialEmbedUrl } from '../features/watch/providers';
+import { getOfficialEmbedUrl, usesPortraitVideoFrame } from '../features/watch/providers';
 import useStableFeedScroll from '../hooks/useStableFeedScroll';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
 
@@ -337,11 +337,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const posterUrl = delivery?.poster_url?.startsWith('/') ? `${getApiBaseUrl()}${delivery.poster_url}` : delivery?.poster_url;
   const native = !delivery || delivery.mode === 'hosted_video';
   const isFacebook = delivery?.provider?.toLowerCase() === 'facebook';
-  const isFacebookReel = isFacebook && (() => {
-    try { return new URL(delivery.canonical_url).pathname.split('/').filter(Boolean).includes('reel'); }
-    catch { return false; }
-  })();
-  const isPortrait = isFacebookReel || delivery?.provider?.toLowerCase() === 'tiktok';
+  const isPortrait = Boolean(delivery && usesPortraitVideoFrame(delivery));
   const facebookPreviewUrl = isFacebook && delivery ? getOfficialEmbedUrl(delivery, false) : null;
   const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
 
