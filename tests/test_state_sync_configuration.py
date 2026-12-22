@@ -89,3 +89,14 @@ def test_influence_workflow_binds_legacy_jobs_to_canonical_database():
     assert "export DATABASE_URL" in workflow
     assert 'docker exec "$api_container" python -m jobs.' not in workflow
     assert workflow.count("run_job jobs.") >= 20
+
+def test_stock_fundamentals_workflow_targets_active_api_container():
+    workflow = (
+        ROOT / ".github" / "workflows" / "sync-stock-fundamentals.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "target_file=/run/wtp-api-proxy/target" in workflow
+    assert 'api_container="${target%%:*}"' in workflow
+    assert "wtp-api-release-[a-f0-9]*" in workflow
+    assert 'api_container="wtp-api"' not in workflow
+

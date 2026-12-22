@@ -38,8 +38,16 @@ jobs:
             -o TCPKeepAlive=yes \
             "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" <<'REMOTE'
           set -Eeuo pipefail
-          api_container="wtp-api"
+          target_file=/run/wtp-api-proxy/target
+          test -s "$target_file"
+          target="$(tr -d '\r\n' < "$target_file")"
+          api_container="${target%%:*}"
+          case "$api_container" in
+            wtp-api|wtp-api-release-[a-f0-9]*) ;;
+            *) echo "Unexpected API container: $api_container" >&2; exit 1 ;;
+          esac
           docker inspect "$api_container" >/dev/null
+          test "$(docker inspect -f '{{.State.Running}}' "$api_container")" = "true"
           docker exec "$api_container" python -m jobs.backfill_stock_fundamentals
 
           docker exec -i "$api_container" python - <<'PY'
