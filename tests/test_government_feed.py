@@ -4,6 +4,7 @@ from sqlalchemy import event
 
 from models.auth_models import User
 from models.database import Action, Bill, BillAction, MemberVote, SourceDocument, TrackedMember, Vote
+from models.feed_models import FeedImpression
 from models.issue_models import Issue, IssueBill
 from models.social_models import GovernmentFeedBookmark, GovernmentFeedComment, GovernmentFeedReaction, SystemEvent
 from routers.government_feed import _feed_bill_summary, _hydrate_published_events, classify_bill_action
@@ -936,6 +937,118 @@ def test_public_feed_is_read_only_and_does_not_reconcile(client, db_session, mon
         assert any(item["id"] == row.event_key for item in response.json()["items"])
     finally:
         db_session.delete(row)
+        db_session.commit()
+
+
+def test_authenticated_feed_ranks_unseen_by_publication_time_with_stable_pagination(client, db_session):
+    user = User(
+        email="government-unseen-order@example.test",
+        hashed_password="not-used",
+        display_name="Government Unseen Order",
+        role="free",
+    )
+    db_session.add(user)
+    db_session.flush()
+    token = create_access_token({"sub": user.email, "role": user.role, "user_id": user.id})
+    headers = {"Authorization": f"Bearer {token}"}
+    base = datetime(2026, 12, 20, tzinfo=timezone.utc)
+
+    def event(number: int, occurred_at: datetime, published_at: datetime):
+        row = publish_system_event(db_session, SystemEventDraft(
+            event_key=f"bill-action:{number}",
+            event_type="bill_introduced",
+            source_type="bill_action",
+            source_record_id=str(number),
+            source_label="Congress.gov",
+            source_url=f"https://www.congress.gov/bill/999th-congress/house-bill/{number}",
+            occurred_at=occurred_at,
+            payload={
+                "label": "Bill introduced",
+                "headline": f"H.R. {number}: Feed ordering test",
+                "summary": "A durable event used to verify unseen ordering.",
+                "issue": {"slug": "feed-order-test", "title": "Feed Order Test"},
+                "person": None,
+            },
+        ))
+        row.issue_slug = "feed-order-test"
+        row.published_at = published_at
+        return row
+
+    seen_newest = event(991001, base - timedelta(days=1), base + timedelta(hours=3))
+    unseen_newer = event(991002, base - timedelta(days=3), base + timedelta(hours=2))
+    unseen_older = event(991003, base, base + timedelta(hours=1))
+    db_session.add(FeedImpression(
+        user_id=user.id,
+        item_key=f"government:{seen_newest.event_key}",
+        first_seen_at=base,
+        last_seen_at=base,
+        visible_ms=1200,
+    ))
+    db_session.commit()
+
+    try:
+        guest = client.get(
+            "/feed/government",
+            params={"issue_slug": "feed-order-test", "limit": 3},
+        )
+        assert guest.status_code == 200
+        assert [item["id"] for item in guest.json()["items"]] == [
+            seen_newest.event_key,
+            unseen_newer.event_key,
+            unseen_older.event_key,
+        ]
+        assert guest.json()["ranking_token"] is None
+
+        first = client.get(
+            "/feed/government",
+            headers=headers,
+            params={"issue_slug": "feed-order-test", "limit": 1},
+        )
+        assert first.status_code == 200
+        first_page = first.json()
+        assert [item["id"] for item in first_page["items"]] == [unseen_newer.event_key]
+        assert datetime.fromisoformat(first_page["items"][0]["published_at"]) == base + timedelta(hours=2)
+        assert first_page["ranking_token"]
+
+        cutoff = datetime.fromisoformat(first_page["ranking_token"])
+        db_session.add(FeedImpression(
+            user_id=user.id,
+            item_key=f"government:{unseen_newer.event_key}",
+            first_seen_at=cutoff + timedelta(seconds=1),
+            last_seen_at=cutoff + timedelta(seconds=1),
+            visible_ms=1200,
+        ))
+        db_session.commit()
+
+        second = client.get(
+            "/feed/government",
+            headers=headers,
+            params={
+                "issue_slug": "feed-order-test",
+                "limit": 1,
+                "offset": first_page["next_offset"],
+                "ranking_token": first_page["ranking_token"],
+            },
+        )
+        assert second.status_code == 200
+        assert [item["id"] for item in second.json()["items"]] == [unseen_older.event_key]
+
+        final = client.get(
+            "/feed/government",
+            headers=headers,
+            params={
+                "issue_slug": "feed-order-test",
+                "limit": 1,
+                "offset": second.json()["next_offset"],
+                "ranking_token": first_page["ranking_token"],
+            },
+        )
+        assert [item["id"] for item in final.json()["items"]] == [seen_newest.event_key]
+    finally:
+        db_session.query(FeedImpression).filter_by(user_id=user.id).delete()
+        for row in (seen_newest, unseen_newer, unseen_older):
+            db_session.delete(row)
+        db_session.delete(user)
         db_session.commit()
 
 

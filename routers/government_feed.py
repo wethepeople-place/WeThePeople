@@ -15,11 +15,12 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, false, func, or_
+from sqlalchemy import and_, case, exists, false, func, literal, or_
 from sqlalchemy.orm import Session, joinedload
 
 from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
+from models.feed_models import FeedImpression
 from models.social_models import (
     GovernmentFeedBookmark,
     GovernmentFeedComment,
@@ -226,6 +227,7 @@ class GovernmentFeedEvent(BaseModel):
     headline: str
     summary: str
     occurred_at: str
+    published_at: str | None = None
     importance: int
     bill_id: str | None = None
     bill_display: str | None = None
@@ -342,6 +344,7 @@ class GovernmentFeedResponse(BaseModel):
     items: list[GovernmentFeedEvent]
     next_offset: int | None
     has_more: bool
+    ranking_token: str | None = None
 
 
 class AdminSystemEvent(BaseModel):
@@ -644,6 +647,7 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
         "id": row.event_key,
         "event_type": row.event_type,
         "occurred_at": _iso(row.occurred_at),
+        "published_at": _iso(row.published_at) if row.published_at else None,
         "importance": row.importance,
         "bill_id": row.bill_id,
         "source_label": row.source_label,
@@ -1106,17 +1110,34 @@ def list_government_feed(
     issue_slug: str | None = Query(None, min_length=1, max_length=100),
     feed_type: GovernmentFeedType = Query("all"),
     hidden_types: str | None = Query(None, max_length=800),
+    ranking_token: datetime | None = Query(None),
     user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Return published durable events, newest first."""
+    """Return published durable events, unseen first and publication-newest first.
+
+    Authenticated pagination uses a fixed ranking token so impressions written
+    during the visit cannot reshuffle later offset pages and skip events.
+    """
+    effective_ranking_token = ranking_token or (datetime.now(timezone.utc) if user is not None else None)
     query = _published_system_event_query(
         db,
         user=user,
         issue_slug=issue_slug,
         feed_type=feed_type,
         guest_hidden_types=_normalize_hidden_types([value for value in (hidden_types or "").split(",") if value]) if user is None else None,
-    ).order_by(
+    )
+    order_columns = []
+    if user is not None and effective_ranking_token is not None:
+        previously_seen = exists().where(and_(
+            FeedImpression.user_id == user.id,
+            FeedImpression.item_key == literal("government:") + SystemEvent.event_key,
+            FeedImpression.first_seen_at <= effective_ranking_token,
+        ))
+        order_columns.append(case((previously_seen, 1), else_=0).asc())
+    query = query.order_by(
+        *order_columns,
+        func.coalesce(SystemEvent.published_at, SystemEvent.occurred_at).desc(),
         SystemEvent.occurred_at.desc(),
         SystemEvent.importance.desc(),
         SystemEvent.event_key.desc(),
@@ -1129,6 +1150,7 @@ def list_government_feed(
         "items": page,
         "next_offset": offset + len(page) if has_more else None,
         "has_more": has_more,
+        "ranking_token": _iso(effective_ranking_token) if effective_ranking_token else None,
     }
 
 

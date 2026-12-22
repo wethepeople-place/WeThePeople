@@ -860,15 +860,13 @@ describe('WatchVideoPage civic feed redesign', () => {
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
     expect(screen.queryByText(post.body)).toBeNull();
-    const initialPlaceholder = document.querySelector('[data-feed-card-placeholder="post"]');
     const appendedCard = document.querySelector('[data-feed-post-id="8"]');
-    expect(initialPlaceholder).toBeTruthy();
     expect(appendedCard).toBeTruthy();
-    expect(Boolean(initialPlaceholder && appendedCard
-      && (initialPlaceholder.compareDocumentPosition(appendedCard) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-    expect(screen.queryByRole('button', { name: /previously seen posts/i })).toBeNull();
-    expect(await screen.findByRole('status', { name: 'Loading older posts' })).toBeTruthy();
-    expect(await screen.findByText(post.body, {}, { timeout: 2500 })).toBeTruthy();
+    const showEarlier = await screen.findByRole('button', { name: 'Show earlier posts' });
+    expect(screen.getByRole('region', { name: 'Caught up on new posts' })).toBeTruthy();
+    expect(screen.queryByText(post.body)).toBeNull();
+    fireEvent.click(showEarlier);
+    expect(await screen.findByText(post.body)).toBeTruthy();
   });
 
 });
