@@ -413,6 +413,22 @@ export async function fetchGovernmentFeed(
   };
 }
 
+export async function fetchGovernmentFeedEvent(
+  fetcher: FeedFetcher,
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<GovernmentFeedEvent> {
+  const response = await fetcher(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}`, { signal });
+  if (!response.ok) throw new Error(response.status === 404 ? 'This official update is unavailable.' : 'The official update could not be loaded.');
+  return await response.json() as GovernmentFeedEvent;
+}
+
+export function governmentFeedShareUrl(eventId: string): string {
+  const path = `${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/preview`;
+  if (/^https?:\/\//i.test(path)) return path;
+  return new URL(path, window.location.origin).toString();
+}
+
 export async function fetchFeedPreferences(fetcher: FeedFetcher): Promise<FeedPreferences> {
   const response = await fetcher(`${getApiBaseUrl()}/feed/government/preferences`);
   if (!response.ok) throw new Error('Your feed preferences could not be loaded.');

@@ -206,6 +206,27 @@ _og_cache: TTLCache = TTLCache(maxsize=200, ttl=3600)
 _og_cache_lock = threading.Lock()
 
 
+@router.get("/default.png")
+def get_default_og_image():
+    """Current branded fallback for pages without a more specific preview."""
+    svg = _build_svg(
+        "Evidence. Context. Action.",
+        "WeThePeople",
+        [
+            ("FOLLOW", "PUBLIC RECORDS"),
+            ("EXPLORE", "MONEY & POLICY"),
+            ("DISCUSS", "WITH SOURCES"),
+            ("ACT", "IN YOUR COMMUNITY"),
+        ],
+        "#E2B714",
+    )
+    content, media_type = _svg_to_png(svg)
+    return Response(content=content, media_type=media_type, headers={
+        "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
 def _generate_og_image(entity_type: str, entity_id: str) -> tuple[bytes, str]:
     """Generate OG image bytes from the database (no caching)."""
     db = SessionLocal()

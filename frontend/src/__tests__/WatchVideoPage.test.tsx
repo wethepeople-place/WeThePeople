@@ -96,6 +96,56 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  it('opens a shared system permalink as one focused official update', async () => {
+    const eventId = `enforcement:${'a'.repeat(64)}`;
+    const officialEvent = {
+      id: eventId,
+      event_type: 'enforcement_action',
+      label: 'Official enforcement action',
+      headline: 'General Atomics enters a public consent decree',
+      summary: 'The official source reports a proposed consent decree.',
+      occurred_at: '2026-12-20T00:00:00Z',
+      published_at: '2026-12-22T00:00:00Z',
+      importance: 80,
+      bill_id: null,
+      bill_display: null,
+      bill_title: null,
+      bill_summary: null,
+      person: null,
+      issue: { slug: 'wars', title: 'Wars' },
+      influence_entity_name: 'General Atomics',
+      influence_path: '/defense/general-atomics',
+      influence_agency: 'DOJ',
+      source_label: 'Department of Justice',
+      source_url: 'https://www.justice.gov/example-record',
+      like_count: 0,
+      dislike_count: 0,
+      comment_count: 0,
+      liked: false,
+      disliked: false,
+      saved: false,
+    };
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.includes(`/feed/government/${encodeURIComponent(eventId)}`)) return Promise.resolve({ ok: true, json: async () => officialEvent });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({ items: [], videos: [], next_cursor: null, has_more: false }) });
+    }));
+
+    render(<MemoryRouter initialEntries={[`/?system=${encodeURIComponent(eventId)}`]}><Routes><Route path="/" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+
+    expect(await screen.findByText(officialEvent.headline)).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Selected official update' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the full feed' }).getAttribute('href')).toBe('/');
+    expect(screen.queryByRole('button', { name: 'Tune my feed' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Share something with the community.' })).toBeNull();
+    expect(requests.some((url) => url.includes(`/feed/government/${encodeURIComponent(eventId)}`))).toBe(true);
+    expect(requests.some((url) => /\/videos\?/.test(url))).toBe(false);
+  });
+
   it('renders text and video in one natural-height 740px feed', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);

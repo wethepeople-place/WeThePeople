@@ -3,7 +3,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
 import { fetchForecastById, setForecastById } from '../api/civic';
-import type { GovernmentFeedEvent } from '../api/governmentFeed';
+import { governmentFeedShareUrl, type GovernmentFeedEvent } from '../api/governmentFeed';
 import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
@@ -657,8 +657,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
                                   : 'Official congressional update';
   const billPath = item.bill_id ? `/politics/bill/${encodeURIComponent(item.bill_id)}` : null;
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
-  const sharePath = item.petition_path || item.promise_path || item.forecast_path || item.accountability_path || item.influence_path || billPath || personPath || (isMoneyEvent ? '/?feed=money' : isAccountabilityEvent ? '/?feed=accountability' : '/');
-  const shareUrl = `${window.location.origin}${sharePath}`;
+  const shareUrl = governmentFeedShareUrl(item.id);
   const personMeta = item.person ? representativeIdentity(item.person) : '';
   const currentTopic = item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
