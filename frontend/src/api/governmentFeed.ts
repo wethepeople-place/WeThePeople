@@ -59,6 +59,7 @@ export type GovernmentFeedEvent = {
   headline: string;
   summary: string;
   occurred_at: string;
+  published_at?: string | null;
   importance: number;
   bill_id: string | null;
   bill_display: string | null;
@@ -319,6 +320,7 @@ export type GovernmentFeedPage = {
   items: GovernmentFeedEvent[];
   next_offset: number | null;
   has_more: boolean;
+  ranking_token: string | null;
 };
 
 export type SystemEventPublishState = 'pending' | 'published' | 'suppressed';
@@ -390,7 +392,7 @@ type FeedFetcher = (input: RequestInfo, init?: RequestInit) => Promise<Response>
 
 export async function fetchGovernmentFeed(
   fetcher: FeedFetcher,
-  options: { limit: number; offset?: number; issueSlug?: string; feedType?: GovernmentFeedType; hiddenTypes?: FeedPreferenceKey[]; signal?: AbortSignal },
+  options: { limit: number; offset?: number; issueSlug?: string; feedType?: GovernmentFeedType; hiddenTypes?: FeedPreferenceKey[]; rankingToken?: string | null; signal?: AbortSignal },
 ): Promise<GovernmentFeedPage> {
   const params = new URLSearchParams({
     limit: String(options.limit),
@@ -399,6 +401,7 @@ export async function fetchGovernmentFeed(
   if (options.issueSlug) params.set('issue_slug', options.issueSlug);
   if (options.feedType && options.feedType !== 'all') params.set('feed_type', options.feedType);
   if (options.hiddenTypes?.length) params.set('hidden_types', options.hiddenTypes.join(','));
+  if (options.rankingToken) params.set('ranking_token', options.rankingToken);
   const response = await fetcher(`${getApiBaseUrl()}/feed/government?${params.toString()}`, { signal: options.signal });
   if (!response.ok) throw new Error('Official congressional updates are temporarily unavailable.');
   const payload = await response.json() as Partial<GovernmentFeedPage>;
@@ -406,6 +409,7 @@ export async function fetchGovernmentFeed(
     items: Array.isArray(payload.items) ? payload.items : [],
     next_offset: Number.isInteger(payload.next_offset) ? payload.next_offset as number : null,
     has_more: payload.has_more === true,
+    ranking_token: typeof payload.ranking_token === 'string' ? payload.ranking_token : null,
   };
 }
 

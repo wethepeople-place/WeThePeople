@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { prioritizeUnseenEntries } from '../pages/WatchVideoPage';
+import { prioritizeUnseenEntries, shouldRestoreFeedScroll } from '../pages/WatchVideoPage';
 
 describe('feed continuity', () => {
   it('keeps unseen posts first while preserving the relative order of both groups', () => {
@@ -23,6 +23,14 @@ describe('feed continuity', () => {
   it('does not disturb a feed when nothing has been seen', () => {
     const entries = [{ key: 'post:2' }, { key: 'post:1' }];
     expect(prioritizeUnseenEntries(entries, new Set(), (entry) => entry.key)).toEqual(entries);
+  });
+
+  it('restores only established browser-back navigation, never a fresh visit or reload', () => {
+    expect(shouldRestoreFeedScroll('POP', 2, 'navigate', true)).toBe(true);
+    expect(shouldRestoreFeedScroll('POP', 0, 'back_forward', false)).toBe(true);
+    expect(shouldRestoreFeedScroll('PUSH', 2, 'navigate', true)).toBe(false);
+    expect(shouldRestoreFeedScroll('POP', 2, 'reload', true)).toBe(false);
+    expect(shouldRestoreFeedScroll('POP', 0, 'navigate', false)).toBe(false);
   });
 });
 
