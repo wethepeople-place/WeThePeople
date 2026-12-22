@@ -8,12 +8,17 @@ move away from request-time projections.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timezone
+from html import escape
 import json
 import logging
+import os
 import re
+import textwrap
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, exists, false, func, literal, or_
 from sqlalchemy.orm import Session, joinedload
@@ -40,10 +45,13 @@ from services.rbac import require_role
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.normalization import normalize_bill_id
 from utils.vote_legislation import vote_bill_reference
+from routers.og import _svg_to_png
 
 
 router = APIRouter(prefix="/feed/government", tags=["feed"])
 logger = logging.getLogger(__name__)
+PUBLIC_WEB_ORIGIN = os.getenv("WTP_PUBLIC_WEB_ORIGIN", "https://wethepeople.place").rstrip("/")
+PUBLIC_API_ORIGIN = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
 
 
 class FeedIssue(BaseModel):
@@ -665,6 +673,79 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     return payload
 
 
+def _published_event_or_404(db: Session, event_id: str) -> SystemEvent:
+    _validate_event_id(event_id)
+    row = db.query(SystemEvent).filter(
+        SystemEvent.event_key == event_id,
+        SystemEvent.publish_state == "published",
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Official feed event not found")
+    return row
+
+
+def _share_entity_name(payload: dict[str, Any]) -> str:
+    person = payload.get("person")
+    if isinstance(person, dict) and person.get("display_name"):
+        return str(person["display_name"])
+    for key in (
+        "petition_target_name", "accountability_entity_name", "influence_entity_name",
+        "money_entity_name", "forecast_provider",
+    ):
+        if payload.get(key):
+            return str(payload[key])
+    return "Official public record"
+
+
+def _system_event_share_svg(payload: dict[str, Any]) -> str:
+    """Build a readable 1200x630 card instead of screenshotting the full feed post."""
+    headline = " ".join(str(payload.get("headline") or "Official civic update").split())
+    wrapped = textwrap.wrap(headline, width=35, break_long_words=True, break_on_hyphens=False)
+    if len(wrapped) > 3:
+        wrapped = wrapped[:3]
+        wrapped[-1] = wrapped[-1].rstrip(" .") + "…"
+    title_lines = "".join(
+        f'<text x="72" y="{235 + index * 67}" fill="#F8FAFC" font-size="50" '
+        f'font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(line)}</text>'
+        for index, line in enumerate(wrapped)
+    )
+    label = escape(str(payload.get("label") or "Official update").upper())
+    entity = escape(_share_entity_name(payload))
+    source = escape(str(payload.get("source_label") or "Official source"))
+    issue = payload.get("issue")
+    issue_title = escape(str(issue.get("title") if isinstance(issue, dict) else "Civic evidence"))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090D14"/><stop offset="1" stop-color="#151C29"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#background)"/>
+  <rect width="1200" height="8" fill="#E2B714"/>
+  <rect x="72" y="62" width="70" height="70" rx="12" fill="#E2B714"/>
+  <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">WTP</text>
+  <text x="164" y="91" fill="#F8FAFC" font-size="28" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
+  <text x="164" y="121" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">Source-linked civic update</text>
+  <rect x="72" y="164" width="440" height="42" rx="21" fill="#E2B714" fill-opacity="0.14" stroke="#E2B714" stroke-opacity="0.55"/>
+  <text x="92" y="191" fill="#F4D34A" font-size="16" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.8">{label}</text>
+  {title_lines}
+  <line x1="72" y1="486" x2="1128" y2="486" stroke="#334155"/>
+  <text x="72" y="532" fill="#E2E8F0" font-size="22" font-family="Arial, Helvetica, sans-serif" font-weight="600">{entity}</text>
+  <text x="72" y="566" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
+  <text x="1128" y="566" text-anchor="end" fill="#E2B714" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
+</svg>'''
+
+
+def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
+    encoded_id = quote(row.event_key, safe="")
+    share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
+    destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
+    version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
+    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}"
+    return share_url, destination_url, image_url
+
+
 def _hydrate_published_events(
     db: Session,
     rows: list[SystemEvent],
@@ -1152,6 +1233,64 @@ def list_government_feed(
         "has_more": has_more,
         "ranking_token": _iso(effective_ranking_token) if effective_ranking_token else None,
     }
+
+
+@router.get("/{event_id}", response_model=GovernmentFeedEvent)
+def get_government_feed_event(
+    event_id: str,
+    user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Return one published update for stable permalinks and focused views."""
+    row = _published_event_or_404(db, event_id)
+    return _hydrate_published_events(db, [row], user)[0]
+
+
+@router.get("/{event_id}/image.png", include_in_schema=False)
+def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)):
+    row = _published_event_or_404(db, event_id)
+    content, media_type = _svg_to_png(_system_event_share_svg(_system_event_payload(row)))
+    return Response(content=content, media_type=media_type, headers={
+        "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/{event_id}/preview", response_class=HTMLResponse, include_in_schema=False)
+def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_db)):
+    """Serve crawler-readable metadata, then send browsers to the exact update."""
+    row = _published_event_or_404(db, event_id)
+    payload = _system_event_payload(row)
+    share_url, destination_url, image_url = _system_event_share_urls(row)
+    title = escape(" ".join(str(payload.get("headline") or "Official civic update").split()), quote=True)
+    raw_summary = " ".join(str(payload.get("summary") or "Source-linked official update.").split())
+    description = escape(textwrap.shorten(raw_summary, width=240, placeholder="…"), quote=True)
+    source_label = escape(str(payload.get("source_label") or row.source_label), quote=True)
+    source_url = escape(str(payload.get("source_url") or row.source_url), quote=True)
+    escaped_share_url = escape(share_url, quote=True)
+    escaped_destination = escape(destination_url, quote=True)
+    escaped_image_url = escape(image_url, quote=True)
+    redirect_script = json.dumps(destination_url)
+    return HTMLResponse(f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow">
+<title>{title} | WeThePeople</title><link rel="canonical" href="{escaped_share_url}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="WeThePeople">
+<meta property="og:title" content="{title}"><meta property="og:description" content="{description}">
+<meta property="og:url" content="{escaped_share_url}"><meta property="og:image" content="{escaped_image_url}">
+<meta property="og:image:secure_url" content="{escaped_image_url}"><meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="WeThePeople preview card for {title}">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}">
+<meta name="twitter:description" content="{description}"><meta name="twitter:image" content="{escaped_image_url}">
+<script>window.location.replace({redirect_script});</script></head>
+<body style="margin:0;background:#090d14;color:#f8fafc;font:16px/1.6 system-ui,sans-serif">
+<main style="max-width:760px;margin:8vh auto;padding:32px"><p style="color:#e2b714;font-weight:700">Official civic update</p>
+<h1>{title}</h1><p>{description}</p><p>Source: <a style="color:#f4d34a" href="{source_url}">{source_label}</a></p>
+<p><a style="color:#f4d34a;font-weight:700" href="{escaped_destination}">Continue to this update on WeThePeople</a></p></main>
+</body></html>''', headers={
+        "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.put("/{event_id}/reaction/{reaction}", response_model=EngagementResponse)
