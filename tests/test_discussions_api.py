@@ -7,7 +7,7 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -846,6 +846,38 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         updated, failures = migrate_facebook_share_video_links(session)
         assert updated == 0
         assert failures == []
+
+
+def test_facebook_share_migration_adds_legacy_frame_aspect_column():
+    _, _, Session = _environment()
+    alice_id, _ = _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(
+            author_id=alice_id,
+            author_label="Alice",
+            body="Shared before frame metadata was stored.",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="facebook",
+            provider_video_id="1197674469801264",
+            canonical_url="https://www.facebook.com/watch/?v=1197674469801264",
+        )
+        session.add(post)
+        session.commit()
+        video_link_id = post.video_link.id
+        session.execute(text("ALTER TABLE discussion_video_links DROP COLUMN frame_aspect"))
+        session.commit()
+
+    with Session() as session:
+        updated, failures = migrate_facebook_share_video_links(session)
+        assert updated == 1
+        assert failures == []
+        assert "frame_aspect" in {
+            str(column["name"])
+            for column in inspect(session.connection()).get_columns("discussion_video_links")
+        }
+        assert session.get(DiscussionVideoLink, video_link_id).frame_aspect == "portrait"
 
 
 
