@@ -7,6 +7,7 @@ import json
 
 from models.database import SessionLocal
 from services.phase3_influence_system_events import reconcile_phase3_influence_events
+from services.system_events import mark_sources_reconciled
 
 
 def main() -> None:
@@ -25,6 +26,12 @@ def main() -> None:
             public_limit=max(0, args.public_limit),
             backfill_status=args.backfill_status,
         )
+        mark_sources_reconciled(db, {
+            "stock_act_disclosure",
+            "lda_filing",
+            "usaspending_award",
+            "official_enforcement_action",
+        })
         if args.apply:
             db.commit()
         else:

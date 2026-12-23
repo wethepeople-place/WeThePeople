@@ -14,6 +14,7 @@ from services.phase5_system_events import (
 from services.phase5_sec_events import reconcile_phase5_sec_filing_events
 from services.phase5_emission_events import reconcile_phase5_emission_events
 from services.phase5_fara_events import reconcile_phase5_fara_events
+from services.system_events import mark_sources_reconciled
 
 
 def main() -> None:
@@ -63,6 +64,15 @@ def main() -> None:
             public_limit=min(args.public_limit, 2),
             backfill_status=args.backfill_status,
         )
+        mark_sources_reconciled(db, {
+            "fda_recall",
+            "nhtsa_recall",
+            "treasury_ofac",
+            "opensanctions",
+            "sec_edgar",
+            "epa_ghgrp",
+            "doj_fara",
+        })
         db.commit()
         print(json.dumps({"recalls": recalls, "sanctions": sanctions, "sec_filings": sec_filings, "emissions": emissions, "fara": fara}, sort_keys=True))
     except Exception:

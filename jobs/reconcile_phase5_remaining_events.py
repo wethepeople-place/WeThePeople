@@ -7,6 +7,7 @@ import json
 
 from models.database import SessionLocal
 from services.phase5_remaining_system_events import reconcile_phase5_remaining_events
+from services.system_events import mark_sources_reconciled
 
 
 def main() -> None:
@@ -24,6 +25,12 @@ def main() -> None:
             public_limit=max(0, args.public_limit),
             backfill_status=args.backfill_status,
         )
+        mark_sources_reconciled(db, {
+            "regulations_gov_comment",
+            "openstates_bill_action",
+            "internal_anomaly_detector",
+            "closed_loop_analysis",
+        })
         db.commit() if args.apply else db.rollback()
         print(json.dumps(results, sort_keys=True))
     except Exception:

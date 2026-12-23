@@ -8,6 +8,7 @@ import json
 from models.database import SessionLocal, engine
 from models.social_models import SystemEvent
 from services.phase7_public_signal_events import reconcile_phase7_public_signal_events
+from services.system_events import mark_sources_reconciled
 
 
 def main() -> None:
@@ -33,6 +34,12 @@ def main() -> None:
             public_limit=args.public_limit,
             backfill_status=args.backfill_status,
         )
+        mark_sources_reconciled(db, {
+            "sec_form_4",
+            "openfda_adverse_event",
+            "cfpb_complaint_database",
+            "official_court_record",
+        })
         db.commit()
         print(json.dumps(results, sort_keys=True))
     except Exception:
