@@ -499,6 +499,7 @@ def _serialize_community(
             "provider": video_link.provider,
             "provider_video_id": video_link.provider_video_id,
             "canonical_url": video_link.canonical_url,
+            "frame_aspect": video_link.frame_aspect,
             "poster_url": poster_url,
             "source_label": provider_label,
             "development_only": False,

@@ -28,7 +28,7 @@ import { actPetitionSearchPath } from '../lib/petitionSearch';
 type Delivery = {
   mode: 'official_embed' | 'hosted_video' | 'link_out'; provider: string | null;
   provider_video_id: string | null; canonical_url: string; source_label: string | null;
-  poster_url?: string | null; development_only: boolean;
+  frame_aspect?: 'landscape' | 'portrait' | null; poster_url?: string | null; development_only: boolean;
 };
 
 type Accessibility = {

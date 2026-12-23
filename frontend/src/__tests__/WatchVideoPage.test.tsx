@@ -546,6 +546,39 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
+  it('keeps resolved Facebook share videos in a centered portrait frame', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({
+        videos: [makeVideo({
+          caption: 'Facebook video about Health Care Reform',
+          delivery: {
+            ...makeVideo().delivery,
+            provider: 'facebook',
+            provider_video_id: '1197674469801264',
+            canonical_url: 'https://www.facebook.com/watch/?v=1197674469801264',
+            frame_aspect: 'portrait',
+            source_label: 'Facebook',
+            poster_url: null,
+          },
+          source: { url: 'https://www.facebook.com/watch/?v=1197674469801264', publisher: 'Facebook' },
+        })],
+        next_cursor: null,
+        has_more: false,
+      }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Facebook video about Health Care Reform')).toBeTruthy();
+    const player = container.querySelector('[data-video-autoplay-id="community-42"]');
+    expect(player?.getAttribute('data-video-layout')).toBe('portrait');
+    expect(player?.className).toContain('aspect-[9/16]');
+    expect(player?.className).toContain('max-w-[28rem]');
+  });
+
   it('shows the Facebook player preview immediately without waiting for a poster request', async () => {
     const facebook = makeVideo({
       video_id: 'community-99',
