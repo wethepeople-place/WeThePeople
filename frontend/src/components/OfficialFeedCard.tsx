@@ -64,7 +64,7 @@ function representativeRole(value?: string | null) {
 function representativeIdentity(person: { party?: string | null; state?: string | null; chamber?: string | null }) {
   return [fullPartyName(person.party), fullStateName(person.state), representativeRole(person.chamber)]
     .filter(Boolean)
-    .join(' � ');
+    .join(' · ');
 }
 
 function postedDate(value: string) {
@@ -155,7 +155,7 @@ function BillNextStep({ item }: { item: GovernmentFeedEvent }) {
     <h3 id={`bill-next-step-${item.id}`} className="text-base font-bold text-white sm:text-lg">What is next for this bill?</h3>
     {item.bill_current_status && <p className="mt-3 text-sm leading-6 text-[var(--color-text-2)] sm:text-base"><span className="font-bold text-[var(--color-accent-text)]">Current status:</span> {item.bill_current_status}</p>}
     {item.bill_next_step && <p className="mt-2 text-sm leading-6 text-[var(--color-text-2)] sm:text-base">{item.bill_next_step}</p>}
-    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` � ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
+    {item.bill_latest_action && <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Latest official action:</span> {item.bill_latest_action}{item.bill_latest_action_date ? ` · ${postedDate(item.bill_latest_action_date)}` : ''}</p>}
   </section>;
 }
 
@@ -178,15 +178,8 @@ function OfficialSummaryPoints({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'political_donation') {
     return <SummaryPoints itemId={item.id} label="What the filing shows" text={item.summary} />;
   }
-  if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') {
-    return item.bill_summary?.trim()
-      ? <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} />
-      : null;
-  }
-  return <>
-    <SummaryPoints itemId={item.id} label="Official update" text={item.summary} />
-    {item.bill_summary?.trim() && <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} suffix="-bill" />}
-  </>;
+  if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') return null;
+  return <SummaryPoints itemId={item.id} label="Official update" text={item.summary} />;
 }
 
 function MoneyDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -265,7 +258,7 @@ function InfluenceDetails({ item }: { item: GovernmentFeedEvent }) {
     record.docket_id,
     typeof record.amount === 'number' ? new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.amount) : null,
     typeof record.penalty_amount === 'number' ? `${new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(record.penalty_amount)} penalty` : null,
-  ].filter(Boolean).join(' � ');
+  ].filter(Boolean).join(' · ');
   return <section className={`mt-4 rounded-lg border p-4 sm:p-5 ${['enforcement_action', 'anomaly_detected', 'closed_influence_loop'].includes(item.event_type) ? 'border-rose-400/30 bg-rose-400/[0.07]' : 'border-emerald-400/30 bg-emerald-400/[0.07]'}`} aria-labelledby={`influence-details-${item.id}`}>
     <h3 id={`influence-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{heading}</h3>
     <dl className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -361,7 +354,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       {item.forecast_options.map((option, index) => <div key={`${option.key || option.label}-${index}`} className="rounded-lg border border-white/10 bg-[#0D131F]/80 px-3 py-3">
         <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{option.label || option.key || `Option ${index + 1}`}</dt>
         <dd className="mt-1 text-sm font-bold text-sky-100 sm:text-base">
-          {movement ? `${probability(option.probability_before)}  ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
+          {movement ? `${probability(option.probability_before)} → ${probability(option.probability_after)}` : typeof option.probability === 'number' ? probability(option.probability) : item.forecast_resolved_option === (option.label || option.key) ? 'Resolved outcome' : 'Available choice'}
         </dd>
       </div>)}
     </dl>}
@@ -584,7 +577,7 @@ function VoteResultDetails({ item }: { item: GovernmentFeedEvent }) {
     <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         {question && <p className="text-sm leading-6 text-[#DDE2F4] sm:text-base">{question}</p>}
-        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` � ${item.vote_congress}th Congress` : ''}</p>}
+        {rollCall && <p className="mt-1 text-xs font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">{rollCall}{item.vote_congress ? ` · ${item.vote_congress}th Congress` : ''}</p>}
       </div>
       {item.vote_result && <strong className="rounded-full border border-sky-300/35 bg-sky-300/10 px-3 py-1.5 text-sm text-sky-100">{item.vote_result}</strong>}
     </div>
@@ -630,7 +623,7 @@ function VoteBillDetails({ item, billPath }: { item: GovernmentFeedEvent; billPa
 
 export default function OfficialFeedCard({ item, topics, onReaction, onSave, onComments, onHideType, onAddAgenda }: Props) {
   const [busy, setBusy] = useState('');
-  const [voteDetailsExpanded, setVoteDetailsExpanded] = useState(false);
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
   const isMoneyEvent = ['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type);
   const isForecastEvent = item.event_type.startsWith('forecast_');
@@ -673,13 +666,6 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     path: item.petition_path || item.promise_path || item.forecast_path || personPath,
   } : null;
   const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : isPetitionEvent ? 'petitions' : isAccountabilityEvent ? 'accountability' : 'legislation';
-  const hasCollapsibleVoteDetails = isVoteEvent && Boolean(
-    item.bill_summary?.trim()
-    || item.bill_current_status
-    || item.bill_next_step
-    || item.bill_latest_action,
-  );
-  const showBillDetails = !isVoteEvent || voteDetailsExpanded;
   const compactSourceLabel = item.source_label.toLowerCase().includes('roll call') ? 'Roll call' : 'Source';
   const run = async (key: string, task?: () => Promise<void> | void) => {
     if (!task) return;
@@ -718,40 +704,42 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">{item.petition_target_name || item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
-          <p className="text-[11px] text-[#94A3B8]">{sourceDescriptor} � {postedDate(item.occurred_at)}</p>
+          <p className="text-[11px] text-[#94A3B8]">{sourceDescriptor} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
 
 
       <h2 className="mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl">{item.headline}</h2>
-      <MoneyDetails item={item} />
-      <InfluenceDetails item={item} />
       <ForecastDetails item={item} />
-      <PromiseDetails item={item} />
       <RecallDetails item={item} />
-      <SanctionDetails item={item} />
-      <SecFilingDetails item={item} />
-      <EmissionsDetails item={item} />
-      <FaraDetails item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
-      {hasCollapsibleVoteDetails && <button
+      <OfficialSummaryPoints item={item} />
+      <button
         type="button"
-        aria-expanded={voteDetailsExpanded}
-        aria-controls={`vote-bill-details-${item.id}`}
-        onClick={() => setVoteDetailsExpanded((expanded) => !expanded)}
+        aria-expanded={detailsExpanded}
+        aria-controls={`official-details-${item.id}`}
+        onClick={() => setDetailsExpanded((expanded) => !expanded)}
         className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-[#334155] bg-[#0D131F] px-3 text-sm font-bold text-[#CBD5E1] outline-none transition hover:border-[#64748B] hover:bg-[#1D2433] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
       >
-        {voteDetailsExpanded ? 'View less' : 'View more'}
-        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${voteDetailsExpanded ? 'rotate-180' : ''}`} />
-      </button>}
-      {showBillDetails && <div id={`vote-bill-details-${item.id}`}>
-        <OfficialSummaryPoints item={item} />
-        <BillNextStep item={item} />
-      </div>}
-
-      <OfficialPostVisual item={item} />
+        {detailsExpanded ? 'View less' : 'View more'}
+        <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform ${detailsExpanded ? 'rotate-180' : ''}`} />
+      </button>
+      <div id={`official-details-${item.id}`} hidden={!detailsExpanded}>
+        {detailsExpanded && <>
+          <MoneyDetails item={item} />
+          <InfluenceDetails item={item} />
+          <PromiseDetails item={item} />
+          <SanctionDetails item={item} />
+          <SecFilingDetails item={item} />
+          <EmissionsDetails item={item} />
+          <FaraDetails item={item} />
+          {item.bill_summary?.trim() && <SummaryPoints itemId={item.id} label="What this bill does" text={item.bill_summary} suffix="-bill" />}
+          <BillNextStep item={item} />
+          <OfficialPostVisual item={item} />
+        </>}
+      </div>
 
       <div className="mt-4 grid w-full grid-cols-3 gap-2">
         <Link to={`/issues/${currentTopic.slug}`} aria-label={`View ${currentTopic.title} agenda`} className="inline-flex min-h-12 min-w-0 items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-2 text-xs font-bold text-slate-200 outline-none transition hover:border-white/20 hover:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-white/50 sm:min-h-16 sm:flex-col sm:gap-1 sm:px-4 sm:text-sm"><span className="inline-flex items-center justify-center gap-1.5"><Zap className="h-4 w-4 shrink-0 fill-current" /><span>Agenda</span></span><span className="hidden w-full text-center text-[11px] font-semibold leading-tight text-slate-400 sm:line-clamp-1">{currentTopic.title}</span></Link>
