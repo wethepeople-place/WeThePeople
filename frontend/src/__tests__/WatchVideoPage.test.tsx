@@ -657,11 +657,19 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('filters the complete mixed feed by topic through the URL-backed selector', async () => {
+    const immigrationVideo = makeVideo({
+      video_id: 'community-84',
+      caption: 'A civic video about immigration policy',
+      issue: { slug: 'immigration', title: 'Immigration' },
+    });
+    let resolveImmigrationVideos: ((value: { ok: boolean; json: () => Promise<unknown> }) => void) | undefined;
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'immigration', title: 'Immigration' }] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
+      if (url.includes('/videos?') && url.includes('issue_slug=immigration')) return new Promise((resolve) => { resolveImmigrationVideos = resolve; });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -674,6 +682,14 @@ describe('WatchVideoPage civic feed redesign', () => {
     document.body.scrollLeft = 48;
     fireEvent.click(await screen.findByRole('option', { name: 'Immigration' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
+    expect(screen.queryByRole('status', { name: 'Loading feed' })).toBeNull();
+    expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Updating feed topic' })).toBeTruthy();
+    await act(async () => {
+      resolveImmigrationVideos?.({ ok: true, json: async () => ({ videos: [immigrationVideo], next_cursor: null, has_more: false }) });
+    });
+    expect(await screen.findByText('A civic video about immigration policy')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Updating feed topic' })).toBeNull();
     await waitFor(() => {
       expect(document.documentElement.scrollLeft).toBe(0);
       expect(document.body.scrollLeft).toBe(0);
@@ -942,14 +958,14 @@ describe('WatchVideoPage civic feed redesign', () => {
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
-    expect(screen.queryByText(post.body)).toBeNull();
+    expect(await screen.findByText(post.body)).toBeTruthy();
     const appendedCard = document.querySelector('[data-feed-post-id="8"]');
     expect(appendedCard).toBeTruthy();
-    const showEarlier = await screen.findByRole('button', { name: 'Show earlier posts' });
-    expect(screen.getByRole('region', { name: 'Caught up on new posts' })).toBeTruthy();
-    expect(screen.queryByText(post.body)).toBeNull();
-    fireEvent.click(showEarlier);
-    expect(await screen.findByText(post.body)).toBeTruthy();
+    const caughtUp = await screen.findByRole('status', { name: 'Caught up on new posts' });
+    expect(caughtUp.textContent).toContain('Earlier posts below');
+    expect(screen.queryByRole('button', { name: 'Show earlier posts' })).toBeNull();
+    const earlierCard = document.querySelector('[data-feed-post-id="7"]');
+    expect(Boolean(caughtUp.compareDocumentPosition(earlierCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
 });
