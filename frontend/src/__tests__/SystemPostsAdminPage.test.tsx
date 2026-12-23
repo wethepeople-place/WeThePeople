@@ -41,6 +41,9 @@ describe('SystemPostsAdminPage', () => {
     expect(screen.getByText('Ledger reconciliation and controls')).toBeTruthy();
     expect(screen.getByText('Published (all time)')).toBeTruthy();
     expect(screen.getByText('Last ledger check')).toBeTruthy();
+    const reconciliationBadge = screen.getByText('Reconciliation healthy');
+    expect(reconciliationBadge.parentElement?.className).toContain('flex-col');
+    expect(reconciliationBadge.parentElement?.className).toContain('sm:flex-row');
     expect(screen.getByText('Why records were suppressed')).toBeTruthy();
     expect(screen.getByText('Imported')).toBeTruthy();
     expect(screen.getByLabelText('Pause new posts')).toBeTruthy();
