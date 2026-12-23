@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { prioritizeUnseenEntries, shouldRestoreFeedScroll } from '../pages/WatchVideoPage';
+import { SEEN_VISIBILITY_DELAY_MS, prioritizeUnseenEntries, shouldRestoreFeedScroll } from '../pages/WatchVideoPage';
 
 describe('feed continuity', () => {
   it('keeps unseen posts first while preserving the relative order of both groups', () => {
@@ -23,6 +23,10 @@ describe('feed continuity', () => {
   it('does not disturb a feed when nothing has been seen', () => {
     const entries = [{ key: 'post:2' }, { key: 'post:1' }];
     expect(prioritizeUnseenEntries(entries, new Set(), (entry) => entry.key)).toEqual(entries);
+  });
+
+  it('records a substantially visible card without making the reader linger', () => {
+    expect(SEEN_VISIBILITY_DELAY_MS).toBe(700);
   });
 
   it('restores only established browser-back navigation, never a fresh visit or reload', () => {

@@ -3,7 +3,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useId, useLayoutEffec
 import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 
 import { getApiBaseUrl } from '../api/client';
-import { fetchSeenFeedKeys, recordSeenFeedKeys } from '../api/feedImpressions';
+import { fetchSeenFeedKeys, recordSeenFeedKeys, SEEN_FEED_VISIBLE_MS } from '../api/feedImpressions';
 import { fetchPublicDiscussion, fetchPublicDiscussions, type PublicDiscussionPost } from '../api/civic';
 import { DEFAULT_FEED_PREFERENCES, GOVERNMENT_FEED_TYPES, fetchFeedPreferences, fetchGovernmentFeed, fetchGovernmentFeedEvent, interleaveOfficialUpdates, setGovernmentFeedBookmark, setGovernmentFeedReaction, updateFeedPreferences, type FeedPreferences, type GovernmentFeedEvent, type GovernmentFeedType } from '../api/governmentFeed';
 import CommunityFeedPost from '../components/CommunityFeedPost';
@@ -68,7 +68,7 @@ const FEED_SCROLL_STORAGE_PREFIX = 'wtp-feed-scroll-v1:';
 const FEED_SESSION_MARKER = 'wtp-feed-session-active-v1';
 const FEED_SCROLL_TTL_MS = 15 * 60 * 1000;
 const MAX_SEEN_FEED_ITEMS = 1500;
-const SEEN_VISIBILITY_DELAY_MS = 1200;
+export const SEEN_VISIBILITY_DELAY_MS = SEEN_FEED_VISIBLE_MS;
 const DEVELOPMENT_EMBED_AUTHORIZED = import.meta.env.DEV && import.meta.env.VITE_ENABLE_DEVELOPMENT_WATCH_EMBED === 'true';
 
 type FeedScrollState = { y: number; anchorKey: string; anchorOffset: number; savedAt: number };
@@ -1204,6 +1204,9 @@ export default function WatchVideoPage() {
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {visibleMixedItems.map((entry) => <Fragment key={feedEntryKey(entry)}>
+          {!systemFocusActive && !seenAtLoad.has(feedEntryKey(entry)) && <div data-feed-new-marker className="mb-2 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F5B800]" aria-label="New to you">
+            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#F5B800]" />New to you
+          </div>}
           {entry.kind === 'government'
               ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} onAddAgenda={() => openComposer('agenda')} />
               : entry.kind === 'post'
