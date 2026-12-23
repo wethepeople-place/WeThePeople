@@ -164,9 +164,9 @@ it('orders video-link topic selection before optional commentary', () => {
   const commentary = screen.getByRole('textbox', { name: /Commentary/ });
   expect(videoInput.compareDocumentPosition(topic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(topic.compareDocumentPosition(commentary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  const legendClassName = topic.closest('fieldset')?.querySelector('legend')?.className || '';
-  expect(legendClassName).toContain('bg-[#161C28]');
-  expect(legendClassName).toContain('px-2');
+  const topicSection = topic.parentElement;
+  expect(topicSection?.querySelector('legend')).toBeNull();
+  expect(topicSection?.textContent).toContain('Civic issue (Required)');
 });
 
 

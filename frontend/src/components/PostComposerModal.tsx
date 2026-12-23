@@ -259,8 +259,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           <legend className="px-1 text-sm font-bold text-[#F5B800]">Propose a new topic</legend>
           <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People's Agenda. It will appear publicly for community support.</p>
           <label className="mt-4 block font-bold text-[#F1F5F9]">Agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
-        </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 pt-2 sm:p-4 sm:pt-3">
-          <legend className="ml-1 bg-[#161C28] px-2 text-sm font-bold leading-5">Civic issue (Required)</legend>
+        </fieldset> : <div className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
+          <p className="mb-2 text-sm font-bold leading-5">Civic issue (Required)</p>
           <button
             type="button"
             role="combobox"
@@ -320,7 +320,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
               <p className="mt-3 text-xs leading-5 text-[#94A3B8]">{mode === 'video-upload' ? 'The public proposed agenda will be created and linked when the video is published.' : 'A public Proposed Agenda page will be created immediately from this post.'}</p>
             </div>}
           </div>}
-        </fieldset>}
+        </div>}
 
         {mode === 'video-link' && !agendaFlow && <label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label>}
 
