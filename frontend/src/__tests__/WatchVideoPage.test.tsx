@@ -97,6 +97,16 @@ describe('WatchVideoPage civic feed redesign', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('opens a shared system permalink as one focused official update', async () => {
+    let observeHeadline: (() => void) | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe(target: Element) {
+        if (target.tagName === 'H2' && target.closest('[data-official-event-id]')) {
+          observeHeadline = () => this.callback([{ target, isIntersecting: true, intersectionRatio: 1 }]);
+        }
+      }
+      disconnect() {}
+    });
     const eventId = `enforcement:${'a'.repeat(64)}`;
     const officialEvent = {
       id: eventId,
@@ -144,6 +154,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('button', { name: 'Share something with the community.' })).toBeNull();
     expect(requests.some((url) => url.includes(`/feed/government/${encodeURIComponent(eventId)}`))).toBe(true);
     expect(requests.some((url) => /\/videos\?/.test(url))).toBe(false);
+    // Tall mobile cards must count as read when their headline is visible.
+    expect(observeHeadline).toBeDefined();
+    act(() => observeHeadline?.());
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('wtp-feed-seen-v1:guest') || '[]')).toContain(`government:${eventId}`), { timeout: 2000 });
   });
 
   it('renders text and video in one natural-height 740px feed', async () => {
