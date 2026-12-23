@@ -702,65 +702,139 @@ def _share_entity_name(payload: dict[str, Any]) -> str:
     return "Official public record"
 
 
-def _system_event_share_svg(payload: dict[str, Any]) -> str:
-    """Build a stable post snapshot for social crawlers without a browser screenshot."""
+def _share_money(value: Any) -> str:
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        return ""
+    if amount <= 0:
+        return ""
+    for threshold, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if amount >= threshold:
+            scaled = amount / threshold
+            precision = 0 if scaled >= 100 else 1 if scaled >= 10 else 2
+            return f"${scaled:.{precision}f}".rstrip("0").rstrip(".") + suffix
+    return f"${amount:,.0f}"
+
+
+def _share_period(value: Any) -> str:
+    period = " ".join(str(value or "").split())
+    quarter = re.search(r"\b([1-4])(?:st|nd|rd|th)?\s+Quarter\b.*?\b(20\d{2})\b", period, re.IGNORECASE)
+    if quarter:
+        return f"Q{quarter.group(1)} {quarter.group(2)}"
+    iso_date = re.fullmatch(r"(20\d{2})-(\d{2})-(\d{2})", period)
+    if iso_date:
+        parsed = datetime.strptime(period, "%Y-%m-%d")
+        return parsed.strftime("%b %d, %Y").upper()
+    return textwrap.shorten(period, width=42, placeholder="…")
+
+
+def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
+    event_type = str(payload.get("event_type") or "")
+    entity = _share_entity_name(payload)
+    label = " ".join(str(payload.get("label") or "Official update").split()).upper()
     headline = " ".join(str(payload.get("headline") or "Official civic update").split())
-    wrapped = textwrap.wrap(headline, width=43, break_long_words=True, break_on_hyphens=False)
-    if len(wrapped) > 3:
-        wrapped = wrapped[:3]
-        wrapped[-1] = wrapped[-1].rstrip(" .") + "…"
-    title_lines = "".join(
-        f'<text x="72" y="{218 + index * 52}" fill="#F8FAFC" font-size="42" '
-        f'font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(line)}</text>'
-        for index, line in enumerate(wrapped)
-    )
-    label = escape(str(payload.get("label") or "Official update").upper())
-    entity = escape(_share_entity_name(payload))
-    source = escape(str(payload.get("source_label") or "Official source"))
     issue = payload.get("issue")
-    issue_title = escape(str(issue.get("title") if isinstance(issue, dict) else "Civic evidence"))
-    status = " ".join(str(
-        payload.get("bill_current_status")
-        or payload.get("promise_status")
-        or payload.get("forecast_status")
-        or ""
-    ).split())
-    summary = " ".join(str(payload.get("summary") or "Source-linked official public record.").split())
-    context_label = "AT A GLANCE" if status else "WHY THIS MATTERS"
-    context = f"{status}. {summary}" if status else summary
-    context_lines = textwrap.wrap(context, width=78, break_long_words=True, break_on_hyphens=False)
-    if len(context_lines) > 2:
-        context_lines = context_lines[:2]
-        context_lines[-1] = context_lines[-1].rstrip(" .") + "…"
-    context_text = "".join(
-        f'<text x="98" y="{420 + index * 31}" fill="#E2E8F0" font-size="23" '
+    issue_title = str(issue.get("title") if isinstance(issue, dict) else "Civic evidence")
+    source = str(payload.get("source_label") or "Official source")
+    amount = _share_money(payload.get("influence_amount") or payload.get("money_amount"))
+    period = _share_period(payload.get("influence_period"))
+    agency = " ".join(str(payload.get("influence_agency") or "").split())
+    accent = "#E2B714"
+
+    if event_type == "lobbying_filing":
+        hero = amount or "LOBBYING"
+        descriptor = "FEDERAL LOBBYING"
+        detail = period or "Lobbying Disclosure Act filing"
+    elif event_type == "government_contract_award":
+        accent = "#34D399"
+        hero = amount or "FEDERAL AWARD"
+        descriptor = "FEDERAL AWARD"
+        detail = " · ".join(value for value in (agency, period) if value) or headline
+    elif event_type == "enforcement_action":
+        accent = "#FB7185"
+        hero = amount or "ENFORCEMENT"
+        descriptor = "PENALTY / ENFORCEMENT" if amount else str(payload.get("influence_type") or "OFFICIAL ACTION").upper()
+        detail = " · ".join(value for value in (agency, period) if value) or headline
+    elif event_type == "congressional_trade_batch":
+        accent = "#38BDF8"
+        try:
+            count = int(payload.get("influence_record_count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        hero = str(count) if count else "STOCK ACT"
+        descriptor = f"STOCK TRANSACTION{'S' if count != 1 else ''} DISCLOSED"
+        detail = period or "Official financial disclosure"
+    elif event_type in {"bill_action", "member_sponsored", "member_vote", "roll_call_vote"}:
+        accent = "#60A5FA"
+        hero = str(payload.get("bill_display") or "CONGRESS")
+        descriptor = label
+        detail = str(payload.get("bill_title") or headline)
+        if entity == "Official public record":
+            entity = "United States Congress"
+    else:
+        hero = label
+        descriptor = "SOURCE-LINKED PUBLIC RECORD"
+        detail = headline
+
+    return {
+        "accent": accent,
+        "entity": entity,
+        "eyebrow": label,
+        "hero": hero,
+        "descriptor": descriptor,
+        "detail": detail,
+        "issue": issue_title,
+        "source": source,
+    }
+
+
+def _system_event_share_svg(payload: dict[str, Any]) -> str:
+    """Build an event-specific data poster that stays legible in social previews."""
+    content = _share_poster_content(payload)
+    accent = content["accent"]
+    entity = escape(textwrap.shorten(content["entity"], width=54, placeholder="…"))
+    eyebrow = escape(textwrap.shorten(content["eyebrow"], width=44, placeholder="…"))
+    hero = escape(textwrap.shorten(content["hero"], width=30, placeholder="…"))
+    descriptor = escape(textwrap.shorten(content["descriptor"], width=54, placeholder="…"))
+    hero_size = 106 if len(content["hero"]) <= 8 else 82 if len(content["hero"]) <= 15 else 62
+    detail_lines = textwrap.wrap(content["detail"], width=65, break_long_words=True, break_on_hyphens=False)
+    if len(detail_lines) > 2:
+        detail_lines = detail_lines[:2]
+        detail_lines[-1] = detail_lines[-1].rstrip(" .") + "…"
+    detail_text = "".join(
+        f'<text x="72" y="{468 + index * 35}" fill="#CBD5E1" font-size="27" '
         f'font-family="Arial, Helvetica, sans-serif" font-weight="600">{escape(line)}</text>'
-        for index, line in enumerate(context_lines)
+        for index, line in enumerate(detail_lines)
     )
+    issue_title = escape(textwrap.shorten(content["issue"], width=34, placeholder="…"))
+    source = escape(textwrap.shorten(content["source"], width=34, placeholder="…"))
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#090D14"/><stop offset="1" stop-color="#151C29"/>
+      <stop offset="0" stop-color="#080C13"/><stop offset="1" stop-color="#141C2A"/>
     </linearGradient>
+    <radialGradient id="glow" cx="78%" cy="28%" r="58%">
+      <stop offset="0" stop-color="{accent}" stop-opacity="0.18"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/>
+    </radialGradient>
   </defs>
   <rect width="1200" height="630" fill="url(#background)"/>
-  <rect width="1200" height="8" fill="#E2B714"/>
-  <rect x="72" y="62" width="70" height="70" rx="12" fill="#E2B714"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect width="1200" height="9" fill="{accent}"/>
+  <rect x="72" y="55" width="66" height="66" rx="12" fill="{accent}"/>
   <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">WTP</text>
-  <text x="164" y="91" fill="#F8FAFC" font-size="28" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
-  <text x="164" y="121" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">Source-linked civic update</text>
-  <rect x="72" y="154" width="470" height="40" rx="20" fill="#E2B714" fill-opacity="0.14" stroke="#E2B714" stroke-opacity="0.55"/>
-  <text x="92" y="180" fill="#F4D34A" font-size="15" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.6">{label}</text>
-  {title_lines}
-  <rect x="72" y="370" width="1056" height="112" rx="16" fill="#0D1524" stroke="#334155"/>
-  <circle cx="88" cy="394" r="5" fill="#E2B714"/>
-  <text x="102" y="400" fill="#F4D34A" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.5">{context_label}</text>
-  {context_text}
-  <line x1="72" y1="514" x2="1128" y2="514" stroke="#334155"/>
-  <text x="72" y="554" fill="#E2E8F0" font-size="21" font-family="Arial, Helvetica, sans-serif" font-weight="700">{entity}</text>
-  <text x="72" y="586" fill="#94A3B8" font-size="17" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
-  <text x="1128" y="586" text-anchor="end" fill="#E2B714" font-size="19" font-family="Arial, Helvetica, sans-serif" font-weight="700">View the public record →</text>
+  <text x="158" y="82" fill="#F8FAFC" font-size="27" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
+  <text x="158" y="111" fill="#94A3B8" font-size="17" font-family="Arial, Helvetica, sans-serif">Official data · linked to the public record</text>
+  <rect x="782" y="66" width="346" height="40" rx="20" fill="{accent}" fill-opacity="0.13" stroke="{accent}" stroke-opacity="0.55"/>
+  <text x="955" y="92" text-anchor="middle" fill="{accent}" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.4">{eyebrow}</text>
+  <text x="72" y="194" fill="#E2E8F0" font-size="32" font-family="Arial, Helvetica, sans-serif" font-weight="700">{entity}</text>
+  <text x="72" y="340" fill="#F8FAFC" font-size="{hero_size}" font-family="Arial, Helvetica, sans-serif" font-weight="800" letter-spacing="-2">{hero}</text>
+  <text x="76" y="392" fill="{accent}" font-size="25" font-family="Arial, Helvetica, sans-serif" font-weight="800" letter-spacing="2.2">{descriptor}</text>
+  {detail_text}
+  <line x1="72" y1="546" x2="1128" y2="546" stroke="#334155"/>
+  <text x="72" y="584" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
+  <text x="1128" y="584" text-anchor="end" fill="{accent}" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
 </svg>'''
 
 
@@ -769,7 +843,7 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card=2"
+    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card=3"
     return share_url, destination_url, image_url
 
 
