@@ -238,7 +238,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         {(mode === 'text' || mode === 'image' || mode === 'video-upload') && !agendaFlow && <label className="mt-5 block text-sm font-bold">Commentary {mode !== 'text' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={mode === 'video-upload' ? 5000 : 10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
-        {mode === 'video-link' && <><label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label><label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label></>}
+        {mode === 'video-link' && <label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label>}
 
         {mode === 'image' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <label className="block text-sm font-bold">Attached image<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
@@ -259,8 +259,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           <legend className="px-1 text-sm font-bold text-[#F5B800]">Propose a new topic</legend>
           <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People's Agenda. It will appear publicly for community support.</p>
           <label className="mt-4 block font-bold text-[#F1F5F9]">Agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
-        </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 sm:p-4">
-          <legend className="text-sm font-bold">Civic issue (Required)</legend>
+        </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 pt-2 sm:p-4 sm:pt-3">
+          <legend className="px-1 text-sm font-bold">Civic issue (Required)</legend>
           <button
             type="button"
             role="combobox"
@@ -321,6 +321,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
             </div>}
           </div>}
         </fieldset>}
+
+        {mode === 'video-link' && !agendaFlow && <label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label>}
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
         <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{agendaFlow ? 'Submit agenda' : mode === 'video-upload' ? proposeNewAgenda ? 'Upload & propose agenda' : 'Upload & submit' : proposeNewAgenda ? 'Publish & propose agenda' : 'Publish'}</button></div>

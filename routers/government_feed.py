@@ -400,6 +400,7 @@ class AdminSystemEventSource(BaseModel):
     is_paused: bool
     daily_publish_cap: int | None = None
     control_updated_at: str | None = None
+    suppression_reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class AdminSystemEventResponse(BaseModel):
@@ -923,6 +924,17 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
         .group_by(SystemEvent.source_type)
         .all()
     )
+    suppression_reasons: dict[str, dict[str, int]] = {}
+    for source_type, reason, count in (
+        db.query(SystemEvent.source_type, SystemEvent.suppression_reason, func.count(SystemEvent.id))
+        .filter(
+            SystemEvent.publish_state == "suppressed",
+            SystemEvent.suppression_reason.isnot(None),
+        )
+        .group_by(SystemEvent.source_type, SystemEvent.suppression_reason)
+        .all()
+    ):
+        suppression_reasons.setdefault(source_type, {})[str(reason)] = int(count or 0)
     rows = {
         source_type: {
             "source_type": source_type,
@@ -966,6 +978,7 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
             health = "healthy"
         result.append({
             **metrics,
+            "suppression_reasons": suppression_reasons.get(source_type, {}),
             "last_seen_at": _iso(last_seen) if last_seen else None,
             "hours_since_seen": hours,
             "health": health,

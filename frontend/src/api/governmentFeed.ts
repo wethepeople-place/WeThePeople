@@ -363,6 +363,7 @@ export type AdminSystemEventSource = {
   is_paused: boolean;
   daily_publish_cap: number | null;
   control_updated_at: string | null;
+  suppression_reasons: Record<string, number>;
 };
 
 export type AdminSystemEventPage = {

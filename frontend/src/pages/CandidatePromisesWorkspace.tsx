@@ -8,6 +8,7 @@ import {
   Clock3,
   ExternalLink,
   FileText,
+  LoaderCircle,
   Search,
   ShieldCheck,
   Target,
@@ -282,7 +283,7 @@ export default function CandidatePromisesWorkspace({ personId }: { personId: str
     pending: total.pending + (promise.evidence_process?.pending || 0),
   }), { discovered: 0, reviewed: 0, approved: 0, rejected: 0, pending: 0 });
 
-  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#080D1A] text-slate-300">Loading promises.</main>;
+  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#080D1A] text-slate-300"><div role="status" className="flex flex-col items-center gap-3"><LoaderCircle className="h-8 w-8 animate-spin text-[#F5C438]" aria-hidden="true" /><span>Loading promises...</span></div></main>;
   if (error || !candidate || !counts) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#080D1A] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-[#F5C438]">Back to all candidates</Link></div></main>;
 
   return <main id="main-content" className="modern-theme-page min-h-screen bg-[#080D1A] pb-32 text-slate-100">
