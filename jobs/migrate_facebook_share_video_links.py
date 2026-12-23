@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import inspect, or_, text
 from sqlalchemy.orm import Session
 
 from models.database import SessionLocal
@@ -14,9 +14,44 @@ from routers.discussions import _resolve_facebook_video_share
 # but older resolver versions stored the redirected /reel/ URL. Keep the
 # list bounded to verified standard-video shares so true Reels stay portrait.
 KNOWN_STANDARD_FACEBOOK_VIDEO_IDS = {"4568169360103777"}
+KNOWN_PORTRAIT_FACEBOOK_VIDEO_IDS = {
+    "1197674469801264",
+    "1829019772558547",
+    "941678788305608",
+}
+
+
+def _ensure_frame_aspect(session: Session) -> int:
+    """Upgrade the legacy SQLite schema before the ORM selects this model."""
+    connection = session.connection()
+    columns = {
+        str(column["name"])
+        for column in inspect(connection).get_columns(DiscussionVideoLink.__tablename__)
+    }
+    if "frame_aspect" not in columns:
+        connection.execute(text(
+            "ALTER TABLE discussion_video_links "
+            "ADD COLUMN frame_aspect VARCHAR(10) NOT NULL DEFAULT 'landscape'"
+        ))
+
+    parameters = {
+        f"video_id_{index}": video_id
+        for index, video_id in enumerate(sorted(KNOWN_PORTRAIT_FACEBOOK_VIDEO_IDS))
+    }
+    placeholders = ", ".join(f":{name}" for name in parameters)
+    result = connection.execute(
+        text(
+            "UPDATE discussion_video_links SET frame_aspect = 'portrait' "
+            "WHERE provider = 'facebook' AND frame_aspect != 'portrait' "
+            f"AND provider_video_id IN ({placeholders})"
+        ),
+        parameters,
+    )
+    return max(int(result.rowcount or 0), 0)
 
 
 def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
+    updated = _ensure_frame_aspect(session)
     rows = (
         session.query(DiscussionVideoLink)
         .filter(
@@ -30,7 +65,6 @@ def upgrade(session: Session) -> tuple[int, list[tuple[int, str]]]:
         .order_by(DiscussionVideoLink.id.asc())
         .all()
     )
-    updated = 0
     failures: list[tuple[int, str]] = []
     for row in rows:
         if row.provider_video_id in KNOWN_STANDARD_FACEBOOK_VIDEO_IDS:
