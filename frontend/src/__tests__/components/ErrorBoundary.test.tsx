@@ -5,6 +5,10 @@ import ErrorBoundary, {
   recoverFromStaleAsset,
   staleAssetRecoveryUrl,
 } from '../../components/ErrorBoundary';
+import {
+  attemptStaleAssetRecovery,
+  installStaleAssetRecovery,
+} from '../../utils/staleAssetRecovery';
 
 // A component that throws during render
 function ThrowingComponent({ message }: { message: string }): React.JSX.Element {
@@ -102,6 +106,42 @@ describe('ErrorBoundary', () => {
     }, 1_797_525_900_001);
 
     expect(replace).toHaveBeenCalledWith('/?wtp_asset_reload=1797525900001');
+  });
+
+  it('intercepts Vite preload failures before the error boundary is rendered', () => {
+    const target = new EventTarget();
+    const replace = vi.fn();
+    const storage = { getItem: vi.fn(() => null), setItem: vi.fn() };
+    const remove = installStaleAssetRecovery(
+      target,
+      { href: 'https://wethepeople.place/messages', replace },
+      storage,
+      () => 1_797_525_900_002,
+    );
+    const event = new CustomEvent('vite:preloadError', {
+      cancelable: true,
+      detail: new Error('Failed to fetch dynamically imported module: /assets/MessagesPage-old.js'),
+    });
+
+    target.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(storage.setItem).toHaveBeenCalledWith('wtp:last-stale-asset-reload', '1797525900002');
+    expect(replace).toHaveBeenCalledWith('/messages?wtp_asset_reload=1797525900002');
+    remove();
+  });
+
+  it('does not reload repeatedly when the recovery URL is already recent', () => {
+    const replace = vi.fn();
+    const recovered = attemptStaleAssetRecovery(
+      new Error('Loading chunk 42 failed'),
+      { href: 'https://wethepeople.place/messages?wtp_asset_reload=1797525900000', replace },
+      undefined,
+      1_797_525_900_010,
+    );
+
+    expect(recovered).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
   });
 });
 
