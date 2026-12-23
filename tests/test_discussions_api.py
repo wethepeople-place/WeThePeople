@@ -31,6 +31,7 @@ from models.social_models import (
 )
 from models.issue_models import Issue
 from routers.discussions import router
+from routers.videos import router as videos_router
 from services.jwt_auth import get_current_user, get_optional_user
 from services.social_link_classifier import rank_agenda_issues
 from tests.test_housing_rent_loader import _fixture as housing_fixture
@@ -56,6 +57,7 @@ def _environment():
     Session = sessionmaker(bind=engine)
     app = FastAPI()
     app.include_router(router)
+    app.include_router(videos_router)
 
     def override_db():
         with Session() as session:
