@@ -703,14 +703,14 @@ def _share_entity_name(payload: dict[str, Any]) -> str:
 
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
-    """Build a readable 1200x630 card instead of screenshotting the full feed post."""
+    """Build a stable post snapshot for social crawlers without a browser screenshot."""
     headline = " ".join(str(payload.get("headline") or "Official civic update").split())
-    wrapped = textwrap.wrap(headline, width=35, break_long_words=True, break_on_hyphens=False)
+    wrapped = textwrap.wrap(headline, width=43, break_long_words=True, break_on_hyphens=False)
     if len(wrapped) > 3:
         wrapped = wrapped[:3]
         wrapped[-1] = wrapped[-1].rstrip(" .") + "…"
     title_lines = "".join(
-        f'<text x="72" y="{235 + index * 67}" fill="#F8FAFC" font-size="50" '
+        f'<text x="72" y="{218 + index * 52}" fill="#F8FAFC" font-size="42" '
         f'font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(line)}</text>'
         for index, line in enumerate(wrapped)
     )
@@ -719,6 +719,24 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
     source = escape(str(payload.get("source_label") or "Official source"))
     issue = payload.get("issue")
     issue_title = escape(str(issue.get("title") if isinstance(issue, dict) else "Civic evidence"))
+    status = " ".join(str(
+        payload.get("bill_current_status")
+        or payload.get("promise_status")
+        or payload.get("forecast_status")
+        or ""
+    ).split())
+    summary = " ".join(str(payload.get("summary") or "Source-linked official public record.").split())
+    context_label = "AT A GLANCE" if status else "WHY THIS MATTERS"
+    context = f"{status}. {summary}" if status else summary
+    context_lines = textwrap.wrap(context, width=78, break_long_words=True, break_on_hyphens=False)
+    if len(context_lines) > 2:
+        context_lines = context_lines[:2]
+        context_lines[-1] = context_lines[-1].rstrip(" .") + "…"
+    context_text = "".join(
+        f'<text x="98" y="{420 + index * 31}" fill="#E2E8F0" font-size="23" '
+        f'font-family="Arial, Helvetica, sans-serif" font-weight="600">{escape(line)}</text>'
+        for index, line in enumerate(context_lines)
+    )
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
@@ -732,13 +750,17 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
   <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">WTP</text>
   <text x="164" y="91" fill="#F8FAFC" font-size="28" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
   <text x="164" y="121" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">Source-linked civic update</text>
-  <rect x="72" y="164" width="440" height="42" rx="21" fill="#E2B714" fill-opacity="0.14" stroke="#E2B714" stroke-opacity="0.55"/>
-  <text x="92" y="191" fill="#F4D34A" font-size="16" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.8">{label}</text>
+  <rect x="72" y="154" width="470" height="40" rx="20" fill="#E2B714" fill-opacity="0.14" stroke="#E2B714" stroke-opacity="0.55"/>
+  <text x="92" y="180" fill="#F4D34A" font-size="15" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.6">{label}</text>
   {title_lines}
-  <line x1="72" y1="486" x2="1128" y2="486" stroke="#334155"/>
-  <text x="72" y="532" fill="#E2E8F0" font-size="22" font-family="Arial, Helvetica, sans-serif" font-weight="600">{entity}</text>
-  <text x="72" y="566" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
-  <text x="1128" y="566" text-anchor="end" fill="#E2B714" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
+  <rect x="72" y="370" width="1056" height="112" rx="16" fill="#0D1524" stroke="#334155"/>
+  <circle cx="88" cy="394" r="5" fill="#E2B714"/>
+  <text x="102" y="400" fill="#F4D34A" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.5">{context_label}</text>
+  {context_text}
+  <line x1="72" y1="514" x2="1128" y2="514" stroke="#334155"/>
+  <text x="72" y="554" fill="#E2E8F0" font-size="21" font-family="Arial, Helvetica, sans-serif" font-weight="700">{entity}</text>
+  <text x="72" y="586" fill="#94A3B8" font-size="17" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
+  <text x="1128" y="586" text-anchor="end" fill="#E2B714" font-size="19" font-family="Arial, Helvetica, sans-serif" font-weight="700">View the public record →</text>
 </svg>'''
 
 
@@ -747,7 +769,7 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}"
+    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card=2"
     return share_url, destination_url, image_url
 
 

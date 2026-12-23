@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from models.social_models import SystemEvent
 from services.system_events import SystemEventDraft, publish_system_event
+from routers.government_feed import _system_event_share_svg
 
 
 def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session):
@@ -40,6 +41,7 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         assert 'property="og:type" content="article"' in preview.text
         assert 'property="og:title" content="General &lt;Atomics&gt; &amp; Co. enters a public consent decree"' in preview.text
         assert f"https://api.wethepeople.place/feed/government/{encoded_id}/image.png" in preview.text
+        assert "&amp;card=2" in preview.text
         assert f"https://wethepeople.place/?system={encoded_id}" in preview.text
         assert "window.location.replace" in preview.text
         assert "Department of Justice" in preview.text
@@ -83,3 +85,23 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert image.status_code == 200
     assert image.headers["content-type"] in {"image/png", "image/svg+xml"}
     assert len(image.content) > 1_000
+
+
+def test_system_update_share_card_includes_context_and_escapes_source_data():
+    svg = _system_event_share_svg({
+        "label": "Passed Congress",
+        "headline": "S. 3923: Weather <Research> & Forecasting",
+        "summary": "Reauthorizes federal weather forecasting programs through FY2031.",
+        "bill_current_status": "Passed both chambers",
+        "source_label": "Congress.gov & public record",
+        "money_entity_name": "United States Congress",
+        "issue": {"title": "Environment & Climate"},
+    })
+
+    assert "AT A GLANCE" in svg
+    assert "Passed both chambers" in svg
+    assert "Reauthorizes federal weather forecasting" in svg
+    assert "View the public record" in svg
+    assert "Environment &amp; Climate" in svg
+    assert "Congress.gov &amp; public record" in svg
+    assert "<Research>" not in svg
