@@ -111,6 +111,7 @@ def test_admin_source_controls_pause_cap_and_republish_eligible_events(client, d
         assert source["daily_publish_cap"] == 1
         assert source["published"] == 1
         assert source["suppressed"] == 1
+        assert source["suppression_reasons"] == {"daily_source_cap": 1}
         assert "first_seen_at" in ledger.json()["items"][0]
     finally:
         db_session.query(SystemEvent).filter_by(source_type=SOURCE_TYPE).delete()

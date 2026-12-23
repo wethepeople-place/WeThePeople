@@ -618,19 +618,19 @@ export default function IssueDetailPage() {
   };
   const updateVideo = (next: IssueVideo) => setData((current) => current ? { ...current, videos: current.videos.map((item) => item.video_id === next.video_id ? next : item) } : current);
 
-  return <main id="main-content" className="modern-theme-page issue-detail-page min-h-screen bg-[var(--color-bg)] pb-40 text-[var(--color-text-1)] md:pb-28">
-    <header className="border-b border-white/10 bg-[radial-gradient(circle_at_80%_0%,#17395f_0,#0b1727_36%,#070b12_100%)] px-5 py-7 text-white shadow-[0_18px_55px_rgba(2,8,23,.2)] md:py-11">
-      <div className="mx-auto max-w-4xl">
+  return <main id="main-content" className="modern-theme-page issue-detail-page min-h-screen w-full min-w-0 max-w-full overflow-x-hidden bg-[var(--color-bg)] pb-40 text-[var(--color-text-1)] md:pb-28">
+    <header className="w-full min-w-0 max-w-full overflow-x-hidden border-b border-white/10 bg-[radial-gradient(circle_at_80%_0%,#17395f_0,#0b1727_36%,#070b12_100%)] px-5 py-7 text-white shadow-[0_18px_55px_rgba(2,8,23,.2)] md:py-11">
+      <div className="mx-auto w-full min-w-0 max-w-4xl">
         <Link to="/agenda" className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-[#8ec5ff] transition hover:text-white"><ArrowLeft className="h-4 w-4" />Agenda</Link>
         <p className="mt-1 text-xs font-bold uppercase tracking-[.18em] text-[#8ec5ff]">Issue guide</p>
-        <h1 className="mt-1 text-4xl font-black tracking-[-.045em] md:text-5xl">{issueName}</h1>
+        <h1 className="mt-1 min-w-0 break-words text-3xl font-black tracking-[-.045em] sm:text-4xl md:text-5xl">{issueName}</h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-slate-300">{data.summary.summary || `Facts, perspectives, legislation, and ways to act on ${issueLower}.`}</p>
       </div>
     </header>
 
-    <div className="mx-auto max-w-4xl space-y-14 px-4 py-7 sm:px-6 md:py-11">
+    <div className="mx-auto w-full min-w-0 max-w-4xl space-y-14 overflow-x-hidden px-4 py-7 sm:px-6 md:py-11">
       <section id="evidence" aria-labelledby="facts-heading" className="scroll-mt-24 rounded-[1.75rem] border border-white/90 bg-white/80 p-5 shadow-[0_20px_65px_rgba(15,23,42,.08)] ring-1 ring-slate-200/70 backdrop-blur-2xl sm:p-7">
-        <div className="flex items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
+        <div className="flex min-w-0 items-start gap-3"><span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#e8f3ff] text-[#0071e3]"><TrendingUp className="h-5 w-5" aria-hidden="true" /></span><div className="min-w-0"><p className="text-xs font-black uppercase tracking-[.16em] text-[#006edc]">Step 1 · Understand the data</p><h2 id="facts-heading" className="mt-1 break-words text-2xl font-black tracking-[-.025em]">{issueName} facts &amp; trends</h2><p className="mt-2 text-sm leading-6 text-slate-600">Start with the numbers and the money. Every published measure includes its date and original source.</p></div></div>
         {loading.evidence && <LoadingStatus label="Loading sourced trends…" className="mt-6" />}
         {!loading.evidence && !data.availability.evidence && <p className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">Sourced data is temporarily unavailable. You can still watch videos, review legislation, and act below.</p>}
         {!loading.evidence && data.availability.evidence && !leadSeries && <p className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">No sourced measures are connected yet. Continue below for reviewed videos, official bills, and actions.</p>}

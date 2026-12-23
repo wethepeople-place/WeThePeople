@@ -260,7 +260,7 @@ function CandidatePromises({ personId }: { personId: string }) {
     pending: totals.pending + (promise.evidence_process?.pending || 0),
   }), { discovered: 0, reviewed: 0, approved: 0, rejected: 0, pending: 0 });
   const coverage = getPromiseCoverage(personId);
-  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#070b12] text-slate-300">Loading promises.</main>;
+  if (loading) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#070b12] text-slate-300"><div role="status" className="flex flex-col items-center gap-3"><span className="h-8 w-8 animate-spin rounded-full border-2 border-[#F5C438]/30 border-t-[#F5C438]" aria-hidden="true" /><span>Loading promises...</span></div></main>;
   if (error || !candidate) return <main id="main-content" className="modern-theme-page grid min-h-screen place-items-center bg-[#070b12] p-6 text-white"><div className="text-center"><p className="text-red-300">{error || 'Candidate not found.'}</p><Link to="/promises" className="mt-4 inline-flex text-sky-300">Back to all candidates</Link></div></main>;
 
   const counts = candidate.promise_counts;

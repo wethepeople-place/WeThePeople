@@ -2626,10 +2626,8 @@ function StockTradesTab({
             return (
               <div
                 key={t.id || i}
+                className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-3 sm:grid-cols-[64px_88px_minmax(0,1fr)_120px_90px_auto] sm:items-center sm:gap-4"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 16,
                   padding: '12px 16px',
                   borderRadius: 10,
                   border: '1px solid var(--color-border)',
@@ -2637,12 +2635,12 @@ function StockTradesTab({
                 }}
               >
                 {/* Ticker */}
-                <div style={{ width: 64, flexShrink: 0, fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 700, color: 'var(--color-text-1)' }}>
+                <div className="min-w-0" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 13, fontWeight: 700, color: 'var(--color-text-1)' }}>
                   {t.ticker || '—'}
                 </div>
 
                 {/* Type badge */}
-                <div style={{ width: 88, flexShrink: 0 }}>
+                <div className="justify-self-end sm:justify-self-start">
                   <span
                     style={{
                       display: 'inline-block',
@@ -2662,7 +2660,7 @@ function StockTradesTab({
                 </div>
 
                 {/* Asset name */}
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-3 sm:row-start-1">
                   <p
                     style={{
                       fontFamily: "'Inter', sans-serif",
@@ -2679,13 +2677,13 @@ function StockTradesTab({
                 </div>
 
                 {/* Amount */}
-                <div style={{ width: 120, flexShrink: 0, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: 'var(--color-text-2)' }}>
-                  {t.amount_range || '—'}
+                <div className="min-w-0 text-left sm:text-right" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 12, color: 'var(--color-text-2)' }}>
+                  <span className="mb-1 block text-[9px] font-bold uppercase tracking-wider text-[var(--color-text-3)] sm:hidden">Amount</span>{t.amount_range || '—'}
                 </div>
 
                 {/* Date */}
-                <div style={{ width: 90, flexShrink: 0, textAlign: 'right', fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--color-text-3)' }}>
-                  {t.transaction_date ? new Date(t.transaction_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' }) : '—'}
+                <div className="min-w-0 text-right" style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: 'var(--color-text-3)' }}>
+                  <span className="mb-1 block text-[9px] font-bold uppercase tracking-wider sm:hidden">Date</span>{t.transaction_date ? new Date(t.transaction_date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: '2-digit' }) : '—'}
                 </div>
 
                 {/* Source link */}
@@ -2694,7 +2692,9 @@ function StockTradesTab({
                     href={t.source_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    style={{ flexShrink: 0, color: 'var(--color-text-3)' }}
+                    className="justify-self-end sm:col-start-6 sm:row-start-1"
+                    aria-label="Open trade source"
+                    style={{ color: 'var(--color-text-3)' }}
                   >
                     <ExternalLink size={13} />
                   </a>
