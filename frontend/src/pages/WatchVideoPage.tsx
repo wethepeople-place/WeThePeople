@@ -483,6 +483,7 @@ export default function WatchVideoPage() {
   const seenStorageKey = `${SEEN_FEED_STORAGE_PREFIX}${user?.id || 'guest'}`;
   const feedScrollStorageKey = `${FEED_SCROLL_STORAGE_PREFIX}${user?.id || 'guest'}:${selectedIssueSlug}:${selectedFeedType}:${selectedAuthorId || 0}`;
   const [seenAtLoad, setSeenAtLoad] = useState<Set<string>>(() => readSeenFeedKeys(seenStorageKey));
+  const [seenInView, setSeenInView] = useState<Set<string>>(() => new Set());
   const [seenReady, setSeenReady] = useState(false);
   const seenDuringVisit = useRef(new Set(seenAtLoad));
   const seenSyncQueue = useRef(new Set<string>());
@@ -585,7 +586,8 @@ export default function WatchVideoPage() {
     void fetchSeenFeedKeys(authedFetch, controller.signal)
       .then((serverKeys) => {
         if (!active) return;
-        const merged = new Set([...local, ...serverKeys]);
+        // The server returns newest first; the local cache retains the tail.
+        const merged = new Set([...serverKeys.slice().reverse(), ...local]);
         persistSeenFeedKeys(seenStorageKey, merged);
         setSeenAtLoad(merged);
       })
@@ -605,6 +607,7 @@ export default function WatchVideoPage() {
 
   useEffect(() => () => {
     if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
+    seenSyncTimer.current = null;
     void flushSeenSync();
   }, [flushSeenSync]);
 
@@ -752,6 +755,7 @@ export default function WatchVideoPage() {
     const loadFeed = async () => {
       if (authLoading || !preferencesLoaded || !seenReady) return;
       if (!restoreState.current) resetFeedScroll();
+      setSeenAtLoad(readSeenFeedKeys(seenStorageKey));
       if (!hasRenderedFeed.current) setLoaded(false);
       else setFeedTransitioning(true);
       setError('');
@@ -806,7 +810,7 @@ export default function WatchVideoPage() {
       }
     });
     return () => controller.abort();
-  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, restoreFeedPosition, retryKey, seenReady, selectedAuthorId, selectedFeedType, selectedIssueSlug, selectedSystemId, systemFocusActive]);
+  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, restoreFeedPosition, retryKey, seenReady, seenStorageKey, selectedAuthorId, selectedFeedType, selectedIssueSlug, selectedSystemId, systemFocusActive]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -1090,6 +1094,7 @@ export default function WatchVideoPage() {
   const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
   const hasPreviouslySeen = mixedItems.some((entry) => seenAtLoad.has(feedEntryKey(entry)));
   const visibleMixedItems = mixedItems;
+  const visibleItemKeys = JSON.stringify(visibleMixedItems.map(feedEntryKey));
   const firstPreviouslySeenIndex = systemFocusActive ? -1 : mixedItems.findIndex((entry) => seenAtLoad.has(feedEntryKey(entry)));
   const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
   const hasMoreFeed = systemFocusActive
@@ -1113,6 +1118,7 @@ export default function WatchVideoPage() {
 
   useEffect(() => {
     seenDuringVisit.current = new Set(seenAtLoad);
+    setSeenInView(new Set());
   }, [seenAtLoad]);
 
   useEffect(() => {
@@ -1169,17 +1175,20 @@ export default function WatchVideoPage() {
     if (!loaded || !mixedItems.length || typeof IntersectionObserver === 'undefined') return;
     const timers = new Map<Element, number>();
     const commitSeen = (node: HTMLElement) => {
-      const key = feedNodeKey(node);
+      const card = node.closest<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]');
+      const key = card ? feedNodeKey(card) : '';
       if (!key || seenDuringVisit.current.has(key)) return;
       seenDuringVisit.current.add(key);
+      setSeenInView((current) => new Set([...current, key]));
       persistSeenFeedKeys(seenStorageKey, seenDuringVisit.current);
       if (isAuthenticated) {
         seenSyncQueue.current.add(key);
-        if (seenSyncTimer.current !== null) window.clearTimeout(seenSyncTimer.current);
-        seenSyncTimer.current = window.setTimeout(() => {
-          seenSyncTimer.current = null;
-          void flushSeenSync();
-        }, 1500);
+        if (seenSyncTimer.current === null) {
+          seenSyncTimer.current = window.setTimeout(() => {
+            seenSyncTimer.current = null;
+            void flushSeenSync();
+          }, 500);
+        }
       }
     };
     const observer = new IntersectionObserver((entries) => {
@@ -1199,13 +1208,17 @@ export default function WatchVideoPage() {
           timers.delete(entry.target);
         }
       });
-    }, { threshold: [0, 0.5] });
-    document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]').forEach((node) => observer.observe(node));
+    }, { threshold: Array.from({ length: 101 }, (_, index) => index / 100) });
+    document.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]').forEach((node) => {
+      // A long official record can exceed several mobile viewports. Reading
+      // its headline is sufficient to count the record as seen.
+      observer.observe(node.dataset.officialEventId ? node.querySelector('h2') || node : node);
+    });
     return () => {
       observer.disconnect();
       timers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [flushSeenSync, isAuthenticated, loaded, mixedItems.length, seenStorageKey]);
+  }, [flushSeenSync, isAuthenticated, loaded, visibleItemKeys, seenStorageKey]);
 
   if (error) return <FeedPageFrame><section className="flex min-h-[70vh] flex-col items-center justify-center p-8 text-center" role="alert"><h1 className="text-3xl font-bold">Feed is temporarily unavailable</h1><p className="mt-3 max-w-lg leading-7 text-[#94A3B8]">The civic feed could not connect. Try again, or continue to the agenda.</p><div className="mt-6 flex gap-3"><button type="button" onClick={() => setRetryKey((value) => value + 1)} className="min-h-11 rounded-lg bg-[#F5B800] px-6 font-bold text-[#080E1A]">Try again</button><Link to="/agenda" className="flex min-h-11 items-center rounded-lg border border-[#475569] px-6 font-bold">Open the agenda</Link></div></section></FeedPageFrame>;
   if (!loaded) return <FeedPageFrame><section className="flex min-h-[70vh] items-center justify-center px-6 text-center">
@@ -1232,7 +1245,7 @@ export default function WatchVideoPage() {
         {feedTransitioning && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Updating feed topic"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>Updating topic…</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
         {visibleMixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
           {index === firstPreviouslySeenIndex && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Caught up on new posts"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>You’re caught up · Earlier posts below</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
-          {!systemFocusActive && !seenAtLoad.has(feedEntryKey(entry)) && <div data-feed-new-marker className="mb-2 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F5B800]" aria-label="New to you">
+          {!systemFocusActive && !seenAtLoad.has(feedEntryKey(entry)) && <div data-feed-new-marker className={`mb-2 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F5B800] ${seenInView.has(feedEntryKey(entry)) ? 'invisible' : ''}`} aria-hidden={seenInView.has(feedEntryKey(entry)) || undefined} aria-label="New to you">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#F5B800]" />New to you
           </div>}
           {entry.kind === 'government'
