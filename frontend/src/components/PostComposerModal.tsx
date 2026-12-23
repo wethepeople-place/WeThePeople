@@ -260,7 +260,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           <p className="text-sm leading-6 text-[#BAE6FD]">Add a civic issue that is missing from The People's Agenda. It will appear publicly for community support.</p>
           <label className="mt-4 block font-bold text-[#F1F5F9]">Agenda name<input required minLength={3} maxLength={160} value={agendaTitle} onChange={(event) => setAgendaTitle(event.target.value)} placeholder="Example: Artificial Intelligence in Schools" className={fieldClass} /></label>
         </fieldset> : <fieldset className="mt-5 min-w-0 rounded-xl border border-[#263042] bg-[#161C28] p-3 pt-2 sm:p-4 sm:pt-3">
-          <legend className="px-1 text-sm font-bold">Civic issue (Required)</legend>
+          <legend className="ml-1 bg-[#161C28] px-2 text-sm font-bold leading-5">Civic issue (Required)</legend>
           <button
             type="button"
             role="combobox"
