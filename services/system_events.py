@@ -16,6 +16,11 @@ from models.social_models import SystemEvent, SystemEventSourceControl
 PUBLISH_STATES = {"pending", "published", "suppressed"}
 BACKFILL_STATES = {"live", "backfilled", "pending", "failed"}
 DEFAULT_SOURCE_DAILY_PUBLISH_CAP = 10
+EVENT_DRIVEN_SOURCE_TYPES = frozenset({
+    "community_petition",
+    "promise_milestone",
+    "representative_promise_status",
+})
 
 
 @dataclass(frozen=True)
@@ -97,6 +102,34 @@ def _dialect_insert(db: Session):
 
         return insert
     return None
+
+
+def mark_sources_reconciled(
+    db: Session,
+    source_types: Iterable[str],
+    *,
+    reconciled_at: datetime | None = None,
+) -> int:
+    """Record a successful source check even when it produced no new events.
+
+    Event ``last_seen_at`` describes individual source records.  This heartbeat
+    describes the reconciler itself, so a quiet source is not reported as stale
+    after a successful scheduled run.
+    """
+
+    source_types = tuple(sorted(set(source_types)))
+    if not source_types:
+        return 0
+    checked_at = _utc(reconciled_at or datetime.now(timezone.utc))
+    controls = (
+        db.query(SystemEventSourceControl)
+        .filter(SystemEventSourceControl.source_type.in_(source_types))
+        .all()
+    )
+    for control in controls:
+        control.last_reconciled_at = checked_at
+    db.flush()
+    return len(controls)
 
 
 def _apply_source_controls(

@@ -43,7 +43,9 @@ jobs:
             DATABASE_URL="${WTP_DB_URL:?WTP_DB_URL is required}"
             export DATABASE_URL
             python -m jobs.reconcile_phase3_system_events --apply --candidate-limit 500 --public-limit 2 --backfill-status live
-            exec python -m jobs.reconcile_phase5_system_events --apply --candidate-limit 500 --public-limit 3 --backfill-status live
+            python -m jobs.reconcile_phase4_system_events --apply --candidate-limit 1000 --public-limit 3 --backfill-status live
+            python -m jobs.reconcile_phase5_system_events --apply --candidate-limit 500 --public-limit 3 --backfill-status live
+            exec python -m jobs.reconcile_phase5_remaining_events --apply --candidate-limit 250 --public-limit 1 --backfill-status live
           '
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
           REMOTE

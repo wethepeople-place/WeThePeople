@@ -358,8 +358,11 @@ export type AdminSystemEventSource = {
   pending: number;
   failed: number;
   last_seen_at: string | null;
+  last_event_seen_at: string | null;
+  last_reconciled_at: string | null;
   hours_since_seen: number | null;
-  health: 'healthy' | 'delayed' | 'stale' | 'attention' | 'paused';
+  health: 'healthy' | 'delayed' | 'stale' | 'attention' | 'paused' | 'event_driven';
+  monitoring_mode: 'scheduled' | 'event_driven';
   is_paused: boolean;
   daily_publish_cap: number | null;
   control_updated_at: string | null;

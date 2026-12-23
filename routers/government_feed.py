@@ -42,6 +42,7 @@ from services.government_system_events import (
 )
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
+from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.normalization import normalize_bill_id
 from utils.vote_legislation import vote_bill_reference
@@ -395,8 +396,11 @@ class AdminSystemEventSource(BaseModel):
     pending: int
     failed: int
     last_seen_at: str | None = None
+    last_event_seen_at: str | None = None
+    last_reconciled_at: str | None = None
     hours_since_seen: float | None = None
-    health: Literal["healthy", "delayed", "stale", "attention", "paused"]
+    health: Literal["healthy", "delayed", "stale", "attention", "paused", "event_driven"]
+    monitoring_mode: Literal["scheduled", "event_driven"]
     is_paused: bool
     daily_publish_cap: int | None = None
     control_updated_at: str | None = None
@@ -964,12 +968,17 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
     result = []
     for source_type, metrics in rows.items():
         control = controls.get(source_type)
-        last_seen = metrics.pop("last_seen")
-        hours = round(max(0.0, (now - last_seen).total_seconds() / 3600), 1) if last_seen else None
+        event_last_seen = metrics.pop("last_seen")
+        reconciled_at = _aware(control.last_reconciled_at) if control and control.last_reconciled_at else None
+        effective_last_seen = reconciled_at or event_last_seen
+        event_driven = source_type in EVENT_DRIVEN_SOURCE_TYPES
+        hours = round(max(0.0, (now - effective_last_seen).total_seconds() / 3600), 1) if effective_last_seen else None
         if control and control.is_paused:
             health = "paused"
         elif metrics["failed"]:
             health = "attention"
+        elif event_driven:
+            health = "event_driven"
         elif hours is None or hours > 168:
             health = "stale"
         elif hours > 48:
@@ -979,14 +988,19 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
         result.append({
             **metrics,
             "suppression_reasons": suppression_reasons.get(source_type, {}),
-            "last_seen_at": _iso(last_seen) if last_seen else None,
+            # ``last_seen_at`` remains the effective freshness timestamp for
+            # compatibility with older admin clients.
+            "last_seen_at": _iso(effective_last_seen) if effective_last_seen else None,
+            "last_event_seen_at": _iso(event_last_seen) if event_last_seen else None,
+            "last_reconciled_at": _iso(reconciled_at) if reconciled_at else None,
             "hours_since_seen": hours,
             "health": health,
+            "monitoring_mode": "event_driven" if event_driven else "scheduled",
             "is_paused": bool(control.is_paused) if control else False,
             "daily_publish_cap": control.daily_publish_cap if control else None,
             "control_updated_at": _iso(control.updated_at) if control and control.updated_at else None,
         })
-    priority = {"attention": 0, "stale": 1, "delayed": 2, "paused": 3, "healthy": 4}
+    priority = {"attention": 0, "stale": 1, "delayed": 2, "paused": 3, "healthy": 4, "event_driven": 5}
     return sorted(result, key=lambda row: (priority[row["health"]], row["source_label"].lower()))
 
 

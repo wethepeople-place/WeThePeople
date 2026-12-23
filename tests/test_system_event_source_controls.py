@@ -6,9 +6,11 @@ from models.auth_models import User
 from models.social_models import SystemEvent, SystemEventSourceControl
 from jobs.migrate_system_event_source_controls import seed_default_controls, upgrade
 from services.jwt_auth import create_access_token
+from routers.government_feed import _admin_source_health
 from services.system_events import (
     DEFAULT_SOURCE_DAILY_PUBLISH_CAP,
     SystemEventDraft,
+    mark_sources_reconciled,
     publish_system_event,
     publish_system_events,
 )
@@ -100,6 +102,8 @@ def test_admin_source_controls_pause_cap_and_republish_eligible_events(client, d
         db_session.refresh(seed)
         assert seed.publish_state == "published"
 
+        assert mark_sources_reconciled(db_session, [SOURCE_TYPE]) == 1
+        db_session.commit()
         ledger = client.get(
             "/feed/government/admin/posts",
             params={"source_type": SOURCE_TYPE},
@@ -112,6 +116,9 @@ def test_admin_source_controls_pause_cap_and_republish_eligible_events(client, d
         assert source["published"] == 1
         assert source["suppressed"] == 1
         assert source["suppression_reasons"] == {"daily_source_cap": 1}
+        assert source["last_reconciled_at"] is not None
+        assert source["last_event_seen_at"] is not None
+        assert source["monitoring_mode"] == "scheduled"
         assert "first_seen_at" in ledger.json()["items"][0]
     finally:
         db_session.query(SystemEvent).filter_by(source_type=SOURCE_TYPE).delete()
@@ -126,6 +133,53 @@ def test_runtime_migration_is_idempotent_for_existing_databases():
         assert upgrade(connection) is True
         assert upgrade(connection) is False
         assert "system_event_source_controls" in inspect(connection).get_table_names()
+
+
+def test_runtime_migration_adds_reconciliation_heartbeat_to_legacy_table():
+    database = create_engine("sqlite://")
+    with database.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE system_event_source_controls ("
+            "source_type VARCHAR(80) PRIMARY KEY, "
+            "source_label VARCHAR(160) NOT NULL, "
+            "is_paused BOOLEAN NOT NULL DEFAULT 0, "
+            "daily_publish_cap INTEGER)"
+        )
+        assert upgrade(connection) is True
+        columns = {
+            column["name"]
+            for column in inspect(connection).get_columns("system_event_source_controls")
+        }
+        assert "last_reconciled_at" in columns
+        assert upgrade(connection) is False
+
+
+def test_event_driven_sources_are_not_reported_as_stale(db_session):
+    source_type = "community_petition"
+    publish_system_event(
+        db_session,
+        _draft(
+            "petition-launched:test-event-driven",
+            "test-event-driven",
+            event_type="petition_launched",
+            source_type=source_type,
+            source_label="WeThePeople community petition",
+        ),
+    )
+    db_session.commit()
+    try:
+        source = next(
+            item for item in _admin_source_health(db_session)
+            if item["source_type"] == source_type
+        )
+        assert source["health"] == "event_driven"
+        assert source["monitoring_mode"] == "event_driven"
+        assert source["last_reconciled_at"] is None
+        assert source["last_event_seen_at"] is not None
+    finally:
+        db_session.query(SystemEvent).filter_by(source_type=source_type).delete()
+        db_session.query(SystemEventSourceControl).filter_by(source_type=source_type).delete()
+        db_session.commit()
 
 
 def test_new_sources_receive_a_safe_default_cap(db_session):

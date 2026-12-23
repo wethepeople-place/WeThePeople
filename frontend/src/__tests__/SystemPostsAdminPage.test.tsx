@@ -29,7 +29,7 @@ describe('SystemPostsAdminPage', () => {
       }],
       total: 1, next_offset: null, has_more: false,
       backfill: { total: 12, live: 2, backfilled: 10, pending: 0, failed: 0 },
-      sources: [{ source_type: 'bill_action', source_label: 'Congress.gov', total: 12, published: 2, suppressed: 10, pending: 0, failed: 0, last_seen_at: '2026-12-11T01:00:00Z', hours_since_seen: 1, health: 'healthy', is_paused: false, daily_publish_cap: 50, control_updated_at: null, suppression_reasons: { clerical_bill_action: 10 } }],
+      sources: [{ source_type: 'bill_action', source_label: 'Congress.gov', total: 12, published: 2, suppressed: 10, pending: 0, failed: 0, last_seen_at: '2026-12-11T01:00:00Z', last_event_seen_at: '2026-12-11T01:00:00Z', last_reconciled_at: '2026-12-11T01:00:00Z', hours_since_seen: 1, health: 'healthy', monitoring_mode: 'scheduled', is_paused: false, daily_publish_cap: 50, control_updated_at: null, suppression_reasons: { clerical_bill_action: 10 } }],
     }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
 
     render(<MemoryRouter><SystemPostsAdminPage /></MemoryRouter>);
@@ -40,7 +40,7 @@ describe('SystemPostsAdminPage', () => {
     expect(screen.getAllByText('Clerical Bill Action').length).toBeGreaterThan(0);
     expect(screen.getByText('Ledger reconciliation and controls')).toBeTruthy();
     expect(screen.getByText('Published (all time)')).toBeTruthy();
-    expect(screen.getByText('Last ledger check')).toBeTruthy();
+    expect(screen.getByText('Last successful check')).toBeTruthy();
     const reconciliationBadge = screen.getByText('Reconciliation healthy');
     expect(reconciliationBadge.parentElement?.className).toContain('flex-col');
     expect(reconciliationBadge.parentElement?.className).toContain('sm:flex-row');
