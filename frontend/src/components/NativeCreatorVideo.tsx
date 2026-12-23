@@ -18,6 +18,7 @@ type Props = {
   title: string;
   active?: boolean;
   reducedMotion?: boolean;
+  reducedData?: boolean;
   onActive?: () => void;
 };
 
@@ -32,6 +33,7 @@ export default function NativeCreatorVideo({
   title,
   active = false,
   reducedMotion = false,
+  reducedData = false,
   onActive,
 }: Props) {
   const [playback, setPlayback] = useState<Playback | null>(null);
@@ -77,8 +79,8 @@ export default function NativeCreatorVideo({
   }, [active]);
 
   useEffect(() => {
-    if (active && pageVisible && !reducedMotion) void loadPlayback();
-  }, [active, loadPlayback, pageVisible, reducedMotion]);
+    if (active && pageVisible && !reducedMotion && !reducedData) void loadPlayback();
+  }, [active, loadPlayback, pageVisible, reducedData, reducedMotion]);
 
   const requestManualPlayback = () => {
     setManualRequested(true);
@@ -88,7 +90,7 @@ export default function NativeCreatorVideo({
   const showPlayer = Boolean(
     isFresh(playback)
     && pageVisible
-    && (manualRequested || (active && !reducedMotion)),
+    && (manualRequested || (active && !reducedMotion && !reducedData)),
   );
 
   if (showPlayer && playback) {
@@ -97,6 +99,7 @@ export default function NativeCreatorVideo({
         src={`${playback.iframe_url}?autoplay=true&muted=true&preload=auto&controls=true`}
         title={title}
         className="h-full w-full border-0"
+        loading="lazy"
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
       />
@@ -108,6 +111,7 @@ export default function NativeCreatorVideo({
       {loading ? <LoaderCircle className="h-8 w-8 animate-spin" /> : error ? <RotateCcw className="h-8 w-8" /> : <Play className="ml-1 h-9 w-9 fill-current" />}
     </button>
     <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">PoliticsGram creator video</span>
+    {reducedData && !manualRequested ? <span className="absolute inset-x-3 top-3 rounded-lg bg-black/80 px-3 py-2 text-center text-xs font-bold text-white">Data saver is on - press Play to load video</span> : null}
     {video.duration_seconds ? <span className="absolute bottom-3 right-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{Math.max(1, Math.round(video.duration_seconds))} sec</span> : null}
     {error ? <p role="alert" className="absolute inset-x-4 top-3 rounded-lg bg-red-950/90 px-3 py-2 text-center text-xs text-red-100">{error}</p> : null}
   </div>;

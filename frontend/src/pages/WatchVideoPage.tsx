@@ -22,6 +22,7 @@ import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
 import { getOfficialEmbedUrl, usesPortraitVideoFrame } from '../features/watch/providers';
+import useReducedData from '../hooks/useReducedData';
 import useStableFeedScroll from '../hooks/useStableFeedScroll';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
 
@@ -352,12 +353,14 @@ function ExpandableVideoCaption({ caption }: { caption: string }) {
   </div>;
 }
 
-function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, onDeleted, onComments, onAddAgenda }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void; onAddAgenda: () => void }) {
+function VideoCard({ item, topics, active, reducedMotion, reducedData, onActive, onChange, onDeleted, onComments, onAddAgenda }: { item: Video; topics: Topic[]; active: boolean; reducedMotion: boolean; reducedData: boolean; onActive: () => void; onChange: (next: Video) => void; onDeleted: () => void; onComments: () => void; onAddAgenda: () => void }) {
   const { isAuthenticated } = useAuth();
   const nativeVideo = useRef<HTMLVideoElement>(null);
   const [mediaFailed, setMediaFailed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [playRequested, setPlayRequested] = useState(false);
+  const [manualRequested, setManualRequested] = useState(false);
+  const [pageVisible, setPageVisible] = useState(() => !document.hidden);
   const delivery = item.delivery;
   const embedUrl = delivery?.mode === 'official_embed' ? getOfficialEmbedUrl(delivery) : null;
   const embedAllowed = Boolean(embedUrl && (!delivery?.development_only || DEVELOPMENT_EMBED_AUTHORIZED));
@@ -366,18 +369,26 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const isFacebook = delivery?.provider?.toLowerCase() === 'facebook';
   const isPortrait = Boolean(delivery && usesPortraitVideoFrame(delivery));
   const facebookPreviewUrl = isFacebook && delivery ? getOfficialEmbedUrl(delivery, false) : null;
-  const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
+  const autoplayDisabled = reducedMotion || reducedData;
+  const playerAllowed = playRequested && active && pageVisible && (manualRequested || !autoplayDisabled);
+  const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested && !reducedData);
 
   useEffect(() => {
-    if (active && !reducedMotion) setPlayRequested(true);
-  }, [active, reducedMotion]);
+    const syncVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', syncVisibility);
+    return () => document.removeEventListener('visibilitychange', syncVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (active && pageVisible && !autoplayDisabled) setPlayRequested(true);
+  }, [active, autoplayDisabled, pageVisible]);
 
   useEffect(() => {
     const node = nativeVideo.current;
     if (!node) return;
-    if (playRequested && active && !document.hidden) void node.play().catch(() => undefined);
+    if (playerAllowed && !document.hidden) void node.play().catch(() => undefined);
     else node.pause();
-  }, [active, playRequested, reducedMotion]);
+  }, [playerAllowed]);
 
   return <article data-video-id={item.video_id} className="feed-theme-card w-full min-w-0 max-w-full scroll-mt-28 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-1)] shadow-[0_16px_40px_rgba(0,0,0,.10)]" aria-label={`${item.creator_label}. ${item.caption}`}>
     <div className="min-w-0 max-w-full p-4 sm:p-5">
@@ -424,11 +435,12 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
           ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]'
           : 'relative mt-4 aspect-video overflow-hidden rounded-lg border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]'}
       >
-        {showFacebookPreview ? <iframe data-facebook-preview className="absolute inset-0 h-full w-full" src={facebookPreviewUrl || undefined} title={`${item.caption} - Facebook preview`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen /> : embedAllowed && playRequested && active && !mediaFailed ? isFacebook ? <FacebookVideoPlayer canonicalUrl={delivery?.canonical_url || item.source.url} title={`${item.caption} - Facebook`} onError={() => setMediaFailed(true)} /> : <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playRequested && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
-          {posterUrl && !posterFailed && <img src={posterUrl} alt="" className={`absolute inset-0 h-full w-full ${isPortrait ? 'object-contain' : 'object-cover'}`} onError={() => setPosterFailed(true)} />}
+        {showFacebookPreview ? <iframe data-facebook-preview className="absolute inset-0 h-full w-full" src={facebookPreviewUrl || undefined} title={`${item.caption} - Facebook preview`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="clipboard-write; encrypted-media; picture-in-picture; web-share" allowFullScreen /> : embedAllowed && playerAllowed && !mediaFailed ? isFacebook ? <FacebookVideoPlayer canonicalUrl={delivery?.canonical_url || item.source.url} title={`${item.caption} - Facebook`} onError={() => setMediaFailed(true)} /> : <iframe className="absolute inset-0 h-full w-full" src={embedUrl || undefined} title={`${item.caption} - ${delivery?.source_label || item.source.publisher}`} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen onError={() => setMediaFailed(true)} /> : native && playerAllowed && !mediaFailed ? <video ref={nativeVideo} className="h-full w-full object-contain" src={item.media_url} muted playsInline controls preload={active ? 'auto' : 'metadata'} onError={() => setMediaFailed(true)} onPlay={onActive} /> : <button type="button" onClick={() => { setManualRequested(true); setPlayRequested(true); onActive(); }} className="absolute inset-0 grid h-full w-full place-items-center overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#38BDF8]">
+          {posterUrl && !posterFailed && <img src={posterUrl} alt="" loading="lazy" decoding="async" className={`absolute inset-0 h-full w-full ${isPortrait ? 'object-contain' : 'object-cover'}`} onError={() => setPosterFailed(true)} />}
           <span className="absolute inset-0 bg-black/35" />
           <span className="relative grid h-14 w-14 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl"><Play className="h-6 w-6 fill-current" /></span>
           <span className="sr-only">Play video</span>
+          {reducedData ? <span className="absolute inset-x-3 top-3 rounded-lg bg-black/80 px-3 py-2 text-center text-xs font-bold text-white">Data saver is on - press Play to load video</span> : null}
         </button>}
       </div>}
 
@@ -510,6 +522,7 @@ export default function WatchVideoPage() {
   const scrolledTarget = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reducedData = useReducedData();
   const [videos, setVideos] = useState<Video[]>([]);
   const [posts, setPosts] = useState<PublicDiscussionPost[]>([]);
   const [governmentEvents, setGovernmentEvents] = useState<GovernmentFeedEvent[]>([]);
@@ -1207,8 +1220,8 @@ export default function WatchVideoPage() {
           {entry.kind === 'government'
               ? <OfficialFeedCard item={entry.item} topics={topics} onReaction={(reaction, active) => updateGovernmentReaction(entry.item, reaction, active)} onSave={(active) => updateGovernmentBookmark(entry.item, active)} onComments={() => setCommentsGovernmentId(entry.item.id)} onHideType={(type) => void hideOfficialType(type)} onAddAgenda={() => openComposer('agenda')} />
               : entry.kind === 'post'
-                ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} onAddAgenda={() => openComposer('agenda')} />
-                : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} onAddAgenda={() => openComposer('agenda')} />}
+                ? <CommunityFeedPost item={entry.item} topics={topics} activeNativeVideo={activeId === `post:${entry.item.id}`} reducedMotion={reducedMotion} reducedData={reducedData} onNativeVideoActive={() => setActiveId(`post:${entry.item.id}`)} onChange={updatePost} onDeleted={() => removePost(entry.item.id)} onComments={() => setCommentsPostId(entry.item.id)} onAddAgenda={() => openComposer('agenda')} />
+                : <VideoCard item={entry.item} topics={topics} active={activeId === entry.item.video_id} reducedMotion={reducedMotion} reducedData={reducedData} onActive={() => setActiveId(entry.item.video_id)} onChange={updateVideo} onDeleted={() => removeVideo(entry.item.video_id)} onComments={() => openComments(entry.item)} onAddAgenda={() => openComposer('agenda')} />}
         </Fragment>)}
         {!systemFocusActive && hasPreviouslySeen && !revealPreviouslySeen && !loadingContinuation && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-center" aria-label="Caught up on new posts">
           <h2 className="text-lg font-bold text-[var(--color-text-1)]">You’re caught up on new posts.</h2>
