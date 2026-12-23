@@ -47,6 +47,15 @@ describe('Watch provider adapters', () => {
     })).toBe(expected)
   })
 
+  it('preserves a portrait frame after a Facebook share video resolves to a watch URL', () => {
+    expect(usesPortraitVideoFrame({
+      provider: 'facebook',
+      provider_video_id: '1197674469801264',
+      canonical_url: 'https://www.facebook.com/watch/?v=1197674469801264',
+      frame_aspect: 'portrait',
+    })).toBe(true)
+  })
+
   it.each([
     { provider: 'youtube', provider_video_id: '<script>', canonical_url: 'https://www.youtube.com/watch?v=x' },
     { provider: 'tiktok', provider_video_id: '6718335390845095173', canonical_url: 'https://evil.example/video/6718335390845095173' },

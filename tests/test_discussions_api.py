@@ -449,6 +449,7 @@ def test_social_post_is_normalized_connected_to_an_agenda_and_published_immediat
         "provider": "youtube",
         "provider_video_id": "maODCSHgPww",
         "canonical_url": "https://www.youtube.com/watch?v=maODCSHgPww",
+        "frame_aspect": "landscape",
     }
 
     cases = (
@@ -498,6 +499,7 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "tiktok",
         "provider_video_id": "7512345678901234567",
         "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
+        "frame_aspect": "portrait",
     }
 
 
@@ -528,6 +530,7 @@ def test_instagram_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "instagram",
         "provider_video_id": "DhBY4UhBYpr",
         "canonical_url": "https://www.instagram.com/reel/DhBY4UhBYpr/",
+        "frame_aspect": "landscape",
     }
 
 
@@ -583,6 +586,7 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
         "provider": "tiktok",
         "provider_video_id": "7717984928373165333",
         "canonical_url": "https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333",
+        "frame_aspect": "portrait",
     }
     assert created.json()["content_kind"] == "post"
     assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
@@ -648,6 +652,7 @@ def test_copied_facebook_reel_link_is_published_from_its_redirect(monkeypatch):
         "provider": "facebook",
         "provider_video_id": "1046758867679303",
         "canonical_url": "https://www.facebook.com/reel/1046758867679303",
+        "frame_aspect": "portrait",
     }
 
 
@@ -687,7 +692,13 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "facebook",
         "provider_video_id": "9988776655443322",
         "canonical_url": "https://www.facebook.com/watch/?v=9988776655443322",
+        "frame_aspect": "portrait",
     }
+    feed_video = next(
+        item for item in client.get("/videos", params={"limit": 100}).json()["videos"]
+        if item["video_id"] == f"community-{created.json()['id']}"
+    )
+    assert feed_video["delivery"]["frame_aspect"] == "portrait"
 
 
 def test_facebook_video_share_resolves_mobile_story_redirect(monkeypatch):
@@ -729,6 +740,7 @@ def test_known_facebook_share_posts_without_a_network_redirect(monkeypatch, shar
         "provider": "facebook",
         "provider_video_id": video_id,
         "canonical_url": canonical,
+        "frame_aspect": "portrait",
     }
 
 
@@ -869,6 +881,7 @@ def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_a
         "provider": "facebook",
         "provider_video_id": "1Dkn9QoujF",
         "canonical_url": "https://www.facebook.com/share/1Dkn9QoujF/",
+        "frame_aspect": "landscape",
     }
     discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
     videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
@@ -1055,6 +1068,7 @@ def test_youtu_be_share_link_with_tracking_params_is_normalized():
         "provider": "youtube",
         "provider_video_id": "Lrog_FWy-x4",
         "canonical_url": "https://www.youtube.com/watch?v=Lrog_FWy-x4",
+        "frame_aspect": "landscape",
     }
 
 
@@ -1082,6 +1096,7 @@ def test_youtube_short_is_normalized_and_classified_without_user_help(monkeypatc
         "provider": "youtube",
         "provider_video_id": "ssTeslcxXbY",
         "canonical_url": "https://www.youtube.com/watch?v=ssTeslcxXbY",
+        "frame_aspect": "landscape",
     }
     assert detail["attachments"][0]["reference_id"] == "crime-violence"
     assert detail["attachments"][0]["label"] == "Crime & Violence"

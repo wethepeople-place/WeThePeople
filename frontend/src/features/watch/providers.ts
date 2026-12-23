@@ -4,6 +4,7 @@ export type ProviderDelivery = {
   provider: string | null
   provider_video_id: string | null
   canonical_url: string
+  frame_aspect?: 'landscape' | 'portrait' | null
 }
 
 const PROVIDER_IDS: Record<WatchProvider, RegExp> = {
@@ -48,6 +49,7 @@ export function getOfficialEmbedUrl(delivery: ProviderDelivery, autoplay = true)
 }
 
 export function usesPortraitVideoFrame(delivery: ProviderDelivery): boolean {
+  if (delivery.frame_aspect === 'portrait') return true
   const provider = delivery.provider?.toLowerCase()
   if (provider === 'tiktok') return true
   if (provider !== 'facebook') return false

@@ -668,7 +668,7 @@ def test_checked_in_watch_fixture_is_three_item_development_catalog(tmp_path, mo
     monkeypatch.setenv("WTP_ENV", "development")
     monkeypatch.setenv("WTP_ENABLE_DEVELOPMENT_WATCH_EMBED", "true")
     enabled = client.get("/videos/housing-rent-road-act-explained").json()
-    assert enabled["delivery"] == payload["videos"][0]["delivery"]
+    assert enabled["delivery"] == payload["videos"][0]["delivery"] | {"frame_aspect": "landscape"}
     assert enabled["accessibility"] == payload["videos"][0]["accessibility"]
     assert client.get("/videos/housing-rent-road-act-becomes-law").json()["delivery"]["provider"] == "tiktok"
     assert client.get("/videos/housing-rent-road-act-speaker").json()["delivery"]["provider"] == "facebook"
@@ -687,6 +687,7 @@ def test_checked_in_watch_fixture_is_three_item_development_catalog(tmp_path, mo
         "provider": None,
         "provider_video_id": None,
         "canonical_url": payload["videos"][0]["delivery"]["canonical_url"],
+        "frame_aspect": "landscape",
         "poster_url": None,
         "source_label": None,
         "development_only": False,
