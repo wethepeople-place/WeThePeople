@@ -181,6 +181,7 @@ class DiscussionVideoLinkItem(BaseModel):
     provider: Literal["youtube", "tiktok", "facebook", "instagram"]
     provider_video_id: str
     canonical_url: str
+    frame_aspect: Literal["landscape", "portrait"] = "landscape"
 
 
 class DiscussionImageItem(BaseModel):
@@ -453,6 +454,7 @@ def _post(
             "provider": row.video_link.provider,
             "provider_video_id": row.video_link.provider_video_id,
             "canonical_url": row.video_link.canonical_url,
+            "frame_aspect": row.video_link.frame_aspect,
         } if row.video_link else None),
         "native_video": ({
             "upload_id": creator_video.id,
@@ -576,6 +578,23 @@ def _resolve_facebook_video_share(raw_url: str) -> tuple[str, str, str]:
         else "Facebook video share link could not be resolved"
     )
     raise HTTPException(status_code=422, detail=detail)
+
+
+def _social_video_frame_aspect(raw_url: str, provider: str) -> str:
+    """Preserve layout intent that can be lost when share URLs are resolved."""
+    if provider == "tiktok":
+        return "portrait"
+    if provider != "facebook":
+        return "landscape"
+    try:
+        parts = [part for part in urlparse(raw_url.strip()).path.split("/") if part]
+    except ValueError:
+        return "landscape"
+    if "reel" in parts:
+        return "portrait"
+    if len(parts) == 3 and parts[0] == "share" and parts[1] in {"r", "v"}:
+        return "portrait"
+    return "landscape"
 
 
 def _resolve_tiktok_short_url(raw_url: str) -> str:
@@ -885,7 +904,10 @@ def create_discussion(
     if video_link:
         provider, video_id, canonical_url = video_link
         post.video_link = DiscussionVideoLink(
-            provider=provider, provider_video_id=video_id, canonical_url=canonical_url
+            provider=provider,
+            provider_video_id=video_id,
+            canonical_url=canonical_url,
+            frame_aspect=_social_video_frame_aspect(body.video_url or canonical_url, provider),
         )
     if issue_slug:
         post.attachments.append(DiscussionAttachment(

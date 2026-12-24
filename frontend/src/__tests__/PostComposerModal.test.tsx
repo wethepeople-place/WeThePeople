@@ -157,6 +157,18 @@ it('keeps the narrow mobile composer contained without opening the keyboard', ()
   expect(document.activeElement).not.toBe(screen.getByLabelText('Attached image'));
 });
 
+it('orders video-link topic selection before optional commentary', () => {
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  const videoInput = screen.getByRole('textbox', { name: /Video link/ });
+  const topic = screen.getByRole('combobox', { name: /Civic issue/ });
+  const commentary = screen.getByRole('textbox', { name: /Commentary/ });
+  expect(videoInput.compareDocumentPosition(topic) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(topic.compareDocumentPosition(commentary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const topicSection = topic.parentElement;
+  expect(topicSection?.querySelector('legend')).toBeNull();
+  expect(topicSection?.textContent).toContain('Civic issue (Required)');
+});
+
 
 
 it('creates a public proposed agenda from an uncategorized post', async () => {

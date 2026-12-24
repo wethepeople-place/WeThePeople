@@ -15,12 +15,25 @@ from services.system_events import DEFAULT_SOURCE_DAILY_PUBLISH_CAP
 
 
 def upgrade(connection) -> bool:
-    """Create the source-control table and index when they are absent."""
+    """Create the source-control table or add reconciliation health columns."""
 
     table = SystemEventSourceControl.__table__
     table_created = table.name not in inspect(connection).get_table_names()
     table.create(bind=connection, checkfirst=True)
-    return table_created
+    if table_created:
+        return True
+
+    existing_columns = {
+        column["name"]
+        for column in inspect(connection).get_columns(table.name)
+    }
+    if "last_reconciled_at" in existing_columns:
+        return False
+    connection.exec_driver_sql(
+        f'ALTER TABLE "{table.name}" '
+        'ADD COLUMN "last_reconciled_at" TIMESTAMP'
+    )
+    return True
 
 
 def seed_default_controls(connection) -> int:

@@ -8,6 +8,7 @@ import json
 from models.database import SessionLocal, engine
 from models.social_models import SystemEvent
 from services.forecast_promise_system_events import reconcile_phase4_events
+from services.system_events import mark_sources_reconciled
 
 
 def main() -> None:
@@ -33,6 +34,12 @@ def main() -> None:
             public_limit=args.public_limit,
             backfill_status=args.backfill_status,
         )
+        mark_sources_reconciled(db, {
+            "forecast_market",
+            "forecast_resolution",
+            "external_forecast_market",
+            "representative_promise_batch",
+        })
         db.commit()
         print(json.dumps(result, sort_keys=True))
     except Exception:

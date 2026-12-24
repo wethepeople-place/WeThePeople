@@ -3,6 +3,7 @@ from urllib.parse import quote
 
 from models.social_models import SystemEvent
 from services.system_events import SystemEventDraft, publish_system_event
+from routers.government_feed import _system_event_share_svg
 
 
 def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session):
@@ -40,6 +41,7 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         assert 'property="og:type" content="article"' in preview.text
         assert 'property="og:title" content="General &lt;Atomics&gt; &amp; Co. enters a public consent decree"' in preview.text
         assert f"https://api.wethepeople.place/feed/government/{encoded_id}/image.png" in preview.text
+        assert "&amp;card=3" in preview.text
         assert f"https://wethepeople.place/?system={encoded_id}" in preview.text
         assert "window.location.replace" in preview.text
         assert "Department of Justice" in preview.text
@@ -83,3 +85,66 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert image.status_code == 200
     assert image.headers["content-type"] in {"image/png", "image/svg+xml"}
     assert len(image.content) > 1_000
+
+
+def test_legislation_share_poster_uses_bill_number_and_status_instead_of_a_paragraph():
+    svg = _system_event_share_svg({
+        "event_type": "bill_action",
+        "label": "Passed Congress",
+        "headline": "S. 3923: Weather <Research> & Forecasting",
+        "summary": "Reauthorizes federal weather forecasting programs through FY2031.",
+        "bill_display": "S. 3923",
+        "bill_title": "Weather Research and Forecasting Innovation Reauthorization Act of 2026",
+        "source_label": "Congress.gov & public record",
+        "issue": {"title": "Environment & Climate"},
+    })
+
+    assert "S. 3923" in svg
+    assert "PASSED CONGRESS" in svg
+    assert "Weather Research and Forecasting Innovation" in svg
+    assert "Reauthorizes federal weather forecasting" not in svg
+    assert "Environment &amp; Climate" in svg
+    assert "Congress.gov &amp; public record" in svg
+    assert "<Research>" not in svg
+
+
+def test_lobbying_share_poster_makes_amount_and_quarter_the_focal_point():
+    svg = _system_event_share_svg({
+        "event_type": "lobbying_filing",
+        "label": "Lobbying disclosure",
+        "headline": "S&amp;P Global reported lobbying activity",
+        "summary": "This deliberately long paragraph must not be printed inside the image.",
+        "influence_entity_name": "S&P Global Inc.",
+        "influence_amount": 2_380_000,
+        "influence_period": "1st Quarter (Jan 1 - Mar 31) 2026",
+        "source_label": "LDA filing",
+        "issue": {"title": "Economy"},
+    })
+
+    assert "$2.38M" in svg
+    assert "FEDERAL LOBBYING" in svg
+    assert "Q1 2026" in svg
+    assert "S&amp;P Global Inc." in svg
+    assert "deliberately long paragraph" not in svg
+
+
+def test_contract_enforcement_and_trade_share_posters_use_their_key_facts():
+    contract = _system_event_share_svg({
+        "event_type": "government_contract_award", "label": "Federal contract award",
+        "influence_entity_name": "Example Industries", "influence_amount": 30_000_000,
+        "influence_agency": "Department of Energy", "influence_period": "2026-12-20",
+    })
+    enforcement = _system_event_share_svg({
+        "event_type": "enforcement_action", "label": "Official enforcement action",
+        "influence_entity_name": "Example Corp", "influence_amount": 10_000_000,
+        "influence_agency": "DOJ", "influence_period": "2026-11-30",
+    })
+    trades = _system_event_share_svg({
+        "event_type": "congressional_trade_batch", "label": "Congressional trade disclosure",
+        "influence_entity_name": "Representative Example", "influence_record_count": 4,
+        "influence_period": "2026-12-18",
+    })
+
+    assert "$30M" in contract and "FEDERAL AWARD" in contract and "Department of Energy" in contract
+    assert "$10M" in enforcement and "PENALTY / ENFORCEMENT" in enforcement and "DOJ" in enforcement
+    assert ">4<" in trades and "STOCK TRANSACTIONS DISCLOSED" in trades and "DEC 18, 2026" in trades

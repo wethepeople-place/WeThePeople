@@ -20,8 +20,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, exists, false, func, literal, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import JSON, and_, case, cast, exists, false, func, literal, or_
+from sqlalchemy.orm import Session, aliased, joinedload
 
 from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
@@ -38,10 +38,12 @@ from models.social_models import (
 )
 from services.bill_ai_summary import cached_ai_summary
 from services.government_system_events import (
+    BILL_ACTION_SUMMARY_PREFIXES,
     classify_bill_action,
 )
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
+from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.normalization import normalize_bill_id
 from utils.vote_legislation import vote_bill_reference
@@ -395,11 +397,15 @@ class AdminSystemEventSource(BaseModel):
     pending: int
     failed: int
     last_seen_at: str | None = None
+    last_event_seen_at: str | None = None
+    last_reconciled_at: str | None = None
     hours_since_seen: float | None = None
-    health: Literal["healthy", "delayed", "stale", "attention", "paused"]
+    health: Literal["healthy", "delayed", "stale", "attention", "paused", "event_driven"]
+    monitoring_mode: Literal["scheduled", "event_driven"]
     is_paused: bool
     daily_publish_cap: int | None = None
     control_updated_at: str | None = None
+    suppression_reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class AdminSystemEventResponse(BaseModel):
@@ -697,43 +703,139 @@ def _share_entity_name(payload: dict[str, Any]) -> str:
     return "Official public record"
 
 
-def _system_event_share_svg(payload: dict[str, Any]) -> str:
-    """Build a readable 1200x630 card instead of screenshotting the full feed post."""
+def _share_money(value: Any) -> str:
+    try:
+        amount = float(value or 0)
+    except (TypeError, ValueError):
+        return ""
+    if amount <= 0:
+        return ""
+    for threshold, suffix in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if amount >= threshold:
+            scaled = amount / threshold
+            precision = 0 if scaled >= 100 else 1 if scaled >= 10 else 2
+            return f"${scaled:.{precision}f}".rstrip("0").rstrip(".") + suffix
+    return f"${amount:,.0f}"
+
+
+def _share_period(value: Any) -> str:
+    period = " ".join(str(value or "").split())
+    quarter = re.search(r"\b([1-4])(?:st|nd|rd|th)?\s+Quarter\b.*?\b(20\d{2})\b", period, re.IGNORECASE)
+    if quarter:
+        return f"Q{quarter.group(1)} {quarter.group(2)}"
+    iso_date = re.fullmatch(r"(20\d{2})-(\d{2})-(\d{2})", period)
+    if iso_date:
+        parsed = datetime.strptime(period, "%Y-%m-%d")
+        return parsed.strftime("%b %d, %Y").upper()
+    return textwrap.shorten(period, width=42, placeholder="…")
+
+
+def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
+    event_type = str(payload.get("event_type") or "")
+    entity = _share_entity_name(payload)
+    label = " ".join(str(payload.get("label") or "Official update").split()).upper()
     headline = " ".join(str(payload.get("headline") or "Official civic update").split())
-    wrapped = textwrap.wrap(headline, width=35, break_long_words=True, break_on_hyphens=False)
-    if len(wrapped) > 3:
-        wrapped = wrapped[:3]
-        wrapped[-1] = wrapped[-1].rstrip(" .") + "…"
-    title_lines = "".join(
-        f'<text x="72" y="{235 + index * 67}" fill="#F8FAFC" font-size="50" '
-        f'font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(line)}</text>'
-        for index, line in enumerate(wrapped)
-    )
-    label = escape(str(payload.get("label") or "Official update").upper())
-    entity = escape(_share_entity_name(payload))
-    source = escape(str(payload.get("source_label") or "Official source"))
     issue = payload.get("issue")
-    issue_title = escape(str(issue.get("title") if isinstance(issue, dict) else "Civic evidence"))
+    issue_title = str(issue.get("title") if isinstance(issue, dict) else "Civic evidence")
+    source = str(payload.get("source_label") or "Official source")
+    amount = _share_money(payload.get("influence_amount") or payload.get("money_amount"))
+    period = _share_period(payload.get("influence_period"))
+    agency = " ".join(str(payload.get("influence_agency") or "").split())
+    accent = "#E2B714"
+
+    if event_type == "lobbying_filing":
+        hero = amount or "LOBBYING"
+        descriptor = "FEDERAL LOBBYING"
+        detail = period or "Lobbying Disclosure Act filing"
+    elif event_type == "government_contract_award":
+        accent = "#34D399"
+        hero = amount or "FEDERAL AWARD"
+        descriptor = "FEDERAL AWARD"
+        detail = " · ".join(value for value in (agency, period) if value) or headline
+    elif event_type == "enforcement_action":
+        accent = "#FB7185"
+        hero = amount or "ENFORCEMENT"
+        descriptor = "PENALTY / ENFORCEMENT" if amount else str(payload.get("influence_type") or "OFFICIAL ACTION").upper()
+        detail = " · ".join(value for value in (agency, period) if value) or headline
+    elif event_type == "congressional_trade_batch":
+        accent = "#38BDF8"
+        try:
+            count = int(payload.get("influence_record_count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        hero = str(count) if count else "STOCK ACT"
+        descriptor = f"STOCK TRANSACTION{'S' if count != 1 else ''} DISCLOSED"
+        detail = period or "Official financial disclosure"
+    elif event_type in {"bill_action", "member_sponsored", "member_vote", "roll_call_vote"}:
+        accent = "#60A5FA"
+        hero = str(payload.get("bill_display") or "CONGRESS")
+        descriptor = label
+        detail = str(payload.get("bill_title") or headline)
+        if entity == "Official public record":
+            entity = "United States Congress"
+    else:
+        hero = label
+        descriptor = "SOURCE-LINKED PUBLIC RECORD"
+        detail = headline
+
+    return {
+        "accent": accent,
+        "entity": entity,
+        "eyebrow": label,
+        "hero": hero,
+        "descriptor": descriptor,
+        "detail": detail,
+        "issue": issue_title,
+        "source": source,
+    }
+
+
+def _system_event_share_svg(payload: dict[str, Any]) -> str:
+    """Build an event-specific data poster that stays legible in social previews."""
+    content = _share_poster_content(payload)
+    accent = content["accent"]
+    entity = escape(textwrap.shorten(content["entity"], width=54, placeholder="…"))
+    eyebrow = escape(textwrap.shorten(content["eyebrow"], width=44, placeholder="…"))
+    hero = escape(textwrap.shorten(content["hero"], width=30, placeholder="…"))
+    descriptor = escape(textwrap.shorten(content["descriptor"], width=54, placeholder="…"))
+    hero_size = 106 if len(content["hero"]) <= 8 else 82 if len(content["hero"]) <= 15 else 62
+    detail_lines = textwrap.wrap(content["detail"], width=65, break_long_words=True, break_on_hyphens=False)
+    if len(detail_lines) > 2:
+        detail_lines = detail_lines[:2]
+        detail_lines[-1] = detail_lines[-1].rstrip(" .") + "…"
+    detail_text = "".join(
+        f'<text x="72" y="{468 + index * 35}" fill="#CBD5E1" font-size="27" '
+        f'font-family="Arial, Helvetica, sans-serif" font-weight="600">{escape(line)}</text>'
+        for index, line in enumerate(detail_lines)
+    )
+    issue_title = escape(textwrap.shorten(content["issue"], width=34, placeholder="…"))
+    source = escape(textwrap.shorten(content["source"], width=34, placeholder="…"))
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#090D14"/><stop offset="1" stop-color="#151C29"/>
+      <stop offset="0" stop-color="#080C13"/><stop offset="1" stop-color="#141C2A"/>
     </linearGradient>
+    <radialGradient id="glow" cx="78%" cy="28%" r="58%">
+      <stop offset="0" stop-color="{accent}" stop-opacity="0.18"/><stop offset="1" stop-color="{accent}" stop-opacity="0"/>
+    </radialGradient>
   </defs>
   <rect width="1200" height="630" fill="url(#background)"/>
-  <rect width="1200" height="8" fill="#E2B714"/>
-  <rect x="72" y="62" width="70" height="70" rx="12" fill="#E2B714"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+  <rect width="1200" height="9" fill="{accent}"/>
+  <rect x="72" y="55" width="66" height="66" rx="12" fill="{accent}"/>
   <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">WTP</text>
-  <text x="164" y="91" fill="#F8FAFC" font-size="28" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
-  <text x="164" y="121" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">Source-linked civic update</text>
-  <rect x="72" y="164" width="440" height="42" rx="21" fill="#E2B714" fill-opacity="0.14" stroke="#E2B714" stroke-opacity="0.55"/>
-  <text x="92" y="191" fill="#F4D34A" font-size="16" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.8">{label}</text>
-  {title_lines}
-  <line x1="72" y1="486" x2="1128" y2="486" stroke="#334155"/>
-  <text x="72" y="532" fill="#E2E8F0" font-size="22" font-family="Arial, Helvetica, sans-serif" font-weight="600">{entity}</text>
-  <text x="72" y="566" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
-  <text x="1128" y="566" text-anchor="end" fill="#E2B714" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
+  <text x="158" y="82" fill="#F8FAFC" font-size="27" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
+  <text x="158" y="111" fill="#94A3B8" font-size="17" font-family="Arial, Helvetica, sans-serif">Official data · linked to the public record</text>
+  <rect x="782" y="66" width="346" height="40" rx="20" fill="{accent}" fill-opacity="0.13" stroke="{accent}" stroke-opacity="0.55"/>
+  <text x="955" y="92" text-anchor="middle" fill="{accent}" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.4">{eyebrow}</text>
+  <text x="72" y="194" fill="#E2E8F0" font-size="32" font-family="Arial, Helvetica, sans-serif" font-weight="700">{entity}</text>
+  <text x="72" y="340" fill="#F8FAFC" font-size="{hero_size}" font-family="Arial, Helvetica, sans-serif" font-weight="800" letter-spacing="-2">{hero}</text>
+  <text x="76" y="392" fill="{accent}" font-size="25" font-family="Arial, Helvetica, sans-serif" font-weight="800" letter-spacing="2.2">{descriptor}</text>
+  {detail_text}
+  <line x1="72" y1="546" x2="1128" y2="546" stroke="#334155"/>
+  <text x="72" y="584" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
+  <text x="1128" y="584" text-anchor="end" fill="{accent}" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
 </svg>'''
 
 
@@ -742,7 +844,7 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}"
+    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card=3"
     return share_url, destination_url, image_url
 
 
@@ -923,6 +1025,17 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
         .group_by(SystemEvent.source_type)
         .all()
     )
+    suppression_reasons: dict[str, dict[str, int]] = {}
+    for source_type, reason, count in (
+        db.query(SystemEvent.source_type, SystemEvent.suppression_reason, func.count(SystemEvent.id))
+        .filter(
+            SystemEvent.publish_state == "suppressed",
+            SystemEvent.suppression_reason.isnot(None),
+        )
+        .group_by(SystemEvent.source_type, SystemEvent.suppression_reason)
+        .all()
+    ):
+        suppression_reasons.setdefault(source_type, {})[str(reason)] = int(count or 0)
     rows = {
         source_type: {
             "source_type": source_type,
@@ -952,12 +1065,17 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
     result = []
     for source_type, metrics in rows.items():
         control = controls.get(source_type)
-        last_seen = metrics.pop("last_seen")
-        hours = round(max(0.0, (now - last_seen).total_seconds() / 3600), 1) if last_seen else None
+        event_last_seen = metrics.pop("last_seen")
+        reconciled_at = _aware(control.last_reconciled_at) if control and control.last_reconciled_at else None
+        effective_last_seen = reconciled_at or event_last_seen
+        event_driven = source_type in EVENT_DRIVEN_SOURCE_TYPES
+        hours = round(max(0.0, (now - effective_last_seen).total_seconds() / 3600), 1) if effective_last_seen else None
         if control and control.is_paused:
             health = "paused"
         elif metrics["failed"]:
             health = "attention"
+        elif event_driven:
+            health = "event_driven"
         elif hours is None or hours > 168:
             health = "stale"
         elif hours > 48:
@@ -966,15 +1084,34 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
             health = "healthy"
         result.append({
             **metrics,
-            "last_seen_at": _iso(last_seen) if last_seen else None,
+            "suppression_reasons": suppression_reasons.get(source_type, {}),
+            # ``last_seen_at`` remains the effective freshness timestamp for
+            # compatibility with older admin clients.
+            "last_seen_at": _iso(effective_last_seen) if effective_last_seen else None,
+            "last_event_seen_at": _iso(event_last_seen) if event_last_seen else None,
+            "last_reconciled_at": _iso(reconciled_at) if reconciled_at else None,
             "hours_since_seen": hours,
             "health": health,
+            "monitoring_mode": "event_driven" if event_driven else "scheduled",
             "is_paused": bool(control.is_paused) if control else False,
             "daily_publish_cap": control.daily_publish_cap if control else None,
             "control_updated_at": _iso(control.updated_at) if control and control.updated_at else None,
         })
-    priority = {"attention": 0, "stale": 1, "delayed": 2, "paused": 3, "healthy": 4}
+    priority = {"attention": 0, "stale": 1, "delayed": 2, "paused": 3, "healthy": 4, "event_driven": 5}
     return sorted(result, key=lambda row: (priority[row["health"]], row["source_label"].lower()))
+
+
+def _bill_action_summary_expression(db: Session, row):
+    if db.get_bind().dialect.name == "sqlite":
+        summary = func.json_extract(row.payload_json, "$.summary")
+    else:
+        summary = cast(row.payload_json, JSON)["summary"].as_string()
+    normalized = func.lower(func.trim(summary))
+    return case(
+        *((normalized.startswith(prefix), func.trim(func.substr(normalized, len(prefix) + 1)))
+          for prefix in BILL_ACTION_SUMMARY_PREFIXES),
+        else_=normalized,
+    )
 
 
 def _published_system_event_query(
@@ -986,6 +1123,19 @@ def _published_system_event_query(
     guest_hidden_types: list[str] | None = None,
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
+    # Keep legacy public IDs addressable. Only the earliest published copy of
+    # an identical bill action participates in feed pagination.
+    duplicate = aliased(SystemEvent)
+    earlier_copy = exists().where(and_(
+        duplicate.source_type == "bill_action",
+        duplicate.publish_state == "published",
+        duplicate.bill_id == SystemEvent.bill_id,
+        duplicate.event_type == SystemEvent.event_type,
+        duplicate.occurred_at == SystemEvent.occurred_at,
+        duplicate.id < SystemEvent.id,
+        _bill_action_summary_expression(db, duplicate) == _bill_action_summary_expression(db, SystemEvent),
+    ))
+    query = query.filter(or_(SystemEvent.source_type != "bill_action", ~earlier_copy))
     if feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
     else:
@@ -1056,6 +1206,7 @@ def list_admin_system_events(
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
             "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
             "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
+            "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type.in_((

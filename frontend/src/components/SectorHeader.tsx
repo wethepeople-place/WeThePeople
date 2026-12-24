@@ -133,7 +133,7 @@ function SectorHeader({
 
   return (
     <nav
-      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode || desktopSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
+      className={`wtp-sector-header sticky top-[52px] z-50 ${flushBottom && feedSidebarMode ? 'wtp-feed-header max-sm:relative max-sm:top-0' : ''} ${flushBottom ? 'mb-0' : 'mb-8'} ${feedSidebarMode || desktopSidebarMode ? 'xl:hidden' : ''} flex min-h-[52px] min-w-0 items-center justify-between overflow-visible px-2 sm:h-[52px] sm:px-8`}
       style={{
         borderBottom: '1px solid var(--color-border)',
         backgroundColor: 'var(--color-nav-bg)',

@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { prefersReducedData } from '../hooks/useReducedData';
+import useReducedData, { prefersReducedData } from '../hooks/useReducedData';
 
 describe('prefersReducedData', () => {
   it('honors the browser save-data preference', () => {
@@ -19,5 +20,29 @@ describe('prefersReducedData', () => {
 
   it('honors the reduced-data media query when available', () => {
     expect(prefersReducedData(undefined, true)).toBe(true);
+  });
+});
+
+describe('useReducedData', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('updates when the connection enters or leaves data saver', () => {
+    const connection = Object.assign(new EventTarget(), { saveData: false, effectiveType: '4g' });
+    vi.stubGlobal('navigator', { connection });
+
+    const { result } = renderHook(() => useReducedData());
+    expect(result.current).toBe(false);
+
+    act(() => {
+      connection.saveData = true;
+      connection.dispatchEvent(new Event('change'));
+    });
+    expect(result.current).toBe(true);
+
+    act(() => {
+      connection.saveData = false;
+      connection.dispatchEvent(new Event('change'));
+    });
+    expect(result.current).toBe(false);
   });
 });

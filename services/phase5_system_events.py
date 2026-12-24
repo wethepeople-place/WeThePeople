@@ -318,8 +318,8 @@ def reconcile_phase5_recall_events(
     """Reconcile recent recalls without changing prior publish decisions."""
 
     existing = {
-        key
-        for (key,) in db.query(SystemEvent.event_key).filter(
+        row.event_key: row
+        for row in db.query(SystemEvent).filter(
             SystemEvent.event_type.in_(tuple(PHASE5_EVENT_TYPES))
         ).all()
     }
@@ -357,6 +357,7 @@ def reconcile_phase5_recall_events(
         counts["scanned"] += 1
         key = f"recall:{source}:{row.dedupe_hash}"
         if key in existing:
+            existing[key].last_seen_at = datetime.now(timezone.utc)
             counts["existing"] += 1
             continue
         if not material:
@@ -375,7 +376,7 @@ def reconcile_phase5_recall_events(
             else _nhtsa_draft(row, company, publish_state=state, suppression_reason=reason, backfill_status=backfill_status)
         )
         publish_system_event(db, draft)
-        existing.add(key)
+        existing[key] = draft
     return counts
 
 

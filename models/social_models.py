@@ -73,6 +73,7 @@ class DiscussionVideoLink(Base):
     provider = Column(String(20), nullable=False)
     provider_video_id = Column(String(100), nullable=False, index=True)
     canonical_url = Column(String(500), nullable=False)
+    frame_aspect = Column(String(10), nullable=False, default="landscape", server_default="landscape")
     # Keep binary poster payloads out of feed/list queries; load only on the
     # dedicated poster endpoint or cache warmer.
     poster_data = deferred(Column(LargeBinary, nullable=True))
@@ -405,6 +406,7 @@ class SystemEventSourceControl(Base):
     source_label = Column(String(160), nullable=False)
     is_paused = Column(Boolean, nullable=False, server_default=false(), index=True)
     daily_publish_cap = Column(Integer, nullable=True)
+    last_reconciled_at = Column(DateTime(timezone=True), nullable=True)
     updated_by_user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

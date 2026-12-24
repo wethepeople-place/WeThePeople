@@ -162,6 +162,14 @@ describe('SectorHeader mobile containment', () => {
     expect(container.querySelector('.wtp-sector-header')?.className).toContain('xl:hidden');
   });
 
+  it('lets the mobile feed header scroll out of view while preserving desktop navigation', () => {
+    const { container } = render(<MemoryRouter><PoliticsSectorHeader flushBottom feedSidebarMode /></MemoryRouter>);
+    const header = container.querySelector('.wtp-sector-header');
+    expect(header?.className).toContain('wtp-feed-header');
+    expect(header?.className).toContain('max-sm:relative');
+    expect(header?.className).toContain('sticky');
+  });
+
   it('hides the horizontal Finance header when the shared desktop sidebar is available', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/finance/contracts']}>

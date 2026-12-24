@@ -29,6 +29,16 @@ const post = {
   image: null, reactions: { like: 14, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
 };
 
+function mockVisibleVideoFrame() {
+  const original = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.dataset.videoId || this.hasAttribute('data-feed-autoplay-media')) {
+      return new DOMRect(0, 120, 700, 240);
+    }
+    return original.call(this);
+  });
+}
+
 function RouteProbe() {
   const location = useLocation();
   return <output data-testid="route-probe">{location.pathname}{location.search}</output>;
@@ -97,6 +107,16 @@ describe('WatchVideoPage civic feed redesign', () => {
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('opens a shared system permalink as one focused official update', async () => {
+    let observeHeadline: (() => void) | undefined;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(private callback: (entries: Partial<IntersectionObserverEntry>[]) => void) {}
+      observe(target: Element) {
+        if (target.tagName === 'H2' && target.closest('[data-official-event-id]')) {
+          observeHeadline = () => this.callback([{ target, isIntersecting: true, intersectionRatio: 1 }]);
+        }
+      }
+      disconnect() {}
+    });
     const eventId = `enforcement:${'a'.repeat(64)}`;
     const officialEvent = {
       id: eventId,
@@ -144,6 +164,10 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('button', { name: 'Share something with the community.' })).toBeNull();
     expect(requests.some((url) => url.includes(`/feed/government/${encodeURIComponent(eventId)}`))).toBe(true);
     expect(requests.some((url) => /\/videos\?/.test(url))).toBe(false);
+    // Tall mobile cards must count as read when their headline is visible.
+    expect(observeHeadline).toBeDefined();
+    act(() => observeHeadline?.());
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem('wtp-feed-seen-v1:guest') || '[]')).toContain(`government:${eventId}`), { timeout: 2000 });
   });
 
   it('renders text and video in one natural-height 740px feed', async () => {
@@ -426,6 +450,7 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('uses a topic dropdown, preserved video frame, civic action, and quiet social controls', async () => {
+    mockVisibleVideoFrame();
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
@@ -546,6 +571,39 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
+  it('keeps resolved Facebook share videos in a centered portrait frame', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
+      const url = String(input);
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
+      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      return Promise.resolve({ ok: true, json: async () => ({
+        videos: [makeVideo({
+          caption: 'Facebook video about Health Care Reform',
+          delivery: {
+            ...makeVideo().delivery,
+            provider: 'facebook',
+            provider_video_id: '1197674469801264',
+            canonical_url: 'https://www.facebook.com/watch/?v=1197674469801264',
+            frame_aspect: 'portrait',
+            source_label: 'Facebook',
+            poster_url: null,
+          },
+          source: { url: 'https://www.facebook.com/watch/?v=1197674469801264', publisher: 'Facebook' },
+        })],
+        next_cursor: null,
+        has_more: false,
+      }) });
+    }));
+
+    const { container } = render(<MemoryRouter initialEntries={['/videos/community-42']}><Routes><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
+    expect(await screen.findByText('Facebook video about Health Care Reform')).toBeTruthy();
+    const player = container.querySelector('[data-video-autoplay-id="community-42"]');
+    expect(player?.getAttribute('data-video-layout')).toBe('portrait');
+    expect(player?.className).toContain('aspect-[9/16]');
+    expect(player?.className).toContain('max-w-[28rem]');
+  });
+
   it('shows the Facebook player preview immediately without waiting for a poster request', async () => {
     const facebook = makeVideo({
       video_id: 'community-99',
@@ -624,11 +682,19 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('filters the complete mixed feed by topic through the URL-backed selector', async () => {
+    const immigrationVideo = makeVideo({
+      video_id: 'community-84',
+      caption: 'A civic video about immigration policy',
+      issue: { slug: 'immigration', title: 'Immigration' },
+    });
+    let resolveImmigrationVideos: ((value: { ok: boolean; json: () => Promise<unknown> }) => void) | undefined;
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'immigration', title: 'Immigration' }] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
+      if (url.includes('/videos?') && url.includes('issue_slug=immigration')) return new Promise((resolve) => { resolveImmigrationVideos = resolve; });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -641,6 +707,14 @@ describe('WatchVideoPage civic feed redesign', () => {
     document.body.scrollLeft = 48;
     fireEvent.click(await screen.findByRole('option', { name: 'Immigration' }));
     await waitFor(() => expect(fetchMock.mock.calls.some(([input]) => String(input).includes('issue_slug=immigration'))).toBe(true));
+    expect(screen.queryByRole('status', { name: 'Loading feed' })).toBeNull();
+    expect(screen.getByText('A civic video about housing policy')).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Updating feed topic' })).toBeTruthy();
+    await act(async () => {
+      resolveImmigrationVideos?.({ ok: true, json: async () => ({ videos: [immigrationVideo], next_cursor: null, has_more: false }) });
+    });
+    expect(await screen.findByText('A civic video about immigration policy')).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Updating feed topic' })).toBeNull();
     await waitFor(() => {
       expect(document.documentElement.scrollLeft).toBe(0);
       expect(document.body.scrollLeft).toBe(0);
@@ -648,17 +722,24 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(window.scrollTo).toHaveBeenCalledWith({ top: window.scrollY, left: 0, behavior: 'auto' });
   });
 
-  it('tracks the card at the viewport anchor without scrolling back or rotating routes', async () => {
+  it('autoplays only a visible player and unloads it when the frame leaves the viewport', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
-      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
+      return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo(), makeVideo({
+        video_id: 'community-43',
+        caption: 'A second video in the viewport',
+        discussion_post_id: 43,
+        delivery: { ...makeVideo().delivery, provider_video_id: 'abcdefghijk', canonical_url: 'https://www.youtube.com/watch?v=abcdefghijk' },
+      })], next_cursor: null, has_more: false }) });
     }));
     let visibleCard: 'post' | 'video' = 'post';
+    let videoTop = 120;
     const rect = (top: number, bottom: number) => ({ x: 0, y: top, width: 740, height: bottom - top, top, right: 740, bottom, left: 0, toJSON: () => ({}) });
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-feed-autoplay-media')) return rect(videoTop, videoTop + 240);
       if (this.dataset.feedPostId) return visibleCard === 'post' ? rect(40, 700) : rect(-700, -40);
       if (this.dataset.videoId) return visibleCard === 'video' ? rect(40, 700) : rect(720, 1320);
       return rect(0, 0);
@@ -668,8 +749,9 @@ describe('WatchVideoPage civic feed redesign', () => {
     const scrollSpy = HTMLElement.prototype.scrollIntoView as ReturnType<typeof vi.fn>;
 
     render(<MemoryRouter initialEntries={['/videos']}><RouteProbe /><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
-    await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos'));
-    await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(0));
+    await screen.findByText('A second video in the viewport');
+    expect(screen.getByTestId('route-probe').textContent).toBe('/videos');
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
     expect(scrollSpy).not.toHaveBeenCalled();
 
     visibleCard = 'video';
@@ -677,6 +759,11 @@ describe('WatchVideoPage civic feed redesign', () => {
     await waitFor(() => expect(screen.getByTestId('route-probe').textContent).toBe('/videos'));
     await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(1));
     expect(scrollSpy).not.toHaveBeenCalled();
+    expect(document.querySelector('iframe')?.getAttribute('src')).toContain('mute=1');
+
+    videoTop = window.innerHeight + 100;
+    fireEvent.scroll(window);
+    await waitFor(() => expect(document.querySelectorAll('iframe')).toHaveLength(0));
 
     fireEvent.scroll(window);
     fireEvent.scroll(window);
@@ -789,6 +876,7 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('routes a resolved TikTok community video into the optimized WeThePeople player when its video card is not in the current page', async () => {
+    mockVisibleVideoFrame();
     const tiktokUrl = 'https://www.tiktok.com/@creator/video/7718245373420031263';
     const tiktokPost = {
       ...post,
@@ -886,7 +974,15 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('searches past a seen first page and automatically continues into older posts', async () => {
-    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7']));
+    const seenOfficial = {
+      id: 'lobbying:dell-q2', event_type: 'lobbying_filing', label: 'Lobbying disclosure',
+      headline: 'Dell Technologies reported $1,490,000 in lobbying activity',
+      summary: 'Federal lobbying disclosure for Q2.', occurred_at: '2026-11-29T00:00:00Z',
+      issue: { slug: 'ai-safety', title: 'AI Safety' }, source_label: 'Senate LDA filing',
+      source_url: 'https://lda.senate.gov/', importance: 80,
+    };
+    const unseenOfficial = { ...seenOfficial, id: 'lobbying:unseen', headline: 'A different unread official filing' };
+    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7', `government:${seenOfficial.id}`]));
     const unseenPost = {
       ...post,
       id: 8,
@@ -897,26 +993,36 @@ describe('WatchVideoPage civic feed redesign', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
       if (url.includes('/discussions')) {
-        const offset = Number(new URL(url, 'https://wethepeople.place').searchParams.get('offset') || '0');
+        const offset = Number(new URL(url, 'https://example.test').searchParams.get('offset') || '0');
         return Promise.resolve({ ok: true, json: async () => ({ total: 2, items: offset > 0 ? [unseenPost] : [post] }) });
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
-      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
+      if (url.includes('/feed/government')) {
+        const offset = Number(new URL(url, 'https://example.test').searchParams.get('offset') || '0');
+        return Promise.resolve({ ok: true, json: async () => ({ items: offset ? [unseenOfficial] : [seenOfficial], next_offset: offset ? null : 1, has_more: !offset }) });
+      }
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
 
     expect(await screen.findByText(unseenPost.body)).toBeTruthy();
-    expect(screen.queryByText(post.body)).toBeNull();
+    expect(await screen.findByText(post.body)).toBeTruthy();
     const appendedCard = document.querySelector('[data-feed-post-id="8"]');
     expect(appendedCard).toBeTruthy();
-    const showEarlier = await screen.findByRole('button', { name: 'Show earlier posts' });
-    expect(screen.getByRole('region', { name: 'Caught up on new posts' })).toBeTruthy();
-    expect(screen.queryByText(post.body)).toBeNull();
-    fireEvent.click(showEarlier);
-    expect(await screen.findByText(post.body)).toBeTruthy();
+    const caughtUp = await screen.findByRole('status', { name: 'Caught up on new posts' });
+    expect(caughtUp.textContent).toContain('Earlier posts below');
+    expect(screen.queryByRole('button', { name: 'Show earlier posts' })).toBeNull();
+    const earlierCard = document.querySelector('[data-feed-post-id="7"]');
+    expect(Boolean(caughtUp.compareDocumentPosition(earlierCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(appendedCard!.compareDocumentPosition(caughtUp) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const newOfficialCard = document.querySelector(`[data-official-event-id="${unseenOfficial.id}"]`);
+    const dellCard = document.querySelector(`[data-official-event-id="${seenOfficial.id}"]`);
+    expect(newOfficialCard).toBeTruthy();
+    expect(dellCard).toBeTruthy();
+    expect(Boolean(newOfficialCard!.compareDocumentPosition(caughtUp) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(caughtUp.compareDocumentPosition(dellCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
 });

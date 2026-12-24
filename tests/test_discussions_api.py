@@ -7,7 +7,7 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -31,6 +31,7 @@ from models.social_models import (
 )
 from models.issue_models import Issue
 from routers.discussions import router
+from routers.videos import router as videos_router
 from services.jwt_auth import get_current_user, get_optional_user
 from services.social_link_classifier import rank_agenda_issues
 from tests.test_housing_rent_loader import _fixture as housing_fixture
@@ -56,6 +57,7 @@ def _environment():
     Session = sessionmaker(bind=engine)
     app = FastAPI()
     app.include_router(router)
+    app.include_router(videos_router)
 
     def override_db():
         with Session() as session:
@@ -449,6 +451,7 @@ def test_social_post_is_normalized_connected_to_an_agenda_and_published_immediat
         "provider": "youtube",
         "provider_video_id": "maODCSHgPww",
         "canonical_url": "https://www.youtube.com/watch?v=maODCSHgPww",
+        "frame_aspect": "landscape",
     }
 
     cases = (
@@ -498,6 +501,7 @@ def test_tiktok_mobile_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "tiktok",
         "provider_video_id": "7512345678901234567",
         "canonical_url": "https://www.tiktok.com/@civic.creator/video/7512345678901234567",
+        "frame_aspect": "portrait",
     }
 
 
@@ -528,6 +532,7 @@ def test_instagram_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "instagram",
         "provider_video_id": "DhBY4UhBYpr",
         "canonical_url": "https://www.instagram.com/reel/DhBY4UhBYpr/",
+        "frame_aspect": "landscape",
     }
 
 
@@ -583,6 +588,7 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
         "provider": "tiktok",
         "provider_video_id": "7717984928373165333",
         "canonical_url": "https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333",
+        "frame_aspect": "portrait",
     }
     assert created.json()["content_kind"] == "post"
     assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
@@ -648,6 +654,7 @@ def test_copied_facebook_reel_link_is_published_from_its_redirect(monkeypatch):
         "provider": "facebook",
         "provider_video_id": "1046758867679303",
         "canonical_url": "https://www.facebook.com/reel/1046758867679303",
+        "frame_aspect": "portrait",
     }
 
 
@@ -687,7 +694,13 @@ def test_facebook_video_share_link_is_resolved_before_publish(monkeypatch):
         "provider": "facebook",
         "provider_video_id": "9988776655443322",
         "canonical_url": "https://www.facebook.com/watch/?v=9988776655443322",
+        "frame_aspect": "portrait",
     }
+    feed_video = next(
+        item for item in client.get("/videos", params={"limit": 100}).json()["videos"]
+        if item["video_id"] == f"community-{created.json()['id']}"
+    )
+    assert feed_video["delivery"]["frame_aspect"] == "portrait"
 
 
 def test_facebook_video_share_resolves_mobile_story_redirect(monkeypatch):
@@ -729,6 +742,7 @@ def test_known_facebook_share_posts_without_a_network_redirect(monkeypatch, shar
         "provider": "facebook",
         "provider_video_id": video_id,
         "canonical_url": canonical,
+        "frame_aspect": "portrait",
     }
 
 
@@ -834,6 +848,38 @@ def test_legacy_facebook_share_video_rows_are_backfilled(monkeypatch):
         assert failures == []
 
 
+def test_facebook_share_migration_adds_legacy_frame_aspect_column():
+    _, _, Session = _environment()
+    alice_id, _ = _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(
+            author_id=alice_id,
+            author_label="Alice",
+            body="Shared before frame metadata was stored.",
+            moderation_status="published",
+        )
+        post.video_link = DiscussionVideoLink(
+            provider="facebook",
+            provider_video_id="1197674469801264",
+            canonical_url="https://www.facebook.com/watch/?v=1197674469801264",
+        )
+        session.add(post)
+        session.commit()
+        video_link_id = post.video_link.id
+        session.execute(text("ALTER TABLE discussion_video_links DROP COLUMN frame_aspect"))
+        session.commit()
+
+    with Session() as session:
+        updated, failures = migrate_facebook_share_video_links(session)
+        assert updated == 1
+        assert failures == []
+        assert "frame_aspect" in {
+            str(column["name"])
+            for column in inspect(session.connection()).get_columns("discussion_video_links")
+        }
+        assert session.get(DiscussionVideoLink, video_link_id).frame_aspect == "portrait"
+
+
 
 def test_text_only_post_is_allowed_and_published_for_an_authenticated_user():
     app, client, Session = _environment()
@@ -869,6 +915,7 @@ def test_facebook_share_post_is_published_as_a_discussion_link_card_without_an_a
         "provider": "facebook",
         "provider_video_id": "1Dkn9QoujF",
         "canonical_url": "https://www.facebook.com/share/1Dkn9QoujF/",
+        "frame_aspect": "landscape",
     }
     discussions = client.get("/discussions", params={"content": "discussions"}).json()["items"]
     videos = client.get("/discussions", params={"content": "videos"}).json()["items"]
@@ -1055,6 +1102,7 @@ def test_youtu_be_share_link_with_tracking_params_is_normalized():
         "provider": "youtube",
         "provider_video_id": "Lrog_FWy-x4",
         "canonical_url": "https://www.youtube.com/watch?v=Lrog_FWy-x4",
+        "frame_aspect": "landscape",
     }
 
 
@@ -1082,6 +1130,7 @@ def test_youtube_short_is_normalized_and_classified_without_user_help(monkeypatc
         "provider": "youtube",
         "provider_video_id": "ssTeslcxXbY",
         "canonical_url": "https://www.youtube.com/watch?v=ssTeslcxXbY",
+        "frame_aspect": "landscape",
     }
     assert detail["attachments"][0]["reference_id"] == "crime-violence"
     assert detail["attachments"][0]["label"] == "Crime & Violence"

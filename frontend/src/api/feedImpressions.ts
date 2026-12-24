@@ -2,6 +2,8 @@ import { getApiBaseUrl } from './client';
 
 type AuthedFetch = (input: RequestInfo, init?: RequestInit) => Promise<Response>;
 
+export const SEEN_FEED_VISIBLE_MS = 700;
+
 export async function fetchSeenFeedKeys(authedFetch: AuthedFetch, signal?: AbortSignal): Promise<string[]> {
   const response = await authedFetch(`${getApiBaseUrl()}/feed/impressions?limit=1500`, { signal });
   if (!response.ok) throw new Error('Seen feed history could not load');
@@ -14,7 +16,7 @@ export async function recordSeenFeedKeys(authedFetch: AuthedFetch, keys: string[
   const response = await authedFetch(`${getApiBaseUrl()}/feed/impressions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: keys.map((item_key) => ({ item_key, visible_ms: 1200 })) }),
+    body: JSON.stringify({ items: keys.map((item_key) => ({ item_key, visible_ms: SEEN_FEED_VISIBLE_MS })) }),
   });
   if (!response.ok) throw new Error('Seen feed history could not save');
 }
