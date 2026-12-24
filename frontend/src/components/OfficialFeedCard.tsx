@@ -78,13 +78,13 @@ function EventIcon({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type === 'member_vote' || item.event_type === 'roll_call_vote') return <Vote className="h-5 w-5" />;
   if (item.event_type === 'member_sponsored') return <UserRound className="h-5 w-5" />;
   if (item.event_type === 'political_donation' || item.event_type === 'donation_batch' || item.event_type === 'lobbying_filing' || item.event_type === 'government_contract_award') return <DollarSign className="h-5 w-5" />;
-  if (item.event_type === 'congressional_trade_batch') return <FileText className="h-5 w-5" />;
+  if (item.event_type === 'congressional_trade_batch' || item.event_type === 'major_insider_trade' || item.event_type === 'major_court_event') return <FileText className="h-5 w-5" />;
   if (item.event_type === 'enforcement_action' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop') return <ShieldAlert className="h-5 w-5" />;
   if (item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update') return <FileText className="h-5 w-5" />;
   if (item.event_type.startsWith('forecast_')) return <BarChart3 className="h-5 w-5" />;
   if (item.event_type.startsWith('promise_')) return <UserRound className="h-5 w-5" />;
   if (item.event_type.startsWith('petition_')) return <Users className="h-5 w-5" />;
-  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match') return <ShieldAlert className="h-5 w-5" />;
+  if (item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'health_safety_alert' || item.event_type === 'consumer_complaint_spike') return <ShieldAlert className="h-5 w-5" />;
   if (item.event_type === 'sec_filing_batch') return <FileText className="h-5 w-5" />;
   if (item.event_type === 'emissions_report') return <BarChart3 className="h-5 w-5" />;
   return <Landmark className="h-5 w-5" />;
@@ -629,8 +629,15 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
   const isPetitionEvent = item.event_type.startsWith('petition_');
-  const isAccountabilityEvent = item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch' || item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop';
-  const sourceDescriptor = item.event_type === 'congressional_trade_batch' ? 'Official STOCK Act disclosure'
+  const publicSignalAuthorities: Partial<Record<GovernmentFeedEvent['event_type'], string>> = {
+    major_insider_trade: 'U.S. Securities and Exchange Commission',
+    health_safety_alert: 'U.S. Food and Drug Administration',
+    consumer_complaint_spike: 'Consumer Financial Protection Bureau',
+    major_court_event: item.source_label.replace(/\s+court record$/i, ''),
+  };
+  const publicSignalAuthority = publicSignalAuthorities[item.event_type];
+  const isAccountabilityEvent = Boolean(publicSignalAuthority) || item.event_type === 'product_recall' || item.event_type === 'sanctions_match' || item.event_type === 'sec_filing_batch' || item.event_type === 'emissions_report' || item.event_type === 'fara_registration_batch' || item.event_type === 'regulatory_comment' || item.event_type === 'state_bill_update' || item.event_type === 'anomaly_detected' || item.event_type === 'closed_influence_loop';
+  const sourceDescriptor = publicSignalAuthority ? item.source_label : item.event_type === 'congressional_trade_batch' ? 'Official STOCK Act disclosure'
     : item.event_type === 'lobbying_filing' ? 'Senate LDA filing'
       : item.event_type === 'government_contract_award' ? 'USASpending.gov award'
         : item.event_type === 'enforcement_action' ? `${item.influence_agency || 'Official'} enforcement record`
@@ -703,14 +710,14 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       <div className="mt-3 flex items-center gap-3">
         <span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-content-center rounded-full bg-[#242D3F] text-[#F5B800]"><EventIcon item={item} /></span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold">{item.petition_target_name || item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
+          <p className="truncate text-sm font-bold">{publicSignalAuthority || item.petition_target_name || item.accountability_entity_name || item.influence_entity_name || item.money_entity_name || item.person?.display_name || (isForecastEvent ? item.forecast_provider?.replace(/^./, (value) => value.toUpperCase()) || 'Civic Forecasts' : 'United States Congress')}</p>
           <p className="text-[11px] text-[#94A3B8]">{sourceDescriptor} · {postedDate(item.occurred_at)}</p>
           {personMeta && <p className="mt-0.5 text-[11px] text-[#64748B]">{personMeta}</p>}
         </div>
       </div>
 
 
-      <h2 className="mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl">{item.headline}</h2>
+      <h2 className={`mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl ${detailsExpanded ? '' : 'line-clamp-3 sm:line-clamp-4'}`}>{item.headline}</h2>
       <ForecastDetails item={item} />
       <RecallDetails item={item} />
       <VoteResultDetails item={item} />

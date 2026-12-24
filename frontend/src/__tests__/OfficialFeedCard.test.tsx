@@ -176,7 +176,25 @@ describe('OfficialFeedCard', () => {
     expect(topActions?.className).toContain('min-w-0');
     expect(topActions?.className).toContain('overflow-hidden');
     expect(screen.getByTitle(memberEvent.label).className).toContain('truncate');
-    expect(screen.getByRole('heading', { name: memberEvent.headline }).className).toContain('[overflow-wrap:anywhere]');
+    const headline = screen.getByRole('heading', { name: memberEvent.headline });
+    expect(headline.className).toContain('[overflow-wrap:anywhere]');
+    expect(headline.className).toContain('line-clamp-3');
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
+    expect(headline.className).not.toContain('line-clamp-3');
+  });
+
+  it.each([
+    ['major_insider_trade', 'SEC Form 4 filing', 'U.S. Securities and Exchange Commission'],
+    ['consumer_complaint_spike', 'CFPB Consumer Complaint Database', 'Consumer Financial Protection Bureau'],
+    ['major_court_event', 'U.S. Supreme Court court record', 'U.S. Supreme Court'],
+    ['health_safety_alert', 'FDA adverse-event reports', 'U.S. Food and Drug Administration'],
+  ] as const)('attributes %s to the correct agency and accountability feed', (eventType, sourceLabel, authority) => {
+    const signal = { ...event, event_type: eventType, source_label: sourceLabel, bill_id: null, bill_display: null, bill_summary: null, person: null };
+    render(<MemoryRouter><OfficialFeedCard item={signal} topics={[event.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
+    expect(screen.getByText(authority)).toBeTruthy();
+    expect(screen.getByRole('link', { name: sourceLabel })).toBeTruthy();
+    expect(screen.queryByText('United States Congress')).toBeNull();
   });
 
   it('falls back to the issue visual when a member photo cannot load', () => {
