@@ -270,12 +270,13 @@ describe('WatchVideoPage civic feed redesign', () => {
     mockAuthenticated = true;
     mockUser = { id: 2 };
     const ownedPost = { ...post, viewer_is_author: true };
+    const remainingPost = { ...post, id: 8, body: 'This post stays in the feed.' };
     const fetchMock = vi.fn().mockImplementation((input: string | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/discussions/7') && init?.method === 'DELETE') {
         return Promise.resolve({ ok: true, status: 204 });
       }
-      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [ownedPost] }) });
+      if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [ownedPost, remainingPost], has_more: false }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
@@ -299,6 +300,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
 
     await waitFor(() => expect(screen.queryByText(post.body)).toBeNull());
+    expect(screen.getByText(remainingPost.body)).toBeTruthy();
     expect(document.documentElement.scrollLeft).toBe(0);
     expect(document.body.scrollLeft).toBe(0);
     expect(feedRoot!.scrollLeft).toBe(0);

@@ -108,7 +108,7 @@ jobs:
       - name: Verify lazy and reduced-data feed playback
         run: |
           npm test -- --run src/__tests__/NativeCreatorVideo.test.tsx src/__tests__/useReducedData.test.ts
-          npm test -- --run src/__tests__/WatchVideoPage.test.tsx -t 'autoplays only a visible player'
+          npm test -- --run src/__tests__/WatchVideoPage.test.tsx -t 'autoplays only a visible player|removes a deleted post locally'
       - name: Run inherited frontend tests (known failures)
         continue-on-error: true
         run: npm test -- --run
