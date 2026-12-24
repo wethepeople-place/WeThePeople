@@ -57,6 +57,32 @@ describe('WatchVideoPage publishing refresh', () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(['/?post=100', '/watch/community-100'])(
+    'opens the exact post from %s when the feed page and video projection omit it',
+    async (path) => {
+      const exactPost = { ...createdPost, id: 100, body: 'Found the exact published post.' };
+      const otherPost = { ...createdPost, id: 101, body: 'Another newer feed post.', created_at: '2026-12-24T12:00:00Z' };
+      vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+        const url = String(input);
+        if (url.includes('/discussions/100')) return { ok: true, json: async () => exactPost };
+        if (url.includes('/videos/community-100')) return { ok: false, status: 404 };
+        if (url.includes('/discussions')) return { ok: true, json: async () => ({ total: 1, items: [otherPost] }) };
+        if (url.includes('/feed/preferences')) return { ok: true, json: async () => ({ hidden_types: [], community_scope: 'all' }) };
+        if (url.includes('/feed/government') || url.includes('/issues')) return { ok: true, json: async () => ({ items: [] }) };
+        return { ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) };
+      }));
+
+      render(<MemoryRouter initialEntries={[path]}><Routes>
+        <Route path="/" element={<WatchVideoPage />} />
+        <Route path="/watch/:videoId" element={<WatchVideoPage />} />
+      </Routes></MemoryRouter>);
+
+      await screen.findByText(exactPost.body);
+      expect(document.querySelector('[data-feed-post-id]')?.getAttribute('data-feed-post-id')).toBe('100');
+      expect(screen.getByText(otherPost.body)).toBeTruthy();
+    },
+  );
+
   it('shows a newly published link immediately when its video projection is not ready', async () => {
     const fetchMock = vi.fn().mockImplementation((input: string) => {
       const url = String(input);
