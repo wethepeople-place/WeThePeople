@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 import EcosystemNav from '../components/EcosystemNav';
@@ -295,7 +295,8 @@ describe('WatchVideoPage civic feed redesign', () => {
     feedRoot!.scrollLeft = 48;
     const discussionLoadsBeforeDelete = fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/discussions') && (!init || init.method !== 'DELETE')).length;
 
-    fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
+    const ownedCard = screen.getByText(post.body).closest('article')!;
+    fireEvent.click(within(ownedCard).getByRole('button', { name: 'Post options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
     fireEvent.click(screen.getByRole('button', { name: 'Delete post' }));
 
