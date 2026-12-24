@@ -18,18 +18,28 @@ import {
   createCreatorVideoUpload,
   fetchCreatorIssues,
   newClientUploadId,
+  refreshCreatorVideoUpload,
   submitCreatorVideoUpload,
   uploadVideoWithTus,
   waitForCreatorVideoProcessing,
   type CreatorIssue,
+  type CreatorVideoUpload,
 } from '../api/creatorVideos';
+import { cancelCreatorVideoUpload } from '../api/creatorUploadLifecycle';
 import { UI_COLORS } from '../constants/colors';
 import { useAuth } from '../contexts/AuthContext';
+import {
+  clearCreatorUploadDraft,
+  deleteCreatorUploadDraftFile,
+  loadCreatorUploadDraft,
+  persistCreatorUploadDraftFile,
+  saveCreatorUploadDraft,
+} from '../storage/creatorUploadDraft';
 
 const MAX_VIDEO_BYTES = 2_147_483_648;
 const NATIVE_UPLOADS_ENABLED = Constants.expoConfig?.extra?.creatorVideoUploadsEnabled === true;
 
-type UploadSession = { id: string; uploadUrl: string };
+type UploadSession = { id: string; uploadUrl: string; expiresAt: string | null };
 
 function formatBytes(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)} GB`;
@@ -46,7 +56,7 @@ function mimeTypeFor(file: File): 'video/mp4' | 'video/quicktime' | null {
 
 export default function CreatorVideoUploadScreen() {
   const navigation = useNavigation<any>();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [issues, setIssues] = useState<CreatorIssue[]>([]);
   const [issuesLoading, setIssuesLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
@@ -61,6 +71,8 @@ export default function CreatorVideoUploadScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [complete, setComplete] = useState(false);
   const [error, setError] = useState('');
+  const [restoringDraft, setRestoringDraft] = useState(true);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -71,9 +83,87 @@ export default function CreatorVideoUploadScreen() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    if (!user?.id) {
+      setRestoringDraft(false);
+      return () => { active = false; };
+    }
+    setRestoringDraft(true);
+    loadCreatorUploadDraft(user.id)
+      .then(async (draft) => {
+        if (!active || !draft) return;
+        const restoredFile = new File(draft.file_uri);
+        if (!restoredFile.exists || restoredFile.size !== draft.size_bytes) {
+          await deleteCreatorUploadDraftFile(draft.file_uri);
+          await clearCreatorUploadDraft(user.id);
+          if (active) setError('The saved local video is no longer available. Choose it again.');
+          return;
+        }
+        setFile(restoredFile);
+        setMimeType(draft.mime_type);
+        setCaption(draft.caption);
+        setIssueSlug(draft.issue_slug);
+        setRightsConfirmed(draft.rights_confirmed);
+        setClientUploadId(draft.client_upload_id);
+        setSession(draft.upload_id ? {
+          id: draft.upload_id,
+          uploadUrl: draft.upload_url || '',
+          expiresAt: draft.upload_expires_at,
+        } : null);
+        setProgress(draft.progress);
+        setStage(draft.stage || 'Saved upload ready to resume');
+        setDraftRestored(true);
+      })
+      .catch(() => {
+        if (active) setError('The saved upload could not be restored. Choose the video again.');
+      })
+      .finally(() => {
+        if (active) setRestoringDraft(false);
+      });
+    return () => { active = false; };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id || restoringDraft || !file || complete) return undefined;
+    const timer = setTimeout(() => {
+      saveCreatorUploadDraft(user.id, {
+        client_upload_id: clientUploadId,
+        upload_id: session?.id || null,
+        upload_url: session?.uploadUrl || null,
+        upload_expires_at: session?.expiresAt || null,
+        file_uri: file.uri,
+        file_name: file.name,
+        size_bytes: file.size,
+        mime_type: mimeType || 'video/mp4',
+        caption,
+        issue_slug: issueSlug,
+        rights_confirmed: rightsConfirmed,
+        progress,
+        stage,
+      }).catch(() => setError('This upload could not be saved for retry. Keep PoliticsGram open.'));
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [
+    caption,
+    clientUploadId,
+    complete,
+    file,
+    issueSlug,
+    mimeType,
+    progress,
+    restoringDraft,
+    rightsConfirmed,
+    session?.expiresAt,
+    session?.id,
+    session?.uploadUrl,
+    stage,
+    user?.id,
+  ]);
+
   const canSubmit = useMemo(
-    () => Boolean(file && mimeType && issueSlug && rightsConfirmed && !submitting),
-    [file, issueSlug, mimeType, rightsConfirmed, submitting],
+    () => Boolean(file && mimeType && issueSlug && rightsConfirmed && !submitting && !restoringDraft),
+    [file, issueSlug, mimeType, restoringDraft, rightsConfirmed, submitting],
   );
 
   const chooseVideo = async () => {
@@ -88,13 +178,22 @@ export default function CreatorVideoUploadScreen() {
       const nextMime = mimeTypeFor(nextFile);
       if (!nextMime) throw new Error('Choose an MP4 or MOV video.');
       if (!nextFile.size || nextFile.size > MAX_VIDEO_BYTES) throw new Error('Video must be between 1 byte and 2 GB.');
-      setFile(nextFile);
+      const nextClientUploadId = newClientUploadId();
+      let durableFile: File;
+      try {
+        durableFile = await persistCreatorUploadDraftFile(nextFile, nextClientUploadId, nextMime);
+      } catch {
+        throw new Error('PoliticsGram could not save a retry copy. Free device storage or choose a smaller video.');
+      }
+      if (file) await deleteCreatorUploadDraftFile(file.uri);
+      setFile(durableFile);
       setMimeType(nextMime);
-      setClientUploadId(newClientUploadId());
+      setClientUploadId(nextClientUploadId);
       setSession(null);
       setProgress(0);
       setStage('');
       setComplete(false);
+      setDraftRestored(false);
     } catch (pickError: any) {
       const message = String(pickError?.message || '');
       if (/cancel/i.test(message)) return;
@@ -108,6 +207,36 @@ export default function CreatorVideoUploadScreen() {
     setError('');
     try {
       let activeSession = session;
+      let currentStatus: CreatorVideoUpload | null = null;
+      let uploadRequired = true;
+
+      if (activeSession) {
+        setStage('Restoring secure upload');
+        currentStatus = await refreshCreatorVideoUpload(activeSession.id);
+        setProgress(currentStatus.processing_progress || progress);
+        if (currentStatus.upload_status === 'failed') {
+          throw new Error(`PoliticsGram could not process this video${currentStatus.failure_code ? ` (${currentStatus.failure_code})` : ''}.`);
+        }
+        if (currentStatus.upload_status === 'cancelled' || currentStatus.upload_status === 'deleted') {
+          throw new Error('This saved upload was cancelled. Discard it and choose the video again.');
+        }
+        if (currentStatus.upload_status === 'processing' || currentStatus.upload_status === 'ready') {
+          uploadRequired = false;
+        } else {
+          const resumeUrl = currentStatus.upload_url || activeSession.uploadUrl;
+          if (!resumeUrl) throw new Error('The upload session expired. Discard it and choose the video again.');
+          if (activeSession.expiresAt && Date.parse(activeSession.expiresAt) <= Date.now()) {
+            throw new Error('The secure upload session expired. Discard it and choose the video again.');
+          }
+          activeSession = {
+            id: currentStatus.id,
+            uploadUrl: resumeUrl,
+            expiresAt: currentStatus.upload_expires_at || activeSession.expiresAt,
+          };
+          setSession(activeSession);
+        }
+      }
+
       if (!activeSession) {
         setStage('Preparing secure upload');
         const authorization = await createCreatorVideoUpload({
@@ -118,22 +247,81 @@ export default function CreatorVideoUploadScreen() {
           issue_slug: issueSlug,
           rights_confirmed: rightsConfirmed,
         });
-        if (!authorization.upload_url) throw new Error('The upload session expired. Select the video again.');
-        activeSession = { id: authorization.id, uploadUrl: authorization.upload_url };
+        if (!authorization.upload_url) throw new Error('The upload session expired. Tap retry to request a new session.');
+        activeSession = {
+          id: authorization.id,
+          uploadUrl: authorization.upload_url,
+          expiresAt: authorization.upload_expires_at,
+        };
+        currentStatus = authorization;
         setSession(activeSession);
       }
 
-      setStage('Uploading directly to video delivery');
-      await uploadVideoWithTus(activeSession.uploadUrl, file, setProgress);
-      setStage('Processing video');
-      await waitForCreatorVideoProcessing(activeSession.id, (status) => setProgress(status.processing_progress));
-      setStage('Submitting for moderation');
-      await submitCreatorVideoUpload(activeSession.id);
+      if (uploadRequired) {
+        if (!activeSession.uploadUrl) throw new Error('The secure upload session could not be restored.');
+        setStage('Uploading directly to video delivery');
+        await uploadVideoWithTus(activeSession.uploadUrl, file, setProgress);
+        currentStatus = null;
+      }
+
+      if (!currentStatus || currentStatus.upload_status !== 'ready') {
+        setStage('Processing video');
+        currentStatus = await waitForCreatorVideoProcessing(
+          activeSession.id,
+          (status) => setProgress(status.processing_progress),
+        );
+      }
+
+      if (currentStatus.publication_status === 'draft') {
+        setStage('Submitting for moderation');
+        await submitCreatorVideoUpload(activeSession.id);
+      } else if (
+        currentStatus.publication_status === 'cancelled'
+        || currentStatus.publication_status === 'rejected'
+      ) {
+        throw new Error('This video can no longer be submitted. Discard it and choose the video again.');
+      }
+
       setProgress(100);
       setStage('Submitted for review');
       setComplete(true);
+      setDraftRestored(false);
+      if (user?.id) {
+        try {
+          await clearCreatorUploadDraft(user.id);
+          await deleteCreatorUploadDraftFile(file.uri);
+        } catch (cleanupError) {
+          console.warn('[CreatorVideoUpload] local cleanup failed:', cleanupError);
+        }
+      }
     } catch (uploadError: any) {
       setError(uploadError?.message || 'The upload could not continue. Tap retry to resume.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const discardSavedUpload = async () => {
+    if (!file || !user?.id || submitting) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      if (session?.id) await cancelCreatorVideoUpload(session.id);
+      await clearCreatorUploadDraft(user.id);
+      await deleteCreatorUploadDraftFile(file.uri);
+      setFile(null);
+      setMimeType(null);
+      setCaption('');
+      setIssueSlug('');
+      setRightsConfirmed(false);
+      setClientUploadId(newClientUploadId());
+      setSession(null);
+      setProgress(0);
+      setStage('');
+      setComplete(false);
+      setDraftRestored(false);
+    } catch {
+      setError('PoliticsGram could not cancel the saved upload. Check your connection and try again.');
     } finally {
       setSubmitting(false);
     }
@@ -145,6 +333,10 @@ export default function CreatorVideoUploadScreen() {
 
   if (!isAuthenticated) {
     return <View style={styles.center}><Ionicons name="person-circle-outline" size={40} color={UI_COLORS.ACCENT} /><Text style={styles.title}>Sign in to upload</Text><Text style={styles.muted}>Creator videos are connected to your PoliticsGram account.</Text><Pressable style={styles.primaryButton} onPress={() => navigation.navigate('Login')}><Text style={styles.primaryButtonText}>Sign in</Text></Pressable></View>;
+  }
+
+  if (restoringDraft) {
+    return <View style={styles.center}><ActivityIndicator color={UI_COLORS.ACCENT} /><Text style={styles.title}>Restoring saved upload</Text><Text style={styles.muted}>PoliticsGram is checking this device for an interrupted draft.</Text></View>;
   }
 
   if (complete) {
@@ -175,6 +367,7 @@ export default function CreatorVideoUploadScreen() {
       <Text style={styles.rightsText}>I created this video or have permission to publish it on PoliticsGram.</Text>
     </Pressable>
 
+    {draftRestored && <Text style={styles.resumeNotice}>Saved upload restored. PoliticsGram will re-check its private status and continue from Cloudflare's confirmed offset.</Text>}
     {(stage || submitting) && <View style={styles.progressCard} accessibilityLiveRegion="polite"><View style={styles.progressCopy}><Text style={styles.stage}>{stage || 'Preparing upload'}</Text><Text style={styles.stage}>{progress}%</Text></View><View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${progress}%` }]} /></View></View>}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
 
@@ -182,7 +375,8 @@ export default function CreatorVideoUploadScreen() {
       {submitting ? <ActivityIndicator color={UI_COLORS.PRIMARY_BG} /> : <Ionicons name={session ? 'refresh' : 'cloud-upload'} size={20} color={UI_COLORS.PRIMARY_BG} />}
       <Text style={styles.primaryButtonText}>{session ? 'Resume upload' : 'Upload and submit'}</Text>
     </Pressable>
-    <Text style={styles.safety}>Video is never published directly from an upload or processing webhook. Moderation must pass first.</Text>
+    {file && !submitting && <Pressable style={styles.secondaryButton} onPress={discardSavedUpload}><Text style={styles.secondaryButtonText}>Discard saved upload</Text></Pressable>}
+    <Text style={styles.safety}>Video bytes go directly to Cloudflare Stream. The local retry copy and draft are removed after submission or discard. Moderation must pass before publication.</Text>
   </ScrollView>;
 }
 
@@ -213,9 +407,12 @@ const styles = StyleSheet.create({
   progressTrack: { height: 8, borderRadius: 4, backgroundColor: UI_COLORS.PRIMARY_BG, overflow: 'hidden' },
   progressFill: { height: 8, borderRadius: 4, backgroundColor: UI_COLORS.ACCENT },
   error: { color: '#FCA5A5', backgroundColor: '#7F1D1D55', borderWidth: 1, borderColor: '#EF444466', padding: 12, borderRadius: 10, fontSize: 13, lineHeight: 19 },
+  resumeNotice: { color: UI_COLORS.TEXT_SECONDARY, backgroundColor: UI_COLORS.CARD_BG, borderWidth: 1, borderColor: UI_COLORS.BORDER, padding: 12, borderRadius: 10, fontSize: 12, lineHeight: 18 },
   primaryButton: { minHeight: 50, borderRadius: 12, backgroundColor: UI_COLORS.ACCENT, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 18 },
   primaryButtonText: { color: UI_COLORS.PRIMARY_BG, fontSize: 15, fontWeight: '900' },
   buttonDisabled: { opacity: 0.42 },
+  secondaryButton: { minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: UI_COLORS.BORDER_LIGHT, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 18 },
+  secondaryButtonText: { color: UI_COLORS.TEXT_SECONDARY, fontSize: 14, fontWeight: '800' },
   safety: { color: UI_COLORS.TEXT_MUTED, fontSize: 12, lineHeight: 18, textAlign: 'center' },
 });
 
