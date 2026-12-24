@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -74,6 +75,7 @@ class DiscussionVideoLink(Base):
     provider_video_id = Column(String(100), nullable=False, index=True)
     canonical_url = Column(String(500), nullable=False)
     frame_aspect = Column(String(10), nullable=False, default="landscape", server_default="landscape")
+    frame_ratio = Column(Float, nullable=True)
     # Keep binary poster payloads out of feed/list queries; load only on the
     # dedicated poster endpoint or cache warmer.
     poster_data = deferred(Column(LargeBinary, nullable=True))

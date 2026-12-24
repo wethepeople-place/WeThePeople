@@ -492,6 +492,7 @@ export interface PublicDiscussionDetail {
 export interface DiscussionVideoLink {
   provider: 'youtube' | 'tiktok' | 'facebook' | 'instagram'; provider_video_id: string; canonical_url: string;
   frame_aspect?: 'landscape' | 'portrait';
+  frame_ratio?: number | null;
 }
 
 export interface DiscussionNativeVideo {
