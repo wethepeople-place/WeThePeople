@@ -21,14 +21,14 @@ import OfficialCommentsPanel from '../components/OfficialCommentsPanel';
 import VideoCommentsPanel from '../components/VideoCommentsPanel';
 import { useAuth } from '../contexts/AuthContext';
 import { newMessagePath } from '../api/messages';
-import { getOfficialEmbedUrl, usesPortraitVideoFrame } from '../features/watch/providers';
+import { getOfficialEmbedUrl, getReportedVideoFrameRatio, usesPortraitVideoFrame } from '../features/watch/providers';
 import useStableFeedScroll from '../hooks/useStableFeedScroll';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
 
 type Delivery = {
   mode: 'official_embed' | 'hosted_video' | 'link_out'; provider: string | null;
   provider_video_id: string | null; canonical_url: string; source_label: string | null;
-  frame_aspect?: 'landscape' | 'portrait' | null; poster_url?: string | null; development_only: boolean;
+  frame_aspect?: 'landscape' | 'portrait' | null; frame_ratio?: number | null; poster_url?: string | null; development_only: boolean;
 };
 
 type Accessibility = {
@@ -365,6 +365,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
   const native = !delivery || delivery.mode === 'hosted_video';
   const isFacebook = delivery?.provider?.toLowerCase() === 'facebook';
   const isPortrait = Boolean(delivery && usesPortraitVideoFrame(delivery));
+  const frameRatio = delivery && getReportedVideoFrameRatio(delivery);
   const facebookPreviewUrl = isFacebook && delivery ? getOfficialEmbedUrl(delivery, false) : null;
   const showFacebookPreview = Boolean(embedAllowed && facebookPreviewUrl && !playRequested);
 
@@ -419,6 +420,7 @@ function VideoCard({ item, topics, active, reducedMotion, onActive, onChange, on
       {delivery?.mode === 'link_out' ? <a href={delivery.canonical_url || item.source.url} target="_blank" rel="noreferrer" className="mt-4 flex min-h-28 items-center justify-center gap-2 rounded-lg border border-[#263042] bg-[#080E1A] px-5 text-center font-bold text-[#DDE2F4] outline-none hover:border-[#475569] hover:text-white focus-visible:ring-2 focus-visible:ring-[#38BDF8]">Open video at {delivery.source_label || item.source.publisher}<ExternalLink className="h-4 w-4" /></a> : <div
         data-video-autoplay-id={item.video_id}
         data-video-layout={isPortrait ? 'portrait' : 'landscape'}
+        style={frameRatio ? { aspectRatio: `${frameRatio} / 1` } : undefined}
         data-feed-scroll-anchor
         className={isPortrait
           ? 'relative mx-auto mt-4 aspect-[9/16] w-full max-w-[28rem] overflow-hidden rounded-lg border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]'

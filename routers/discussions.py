@@ -182,6 +182,7 @@ class DiscussionVideoLinkItem(BaseModel):
     provider_video_id: str
     canonical_url: str
     frame_aspect: Literal["landscape", "portrait"] = "landscape"
+    frame_ratio: Optional[float] = None
 
 
 class DiscussionImageItem(BaseModel):
@@ -455,6 +456,7 @@ def _post(
             "provider_video_id": row.video_link.provider_video_id,
             "canonical_url": row.video_link.canonical_url,
             "frame_aspect": row.video_link.frame_aspect,
+            "frame_ratio": row.video_link.frame_ratio,
         } if row.video_link else None),
         "native_video": ({
             "upload_id": creator_video.id,

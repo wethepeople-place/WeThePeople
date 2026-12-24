@@ -560,6 +560,31 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
+  it('uses the reported wide dimensions when a Facebook Reel has a portrait link hint', async () => {
+    const facebook = makeVideo({
+      caption: 'Landscape Facebook Reel',
+      delivery: {
+        ...makeVideo().delivery,
+        provider: 'facebook',
+        provider_video_id: '1114315878292327',
+        canonical_url: 'https://www.facebook.com/reel/1114315878292327',
+        frame_aspect: 'portrait',
+        frame_ratio: 16 / 9,
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => ({
+      ok: true,
+      json: async () => String(input).includes('/videos')
+        ? { videos: [facebook], next_cursor: null, has_more: false }
+        : { items: [] },
+    })));
+    const { container } = render(<MemoryRouter><WatchVideoPage /></MemoryRouter>);
+    await screen.findByText(facebook.caption);
+    const player = container.querySelector<HTMLElement>('[data-video-autoplay-id]');
+    expect(player?.getAttribute('data-video-layout')).toBe('landscape');
+    expect(player?.style.aspectRatio).toBe(`${16 / 9} / 1`);
+  });
+
   it('keeps resolved Facebook share videos in a centered portrait frame', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);

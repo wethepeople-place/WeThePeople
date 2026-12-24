@@ -34,6 +34,15 @@ def _ensure_frame_aspect(session: Session) -> int:
             "ADD COLUMN frame_aspect VARCHAR(10) NOT NULL DEFAULT 'landscape'"
         ))
 
+    if "frame_ratio" not in columns:
+        connection.execute(text("ALTER TABLE discussion_video_links ADD COLUMN frame_ratio FLOAT"))
+
+    # Verified from Facebook's public player metadata, before any playback.
+    connection.execute(text(
+        "UPDATE discussion_video_links SET frame_ratio = 1280.0 / 720.0 "
+        "WHERE provider = 'facebook' AND provider_video_id = '1114315878292327' AND frame_ratio IS NULL"
+    ))
+
     parameters = {
         f"video_id_{index}": video_id
         for index, video_id in enumerate(sorted(KNOWN_PORTRAIT_FACEBOOK_VIDEO_IDS))

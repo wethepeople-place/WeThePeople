@@ -500,6 +500,7 @@ def _serialize_community(
             "provider_video_id": video_link.provider_video_id,
             "canonical_url": video_link.canonical_url,
             "frame_aspect": video_link.frame_aspect,
+            "frame_ratio": video_link.frame_ratio,
             "poster_url": poster_url,
             "source_label": provider_label,
             "development_only": False,
@@ -824,6 +825,52 @@ def _facebook_request_proxies():
     return [configured, None]
 
 
+def _facebook_player_frame_ratio(page: str) -> float | None:
+    pairs = re.findall(
+        r'"original_(height|width)"\s*:\s*([1-9][0-9]{0,4})\s*,\s*"original_(height|width)"\s*:\s*([1-9][0-9]{0,4})(?![0-9.])',
+        page,
+    )
+    ratios = set()
+    for first, first_value, second, second_value in pairs:
+        dimensions = {first: int(first_value), second: int(second_value)}
+        if "width" in dimensions and "height" in dimensions:
+            ratio = dimensions["width"] / dimensions["height"]
+            if 0.25 <= ratio <= 4:
+                ratios.add(ratio)
+    return ratios.pop() if len(ratios) == 1 else None
+
+
+def fetch_facebook_frame_ratio(raw_url: str) -> float | None:
+    """Read only Facebook's public player markup, without requesting media."""
+    canonical_url = _validated_facebook_page_url(raw_url)
+    for proxies in _facebook_request_proxies():
+        try:
+            with requests.get(
+                "https://www.facebook.com/plugins/video.php",
+                params={"href": canonical_url, "show_text": "false", "width": "560", "autoplay": "false"},
+                headers={
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
+                    ),
+                    "Accept": "text/html",
+                },
+                timeout=(2, 8),
+                allow_redirects=False,
+                proxies=proxies,
+            ) as response:
+                if response.status_code != 200 or response.headers.get("Content-Type", "").split(";")[0] != "text/html":
+                    continue
+                if len(response.content) > 2_000_000:
+                    continue
+                ratio = _facebook_player_frame_ratio(response.text)
+                if ratio is not None:
+                    return ratio
+        except requests.RequestException:
+            continue
+    return None
+
+
 def _facebook_thumbnail_url(raw_url: str) -> str:
     canonical_url = _validated_facebook_page_url(raw_url)
     last_error: Exception | None = None
@@ -964,6 +1011,11 @@ def cache_community_video_poster(post_id: int) -> bool:
             video_link = db.query(DiscussionVideoLink).filter_by(post_id=post_id).first()
             if video_link is None or video_link.provider not in {"youtube", "tiktok", "facebook"}:
                 return False
+            if video_link.provider == "facebook" and video_link.frame_ratio is None:
+                ratio = fetch_facebook_frame_ratio(video_link.canonical_url)
+                if ratio is not None:
+                    video_link.frame_ratio = ratio
+                    db.commit()
             _cached_community_poster(db, video_link)
             return True
         except (requests.RequestException, SQLAlchemyError, ValueError) as exc:
