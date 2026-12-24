@@ -20,8 +20,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, case, exists, false, func, literal, or_
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import JSON, and_, case, cast, exists, false, func, literal, or_
+from sqlalchemy.orm import Session, aliased, joinedload
 
 from models.auth_models import User
 from models.database import Bill, MemberVote, TrackedMember, Vote, get_db
@@ -38,6 +38,7 @@ from models.social_models import (
 )
 from services.bill_ai_summary import cached_ai_summary
 from services.government_system_events import (
+    BILL_ACTION_SUMMARY_PREFIXES,
     classify_bill_action,
 )
 from services.jwt_auth import get_current_user, get_optional_user
@@ -1100,6 +1101,19 @@ def _admin_source_health(db: Session) -> list[dict[str, Any]]:
     return sorted(result, key=lambda row: (priority[row["health"]], row["source_label"].lower()))
 
 
+def _bill_action_summary_expression(db: Session, row):
+    if db.get_bind().dialect.name == "sqlite":
+        summary = func.json_extract(row.payload_json, "$.summary")
+    else:
+        summary = cast(row.payload_json, JSON)["summary"].as_string()
+    normalized = func.lower(func.trim(summary))
+    return case(
+        *((normalized.startswith(prefix), func.trim(func.substr(normalized, len(prefix) + 1)))
+          for prefix in BILL_ACTION_SUMMARY_PREFIXES),
+        else_=normalized,
+    )
+
+
 def _published_system_event_query(
     db: Session,
     *,
@@ -1109,6 +1123,19 @@ def _published_system_event_query(
     guest_hidden_types: list[str] | None = None,
 ):
     query = db.query(SystemEvent).filter(SystemEvent.publish_state == "published")
+    # Keep legacy public IDs addressable. Only the earliest published copy of
+    # an identical bill action participates in feed pagination.
+    duplicate = aliased(SystemEvent)
+    earlier_copy = exists().where(and_(
+        duplicate.source_type == "bill_action",
+        duplicate.publish_state == "published",
+        duplicate.bill_id == SystemEvent.bill_id,
+        duplicate.event_type == SystemEvent.event_type,
+        duplicate.occurred_at == SystemEvent.occurred_at,
+        duplicate.id < SystemEvent.id,
+        _bill_action_summary_expression(db, duplicate) == _bill_action_summary_expression(db, SystemEvent),
+    ))
+    query = query.filter(or_(SystemEvent.source_type != "bill_action", ~earlier_copy))
     if feed_type == "all":
         query = query.filter(SystemEvent.event_type.notin_(("member_vote", "political_donation")))
     else:
@@ -1179,6 +1206,7 @@ def list_admin_system_events(
             "product_recall", "sanctions_match", "sec_filing_batch", "emissions_report", "fara_registration_batch",
             "congressional_trade_batch", "lobbying_filing", "government_contract_award", "enforcement_action",
             "regulatory_comment", "state_bill_update", "anomaly_detected", "closed_influence_loop",
+            "major_insider_trade", "health_safety_alert", "consumer_complaint_spike", "major_court_event",
         )))
     elif feed_type == "money":
         query = query.filter(SystemEvent.event_type.in_((

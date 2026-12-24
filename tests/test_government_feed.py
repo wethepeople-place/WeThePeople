@@ -47,6 +47,39 @@ def test_bill_action_classifier_keeps_milestones_and_drops_clerical_updates():
     assert classify_bill_action(clerical, bill) is None
 
 
+def test_duplicate_senate_action_is_listed_once_and_old_links_still_work(client, db_session):
+    occurred = datetime(2026, 12, 17, tzinfo=timezone.utc)
+    bill_id = "s2440-999"
+    summaries = [
+        "Passed Senate with an amendment by Unanimous Consent.",
+        "Passed/agreed to in Senate: Passed Senate with an amendment by Unanimous Consent.",
+        "Passed Senate by recorded vote.",
+    ]
+    keys = [_bill_action_event_key(BillAction(bill_id=bill_id, action_date=occurred, action_text=summary)) for summary in summaries]
+    assert keys[0] == keys[1]
+    assert keys[0] != keys[2]
+
+    rows = []
+    for number, summary in enumerate(summaries, start=9902440):
+        rows.append(publish_system_event(db_session, SystemEventDraft(
+            event_key=f"bill-action:{number}", event_type="bill_passed_senate",
+            source_type="bill_action", source_record_id=str(number),
+            source_label="Congress.gov", source_url="https://www.congress.gov/bill/999th-congress/senate-bill/2440",
+            occurred_at=occurred, bill_id=bill_id, issue_slug="duplicate-bill-test",
+            payload={"label": "Passed the Senate", "headline": "S. 2440: test bill", "summary": summary},
+        )))
+    db_session.commit()
+    try:
+        response = client.get("/feed/government", params={"issue_slug": "duplicate-bill-test", "limit": 24})
+        assert response.status_code == 200
+        assert {item["id"] for item in response.json()["items"]} == {rows[0].event_key, rows[2].event_key}
+        assert client.get(f"/feed/government/{rows[1].event_key}").status_code == 200
+    finally:
+        for row in rows:
+            db_session.delete(row)
+        db_session.commit()
+
+
 def test_promise_feed_reactions_accept_published_event_keys(client, db_session):
     user = User(
         email="promise-reaction@example.test",

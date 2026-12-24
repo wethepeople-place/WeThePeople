@@ -101,8 +101,23 @@ def _event_digest(*parts: Any) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+BILL_ACTION_SUMMARY_PREFIXES = (
+    "passed/agreed to in senate:",
+    "passed/agreed to in house:",
+)
+
+
+def normalize_bill_action_summary(text: str | None) -> str:
+    """Congress sometimes repeats an action with a redundant status prefix."""
+    normalized = (text or "").strip().lower()
+    for prefix in BILL_ACTION_SUMMARY_PREFIXES:
+        if normalized.startswith(prefix):
+            return normalized[len(prefix):].strip()
+    return normalized
+
+
 def _bill_action_event_key(action: BillAction) -> str:
-    return f"bill-action:{_event_digest(action.bill_id, _iso(action.action_date), action.action_text)}"
+    return f"bill-action:{_event_digest(action.bill_id, _iso(action.action_date), normalize_bill_action_summary(action.action_text))}"
 
 
 def _sponsorship_event_key(action: Action, member: TrackedMember, bill_id: str | None) -> str:
@@ -120,7 +135,7 @@ def _stable_key_from_legacy_payload(row: SystemEvent) -> str | None:
     except (TypeError, ValueError):
         return None
     if row.event_key.startswith("bill-action:"):
-        return f"bill-action:{_event_digest(payload.get('bill_id'), payload.get('occurred_at'), payload.get('summary'))}"
+        return f"bill-action:{_event_digest(payload.get('bill_id'), payload.get('occurred_at'), normalize_bill_action_summary(payload.get('summary')))}"
     if row.event_key.startswith("member-action:"):
         person = payload.get("person") or {}
         return f"member-action:{_event_digest(person.get('person_id'), payload.get('bill_id'), 'Sponsored')}"

@@ -154,6 +154,11 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             transform: translateY(-100%);
             pointer-events: none;
           }
+
+          html.wtp-mobile-header-hidden .wtp-feed-header {
+            transform: none;
+            pointer-events: auto;
+          }
         }
       `}</style>
       <nav
