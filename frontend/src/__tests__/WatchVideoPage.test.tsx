@@ -949,7 +949,15 @@ describe('WatchVideoPage civic feed redesign', () => {
   });
 
   it('searches past a seen first page and automatically continues into older posts', async () => {
-    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7']));
+    const seenOfficial = {
+      id: 'lobbying:dell-q2', event_type: 'lobbying_filing', label: 'Lobbying disclosure',
+      headline: 'Dell Technologies reported $1,490,000 in lobbying activity',
+      summary: 'Federal lobbying disclosure for Q2.', occurred_at: '2026-11-29T00:00:00Z',
+      issue: { slug: 'ai-safety', title: 'AI Safety' }, source_label: 'Senate LDA filing',
+      source_url: 'https://lda.senate.gov/', importance: 80,
+    };
+    const unseenOfficial = { ...seenOfficial, id: 'lobbying:unseen', headline: 'A different unread official filing' };
+    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7', `government:${seenOfficial.id}`]));
     const unseenPost = {
       ...post,
       id: 8,
@@ -965,7 +973,10 @@ describe('WatchVideoPage civic feed redesign', () => {
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
-      if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
+      if (url.includes('/feed/government')) {
+        const offset = Number(new URL(url, 'https://wethepeople.place').searchParams.get('offset') || '0');
+        return Promise.resolve({ ok: true, json: async () => ({ items: offset ? [unseenOfficial] : [seenOfficial], next_offset: offset ? null : 1, has_more: !offset }) });
+      }
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -980,6 +991,13 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(screen.queryByRole('button', { name: 'Show earlier posts' })).toBeNull();
     const earlierCard = document.querySelector('[data-feed-post-id="7"]');
     expect(Boolean(caughtUp.compareDocumentPosition(earlierCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(appendedCard!.compareDocumentPosition(caughtUp) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    const newOfficialCard = document.querySelector(`[data-official-event-id="${unseenOfficial.id}"]`);
+    const dellCard = document.querySelector(`[data-official-event-id="${seenOfficial.id}"]`);
+    expect(newOfficialCard).toBeTruthy();
+    expect(dellCard).toBeTruthy();
+    expect(Boolean(newOfficialCard!.compareDocumentPosition(caughtUp) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(caughtUp.compareDocumentPosition(dellCard!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
 });
