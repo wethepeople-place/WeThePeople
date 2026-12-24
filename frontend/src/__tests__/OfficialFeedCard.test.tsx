@@ -67,6 +67,7 @@ describe('OfficialFeedCard', () => {
     expect(shareButton.className).toContain('bg-[var(--color-bg)]');
     expect(shareButton.className).toContain('focus-visible:ring-[var(--color-accent)]');
 
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     const issueVisual = screen.getByRole('img', { name: 'Related visual for Housing & Rent' });
     expect(issueVisual.getAttribute('style')).toContain('var(--color-surface-2)');
     expect(issueVisual.getAttribute('style')).toContain('var(--color-accent)');
@@ -79,7 +80,7 @@ describe('OfficialFeedCard', () => {
     expect(card?.className).toContain('max-w-full');
     expect(card?.className).toContain('bg-[var(--color-surface)]');
     expect(screen.getByText('Official congressional update · Dec 10, 2026')).toBeTruthy();
-    expect(screen.getAllByText('Passed the House').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('Passed the House')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View bill' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
     expect(screen.getByRole('link', { name: 'Congress.gov' }).getAttribute('href')).toBe(event.source_url);
     expect(screen.getByRole('button', { name: 'Share this official update' })).toBeTruthy();
@@ -106,8 +107,14 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Dislike official update, 0 dislikes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comments, 0' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Save official update' })).toBeTruthy();
-    expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official update' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'What this bill does' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Related visual for Housing & Rent' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'What is next for this bill?' })).toBeNull();
+    const details = screen.getByRole('button', { name: 'View more' });
+    expect(details.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(details);
+    expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What this bill does' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What is next for this bill?' })).toBeTruthy();
     expect(screen.getByText('The Senate must consider and agree to the measure next.')).toBeTruthy();
@@ -116,6 +123,9 @@ describe('OfficialFeedCard', () => {
     expect(followLink.closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('list', { name: 'What this bill does' }).querySelectorAll('li')).toHaveLength(3);
     expect(screen.getByText('Prioritizes projects near public transportation and employment centers.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View less' }));
+    expect(screen.queryByRole('heading', { name: 'What this bill does' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Official update' })).toBeTruthy();
   });
 
   it('attaches a related member photo when the event includes one', () => {
@@ -134,6 +144,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={memberEvent} topics={[event.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     const photo = screen.getByRole('img', { name: 'Test Representative' });
     expect(photo.getAttribute('src')).toBe(memberEvent.person?.photo_url);
     expect(screen.getByText('Related member')).toBeTruthy();
@@ -182,6 +193,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={memberEvent} topics={[event.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     fireEvent.error(screen.getByRole('img', { name: 'Test Representative' }));
     expect(screen.getByRole('img', { name: 'Related visual for Housing & Rent' })).toBeTruthy();
   });
@@ -201,8 +213,8 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('option', { name: 'All' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Legislation' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Votes' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Money & Influence' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'Accountability' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'All Money & Influence' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'All Accountability' })).toBeTruthy();
   });
 
   it('groups a donor batch behind one card with view-all recipients', () => {
@@ -241,6 +253,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={donationEvent} topics={[donationEvent.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Money & Influence' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'FEC contribution report' })).toBeTruthy();
     expect(screen.getByText('$25,000')).toBeTruthy();
@@ -384,6 +397,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={sanctionEvent} topics={[sanctionEvent.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official sanctions record' })).toBeTruthy();
     expect(screen.getByText('GLOMAG')).toBeTruthy();
@@ -430,6 +444,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={secEvent} topics={[secEvent.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'SEC EDGAR disclosure' })).toBeTruthy();
     expect(screen.getByText('Annual report')).toBeTruthy();
@@ -474,6 +489,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={emissionsEvent} topics={[emissionsEvent.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('heading', { name: 'EPA greenhouse gas report' })).toBeTruthy();
     expect(screen.getByText('2,500,000 tCO2e')).toBeTruthy();
     expect(screen.getByText('increased 25.0%')).toBeTruthy();
@@ -520,6 +536,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={faraEvent} topics={[faraEvent.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'DOJ FARA disclosure' })).toBeTruthy();
     expect(screen.getByText('7001')).toBeTruthy();
@@ -719,6 +736,7 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={promiseEvent} topics={[event.issue!]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Promises' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Sign in to follow' }).closest('[data-official-card-top-actions]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Contact office' }).closest('[data-official-card-top-actions]')).toBeTruthy();
