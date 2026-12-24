@@ -28,6 +28,14 @@ The pilot safety gate does **not** claim to understand the complete motion seque
 Broad creator access and the permanent-domain move remain blocked until audio/transcript review,
 abuse-evasion testing, and remote-import acceptance pass.
 
+## Durable progress — December 16, 2026
+
+The Expo iOS/Android TUS client now accepts Cloudflare Stream's current
+`upload.cloudflarestream.com` capability host as well as the documented legacy
+`upload.videodelivery.net` fallback. HTTPS and an exact hostname allowlist remain mandatory, and
+video chunks still travel from the device directly to the TUS capability rather than through the
+PoliticsGram API. A required CI contract check locks both the host policy and the direct-byte path.
+
 ## Canonical private flow
 
 1. The creator or approved private tool creates a direct upload or remote import with a stable

@@ -74,9 +74,17 @@ export async function submitCreatorVideoUpload(uploadId: string): Promise<void> 
   }
 }
 
+const TRUSTED_PROVIDER_UPLOAD_HOSTS = new Set([
+  'upload.cloudflarestream.com',
+  'upload.videodelivery.net',
+]);
+
 function assertProviderUploadUrl(uploadUrl: string): void {
   const parsed = new URL(uploadUrl);
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'upload.videodelivery.net') {
+  if (
+    parsed.protocol !== 'https:'
+    || !TRUSTED_PROVIDER_UPLOAD_HOSTS.has(parsed.hostname.toLowerCase())
+  ) {
     throw new Error('The video service returned an unsafe upload destination.');
   }
 }

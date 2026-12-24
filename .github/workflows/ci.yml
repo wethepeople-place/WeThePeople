@@ -45,6 +45,7 @@ jobs:
           tests/test_discussions_api.py
           tests/test_cloudflare_stream.py
           tests/test_creator_videos_api.py
+          tests/test_mobile_creator_video_contract.py
           tests/test_creator_video_ai_moderation.py
           tests/test_politicsgram_publishing_openapi_contract.py
           tests/test_messages_api.py
