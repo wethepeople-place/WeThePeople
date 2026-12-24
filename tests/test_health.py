@@ -5,7 +5,10 @@ def test_health_returns_200(client):
     r = client.get("/health")
     assert r.status_code == 200
     data = r.json()
-    assert "status" in data or "db" in data or isinstance(data, dict)
+    assert data["status"] in {"ok", "degraded"}
+    assert isinstance(data["database"]["connected"], bool)
+    assert isinstance(data["database"]["latency_ms"], (int, float))
+    assert data["database"]["latency_ms"] >= 0
 
 
 def test_health_includes_version(client):
