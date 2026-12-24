@@ -54,10 +54,9 @@ import type {
   DiscussionDetailResponse,
 } from './types';
 
-// Last-resort fallback if expo Constants isn't readable for any reason.
-// Normally the URL comes from app.config.ts -> extra.apiUrl, which already
-// defaults to production when WTP_API_URL is unset at build time.
-const PRODUCTION_API = 'https://api.wethepeople.place';
+// Release builds must receive their origin from app.config.ts. This local-only
+// fallback keeps tests and development fail-safe without pinning a product domain.
+const DEVELOPMENT_API = 'http://127.0.0.1:8006';
 
 function getApiUrl(): string {
   try {
@@ -73,7 +72,7 @@ function getApiUrl(): string {
     // Constants may not be available in all contexts
   }
 
-  return PRODUCTION_API;
+  return DEVELOPMENT_API;
 }
 
 export const API_BASE: string = getApiUrl();
