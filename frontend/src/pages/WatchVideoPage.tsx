@@ -463,6 +463,8 @@ export default function WatchVideoPage() {
   const { authedFetch, isAuthenticated, loading: authLoading, user } = useAuth();
   const searchParams = new URLSearchParams(location.search);
   const selectedIssueSlug = searchParams.get('issue') || '';
+  const parsedPostId = Number(searchParams.get('post'));
+  const requestedPostId = Number.isSafeInteger(parsedPostId) && parsedPostId > 0 ? parsedPostId : null;
   const parsedAuthorId = Number(searchParams.get('author'));
   const selectedAuthorId = Number.isInteger(parsedAuthorId) && parsedAuthorId > 0 ? parsedAuthorId : null;
   const requestedAuthorName = searchParams.get('name')?.trim().slice(0, 80) || '';
@@ -500,15 +502,12 @@ export default function WatchVideoPage() {
     restoringScroll.current = Boolean(restoreState.current);
     restorationLoadAttempts.current = 0;
   }
-  const initialVideoId = useRef(videoId || '');
-  const initialIssueSlug = useRef(selectedIssueSlug);
   const initialVideoIds = useRef(new Set<string>());
   const initialPostIds = useRef(new Set<number>());
   const initialGovernmentIds = useRef(new Set<string>());
   const continuationBatchByKey = useRef(new Map<string, number>());
   const continuationBatchCounter = useRef(0);
   const governmentRankingToken = useRef<string | null>(null);
-  const scrolledTarget = useRef('');
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [videos, setVideos] = useState<Video[]>([]);
@@ -776,13 +775,27 @@ export default function WatchVideoPage() {
       if (!feedResponse.ok) throw new Error('Feed could not load');
       const feed = await feedResponse.json() as Feed;
       let items = feed.videos;
-      const requestedId = selectedIssueSlug === initialIssueSlug.current ? initialVideoId.current : '';
-      if (requestedId && !items.some((item) => item.video_id === requestedId)) {
-        const exactResponse = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(requestedId)}`, { signal: controller.signal });
-        if (!exactResponse.ok) throw new Error(exactResponse.status === 404 ? 'This civic video is unavailable.' : 'Feed could not load');
-        items = [await exactResponse.json() as Video, ...items];
+      let communityItems = Array.isArray(community?.items) ? community.items : [];
+      if (videoId && !items.some((item) => item.video_id === videoId)) {
+        const exactResponse = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(videoId)}`, { signal: controller.signal, cache: 'no-store' });
+        const linkedPostId = /^community-([1-9][0-9]*)$/.exec(videoId)?.[1];
+        if (exactResponse.ok) {
+          items = [await exactResponse.json() as Video, ...items];
+        } else if (exactResponse.status === 404 && linkedPostId) {
+          const postResponse = await authedFetch(`${getApiBaseUrl()}/discussions/${linkedPostId}`, {
+            signal: controller.signal, cache: 'no-store',
+          });
+          if (!postResponse.ok) throw new Error('This civic video is unavailable.');
+          if (!controller.signal.aborted) navigate(`/?post=${linkedPostId}`, { replace: true });
+          return;
+        } else {
+          throw new Error(exactResponse.status === 404 ? 'This civic video is unavailable.' : 'Feed could not load');
+        }
       }
-      const communityItems = Array.isArray(community?.items) ? community.items : [];
+      if (requestedPostId && !communityItems.some((item) => item.id === requestedPostId)) {
+        const post = await fetchPublicDiscussion(requestedPostId, true) as unknown as PublicDiscussionPost;
+        communityItems = [post, ...communityItems];
+      }
       const governmentItems = Array.isArray(government?.items) ? government.items : [];
       if (controller.signal.aborted || requestId !== feedRequestId.current) return;
       initialVideoIds.current = new Set(items.map((item) => item.video_id));
@@ -799,7 +812,7 @@ export default function WatchVideoPage() {
       governmentRankingToken.current = government.ranking_token;
       setGovernmentCatalogExhausted(!governmentEnabled || !government.has_more);
       setNextVideoCursor(feed.next_cursor); setVideoCatalogExhausted(!communityEnabled || !feed.has_more || !feed.next_cursor);
-      setActiveId(requestedId || items[0]?.video_id || '');
+      setActiveId(videoId || (requestedPostId ? `post:${requestedPostId}` : items[0]?.video_id || ''));
       hasRenderedFeed.current = true;
       setLoaded(true);
       setFeedTransitioning(false);
@@ -810,7 +823,7 @@ export default function WatchVideoPage() {
       }
     });
     return () => controller.abort();
-  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, restoreFeedPosition, retryKey, seenReady, seenStorageKey, selectedAuthorId, selectedFeedType, selectedIssueSlug, selectedSystemId, systemFocusActive]);
+  }, [authLoading, authorFilterActive, authedFetch, canRestoreFeedPosition, communityEnabled, feedRevision, feedScrollStorageKey, followingOnly, governmentEnabled, guestHiddenTypes, preferencesLoaded, restoreFeedPosition, requestedPostId, retryKey, seenReady, seenStorageKey, selectedAuthorId, selectedFeedType, selectedIssueSlug, selectedSystemId, systemFocusActive, videoId]);
 
   const appendUniqueVideos = useCallback((incoming: Video[], batch: number) => setVideos((current) => {
     const seen = new Set(current.map((item) => item.video_id));
@@ -997,59 +1010,6 @@ export default function WatchVideoPage() {
       if (frame) window.cancelAnimationFrame(frame);
     };
   }, [governmentEvents, posts, videos]);
-  useEffect(() => {
-    if (!loaded || !videoId || !videos.length) return;
-    const routeId = `video:${videoId}`;
-    if (scrolledTarget.current === routeId) return;
-    const requested = Array.from(document.querySelectorAll<HTMLElement>('[data-video-id]')).find((node) => node.dataset.videoId === videoId);
-    if (!requested) return;
-    scrolledTarget.current = routeId;
-    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]');
-    if (requested && requested === firstFeedEntry) {
-      resetFeedScroll();
-      return;
-    }
-    requested?.scrollIntoView?.({ block: 'start' });
-  }, [loaded, videoId, videos]);
-  useEffect(() => {
-    if (!loaded || !videoId || videos.some((item) => item.video_id === videoId)) return;
-    const controller = new AbortController();
-    void (async () => {
-      const response = await authedFetch(`${getApiBaseUrl()}/videos/${encodeURIComponent(videoId)}`, { signal: controller.signal });
-      if (!response.ok) {
-        const communityPostId = /^community-([1-9][0-9]*)$/.exec(videoId)?.[1];
-        if (response.status === 404 && communityPostId) {
-          const postResponse = await authedFetch(`${getApiBaseUrl()}/discussions/${communityPostId}`, { signal: controller.signal });
-          if (postResponse.ok) {
-            navigate(`/?post=${communityPostId}`, { replace: true });
-            return;
-          }
-        }
-        throw new Error('Video unavailable');
-      }
-      const item = await response.json() as Video;
-        setVideos((current) => appendUniqueVideoItems([], [item, ...current]));
-        setActiveId(item.video_id);
-    })().catch((reason) => { if (reason?.name !== 'AbortError') setContinuationError('This civic video is temporarily unavailable.'); });
-    return () => controller.abort();
-  }, [authedFetch, loaded, navigate, videoId, videos]);
-  useEffect(() => {
-    if (!loaded || !posts.length) return;
-    const postId = Number(new URLSearchParams(location.search).get('post'));
-    if (!Number.isInteger(postId) || postId <= 0) return;
-    const routeId = `post:${postId}`;
-    if (scrolledTarget.current === routeId) return;
-    const requested = document.querySelector<HTMLElement>(`[data-feed-post-id="${postId}"]`);
-    if (!requested) return;
-    scrolledTarget.current = routeId;
-    const firstFeedEntry = document.querySelector<HTMLElement>('[data-feed-post-id], [data-video-id], [data-official-event-id]');
-    if (requested && requested === firstFeedEntry) {
-      resetFeedScroll();
-      return;
-    }
-    requested?.scrollIntoView?.({ block: 'start' });
-  }, [loaded, location.search, posts]);
-
   const mixedItems = useMemo(() => {
     const videoPostIds = new Set(videos.flatMap((item) => {
       const match = /^community-([1-9][0-9]*)$/.exec(item.video_id);
@@ -1092,9 +1052,13 @@ export default function WatchVideoPage() {
   }, [governmentEvents, posts, seenAtLoad, videos]);
   const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
   const hasPreviouslySeen = mixedItems.some((entry) => seenAtLoad.has(feedEntryKey(entry)));
-  const visibleMixedItems = mixedItems;
+  // Explicit links and publish confirmation take precedence over feed ranking.
+  const focusedEntry = mixedItems.find((entry) =>
+    (entry.kind === 'video' && entry.item.video_id === videoId)
+    || (entry.kind === 'post' && entry.item.id === requestedPostId));
+  const visibleMixedItems = focusedEntry ? [focusedEntry, ...mixedItems.filter((entry) => entry !== focusedEntry)] : mixedItems;
   const visibleItemKeys = JSON.stringify(visibleMixedItems.map(feedEntryKey));
-  const firstPreviouslySeenIndex = systemFocusActive ? -1 : mixedItems.findIndex((entry) => seenAtLoad.has(feedEntryKey(entry)));
+  const firstPreviouslySeenIndex = systemFocusActive ? -1 : visibleMixedItems.findIndex((entry) => entry !== focusedEntry && seenAtLoad.has(feedEntryKey(entry)));
   const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
   const hasMoreFeed = systemFocusActive
     ? false
