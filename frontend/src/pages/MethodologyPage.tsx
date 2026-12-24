@@ -57,7 +57,7 @@ const SECTIONS: LongformSection[] = [
     id: 'corrections',
     title: 'Corrections and data audits',
     body: [
-      'Errors in upstream government data are frequent and often discovered weeks late. We run nightly reconciliation jobs. Story-level corrections are published in the journal at journal.wethepeople.place/corrections; commit-level fixes are tracked in CHANGELOG.md in the public repo. If you find an error, email wethepeopleforus@gmail.com.',
+      'Errors in upstream government data are frequent and often discovered weeks late. We run nightly reconciliation jobs. Code changes are tracked in the project changelog. If you find an error, email wethepeopleforus@gmail.com.',
     ],
   },
   {

@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import Breadcrumbs from '../components/Breadcrumbs';
 import { FinanceSectorHeader } from '../components/SectorHeader';
-import { LOCAL_LOGOS } from '../data/financeLogos';
 import CompanyLogo from '../components/CompanyLogo';
 import {
   getInstitutionDetail,
@@ -350,7 +349,6 @@ export default function InstitutionPage() {
               id={detail.institution_id}
               name={detail.display_name}
               logoUrl={detail.logo_url}
-              localLogos={LOCAL_LOGOS}
               size={128}
               iconFallback
               className="rounded-2xl"

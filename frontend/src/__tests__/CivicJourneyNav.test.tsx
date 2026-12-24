@@ -11,10 +11,10 @@ beforeEach(() => {
   });
 });
 
-it('keeps Feed in the mobile navigation and removes the duplicate desktop bottom navigation', () => {
+it('keeps Feed in the mobile navigation and removes the duplicate tablet and desktop bottom navigation', () => {
   render(<MemoryRouter initialEntries={['/']}><CivicJourneyNav /></MemoryRouter>);
   const mobile = screen.getByRole('navigation', { name: 'Primary' });
-  expect(mobile.className).toContain('lg:hidden');
+  expect(mobile.className).toContain('md:hidden');
   const feed = within(mobile).getByRole('link', { name: 'Feed' });
   expect(feed.getAttribute('href')).toBe('/');
   expect(within(mobile).getByRole('link', { name: 'Feed' }).getAttribute('aria-current')).toBe('page');

@@ -1206,6 +1206,7 @@ export default function WatchVideoPage() {
           <div className="-mx-1 px-1 pb-2 pt-0"><QuickComposer onOpen={openComposer} /></div>
         </>}
         {feedTransitioning && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Updating feed topic"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>Updating topic…</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
+        {!systemFocusActive && !authorFilterActive && <h1 className="sr-only">Civic feed</h1>}
         {visibleMixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
           {index === firstPreviouslySeenIndex && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Caught up on new posts"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>You’re caught up · Earlier posts below</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
           {!systemFocusActive && !seenAtLoad.has(feedEntryKey(entry)) && <div data-feed-new-marker className={`mb-2 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F5B800] ${seenInView.has(feedEntryKey(entry)) ? 'invisible' : ''}`} aria-hidden={seenInView.has(feedEntryKey(entry)) || undefined} aria-label="New to you">

@@ -204,7 +204,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(tuneButton.className).toContain('min-h-11');
     expect(composer.closest('.sticky')).toBeNull();
     expect(quickComposer?.parentElement?.className).toContain('pt-0');
-    expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Civic feed', level: 1 }).className).toContain('sr-only');
     expect(screen.getAllByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     const agendaLinks = screen.getAllByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLinks).toHaveLength(2);

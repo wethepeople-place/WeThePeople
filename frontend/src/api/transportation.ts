@@ -455,5 +455,5 @@ export async function getTransportationCompanyNews(
   companyName: string,
   limit = 5
 ): Promise<TransportationNewsResponse> {
-  return fetchJSON<TransportationNewsResponse>(`${API_BASE}/common/news/${encodeURIComponent(companyName)}?limit=${limit}`);
+  return fetchJSON<TransportationNewsResponse>(`${API_BASE}/news/${encodeURIComponent(companyName)}?limit=${limit}`);
 }
