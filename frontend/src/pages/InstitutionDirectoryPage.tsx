@@ -1,12 +1,10 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Search, MapPin, SearchX } from 'lucide-react';
 import { motion, useInView } from 'framer-motion';
 import SpotlightCard from '../components/SpotlightCard';
 import CompanyLogo from '../components/CompanyLogo';
 import { FinanceSectorHeader } from '../components/SectorHeader';
-import { LOCAL_LOGOS } from '../data/financeLogos';
-import { getLogoUrl } from '../utils/logos';
 import {
   getInstitutions,
   type InstitutionListItem,
@@ -40,10 +38,6 @@ const SECTOR_LABELS: Record<string, string> = {
 
 function sectorColor(type: string): string {
   return SECTOR_COLORS[type] || '#34D399';
-}
-
-function instLogoUrl(inst: { institution_id: string; logo_url?: string | null; display_name: string }): string {
-  return getLogoUrl(inst.institution_id, inst.logo_url, LOCAL_LOGOS);
 }
 
 // ── Filter Pill ──
@@ -118,7 +112,6 @@ function InstitutionCard({
                 id={inst.institution_id}
                 name={inst.display_name}
                 logoUrl={inst.logo_url}
-                localLogos={LOCAL_LOGOS}
                 size={48}
                 iconFallback
               />
@@ -183,7 +176,19 @@ export default function InstitutionDirectoryPage() {
   const [allInstitutions, setAllInstitutions] = useState<InstitutionListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [sectorFilter, setSectorFilter] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSector = searchParams.get('sector');
+  const sectorFilter = requestedSector
+    && (Object.hasOwn(SECTOR_LABELS, requestedSector) || allInstitutions.some((item) => item.sector_type === requestedSector))
+    ? requestedSector
+    : null;
+
+  const setSectorFilter = (sector: string | null) => {
+    const params = new URLSearchParams(searchParams);
+    if (sector) params.set('sector', sector);
+    else params.delete('sector');
+    setSearchParams(params, { preventScrollReset: true });
+  };
 
   // Ref for scroll-triggered animations
   const headerRef = React.useRef<HTMLDivElement>(null);
@@ -305,8 +310,7 @@ export default function InstitutionDirectoryPage() {
           initial={{ opacity: 0 }}
           animate={headerInView ? { opacity: 1 } : {}}
           transition={{ duration: 0.6, delay: 0.2 }}
-          className="mb-6 hidden gap-3 overflow-x-auto pb-4 md:flex"
-          style={{ touchAction: 'pan-x' }}
+          className="mb-6 hidden flex-wrap gap-3 md:flex"
         >
           <FilterPill
             label="ALL"

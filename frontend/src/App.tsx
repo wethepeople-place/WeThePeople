@@ -1,7 +1,5 @@
 import React, { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
-import { Analytics } from "@vercel/analytics/react";
-import { SpeedInsights } from "@vercel/speed-insights/react";
 import { AuthProvider } from "./contexts/AuthContext";
 import PoliticsLayout from "./layouts/PoliticsLayout";
 import FinanceLayout from "./layouts/FinanceLayout";
@@ -86,16 +84,12 @@ function ElectionsEntry() {
 const ComingSoonPage = React.lazy(() => import("./pages/ComingSoonPage"));
 const FinanceDashboardPage = React.lazy(() => import("./pages/FinanceDashboardPage"));
 const InstitutionPage = React.lazy(() => import("./pages/InstitutionPage"));
-// News / Insider Trades / Market Movers all live on wtp-research now; routes
-// below redirect via MovedToResearchPage.
 const FinanceComparePage = React.lazy(() => import("./pages/FinanceComparePage"));
 const InstitutionDirectoryPage = React.lazy(() => import("./pages/InstitutionDirectoryPage"));
 const TechDashboardPage = React.lazy(() => import("./pages/TechDashboardPage"));
 const TechCompaniesPage = React.lazy(() => import("./pages/TechCompaniesPage"));
 const TechComparePage = React.lazy(() => import("./pages/TechComparePage"));
 const TechCompanyProfilePage = React.lazy(() => import("./pages/TechCompanyProfilePage"));
-// PatentSearchPage moved to wtp-research; /technology/patents redirects via
-// MovedToResearchPage.
 // LobbyingBreakdownPage / ContractTimelinePage / EnforcementTrackerPage
 // were lazy-imported here but never referenced by any <Route>, so they
 // were pulling weight in the bundle for nothing. The mobile app still
@@ -105,9 +99,6 @@ const HealthDashboardPage = React.lazy(() => import("./pages/HealthDashboardPage
 const HealthCompaniesPage = React.lazy(() => import("./pages/HealthCompaniesPage"));
 const HealthComparePage = React.lazy(() => import("./pages/HealthComparePage"));
 const HealthCompanyProfilePage = React.lazy(() => import("./pages/HealthCompanyProfilePage"));
-// Drug lookup is deliberately not exposed in the UI; the underlying endpoints
-// stay live. Pipeline + FDA Approvals moved to wtp-research and redirect via
-// MovedToResearchPage.
 const EnergyDashboardPage = React.lazy(() => import("./pages/EnergyDashboardPage"));
 const EnergyCompaniesPage = React.lazy(() => import("./pages/EnergyCompaniesPage"));
 const EnergyCompanyProfilePage = React.lazy(() => import("./pages/EnergyCompanyProfilePage"));
@@ -145,8 +136,6 @@ const InfluenceNetworkPage = React.lazy(() => import("./pages/InfluenceNetworkPa
 const SectorLobbyingPage = React.lazy(() => import("./pages/SectorLobbyingPage"));
 const SectorContractsPage = React.lazy(() => import("./pages/SectorContractsPage"));
 const SectorEnforcementPage = React.lazy(() => import("./pages/SectorEnforcementPage"));
-// ComplaintsDashboardPage moved to wtp-research; /finance/complaints redirects
-// via MovedToResearchPage.
 const ClosedLoopPage = React.lazy(() => import("./pages/ClosedLoopPage"));
 const MoneyFlowPage = React.lazy(() => import("./pages/MoneyFlowPage"));
 const DataExplorerPage = React.lazy(() => import("./pages/DataExplorerPage"));
@@ -171,7 +160,6 @@ const AccountPage = React.lazy(() => import("./pages/AccountPage"));
 const MessagesPage = React.lazy(() => import("./pages/MessagesPage"));
 const MemberProfilePage = React.lazy(() => import("./pages/MemberProfilePage"));
 const ZipLookupPage = React.lazy(() => import("./pages/ZipLookupPage"));
-// Stories moved to the Journal site - routes redirect via MovedToJournalPage
 const MovedToJournalPage = React.lazy(() => import("./pages/MovedToJournalPage"));
 const MovedToResearchPage = React.lazy(() => import("./pages/MovedToResearchPage"));
 const NotFoundPage = React.lazy(() => import("./pages/NotFoundPage"));
@@ -221,10 +209,7 @@ function LegacyVideoRedirect() {
 // routinely overlapped EcosystemNav's right-side WTP identifier on
 // pages like /civic. Auth lives in exactly one place now.
 const GlobalOverlays: React.FC = () => {
-  // Null fallback: ChatAgent is a floating button that materializes
-  // once its chunk lands. There's nothing to paint while it's loading,
-  // and the spinner used for full-route Suspense would look out of place
-  // as a floating overlay.
+  // Search and chat open from the navigation controls.
   return (
     <Suspense fallback={null}>
       <GlobalSearch />
@@ -234,23 +219,26 @@ const GlobalOverlays: React.FC = () => {
 };
 
 const AppChrome: React.FC = () => {
-  const { search } = useLocation();
+  const { pathname, search } = useLocation();
   const isEmbedded = new URLSearchParams(search).get('embed') === '1' || window.self !== window.top;
   if (isEmbedded) return null;
-  return <><EcosystemNav active="core" /><CivicJourneyNav /><GlobalOverlays /></>;
+  const isAuthPage = /^\/(login|signup|forgot-password|reset-password)\/?$/.test(pathname);
+  return <>
+    <a href="#page-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:rounded-lg focus:bg-amber-400 focus:px-4 focus:py-2 focus:text-slate-950">Skip to content</a>
+    <EcosystemNav active="core" />
+    {!isAuthPage && <CivicJourneyNav />}
+    <GlobalOverlays />
+  </>;
 };
 
 const App: React.FC = () => (
   <ErrorBoundary>
     <AuthProvider>
     <BrowserRouter>
-      {/* Cross-site switcher - renders on every page so users can jump to
-          Verify / Research / Journal without hunting for a link. Sticky at
-          top:0 with z-[60]; the per-page SiteHeader / SectorHeader stick
-          right below it (top-[52px], z-50). */}
       <AppChrome />
       <SeoRouteMetadata />
       <RouteScrollManager />
+      <div id="page-content" tabIndex={-1} className="scroll-mt-[var(--wtp-sticky-header-offset)]">
       <PoliticsDesktopShell>
       <Suspense fallback={
         <div role="status" aria-label="Loading page" className="flex h-screen items-center justify-center bg-[var(--color-bg)]">
@@ -346,7 +334,7 @@ const App: React.FC = () => (
 
           {/* Finance section - all wrapped in FinanceLayout (Waves bg) */}
           <Route path="/finance" element={<FinanceLayout><FinanceDashboardPage /></FinanceLayout>} />
-          {/* Moved to WTP Research */}
+          {/* Legacy Research routes */}
           <Route path="/finance/news" element={<MovedToResearchPage />} />
           <Route path="/finance/insider-trades" element={<MovedToResearchPage />} />
           <Route path="/finance/institutions" element={<FinanceLayout><InstitutionDirectoryPage /></FinanceLayout>} />
@@ -464,7 +452,7 @@ const App: React.FC = () => (
           <Route path="/civic/badges" element={<BadgesPage />} />
           <Route path="/civic/verify" element={<CivicVerifyPage />} />
 
-          {/* Stories - moved to the Journal site */}
+          {/* Legacy Journal routes */}
           <Route path="/stories" element={<MovedToJournalPage />} />
           <Route path="/stories/:slug" element={<MovedToJournalPage />} />
 
@@ -507,8 +495,7 @@ const App: React.FC = () => (
         </Routes>
       </Suspense>
       </PoliticsDesktopShell>
-      <Analytics />
-      <SpeedInsights />
+      </div>
     </BrowserRouter>
     </AuthProvider>
   </ErrorBoundary>
