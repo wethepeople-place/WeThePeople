@@ -111,6 +111,10 @@ export default function UserMenu({ messageCount: externalMessageCount, compact =
             <ShieldCheck size={14} />
             System event ledger
           </Link>}
+          {user?.role === 'admin' && <Link to="/admin/community-posts" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
+            <ShieldCheck size={14} />
+            Community posts
+          </Link>}
           {user?.role === 'admin' && <Link to="/admin/agenda-proposals" onClick={() => setOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-amber-300 hover:bg-zinc-800 hover:text-amber-200 transition-colors">
             <ShieldCheck size={14} />
             Agenda proposal review

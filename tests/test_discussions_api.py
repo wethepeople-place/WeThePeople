@@ -1,4 +1,5 @@
 from copy import deepcopy
+from datetime import datetime, timezone
 import base64
 from io import BytesIO
 
@@ -23,6 +24,7 @@ from models.social_models import (
     DiscussionBookmark,
     DiscussionBlock,
     DiscussionFollow,
+    DiscussionImage,
     DiscussionPost,
     DiscussionReaction,
     DiscussionReply,
@@ -88,6 +90,68 @@ def _as_user(app, Session, user_id):
 
     app.dependency_overrides[get_current_user] = current_user
     app.dependency_overrides[get_optional_user] = current_user
+
+
+def test_admin_community_feed_includes_member_posts_and_submitted_uploads_only():
+    app, client, Session = _environment()
+    alice, bob = _seed(Session)
+    with Session() as session:
+        session.get(User, bob).role = "admin"
+        demo = User(email="demo.discussion.fixture@example.test", hashed_password="test")
+        session.add(demo)
+        session.flush()
+        first = DiscussionPost(
+            author_id=alice, author_label="Alice", body="A hidden housing image", moderation_status="hidden",
+            created_at=datetime(2026, 12, 1, tzinfo=timezone.utc),
+        )
+        first.image = DiscussionImage(public_id="admin-image", image_data=b"webp", size_bytes=4, width=1, height=1)
+        first.attachments.append(DiscussionAttachment(attachment_type="issue", issue_slug="housing-rent"))
+        published = DiscussionPost(
+            author_id=alice, author_label="Alice", body="A published upload",
+            created_at=datetime(2026, 12, 2, tzinfo=timezone.utc),
+        )
+        session.add_all((first, published, DiscussionPost(author_id=demo.id, author_label="Demo", body="Demo post")))
+        session.flush()
+        hidden_id, published_id = first.id, published.id
+        for upload_id, publication_status, discussion_post_id in (
+            ("draft", "draft", None),
+            ("pending", "pending_review", None),
+            ("public", "published", published_id),
+        ):
+            session.add(CreatorVideoUpload(
+                id=upload_id, user_id=alice, client_upload_id=upload_id, caption=upload_id,
+                issue_slug="housing-rent", publication_status=publication_status, discussion_post_id=discussion_post_id,
+                mime_type="video/mp4", size_bytes=1, rights_confirmed_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+                created_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+            ))
+        session.commit()
+
+    path = "/discussions/admin/posts"
+    image_path = f"{path}/{hidden_id}/image"
+    assert client.get(path).status_code == 401
+    _as_user(app, Session, alice)
+    assert client.get(path).status_code == 403
+    assert client.get(image_path).status_code == 403
+    assert client.get("/discussions/images/admin-image").status_code == 404
+
+    _as_user(app, Session, bob)
+    response = client.get(path, params={"limit": 2})
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.json()["total"] == 3
+    assert [(item["post_id"], item["upload_id"], item["kind"]) for item in response.json()["items"]] == [
+        (None, "pending", "uploaded_video"),
+        (published_id, "public", "uploaded_video"),
+    ]
+    filtered = client.get(path, params={"status": "hidden", "kind": "image", "q": "HOUSING"}).json()
+    assert filtered["total"] == 1
+    assert filtered["items"][0]["post_id"] == hidden_id
+    assert filtered["items"][0]["has_image"] is True
+    assert client.get(path, params={"offset": 2}).json()["items"] == filtered["items"]
+    assert client.get(path, params={"q": "%"}).json()["total"] == 0
+    image = client.get(image_path)
+    assert image.content == b"webp"
+    assert image.headers["Cache-Control"] == "private, no-store"
 
 
 def test_curated_thread_is_idempotent_paginated_and_source_backed():
