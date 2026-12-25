@@ -1,9 +1,9 @@
 import { createHash } from 'crypto';
 import dayjs from 'dayjs';
-import { Integration } from '@prisma/client';
+import type { Integration } from '@prisma/client';
 import { AuthService } from '@gitroom/helpers/auth/auth.service';
 import { PoliticsGramDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/politicsgram.dto';
-import {
+import type {
   AuthTokenDetails,
   PendingCheckResponse,
   PostDetails,
@@ -15,6 +15,7 @@ import {
   SocialAbstract,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { makeSecureId } from '@gitroom/nestjs-libraries/services/make.secure.id';
+import { ssrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 
 type PoliticsGramConnection = {
   apiUrl: string;
@@ -41,7 +42,6 @@ type CreatorVideoUpload = {
     | 'rejected'
     | 'cancelled';
   moderation_status: 'pending' | 'reviewing' | 'approved' | 'rejected';
-  failure_code?: string | null;
 };
 
 type PoliticsGramPendingData = {
@@ -254,11 +254,7 @@ export class PoliticsGramProvider
       upload.upload_status === 'cancelled' ||
       upload.upload_status === 'deleted'
     ) {
-      throw this.userError(
-        upload.failure_code
-          ? `PoliticsGram could not process the video (${upload.failure_code})`
-          : 'PoliticsGram could not process the video'
-      );
+      throw this.userError('PoliticsGram could not process the video');
     }
 
     if (
@@ -325,50 +321,45 @@ export class PoliticsGramProvider
     };
   }
 
-  override handleErrors(body: string, status: number) {
-    if (status === 401) {
-      return { type: 'refresh-token' as const, value: 'PoliticsGram credentials were rejected' };
-    }
-    if (status === 429 || status >= 500) {
-      return { type: 'retry' as const, value: 'PoliticsGram is temporarily unavailable' };
-    }
-    if (status >= 400) {
-      let detail = 'PoliticsGram rejected the request';
-      try {
-        const parsed = JSON.parse(body);
-        if (typeof parsed?.detail === 'string') detail = parsed.detail;
-      } catch {}
-      return { type: 'bad-body' as const, value: detail };
-    }
-    return undefined;
-  }
-
   private connection(integration: Integration): PoliticsGramConnection {
-    const connection = JSON.parse(
-      AuthService.fixedDecryption(integration.customInstanceDetails!)
-    ) as PoliticsGramConnection;
-    this.assertConnection(connection);
-    return connection;
+    try {
+      const connection = JSON.parse(
+        AuthService.fixedDecryption(integration.customInstanceDetails!)
+      ) as PoliticsGramConnection;
+      this.assertConnection(connection);
+      return connection;
+    } catch {
+      throw this.userError('Reconnect the PoliticsGram channel to restore its settings');
+    }
   }
 
   private assertConnection(connection: PoliticsGramConnection) {
     const apiUrl = new URL(connection.apiUrl);
     if (
       apiUrl.protocol !== 'https:' ||
+      apiUrl.username ||
+      apiUrl.password ||
       apiUrl.pathname !== '/' ||
       apiUrl.search ||
       apiUrl.hash ||
-      !connection.apiKey
+      typeof connection.apiKey !== 'string' ||
+      !/^[!-~]{16,}$/.test(connection.apiKey)
     ) {
       throw new Error('Invalid PoliticsGram connection');
     }
 
-    const postUrl = new URL(
-      connection.postUrlTemplate.replace('{upload_id}', 'probe')
-    );
+    const uploadPlaceholder = '{upload_id}';
+    const placeholderValue = 'politicsgram-upload-placeholder';
+    const templateParts = connection.postUrlTemplate.split(uploadPlaceholder);
+    const postUrl = new URL(templateParts.join(placeholderValue));
     if (
       postUrl.protocol !== 'https:' ||
-      !connection.postUrlTemplate.includes('{upload_id}')
+      postUrl.username ||
+      postUrl.password ||
+      postUrl.hash ||
+      templateParts.length !== 2 ||
+      !(postUrl.pathname + postUrl.search).includes(placeholderValue) ||
+      postUrl.hostname.includes(placeholderValue)
     ) {
       throw new Error('Invalid PoliticsGram post URL template');
     }
@@ -377,22 +368,57 @@ export class PoliticsGramProvider
   private async request<T = unknown>(
     connection: PoliticsGramConnection,
     path: string,
-    options: RequestInit
+    options: Pick<RequestInit, 'method' | 'body'>
   ): Promise<T> {
-    const response = await this.fetch(
-      `${connection.apiUrl.replace(/\/$/, '')}${API_PATH}${path}`,
-      {
-        ...options,
-        headers: {
-          Accept: 'application/json',
-          'Content-Type': 'application/json',
-          'X-WTP-API-KEY': connection.apiKey,
-          ...(options.headers || {}),
-        },
+    // SocialAbstract.fetch includes raw bodies in workflow errors. The import
+    // body contains a signed media URL, so this provider owns its error mapping.
+    const request: RequestInit & { dispatcher: typeof ssrfSafeDispatcher } = {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-WTP-API-KEY': connection.apiKey,
       },
-      this.identifier
-    );
-    return (await response.json()) as T;
+      dispatcher: ssrfSafeDispatcher,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
+    };
+    let response: Response;
+    try {
+      response = await fetch(
+        `${new URL(connection.apiUrl).origin}${API_PATH}${path}`,
+        request
+      );
+    } catch {
+      // Do not attach the original error or cause to the workflow failure.
+      throw new Error('PoliticsGram could not be reached; try again');
+    }
+
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      const status = response.status;
+      if (status === 429 || status >= 500) {
+        // Temporal may retry the activity. Imports use a stable idempotency
+        // key, and finalizePost rereads state before a submission retry.
+        throw new Error(`PoliticsGram is temporarily unavailable (HTTP ${status})`);
+      }
+      if (status >= 300 && status < 400) {
+        throw this.userError('The PoliticsGram API redirected; check the configured origin');
+      }
+      if (status === 401 || status === 403) {
+        throw this.userError('PoliticsGram access was denied; check the creator key and its scopes');
+      }
+      if (status === 409) {
+        throw this.userError('The PoliticsGram request conflicts with the current upload state');
+      }
+      throw this.userError(`PoliticsGram rejected the request (HTTP ${status})`);
+    }
+
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new Error('PoliticsGram returned an invalid response; try again');
+    }
   }
 
   private idempotencyKey(postId: string) {

@@ -20,7 +20,8 @@ both pins before applying it after either repository moves.
   Cloudflare fetches it. PoliticsGram does not proxy the video bytes.
 - Pending processing, moderation, scheduled, published, rejected, cancelled, and provider-failure
   states through Postiz's `postPending` / `checkPostStatus` / `finalizePost` workflow.
-- Small non-secret workflow state. API keys and temporary media URLs never enter `pendingData`.
+- Small workflow state containing upload and post identifiers only. The request transport rejects
+  redirects and keeps API keys, signed media URLs, and raw bodies out of workflow errors.
 - A read-before-submit retry guard, so an unknown submit outcome cannot duplicate publication.
 - A configured HTTPS API origin and published-post URL template; there is no domain default.
 
@@ -43,6 +44,11 @@ The current creator API key is deliberately a private Stage A bridge. OAuth, app
 credentials, signed webhooks, edit/cancel post operations, and general partner activation remain
 gated by the later Publishing API stages. This provider must not be publicly released until those
 stages and their security review are complete.
+
+## Local verification
+
+Run `node --test integrations/postiz-politicsgram/tests/provider.test.mjs` with Node 24.
+The tests execute the adapter with stubbed Postiz imports and HTTP responses.
 
 ## Known acceptance items
 
