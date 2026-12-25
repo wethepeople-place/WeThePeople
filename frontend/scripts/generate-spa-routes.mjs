@@ -95,6 +95,7 @@ const noindexRoutes = [
   route('/saved', 'Saved Items | WeThePeople', 'Review your saved WeThePeople items.', { index: false }),
   route('/search', 'Search | WeThePeople', 'Search WeThePeople.', { index: false }),
   route('/act/moderation', 'Action Moderation | WeThePeople', 'Review civic action submissions.', { index: false }),
+  route('/admin/community-posts', 'Community Posts | WeThePeople', 'Review community posts.', { index: false }),
 ]
 
 const legacyRoutes = [

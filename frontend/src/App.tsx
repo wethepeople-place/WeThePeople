@@ -70,6 +70,7 @@ const ElectionsPage = React.lazy(() => import("./pages/ElectionsPage"));
 const ForecastDiscoveryPage = React.lazy(() => import("./pages/ForecastDiscoveryPage"));
 const ForecastModerationPage = React.lazy(() => import("./pages/ForecastModerationPage"));
 const SystemPostsAdminPage = React.lazy(() => import("./pages/SystemPostsAdminPage"));
+const CommunityPostsAdminPage = React.lazy(() => import("./pages/CommunityPostsAdminPage"));
 const CreatorVideoModerationPage = React.lazy(() => import("./pages/CreatorVideoModerationPage"));
 const AgendaProposalModerationPage = React.lazy(() => import("./pages/AgendaProposalModerationPage"));
 
@@ -310,6 +311,7 @@ const App: React.FC = () => (
           <Route path="/forecasts" element={<ForecastDiscoveryPage />} />
           <Route path="/forecasts/moderation" element={<ForecastModerationPage />} />
           <Route path="/admin/system-posts" element={<SystemPostsAdminPage />} />
+          <Route path="/admin/community-posts" element={<CommunityPostsAdminPage />} />
           <Route path="/admin/creator-videos" element={<CreatorVideoModerationPage />} />
           <Route path="/admin/agenda-proposals" element={<AgendaProposalModerationPage />} />
           <Route path="/politics/trades" element={<PoliticsLayout><CongressionalTradesPage /></PoliticsLayout>} />

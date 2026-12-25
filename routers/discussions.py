@@ -18,7 +18,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy import and_, func, inspect as sqlalchemy_inspect, or_
+from sqlalchemy import String, and_, case, cast, func, inspect as sqlalchemy_inspect, literal, or_, select, union_all
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -48,6 +48,7 @@ from routers.videos import _serialize as _serialize_video
 from routers.videos import cache_community_video_poster
 from models.response_schemas import IssueSource
 from services.jwt_auth import get_current_user, get_optional_user
+from services.rbac import require_role
 from services.rate_limit_store import check_rate_limit
 from services.social_link_classifier import confidence_for, fetch_social_metadata, rank_agenda_issues
 from services.content_moderation import moderate_discussion_record
@@ -246,6 +247,34 @@ class DiscussionFeedResponse(BaseModel):
     next_cursor: Optional[str] = None
     has_more: bool = False
     items: list[DiscussionPostItem]
+
+
+CommunityPostKind = Literal["text", "image", "social_link", "uploaded_video"]
+CommunityPostStatus = Literal["published", "pending", "hidden", "removed", "pending_review", "scheduled", "rejected"]
+
+
+class AdminCommunityPost(BaseModel):
+    post_id: int | None
+    upload_id: str | None
+    author_id: int
+    author_label: str
+    body: str
+    kind: CommunityPostKind
+    status: CommunityPostStatus
+    issue_label: str | None
+    source_url: str | None
+    has_image: bool
+    created_at: datetime
+
+    @field_validator("created_at")
+    @classmethod
+    def use_utc_for_naive_timestamp(cls, value: datetime) -> datetime:
+        return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+class AdminCommunityFeed(BaseModel):
+    total: int
+    items: list[AdminCommunityPost]
 
 
 class DiscussionReplyItem(BaseModel):
@@ -1056,6 +1085,124 @@ def get_discussion_image(image_id: str, db: Session = Depends(get_db)):
             "Cache-Control": "public, max-age=31536000, immutable",
             "X-Content-Type-Options": "nosniff",
         },
+    )
+
+
+@router.get("/admin/posts", response_model=AdminCommunityFeed)
+def list_admin_community_posts(
+    response: Response,
+    limit: int = Query(30, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    kind: CommunityPostKind | None = None,
+    post_status: CommunityPostStatus | None = Query(None, alias="status"),
+    q: str = Query("", max_length=150),
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    creator_schema_ready = _creator_video_schema_ready(db)
+    issue_label = (
+        select(Issue.title)
+        .join(DiscussionAttachment, DiscussionAttachment.issue_slug == Issue.slug)
+        .where(DiscussionAttachment.post_id == DiscussionPost.id, DiscussionAttachment.attachment_type == "issue")
+        .order_by(DiscussionAttachment.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    kinds = [
+        (DiscussionImage.id.is_not(None), "image"),
+        (DiscussionVideoLink.id.is_not(None), "social_link"),
+    ]
+    if creator_schema_ready:
+        kinds.insert(0, (CreatorVideoUpload.id.is_not(None), "uploaded_video"))
+    posts = (
+        select(
+            DiscussionPost.id.label("post_id"),
+            (CreatorVideoUpload.id if creator_schema_ready else cast(literal(None), String)).label("upload_id"),
+            DiscussionPost.author_id,
+            DiscussionPost.author_label,
+            DiscussionPost.body,
+            case(*kinds, else_="text").label("kind"),
+            DiscussionPost.moderation_status.label("status"),
+            issue_label.label("issue_label"),
+            DiscussionVideoLink.canonical_url.label("source_url"),
+            DiscussionImage.id.is_not(None).label("has_image"),
+            DiscussionPost.created_at,
+        )
+        .select_from(DiscussionPost)
+        .join(User, User.id == DiscussionPost.author_id)
+        .outerjoin(DiscussionImage, DiscussionImage.post_id == DiscussionPost.id)
+        .outerjoin(DiscussionVideoLink, DiscussionVideoLink.post_id == DiscussionPost.id)
+        .where(~User.email.startswith(DEMO_EMAIL_PREFIX))
+    )
+    if creator_schema_ready:
+        posts = posts.outerjoin(CreatorVideoUpload, CreatorVideoUpload.discussion_post_id == DiscussionPost.id)
+        # A published upload is represented by its discussion post. Include
+        # submitted uploads that have not created a public post yet.
+        unpublished_uploads = (
+            select(
+                literal(None),
+                CreatorVideoUpload.id,
+                CreatorVideoUpload.user_id,
+                func.coalesce(User.display_name, "Community member"),
+                CreatorVideoUpload.caption,
+                literal("uploaded_video"),
+                CreatorVideoUpload.publication_status,
+                Issue.title,
+                literal(None),
+                literal(False),
+                CreatorVideoUpload.created_at,
+            )
+            .select_from(CreatorVideoUpload)
+            .join(User, User.id == CreatorVideoUpload.user_id)
+            .join(Issue, Issue.slug == CreatorVideoUpload.issue_slug)
+            .where(
+                CreatorVideoUpload.discussion_post_id.is_(None),
+                CreatorVideoUpload.publication_status.in_(("pending_review", "scheduled", "rejected")),
+                ~User.email.startswith(DEMO_EMAIL_PREFIX),
+            )
+        )
+        submissions = union_all(posts, unpublished_uploads).subquery()
+    else:
+        submissions = posts.subquery()
+
+    filters = []
+    if kind:
+        filters.append(submissions.c.kind == kind)
+    if post_status:
+        filters.append(submissions.c.status == post_status)
+    if query := q.strip():
+        filters.append(or_(
+            submissions.c.body.icontains(query, autoescape=True),
+            submissions.c.author_label.icontains(query, autoescape=True),
+        ))
+    total = db.scalar(select(func.count()).select_from(submissions).where(*filters))
+    items = db.execute(
+        select(submissions).where(*filters)
+        .order_by(submissions.c.created_at.desc(), submissions.c.post_id.desc().nulls_last(), submissions.c.upload_id.desc())
+        .offset(offset).limit(limit)
+    ).mappings().all()
+    return {"total": total, "items": items}
+
+
+@router.get("/admin/posts/{post_id}/image")
+def get_admin_community_post_image(
+    post_id: int,
+    admin: User = Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+):
+    image_data = db.scalar(
+        select(DiscussionImage.image_data)
+        .join(DiscussionPost, DiscussionPost.id == DiscussionImage.post_id)
+        .join(User, User.id == DiscussionPost.author_id)
+        .where(DiscussionPost.id == post_id, ~User.email.startswith(DEMO_EMAIL_PREFIX))
+    )
+    if image_data is None:
+        raise HTTPException(status_code=404, detail="Image not found")
+    return Response(
+        content=image_data,
+        media_type="image/webp",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 
