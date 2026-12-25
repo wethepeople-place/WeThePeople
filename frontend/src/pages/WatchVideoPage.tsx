@@ -255,7 +255,7 @@ function FeedPageFrame({ children }: { children: ReactNode }) {
   const feedRef = useRef<HTMLDivElement>(null);
   useStableFeedScroll(feedRef);
   return <main className="min-h-screen w-full min-w-0 max-w-full overflow-x-clip bg-[var(--color-bg)] px-3 pb-4 pt-0 text-[var(--color-text-1)] sm:px-5 sm:pb-6 sm:pt-0" aria-label="Civic feed">
-    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] overflow-x-clip space-y-4 sm:space-y-5">
+    <div ref={feedRef} data-feed-scroll-root className="mx-auto w-full min-w-0 max-w-[740px] overflow-x-clip space-y-4 [overflow-anchor:none] sm:space-y-5">
       {children}
     </div>
   </main>;
@@ -509,6 +509,7 @@ export default function WatchVideoPage() {
   const initialGovernmentIds = useRef(new Set<string>());
   const continuationBatchByKey = useRef(new Map<string, number>());
   const continuationBatchCounter = useRef(0);
+  const firstAppendOnlyBatch = useRef(Infinity);
   const governmentRankingToken = useRef<string | null>(null);
   const commentsTrigger = useRef<HTMLElement | null>(null);
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -805,6 +806,7 @@ export default function WatchVideoPage() {
       initialGovernmentIds.current = new Set(governmentItems.map((item) => item.id));
       continuationBatchByKey.current.clear();
       continuationBatchCounter.current = 0;
+      firstAppendOnlyBatch.current = Infinity;
       setFallbacks([]); setAgendaLoaded(false); setBillOffset(0); setBillCatalogExhausted(false); setCommunityCatalogExhausted(false); setCommunityCursor(null); setCommunityOffset(0); setGovernmentCatalogExhausted(false); setGovernmentOffset(0);
       setVideos(appendUniqueVideoItems([], items)); setPosts(communityItems); setGovernmentEvents(governmentItems);
       setCommunityCursor(community.next_cursor);
@@ -857,7 +859,7 @@ export default function WatchVideoPage() {
     setContinuationError('');
     const continuationBatch = ++continuationBatchCounter.current;
     try {
-      const realContentRequests: Array<Promise<void>> = [];
+      const realContentRequests: Array<Promise<() => void>> = [];
       if (communityEnabled && !videoCatalogExhausted && nextVideoCursor) {
         realContentRequests.push((async () => {
           const issueFilter = selectedIssueSlug ? `&issue_slug=${encodeURIComponent(selectedIssueSlug)}` : '';
@@ -865,23 +867,25 @@ export default function WatchVideoPage() {
           const response = await fetchFeedContinuation<Response>((signal) => authedFetch(`${getApiBaseUrl()}/videos?limit=${VIDEO_PAGE_SIZE}&cursor=${encodeURIComponent(nextVideoCursor)}${issueFilter}${authorFilter}${followingOnly ? '&following=true' : ''}`, { signal }));
           if (!response.ok) throw new Error('More civic videos are temporarily unavailable.');
           const page = await response.json() as Feed;
-          if (generation !== continuationGeneration.current) return;
-          appendUniqueVideos(page.videos, continuationBatch);
-          const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
-          setNextVideoCursor(stalledCursor ? null : page.next_cursor);
-          setVideoCatalogExhausted(!page.has_more || stalledCursor);
+          return () => {
+            appendUniqueVideos(page.videos, continuationBatch);
+            const stalledCursor = page.has_more && (!page.next_cursor || page.next_cursor === nextVideoCursor);
+            setNextVideoCursor(stalledCursor ? null : page.next_cursor);
+            setVideoCatalogExhausted(!page.has_more || stalledCursor);
+          };
         })());
       }
       if (communityEnabled && !communityCatalogExhausted) {
         realContentRequests.push((async () => {
           const page = await fetchFeedContinuation((signal) => fetchPublicDiscussions(selectedIssueSlug || undefined, undefined, communityCursor ? 0 : communityOffset, COMMUNITY_PAGE_SIZE, authorFilterActive ? 'all' : 'discussions', signal, followingOnly, selectedAuthorId || undefined, communityCursor));
-          if (generation !== continuationGeneration.current) return;
-          const items = Array.isArray(page.items) ? page.items : [];
-          appendUniquePosts(items, continuationBatch);
-          const stalledCursor = Boolean(communityCursor && page.has_more && page.next_cursor === communityCursor);
-          setCommunityCursor(stalledCursor ? null : page.next_cursor);
-          setCommunityOffset((current) => current + items.length);
-          setCommunityCatalogExhausted(items.length === 0 || !page.has_more || stalledCursor);
+          return () => {
+            const items = Array.isArray(page.items) ? page.items : [];
+            appendUniquePosts(items, continuationBatch);
+            const stalledCursor = Boolean(communityCursor && page.has_more && page.next_cursor === communityCursor);
+            setCommunityCursor(stalledCursor ? null : page.next_cursor);
+            setCommunityOffset((current) => current + items.length);
+            setCommunityCatalogExhausted(items.length === 0 || !page.has_more || stalledCursor);
+          };
         })());
       }
       if (governmentEnabled && !governmentCatalogExhausted) {
@@ -895,17 +899,26 @@ export default function WatchVideoPage() {
             rankingToken: governmentRankingToken.current,
             signal,
           }));
-          if (generation !== continuationGeneration.current) return;
-          if (page.ranking_token) governmentRankingToken.current = page.ranking_token;
-          appendUniqueGovernmentEvents(page.items, continuationBatch);
-          const nextOffset = page.next_offset ?? governmentOffset + page.items.length;
-          setGovernmentOffset(nextOffset);
-          setGovernmentCatalogExhausted(!page.has_more || page.items.length === 0);
+          return () => {
+            if (page.ranking_token) governmentRankingToken.current = page.ranking_token;
+            appendUniqueGovernmentEvents(page.items, continuationBatch);
+            const nextOffset = page.next_offset ?? governmentOffset + page.items.length;
+            setGovernmentOffset(nextOffset);
+            setGovernmentCatalogExhausted(!page.has_more || page.items.length === 0);
+          };
         })());
       }
       if (realContentRequests.length) {
         const results = await Promise.allSettled(realContentRequests);
         if (generation !== continuationGeneration.current) return;
+        // A batch is ranked as one unit. Once a reader is paging or has
+        // scrolled away from the top, later batches belong below mounted cards.
+        if (!silent || window.scrollY >= 1 || restoreState.current) {
+          firstAppendOnlyBatch.current = Math.min(firstAppendOnlyBatch.current, continuationBatch);
+        }
+        for (const result of results) {
+          if (result.status === 'fulfilled') result.value();
+        }
         const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected');
         if (failed) throw failed.reason;
         return;
@@ -963,7 +976,7 @@ export default function WatchVideoPage() {
       : selectedFeedType === 'all'
         ? videoCatalogExhausted && communityCatalogExhausted && governmentCatalogExhausted && agendaLoaded && billCatalogExhausted
         : governmentCatalogExhausted;
-    if (!sentinel || !loaded || error || exhausted) return;
+    if (!sentinel || !loaded || error || continuationError || exhausted) return;
     if (typeof IntersectionObserver === 'undefined') {
       const nearEnd = () => {
         if (document.documentElement.scrollHeight - window.scrollY - window.innerHeight < window.innerHeight * 2) void loadContinuation();
@@ -976,7 +989,7 @@ export default function WatchVideoPage() {
     }, { rootMargin: '800px 0px' });
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [agendaLoaded, authorFilterActive, billCatalogExhausted, communityCatalogExhausted, error, governmentCatalogExhausted, loadContinuation, loaded, selectedFeedType, videoCatalogExhausted]);
+  }, [agendaLoaded, authorFilterActive, billCatalogExhausted, communityCatalogExhausted, continuationError, error, governmentCatalogExhausted, loadContinuation, loaded, selectedFeedType, videoCatalogExhausted]);
   useEffect(() => {
     if (!videos.length && !posts.length && !governmentEvents.length) return;
     let frame = 0;
@@ -1042,15 +1055,17 @@ export default function WatchVideoPage() {
       .filter((item) => !initialGovernmentIds.current.has(item.id))
       .map((item) => ({ batch: continuationBatchByKey.current.get(`government:${item.id}`) ?? Number.MAX_SAFE_INTEGER, entry: { kind: 'government' as const, time: new Date(item.published_at || item.occurred_at).getTime() || 0, item } as OfficialFeedEntry }));
     const batchNumbers = Array.from(new Set([...appendedOrganic, ...appendedOfficial].map((item) => item.batch))).sort((a, b) => a - b);
-    const appendedItems = batchNumbers.flatMap((batch) => interleaveOfficialUpdates(
-      appendedOrganic.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
-      appendedOfficial.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
-    ));
-    // Preserve first-page and continuation order within each group. A new
-    // continuation must still appear above previously viewed records.
-    // The feed scroll anchor keeps the reader's current card in place.
-    const initialItems = interleaveOfficialUpdates(initialOrganic, initialOfficial) as MixedFeedEntry[];
-    return prioritizeUnseenEntries([...initialItems, ...appendedItems] as MixedFeedEntry[], seenAtLoad, feedEntryKey);
+    const rankedItems: MixedFeedEntry[] = interleaveOfficialUpdates(initialOrganic, initialOfficial);
+    const appendedItems: MixedFeedEntry[] = [];
+    for (const batch of batchNumbers) {
+      const items = interleaveOfficialUpdates(
+        appendedOrganic.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
+        appendedOfficial.filter((item) => item.batch === batch).map((item) => item.entry).sort((a, b) => b.time - a.time),
+      );
+      const destination = batch < firstAppendOnlyBatch.current ? rankedItems : appendedItems;
+      destination.push(...items);
+    }
+    return [...prioritizeUnseenEntries(rankedItems, seenAtLoad, feedEntryKey), ...appendedItems];
   }, [governmentEvents, posts, seenAtLoad, videos]);
   const unseenCount = mixedItems.reduce((count, entry) => count + (seenAtLoad.has(feedEntryKey(entry)) ? 0 : 1), 0);
   const hasPreviouslySeen = mixedItems.some((entry) => seenAtLoad.has(feedEntryKey(entry)));
@@ -1061,6 +1076,8 @@ export default function WatchVideoPage() {
   const visibleMixedItems = focusedEntry ? [focusedEntry, ...mixedItems.filter((entry) => entry !== focusedEntry)] : mixedItems;
   const visibleItemKeys = JSON.stringify(visibleMixedItems.map(feedEntryKey));
   const firstPreviouslySeenIndex = systemFocusActive ? -1 : visibleMixedItems.findIndex((entry) => entry !== focusedEntry && seenAtLoad.has(feedEntryKey(entry)));
+  const caughtUp = firstPreviouslySeenIndex >= 0 && !visibleMixedItems.slice(firstPreviouslySeenIndex + 1)
+    .some((entry) => !seenAtLoad.has(feedEntryKey(entry)));
   const authorLabel = requestedAuthorName || videos[0]?.creator_label || posts[0]?.author.display_name || 'this user';
   const hasMoreFeed = systemFocusActive
     ? false
@@ -1074,12 +1091,12 @@ export default function WatchVideoPage() {
     // The first API page is usually the same newest page a returning member
     // saw last time. Search bounded continuation pages in the background so
     // unseen content, when available, becomes the first thing on screen.
-    if (!loaded || !seenReady || seenAtLoad.size === 0 || restoreState.current || restoringScroll.current) return;
+    if (!loaded || !seenReady || seenAtLoad.size === 0 || continuationError || firstAppendOnlyBatch.current !== Infinity || window.scrollY >= 1 || restoreState.current || restoringScroll.current) return;
     if (unseenCount >= 6 || !hasMoreFeed || continuationInFlight.current) return;
     if (unseenDiscoveryAttempts.current >= 8) return;
     unseenDiscoveryAttempts.current += 1;
     void loadContinuation({ silent: true });
-  }, [hasMoreFeed, loadContinuation, loaded, seenAtLoad, seenReady, unseenCount]);
+  }, [continuationError, hasMoreFeed, loadContinuation, loaded, seenAtLoad, seenReady, unseenCount]);
 
   useEffect(() => {
     seenDuringVisit.current = new Set(seenAtLoad);
@@ -1210,7 +1227,7 @@ export default function WatchVideoPage() {
         {feedTransitioning && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Updating feed topic"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>Updating topic…</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
         {!systemFocusActive && !authorFilterActive && <h1 className="sr-only">Civic feed</h1>}
         {visibleMixedItems.map((entry, index) => <Fragment key={feedEntryKey(entry)}>
-          {index === firstPreviouslySeenIndex && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label="Caught up on new posts"><span className="h-px flex-1 bg-[var(--color-border)]" /><span>You’re caught up · Earlier posts below</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
+          {index === firstPreviouslySeenIndex && <div className="flex items-center gap-3 py-1 text-xs font-semibold text-[var(--color-text-2)]" role="status" aria-label={caughtUp ? "Caught up on new posts" : "Earlier posts"}><span className="h-px flex-1 bg-[var(--color-border)]" /><span>{caughtUp ? 'You’re caught up · Earlier posts below' : 'Earlier posts'}</span><span className="h-px flex-1 bg-[var(--color-border)]" /></div>}
           {!systemFocusActive && !seenAtLoad.has(feedEntryKey(entry)) && <div data-feed-new-marker className={`mb-2 flex items-center gap-2 px-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#F5B800] ${seenInView.has(feedEntryKey(entry)) ? 'invisible' : ''}`} aria-hidden={seenInView.has(feedEntryKey(entry)) || undefined} aria-label="New to you">
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[#F5B800]" />New to you
           </div>}
