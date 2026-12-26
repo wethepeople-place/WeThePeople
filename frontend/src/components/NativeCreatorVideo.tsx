@@ -18,6 +18,7 @@ type Props = {
   title: string;
   active?: boolean;
   reducedMotion?: boolean;
+  reducedData?: boolean;
   onActive?: () => void;
 };
 
@@ -32,6 +33,7 @@ export default function NativeCreatorVideo({
   title,
   active = false,
   reducedMotion = false,
+  reducedData = false,
   onActive,
 }: Props) {
   const [playback, setPlayback] = useState<Playback | null>(null);
@@ -77,8 +79,8 @@ export default function NativeCreatorVideo({
   }, [active]);
 
   useEffect(() => {
-    if (active && pageVisible && !reducedMotion) void loadPlayback();
-  }, [active, loadPlayback, pageVisible, reducedMotion]);
+    if (active && pageVisible && !reducedMotion && !reducedData) void loadPlayback();
+  }, [active, loadPlayback, pageVisible, reducedData, reducedMotion]);
 
   const requestManualPlayback = () => {
     setManualRequested(true);
@@ -88,26 +90,28 @@ export default function NativeCreatorVideo({
   const showPlayer = Boolean(
     isFresh(playback)
     && pageVisible
-    && (manualRequested || (active && !reducedMotion)),
+    && ((manualRequested && (!onActive || active)) || (active && !reducedMotion && !reducedData)),
   );
 
   if (showPlayer && playback) {
-    return <div data-native-creator-video data-playing="true" data-feed-scroll-anchor className="mt-4 aspect-video overflow-hidden rounded-xl border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]">
+    return <div data-native-creator-video data-feed-autoplay-media data-playing="true" data-feed-scroll-anchor className="mt-4 aspect-video overflow-hidden rounded-xl border border-[#263042] bg-black [contain:layout_paint] [overflow-anchor:none]">
       <iframe
         src={`${playback.iframe_url}?autoplay=true&muted=true&preload=auto&controls=true`}
         title={title}
         className="h-full w-full border-0"
+        loading="lazy"
         allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
         allowFullScreen
       />
     </div>;
   }
 
-  return <div data-native-creator-video data-playing="false" data-feed-scroll-anchor className="relative mt-4 grid aspect-video place-items-center overflow-hidden rounded-xl border border-[#263042] bg-gradient-to-br from-[#111827] via-black to-[#172033] [contain:layout_paint] [overflow-anchor:none]">
+  return <div data-native-creator-video data-feed-autoplay-media data-playing="false" data-feed-scroll-anchor className="relative mt-4 grid aspect-video place-items-center overflow-hidden rounded-xl border border-[#263042] bg-gradient-to-br from-[#111827] via-black to-[#172033] [contain:layout_paint] [overflow-anchor:none]">
     <button type="button" onClick={requestManualPlayback} disabled={loading} className="grid min-h-20 min-w-20 place-items-center rounded-full bg-[#F5B800] text-[#080E1A] shadow-xl outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8]" aria-label={error ? 'Retry creator video' : loading ? 'Loading creator video' : 'Play creator video'}>
       {loading ? <LoaderCircle className="h-8 w-8 animate-spin" /> : error ? <RotateCcw className="h-8 w-8" /> : <Play className="ml-1 h-9 w-9 fill-current" />}
     </button>
     <span className="absolute bottom-3 left-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">PoliticsGram creator video</span>
+    {reducedData && !manualRequested ? <span className="absolute inset-x-3 top-3 rounded-lg bg-black/80 px-3 py-2 text-center text-xs font-bold text-white">Data saver is on - press Play to load video</span> : null}
     {video.duration_seconds ? <span className="absolute bottom-3 right-3 rounded-full bg-black/75 px-3 py-1.5 text-xs font-bold text-white">{Math.max(1, Math.round(video.duration_seconds))} sec</span> : null}
     {error ? <p role="alert" className="absolute inset-x-4 top-3 rounded-lg bg-red-950/90 px-3 py-2 text-center text-xs text-red-100">{error}</p> : null}
   </div>;

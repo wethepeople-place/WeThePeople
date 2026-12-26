@@ -78,6 +78,34 @@ describe('NativeCreatorVideo', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('does not fetch under data saver until the viewer explicitly presses Play', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        iframe_url: 'https://customer-example.cloudflarestream.com/signed-token/iframe',
+        expires_at: '2099-01-01T00:00:00Z',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <NativeCreatorVideo
+        video={video}
+        title="Creator upload"
+        active
+        reducedData
+      />,
+    );
+
+    expect(screen.queryByTitle('Creator upload')).toBeNull();
+    expect(screen.getByText('Data saver is on - press Play to load video')).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play creator video' }));
+    expect(await screen.findByTitle('Creator upload')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('unloads playback while the browser tab is hidden', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,

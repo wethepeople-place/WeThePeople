@@ -105,6 +105,10 @@ jobs:
       - run: npm run build
       - name: Verify Agenda release behavior
         run: npm test -- --run src/__tests__/AgendaPage.test.tsx
+      - name: Verify lazy and reduced-data feed playback
+        run: |
+          npm test -- --run src/__tests__/NativeCreatorVideo.test.tsx src/__tests__/useReducedData.test.ts src/__tests__/useStableFeedScroll.test.tsx src/__tests__/WatchVideoPage.publishing.test.tsx
+          npm test -- --run src/__tests__/WatchVideoPage.test.tsx -t 'autoplays only a visible player|removes a deleted post locally|uses the reported wide dimensions|renders a continuation together|routes a resolved TikTok community video'
       - name: Run inherited frontend tests (known failures)
         continue-on-error: true
         run: npm test -- --run
