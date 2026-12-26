@@ -11,7 +11,10 @@ def test_request_failure_does_not_log_address_or_api_key(monkeypatch, caplog):
     private_key = "secret-civic-key"
     monkeypatch.setattr(google_civic.config, "GOOGLE_CIVIC_API_KEY", private_key)
 
-    def fail_request(*_args, **_kwargs):
+    def fail_request(url, *, params, headers, timeout):
+        assert private_key not in url
+        assert "key" not in params
+        assert headers["X-Goog-Api-Key"] == private_key
         raise requests.RequestException(
             f"failed for https://example.test/voterinfo?address={private_address}&key={private_key}"
         )

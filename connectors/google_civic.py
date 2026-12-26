@@ -72,19 +72,16 @@ def _civic_get(
         return None
 
     url = f"{CIVIC_API_BASE}/{endpoint}"
-    params = params or {}
-    params["key"] = key
 
     try:
-        response = requests.get(url, params=params, timeout=15)
+        response = requests.get(url, params=params, headers={"X-Goog-Api-Key": key}, timeout=15)
 
         if response.status_code == 429:
             logger.warning("Google Civic API rate limited (429)")
             raise CivicApiRateLimitError("Google Civic API rate limited (429)")
         elif response.status_code == 400:
-            # Error payloads can repeat query parameters. Civic requests may
-            # contain a home address and every request contains the API key,
-            # so never place upstream response text in application logs.
+            # Error payloads can repeat a caller's home address. Keep the
+            # provider response out of application logs.
             logger.error("Google Civic API rejected endpoint %s (400)", endpoint)
             return None
         elif response.status_code == 404:
@@ -95,8 +92,7 @@ def _civic_get(
         return response.json()
 
     except requests.RequestException as exc:
-        # requests exceptions commonly include the prepared URL. Logging the
-        # exception would disclose both address= and key= query parameters.
+        # A request exception can include the URL and the caller's address.
         logger.error(
             "Google Civic API request failed for endpoint %s (%s)",
             endpoint,
