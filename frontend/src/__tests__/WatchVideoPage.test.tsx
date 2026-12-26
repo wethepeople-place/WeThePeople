@@ -214,7 +214,7 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(tuneButton.className).toContain('min-h-11');
     expect(composer.closest('.sticky')).toBeNull();
     expect(quickComposer?.parentElement?.className).toContain('pt-0');
-    expect(screen.queryByRole('heading', { name: 'Civic feed' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Civic feed', level: 1 }).className).toContain('sr-only');
     expect(screen.getAllByRole('button', { name: 'Choose feed topic from Housing & Rent' })).toHaveLength(2);
     const agendaLinks = screen.getAllByRole('link', { name: 'View Housing & Rent agenda' });
     expect(agendaLinks).toHaveLength(2);
@@ -574,6 +574,31 @@ describe('WatchVideoPage civic feed redesign', () => {
     expect(player?.className).toContain('max-w-[28rem]');
   });
 
+  it('uses the reported wide dimensions when a Facebook Reel has a portrait link hint', async () => {
+    const facebook = makeVideo({
+      caption: 'Landscape Facebook Reel',
+      delivery: {
+        ...makeVideo().delivery,
+        provider: 'facebook',
+        provider_video_id: '1114315878292327',
+        canonical_url: 'https://www.facebook.com/reel/1114315878292327',
+        frame_aspect: 'portrait',
+        frame_ratio: 16 / 9,
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => ({
+      ok: true,
+      json: async () => String(input).includes('/videos')
+        ? { videos: [facebook], next_cursor: null, has_more: false }
+        : { items: [] },
+    })));
+    const { container } = render(<MemoryRouter><WatchVideoPage /></MemoryRouter>);
+    await screen.findByText(facebook.caption);
+    const player = container.querySelector<HTMLElement>('[data-video-autoplay-id]');
+    expect(player?.getAttribute('data-video-layout')).toBe('landscape');
+    expect(player?.style.aspectRatio).toBe(`${16 / 9} / 1`);
+  });
+
   it('keeps resolved Facebook share videos in a centered portrait frame', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation((input: string) => {
       const url = String(input);
@@ -814,6 +839,44 @@ describe('WatchVideoPage civic feed redesign', () => {
     const stableIdsAfterThirdPage = Array.from(container.querySelectorAll<HTMLElement>('[data-feed-post-id], [data-video-id]'))
       .map((node) => node.dataset.feedPostId ? `post-${node.dataset.feedPostId}` : `video-${node.dataset.videoId}`);
     expect(stableIdsAfterThirdPage).toEqual(['post-7', 'video-community-42', 'video-community-43', 'post-8', 'post-9']);
+  });
+
+  it('renders a continuation together below previously displayed cards when the reader scrolls', async () => {
+    window.localStorage.setItem('wtp-feed-seen-v1:guest', JSON.stringify(['post:7']));
+    const newPost = { ...post, id: 88, body: 'New discussion in the continuation' };
+    const newVideo = makeVideo({ video_id: 'community-89', discussion_post_id: 89, caption: 'New video in the continuation', delivery: { ...makeVideo().delivery, provider_video_id: 'next-video' } });
+    let finishVideos!: (response: { ok: boolean; json: () => Promise<unknown> }) => void;
+    const pendingVideos = new Promise<{ ok: boolean; json: () => Promise<unknown> }>((resolve) => { finishVideos = resolve; });
+    const response = (payload: unknown) => ({ ok: true, json: async () => payload });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('cursor=next-page')) return pendingVideos;
+      if (url.includes('/discussions')) {
+        return response({ total: 2, items: url.includes('offset=1') ? [newPost] : [post] });
+      }
+      if (url.includes('/issues') || url.includes('/feed/government')) return response({ items: [] });
+      return response({ videos: [makeVideo()], next_cursor: 'next-page', has_more: true });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const originalScrollY = Object.getOwnPropertyDescriptor(window, 'scrollY')!;
+    try {
+      render(<MemoryRouter><WatchVideoPage /></MemoryRouter>);
+      await screen.findByText(post.body);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('offset=1'))).toBe(true));
+      expect(screen.queryByText(newPost.body)).toBeNull();
+
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: 640 });
+      await act(async () => finishVideos(response({ videos: [newVideo], next_cursor: null, has_more: false })));
+
+      const earlier = document.querySelector('[data-feed-post-id="7"]')!;
+      const discussion = document.querySelector('[data-feed-post-id="88"]')!;
+      const video = document.querySelector('[data-video-id="community-89"]')!;
+      expect(earlier.compareDocumentPosition(discussion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(earlier.compareDocumentPosition(video) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen.getByRole('status', { name: 'Earlier posts' })).toBeTruthy();
+    } finally {
+      Object.defineProperty(window, 'scrollY', originalScrollY);
+    }
   });
 
   it('stops a hung continuation request and keeps content returned by the healthy feed source', async () => {

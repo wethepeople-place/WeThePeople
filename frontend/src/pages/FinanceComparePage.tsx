@@ -6,7 +6,6 @@ import {
   type CompareEntity,
 } from '../components/sector/SectorCompareLayout';
 import { SECTOR_MAP } from '../components/sector/sectorConfig';
-import { LOCAL_LOGOS } from '../data/financeLogos';
 import { getLogoUrl } from '../utils/logos';
 import {
   getInstitutions,
@@ -122,7 +121,7 @@ function instLogo(inst: {
   logo_url?: string | null;
   display_name: string;
 }): string | null {
-  return getLogoUrl(inst.institution_id, inst.logo_url, LOCAL_LOGOS) || null;
+  return getLogoUrl(inst.institution_id, inst.logo_url) || null;
 }
 
 function listToDisplay(inst: ListRow): CompareEntity {

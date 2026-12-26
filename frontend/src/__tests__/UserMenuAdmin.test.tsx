@@ -38,6 +38,7 @@ it('shows every desktop admin destination in the compact mobile account menu', (
     ['ACT moderation', '/act/moderation'],
     ['Forecast review', '/forecasts/moderation'],
     ['System event ledger', '/admin/system-posts'],
+    ['Community posts', '/admin/community-posts'],
     ['Agenda proposal review', '/admin/agenda-proposals'],
   ];
   for (const [name, href] of destinations) {
@@ -53,4 +54,5 @@ it('does not expose admin destinations to non-admin members', () => {
 
   expect(screen.queryByRole('link', { name: 'Agenda proposal review' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'ACT moderation' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Community posts' })).toBeNull();
 });

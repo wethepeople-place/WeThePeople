@@ -534,6 +534,7 @@ class VideoDelivery(BaseModel):
     provider_video_id: Optional[str] = None
     canonical_url: str
     frame_aspect: Literal["landscape", "portrait"] = "landscape"
+    frame_ratio: Optional[float] = None
     poster_url: Optional[str] = None
     source_label: Optional[str] = None
     development_only: bool = False

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ExternalLink, Play } from 'lucide-react';
 import type { DiscussionVideoLink } from '../api/civic';
 import { getApiBaseUrl } from '../api/client';
-import { getOfficialEmbedUrl, getProviderLabel, getProviderPrivacyUrl, usesPortraitVideoFrame } from '../features/watch/providers';
+import { getOfficialEmbedUrl, getProviderLabel, getProviderPrivacyUrl, getReportedVideoFrameRatio, usesPortraitVideoFrame } from '../features/watch/providers';
 
 export default function DiscussionVideoEmbed({ video, title, postId }: { video: DiscussionVideoLink; title: string; postId?: number }) {
   const [consented, setConsented] = useState(false);
@@ -19,6 +19,7 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
       : '';
   const isTikTokPhoto = video.provider === 'tiktok' && linkParts.length === 3 && linkParts[1] === 'photo';
   const usesPortraitFrame = usesPortraitVideoFrame(video);
+  const frameRatio = getReportedVideoFrameRatio(video);
   if (isTikTokPhoto && embedUrl) return <div className="mt-5 overflow-hidden rounded-card border border-border bg-[#050505] text-white" data-social-post="tiktok-photo">
     <div className="relative mx-auto aspect-[9/16] w-full max-w-[28rem]">
       <iframe className="absolute inset-0 h-full w-full" src={`${embedUrl}&description=1&music_info=1`} title={title} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowFullScreen />
@@ -34,7 +35,10 @@ export default function DiscussionVideoEmbed({ video, title, postId }: { video: 
     data-feed-scroll-anchor
     className={usesPortraitFrame ? 'relative mx-auto aspect-[9/16] w-full max-w-[28rem] [contain:layout_paint] [overflow-anchor:none]' : 'relative aspect-video [contain:layout_paint] [overflow-anchor:none]'}
     data-video-layout={usesPortraitFrame ? 'portrait' : 'landscape'}
-    style={usesPortraitFrame ? { maxWidth: 'min(28rem, calc(75vh * 9 / 16))' } : undefined}
+    style={{
+      aspectRatio: frameRatio ? `${frameRatio} / 1` : undefined,
+      maxWidth: usesPortraitFrame ? `min(28rem, calc(75vh * ${frameRatio ?? 9 / 16}))` : undefined,
+    }}
   >
     {consented ? <iframe className="absolute inset-0 h-full w-full" src={embedUrl} title={title} loading="lazy" referrerPolicy="strict-origin-when-cross-origin" allow="autoplay; accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen /> : <div className="absolute inset-0 grid place-content-center overflow-hidden bg-gradient-to-b from-slate-800 to-slate-950 p-6 text-center">
       {posterUrl && !posterFailed && <img src={posterUrl} alt="" aria-hidden="true" className="absolute inset-0 h-full w-full object-cover" onError={() => setPosterFailed(true)} />}

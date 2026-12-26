@@ -17,7 +17,6 @@ import {
   type StatCardProps,
   type SubNavLink,
 } from '../components/sector/DashboardShell';
-import { LOCAL_LOGOS } from '../data/financeLogos';
 import {
   getFinanceDashboardStats,
   getInstitutions,
@@ -136,8 +135,6 @@ export default function FinanceDashboardPage() {
 
   const subNavLinks: SubNavLink[] = [
     { to: '/finance/institutions', label: 'Institutions', desc: 'Full institution directory', color: 'var(--color-green)' },
-    { to: 'https://research.wethepeople.place/insider-trades', label: 'Insider trades', desc: 'Corporate insider trading (WTP Research)', color: 'var(--color-research)', external: true },
-    { to: 'https://research.wethepeople.place/news', label: 'News & regulatory', desc: 'Latest sector developments (WTP Research)', color: 'var(--color-research)', external: true },
     { to: '/finance/compare', label: 'Compare', desc: 'Side-by-side institution analysis', color: 'var(--color-ind)' },
   ];
 
@@ -171,7 +168,6 @@ export default function FinanceDashboardPage() {
         sub="Lobbying, government contracts, source-reviewed enforcement, and insider trades across the nation's largest banks, insurers, and investment firms."
         ctas={[
           { label: 'Browse institutions', to: '/finance/institutions', primary: true },
-          { label: 'Insider trades', to: 'https://research.wethepeople.place/insider-trades', external: true, badge: 'Research' },
         ]}
         rightSlot={statCards.map((stat) => (
           <StatCard key={stat.label} {...stat} />
@@ -223,7 +219,6 @@ export default function FinanceDashboardPage() {
                       id={inst.institution_id}
                       name={inst.display_name}
                       logoUrl={inst.logo_url}
-                      localLogos={LOCAL_LOGOS}
                       size={40}
                       fallbackBg="var(--color-surface-2)"
                     />
@@ -239,12 +234,7 @@ export default function FinanceDashboardPage() {
 
         {/* Recent activity — bespoke insider trades (unique to Finance) */}
         <section>
-          <SectionHeading
-            title="Recent activity"
-            linkLabel="Full feed"
-            linkTo="https://research.wethepeople.place/insider-trades"
-            external
-          />
+          <SectionHeading title="Recent activity" />
           <div
             style={{
               background: 'var(--color-surface)',

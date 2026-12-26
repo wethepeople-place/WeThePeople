@@ -27,7 +27,7 @@ describe('useStableFeedScroll', () => {
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
   });
 
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
   it('compensates when the visible anchor is pushed down by content above it', () => {
     let anchorTop = 120;
@@ -41,7 +41,31 @@ describe('useStableFeedScroll', () => {
     anchorTop = 184;
     act(() => resizeCallback([], {} as ResizeObserver));
 
-    expect(window.scrollBy).toHaveBeenCalledWith(0, 64);
+    expect(window.scrollBy).toHaveBeenCalledWith({ top: 64, behavior: 'instant' });
+  });
+
+  it.each([0, 64])('preserves user scroll when layout changes by %i px before the next frame', (layoutShift) => {
+    let documentTop = 420;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => {
+      const top = documentTop - window.scrollY;
+      return { x: 0, y: top, top, left: 0, right: 600, bottom: top + 200, width: 600, height: 200, toJSON: () => ({}) };
+    });
+    vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    render(<Feed />);
+
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 420 });
+    documentTop += layoutShift;
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+      resizeCallback([], {} as ResizeObserver);
+      resizeCallback([], {} as ResizeObserver);
+    });
+
+    if (layoutShift) {
+      expect(window.scrollBy).toHaveBeenCalledExactlyOnceWith({ top: layoutShift, behavior: 'instant' });
+    } else {
+      expect(window.scrollBy).not.toHaveBeenCalled();
+    }
   });
 
   it('does not move the page when reserved geometry stays stable', () => {

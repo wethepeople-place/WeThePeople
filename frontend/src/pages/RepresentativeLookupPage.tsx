@@ -785,23 +785,24 @@ export default function RepresentativeLookupPage() {
             </div>
           </div>
 
-          <form onSubmit={handleGovernmentLookup} className="mt-6 grid gap-3 sm:grid-cols-12" aria-label="Find my local and state officials">
+          <form onSubmit={handleGovernmentLookup} className="mt-6 grid gap-3 sm:grid-cols-12" aria-label="Find my local and state officials" aria-describedby="government-address-help">
             <label className="sm:col-span-5">
               <span className="mb-1.5 block text-xs font-bold text-slate-300">Street address</span>
-              <input value={addressForm.street} onChange={(event) => setAddressForm((current) => ({ ...current, street: event.target.value }))} autoComplete="street-address" placeholder="123 Main Street" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+              <input required minLength={3} value={addressForm.street} onChange={(event) => setAddressForm((current) => ({ ...current, street: event.target.value }))} autoComplete="street-address" placeholder="123 Main Street" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
             </label>
             <label className="sm:col-span-3">
               <span className="mb-1.5 block text-xs font-bold text-slate-300">City</span>
-              <input value={addressForm.city} onChange={(event) => setAddressForm((current) => ({ ...current, city: event.target.value }))} autoComplete="address-level2" placeholder="City" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+              <input required minLength={2} value={addressForm.city} onChange={(event) => setAddressForm((current) => ({ ...current, city: event.target.value }))} autoComplete="address-level2" placeholder="City" className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
             </label>
             <label className="sm:col-span-2">
               <span className="mb-1.5 block text-xs font-bold text-slate-300">State</span>
-              <input value={addressForm.state} onChange={(event) => setAddressForm((current) => ({ ...current, state: event.target.value.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() }))} autoComplete="address-level1" placeholder="MD" maxLength={2} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base uppercase text-white outline-none focus:border-amber-300" />
+              <input required pattern="[A-Z]{2}" value={addressForm.state} onChange={(event) => setAddressForm((current) => ({ ...current, state: event.target.value.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() }))} autoComplete="address-level1" placeholder="MD" maxLength={2} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base uppercase text-white outline-none focus:border-amber-300" />
             </label>
             <label className="sm:col-span-2">
               <span className="mb-1.5 block text-xs font-bold text-slate-300">ZIP</span>
-              <input value={addressForm.zipCode} onChange={(event) => setAddressForm((current) => ({ ...current, zipCode: event.target.value.replace(/\D/g, '').slice(0, 5) }))} autoComplete="postal-code" inputMode="numeric" placeholder="21136" maxLength={5} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
+              <input required pattern="[0-9]{5}" value={addressForm.zipCode} onChange={(event) => setAddressForm((current) => ({ ...current, zipCode: event.target.value.replace(/\D/g, '').slice(0, 5) }))} autoComplete="postal-code" inputMode="numeric" placeholder="21136" maxLength={5} className="min-h-12 w-full rounded-xl border border-slate-600 bg-slate-900 px-3 text-base text-white outline-none focus:border-amber-300" />
             </label>
+            <p id="government-address-help" className="text-sm text-slate-300 sm:col-span-12">Enter a street address, city, two-letter state code, and five-digit ZIP code.</p>
             <div className="sm:col-span-12 sm:flex sm:items-center sm:justify-between sm:gap-4">
               <p className="text-xs leading-5 text-slate-400">Your raw address is used for this lookup but is not stored or logged. A private hash allows cached results without keeping the address.</p>
               <button type="submit" disabled={!governmentFormReady || governmentLoading} className="mt-3 inline-flex min-h-12 w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-amber-400 px-5 text-sm font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40 sm:mt-0 sm:w-auto"><Search className="h-4 w-4" aria-hidden="true" /> {governmentLoading ? 'Finding officials.' : 'Find my officials'}</button>

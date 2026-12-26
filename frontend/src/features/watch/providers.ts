@@ -5,6 +5,7 @@ export type ProviderDelivery = {
   provider_video_id: string | null
   canonical_url: string
   frame_aspect?: 'landscape' | 'portrait' | null
+  frame_ratio?: number | null
 }
 
 const PROVIDER_IDS: Record<WatchProvider, RegExp> = {
@@ -48,7 +49,16 @@ export function getOfficialEmbedUrl(delivery: ProviderDelivery, autoplay = true)
   return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(delivery.canonical_url)}&show_text=false&autoplay=${autoplay ? 'true' : 'false'}`
 }
 
+export function getReportedVideoFrameRatio(delivery: ProviderDelivery): number | undefined {
+  const ratio = delivery.frame_ratio
+  return delivery.provider?.toLowerCase() === 'facebook' && typeof ratio === 'number' && ratio >= 0.25 && ratio <= 4
+    ? ratio
+    : undefined
+}
+
 export function usesPortraitVideoFrame(delivery: ProviderDelivery): boolean {
+  const ratio = getReportedVideoFrameRatio(delivery)
+  if (ratio !== undefined) return ratio < 1
   if (delivery.frame_aspect === 'portrait') return true
   const provider = delivery.provider?.toLowerCase()
   if (provider === 'tiktok') return true

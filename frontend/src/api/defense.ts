@@ -352,5 +352,5 @@ export async function getDefenseCompanyNews(
   companyName: string,
   limit = 5
 ): Promise<DefenseNewsResponse> {
-  return fetchJSON<DefenseNewsResponse>(`${API_BASE}/common/news/${encodeURIComponent(companyName)}?limit=${limit}`);
+  return fetchJSON<DefenseNewsResponse>(`${API_BASE}/news/${encodeURIComponent(companyName)}?limit=${limit}`);
 }

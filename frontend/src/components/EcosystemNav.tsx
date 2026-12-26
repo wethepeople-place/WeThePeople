@@ -35,7 +35,7 @@ import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 import { getMessageSummary } from '../api/messages';
 import { useTheme } from '../contexts/ThemeContext';
 
-type EcosystemSite = 'core' | 'civic' | 'verify' | 'research' | 'journal';
+type EcosystemSite = 'core' | 'civic' | 'verify';
 
 interface EcosystemNavProps {
   /** Highlights the current site in the switcher. Defaults to 'core'. */
@@ -83,26 +83,6 @@ const SITES: Record<Exclude<EcosystemSite, 'core'>, SiteDef> & { core: SiteDef }
     dim: 'rgba(16,185,129,0.12)',
     text: '#3DD5C7',
     mark: 'VFY',
-  },
-  research: {
-    key: 'research',
-    name: 'Research',
-    display: 'Research',
-    href: 'https://research.wethepeople.place',
-    accent: '#8B5CF6',
-    dim: 'rgba(139,92,246,0.12)',
-    text: '#A78BFA',
-    mark: 'RSH',
-  },
-  journal: {
-    key: 'journal',
-    name: 'Journal',
-    display: 'The Influence Journal',
-    href: 'https://journal.wethepeople.place',
-    accent: '#E63946',
-    dim: 'rgba(230,57,70,0.12)',
-    text: '#EF5765',
-    mark: 'JNL',
   },
 };
 

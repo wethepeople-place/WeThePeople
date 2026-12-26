@@ -5,7 +5,7 @@ const ANCHOR_SELECTOR = `[data-feed-scroll-anchor], ${CARD_SELECTOR}`;
 
 type ScrollAnchor = {
   element: HTMLElement;
-  top: number;
+  documentTop: number;
 };
 
 function selectAnchor(root: HTMLElement): ScrollAnchor | null {
@@ -21,7 +21,7 @@ function selectAnchor(root: HTMLElement): ScrollAnchor | null {
     .filter(({ rect }) => rect.top >= 0)
     .sort((left, right) => left.rect.top - right.rect.top)[0];
   const selected = belowTop || candidates.sort((left, right) => right.rect.top - left.rect.top)[0];
-  return { element: selected.element, top: selected.rect.top };
+  return { element: selected.element, documentTop: selected.rect.top + window.scrollY };
 }
 
 /**
@@ -36,38 +36,43 @@ export default function useStableFeedScroll(rootRef: RefObject<HTMLElement | nul
 
     let anchor = selectAnchor(root);
     let frame = 0;
-    let compensating = false;
-    const observed = new Set<Element>();
+    const observed = new Set<HTMLElement>();
 
     const captureAnchor = () => {
       frame = 0;
-      if (!compensating) anchor = selectAnchor(root);
+      anchor = selectAnchor(root);
     };
     const scheduleCapture = () => {
       if (!frame) frame = window.requestAnimationFrame(captureAnchor);
     };
     const stabilize = () => {
-      if (!anchor || !anchor.element.isConnected || window.scrollY < 1) {
+      if (!anchor || !root.contains(anchor.element) || window.scrollY < 1) {
         anchor = selectAnchor(root);
         return;
       }
-      const nextTop = anchor.element.getBoundingClientRect().top;
-      const delta = nextTop - anchor.top;
+      // Observer callbacks can run before the pending scroll-frame capture.
+      // Compare document positions so reader movement cancels out of the delta.
+      const documentTop = anchor.element.getBoundingClientRect().top + window.scrollY;
+      const delta = documentTop - anchor.documentTop;
       if (Math.abs(delta) < 0.5) return;
 
-      compensating = true;
-      window.scrollBy(0, delta);
+      // Rebase immediately so a second observer cannot apply the same shift.
+      anchor.documentTop = documentTop;
+      window.scrollBy({ top: delta, behavior: 'instant' });
       if (typeof performance.mark === 'function') {
         performance.mark('wtp-feed-scroll-compensation', { detail: { delta } });
       }
-      window.requestAnimationFrame(() => {
-        compensating = false;
-        anchor = selectAnchor(root);
-      });
+      scheduleCapture();
     };
     const resizeObserver = new ResizeObserver(stabilize);
     const observeTargets = () => {
-      [root, ...Array.from(root.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))].forEach((element) => {
+      const targets = new Set([root, ...root.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR)]);
+      for (const element of observed) {
+        if (targets.has(element)) continue;
+        resizeObserver.unobserve(element);
+        observed.delete(element);
+      }
+      targets.forEach((element) => {
         if (observed.has(element)) return;
         observed.add(element);
         resizeObserver.observe(element);

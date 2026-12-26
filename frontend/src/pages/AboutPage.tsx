@@ -42,11 +42,6 @@ export default function AboutPage() {
 
       <section className="about-intro">
         <div className="about-wrap">
-          <div className="about-video-placeholder" aria-label="WeThePeople introduction video coming soon">
-            <span className="about-video-placeholder__play" aria-hidden="true">Play</span>
-            <strong>Watch the introduction</strong>
-            <small>A short look at what we are building and why - coming soon</small>
-          </div>
           <p className="about-mission">Every generation gets new tools. This one is ours: <strong>WeThePeople</strong>, using public data and AI to turn civic information into civic power - built in the open, for the People, not for profit or politics.</p>
         </div>
       </section>

@@ -14,7 +14,7 @@ const mobileItems = [
 
 const navLink = 'flex min-h-16 min-w-0 touch-manipulation select-none flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold text-[var(--color-text-2)] outline-none transition hover:bg-white/[.08] hover:text-[var(--color-text-1)] focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]';
 
-const MOBILE_QUERY = '(max-width: 1023px)';
+const MOBILE_QUERY = '(max-width: 767px)';
 const TOP_REVEAL_POINT = 12;
 const DIRECTION_THRESHOLD = 10;
 
@@ -26,7 +26,7 @@ export default function CivicJourneyNav() {
     const query = window.matchMedia?.(MOBILE_QUERY);
     if (!query) return;
     const previousPadding = document.body.style.paddingBottom;
-    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? '80px' : previousPadding; };
+    const updatePadding = () => { document.body.style.paddingBottom = query.matches ? 'calc(80px + env(safe-area-inset-bottom, 0px))' : previousPadding; };
     updatePadding();
     query.addEventListener?.('change', updatePadding);
     return () => {
@@ -107,7 +107,7 @@ export default function CivicJourneyNav() {
       aria-hidden={mobileNavHidden}
       inert={mobileNavHidden}
       data-hidden={mobileNavHidden ? 'true' : 'false'}
-      className={`fixed inset-x-2 bottom-2 z-[70] rounded-[1.2rem] border border-white/10 bg-[#070b12]/92 px-1 pb-[max(.15rem,env(safe-area-inset-bottom))] pt-1 text-[#9ba6b8] shadow-[0_18px_50px_rgba(0,0,0,.5)] backdrop-blur-2xl transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none lg:hidden ${mobileNavHidden ? 'pointer-events-none translate-y-[120%] opacity-0' : 'translate-y-0 opacity-100'}`}
+      className={`fixed inset-x-2 bottom-2 z-[70] rounded-[1.2rem] border border-white/10 bg-[#070b12]/92 px-1 pb-[max(.15rem,env(safe-area-inset-bottom))] pt-1 text-[#9ba6b8] shadow-[0_18px_50px_rgba(0,0,0,.5)] backdrop-blur-2xl transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none md:hidden ${mobileNavHidden ? 'pointer-events-none translate-y-[120%] opacity-0' : 'translate-y-0 opacity-100'}`}
     >
       <div className="mx-auto grid max-w-xl grid-cols-6 gap-1">
         {mobileItems.map((item) => {

@@ -105,6 +105,8 @@ def test_facebook_community_video_advertises_poster_endpoint():
         provider="facebook",
         provider_video_id="1381393410775584",
         canonical_url="https://www.facebook.com/reel/1381393410775584",
+        frame_aspect="portrait",
+        frame_ratio=16 / 9,
         created_at=now,
     )
     issue = SimpleNamespace(slug="hemp-cannabis", title="Hemp & Cannabis")
@@ -125,6 +127,18 @@ def test_facebook_community_video_advertises_poster_endpoint():
     )
 
     assert result["delivery"]["poster_url"] == "/videos/community/701/poster"
+    assert result["delivery"]["frame_ratio"] == 16 / 9
+
+
+@pytest.mark.parametrize(("markup", "expected"), [
+    ('{"original_height":720,"original_width":1280}', 16 / 9),
+    ('{"original_width":1080,"original_height":1920}', 9 / 16),
+    ('{"original_width":1080,"original_height":1080}', 1),
+    ('{"width":300,"height":300}', None),
+    ('{"original_width":1280,"original_height":720} {"original_width":1080,"original_height":1920}', None),
+])
+def test_facebook_player_uses_source_dimensions(markup, expected):
+    assert videos._facebook_player_frame_ratio(markup) == expected
 
 
 def test_hetzner_deploy_adds_poster_columns_before_querying_video_links():
