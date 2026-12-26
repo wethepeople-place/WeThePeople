@@ -7,10 +7,11 @@ import subprocess
 import time
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from models.database import get_db, DATABASE_URL
 from services.auth import require_press_key
+from services.congress_sync_health import congress_sync_health
 from models.response_schemas import HealthResponse
 from utils.logging import get_logger
 
@@ -48,6 +49,16 @@ def get_runtime_info():
         "disable_startup_fetch": os.getenv("DISABLE_STARTUP_FETCH") == "1",
         "no_network": os.getenv("NO_NETWORK") == "1",
     }
+
+
+@router.get("/health/congress-sync", include_in_schema=False)
+def congress_legislation_sync_health(response: Response, db: Session = Depends(get_db)):
+    """Expose liveness only, leaving detailed job metadata on the server."""
+    healthy = congress_sync_health(db)["healthy"]
+    response.headers["Cache-Control"] = "no-store"
+    if not healthy:
+        response.status_code = 503
+    return {"healthy": healthy}
 
 
 @router.get("/health")

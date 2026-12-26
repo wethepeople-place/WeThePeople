@@ -177,18 +177,23 @@ class CongressClient:
         for attempt in range(5):
             self.check_budget()
             self.requests_made += 1
-            response = self.http.get(url, params=query, timeout=45)
-            if response.status_code == 200:
-                if self.delay:
-                    time.sleep(self.delay)
-                payload = response.json()
-                if not isinstance(payload, dict):
-                    raise ValueError(f"non-object response from {path}")
-                return payload
-            last_error = f"HTTP {response.status_code}: {response.text[:300]}"
-            if response.status_code not in {429, 500, 502, 503, 504}:
-                break
-            time.sleep(min(2 ** attempt, 20))
+            try:
+                response = self.http.get(url, params=query, timeout=45)
+            except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as exc:
+                last_error = type(exc).__name__
+            else:
+                if response.status_code == 200:
+                    if self.delay:
+                        time.sleep(self.delay)
+                    payload = response.json()
+                    if not isinstance(payload, dict):
+                        raise ValueError(f"non-object response from {path}")
+                    return payload
+                last_error = f"HTTP {response.status_code}"
+                if response.status_code not in {429, 500, 502, 503, 504}:
+                    break
+            if attempt < 4:
+                time.sleep(2 ** attempt)
         raise RuntimeError(f"Congress.gov {path} failed: {last_error}")
 
     def paged(self, path: str, key: str, *, max_items: int | None = None, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:

@@ -1,11 +1,26 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from models.database import Base, PipelineRun
 from services.congress_sync_health import congress_sync_health
+
+
+@pytest.mark.parametrize(("healthy", "status"), [(True, 200), (False, 503)])
+def test_public_monitor_exposes_only_health(client, monkeypatch, healthy, status):
+    monkeypatch.setattr(
+        "routers.common.congress_sync_health",
+        lambda db: {"healthy": healthy, "latest_run": {"run_id": "internal"}},
+    )
+
+    response = client.get("/health/congress-sync")
+
+    assert response.status_code == status
+    assert response.json() == {"healthy": healthy}
+    assert "no-store" in response.headers["cache-control"].split(", ")
 
 
 def _session():

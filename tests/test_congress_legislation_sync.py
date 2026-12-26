@@ -2,6 +2,7 @@ import sys
 from datetime import datetime, timezone
 
 import pytest
+from requests.exceptions import ChunkedEncodingError, ReadTimeout
 
 from jobs.sync_congress_legislation import (
     CongressClient,
@@ -14,6 +15,24 @@ from jobs.sync_congress_legislation import (
     run,
 )
 from models.database import Bill, BillAction, MemberBillGroundTruth
+
+
+def test_congress_client_retries_interrupted_responses(monkeypatch):
+    outcomes = iter((ReadTimeout("first read"), ChunkedEncodingError("second read"), Response({"bills": []})))
+    delays = []
+    monkeypatch.setattr("jobs.sync_congress_legislation.time.sleep", delays.append)
+
+    class InterruptedHTTP:
+        def get(self, url, params, timeout):
+            outcome = next(outcomes)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+    client = CongressClient("secret", delay=0, session=InterruptedHTTP())
+    assert client.get("/bill/119") == {"bills": []}
+    assert client.requests_made == 3
+    assert delays == [1, 2]
 
 
 class Response:
