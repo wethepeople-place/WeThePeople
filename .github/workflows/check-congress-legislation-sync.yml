@@ -14,47 +14,16 @@ concurrency:
   group: check-congress-legislation-sync
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment: production
     steps:
-      - name: Set up SSH agent
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.HETZNER_DEPLOY_KEY }}
-
-      - name: Trust the production host
+      - name: Check the latest recorded sync on the production API
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p ~/.ssh
-          ssh-keyscan -H "${{ vars.HETZNER_HOST }}" >> ~/.ssh/known_hosts
-
-      - name: Verify timer and latest database run
-        shell: bash
-        run: |
-          set -euo pipefail
-          ssh "${{ vars.HETZNER_USER }}@${{ vars.HETZNER_HOST }}" 'bash -s' <<'REMOTE'
-            set -euo pipefail
-            systemctl is-enabled --quiet wtp-congress-legislation-sync.timer
-            systemctl is-active --quiet wtp-congress-legislation-sync.timer
-            systemctl show wtp-congress-legislation-sync.service \
-              --property=ActiveState,SubState,Result,ExecMainCode,ExecMainStatus \
-              --no-pager
-
-            api_container="wtp-api"
-            proxy_container="wtp-api-proxy"
-            proxy_target_file="/run/wtp-api-proxy/target"
-            if docker inspect "$proxy_container" > /dev/null 2>&1; then
-              test -s "$proxy_target_file"
-              api_container="$(tr -d '\r\n' < "$proxy_target_file")"
-              test -n "$api_container"
-            fi
-
-            docker inspect "$api_container" > /dev/null
-            echo "checking_active_container=$api_container"
-            docker exec "$api_container" python jobs/check_congress_legislation_sync.py --max-age-hours 8
-            systemctl list-timers wtp-congress-legislation-sync.timer --no-pager --no-legend
-          REMOTE
+          curl --fail-with-body --silent --show-error --max-time 20 \
+            https://api.wethepeople.place/health/congress-sync | jq -e '.healthy == true'
