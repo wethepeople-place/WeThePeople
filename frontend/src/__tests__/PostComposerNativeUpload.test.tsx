@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -17,6 +17,7 @@ vi.mock('../api/creatorVideos', () => ({
 }));
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
