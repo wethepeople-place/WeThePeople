@@ -1,3 +1,4 @@
+import { getAccessToken, getSessionCacheScope } from './browserSession';
 import { apiClient, getApiBaseUrl } from './client';
 import type { PersonActivityEntry, PersonVoteEntry } from './types';
 
@@ -23,13 +24,15 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
   const timeoutId = globalThis.setTimeout(() => controller.abort(), 30_000);
   try {
+    const token = getAccessToken();
     const res = await fetch(url.toString(), {
+      credentials: 'include',
       method,
       cache: options?.cache,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
     });
@@ -549,7 +552,7 @@ const videoCommentsRequests = new Map<string, Promise<VideoCommentsResponse>>();
 
 function commentViewerKey() {
   if (typeof window === 'undefined') return 'server';
-  return window.localStorage.getItem('wtp_access_token') || 'anonymous';
+  return getSessionCacheScope();
 }
 
 function detailCacheKey(postId: number, preview: boolean) {
@@ -753,8 +756,9 @@ export async function uploadVideoSummaryFallback(postId: number, file: File) {
   form.append('file', file);
   const raw = `${BASE}/discussions/${encodeURIComponent(postId)}/video-summary-upload`;
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
-  const token = localStorage.getItem('wtp_access_token');
+  const token = getAccessToken();
   const response = await fetch(new URL(raw, origin).toString(), {
+    credentials: 'include',
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,

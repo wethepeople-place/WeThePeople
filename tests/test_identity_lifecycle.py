@@ -126,6 +126,39 @@ def test_privacy_export_requires_password_and_covers_classified_social_data(clie
     assert "key_hash" not in str(payload)
 
 
+def test_browser_refresh_cookie_rotation_and_logout(client):
+    from routers.auth import BROWSER_REFRESH_COOKIE
+
+    browser = {"X-WTP-Browser-Session": "1"}
+    login = client.post("/auth/login", json={"email": EMAIL, "password": RESET_PASSWORD}, headers=browser)
+    assert login.status_code == 200
+    assert "refresh_token" not in login.json()
+    assert BROWSER_REFRESH_COOKIE in login.cookies
+
+    legacy = _login(client, RESET_PASSWORD).json()["refresh_token"]
+
+    migrated = client.post("/auth/refresh", json={"refresh_token": legacy}, headers=browser)
+    assert migrated.status_code == 200
+    assert "refresh_token" not in migrated.json()
+    first_cookie = migrated.cookies[BROWSER_REFRESH_COOKIE]
+    header = next(value for value in migrated.headers.get_list("set-cookie")
+                  if value.startswith(f"{BROWSER_REFRESH_COOKIE}="))
+    assert {"HttpOnly", "Secure", "SameSite=lax", "Path=/"} <= set(header.split("; ")[1:])
+    assert "Domain=" not in header
+
+    cookie = {"Cookie": f"{BROWSER_REFRESH_COOKIE}={first_cookie}"}
+    assert client.post("/auth/refresh", json={}, headers=cookie).status_code == 401
+    rotated = client.post("/auth/refresh", json={}, headers={**browser, **cookie})
+    assert rotated.status_code == 200
+    assert "refresh_token" not in rotated.json()
+    assert client.post("/auth/refresh", json={}, headers={**browser, **cookie}).status_code == 401
+
+    second_cookie = rotated.cookies[BROWSER_REFRESH_COOKIE]
+    rotated_headers = {**browser, "Cookie": f"{BROWSER_REFRESH_COOKIE}={second_cookie}"}
+    assert client.post("/auth/logout", headers=rotated_headers).status_code == 204
+    assert client.post("/auth/refresh", json={}, headers=rotated_headers).status_code == 401
+
+
 def test_account_anonymization_is_reauthenticated_bounded_and_invalidates_session(client, db_session):
     user = db_session.query(User).filter_by(email=EMAIL).one()
     user_id = user.id

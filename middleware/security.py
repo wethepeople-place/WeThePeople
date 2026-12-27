@@ -39,12 +39,14 @@ _HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # Sensitive endpoint prefixes that should never be cached
 _SENSITIVE_PREFIXES = (
     "/auth",
+    "/ops",
     "/claims",
     "/chat",
     "/digest",
     "/lookup",
     "/videos",
     "/v1/auth",
+    "/v1/ops",
     "/v1/claims",
     "/v1/chat",
     "/v1/digest",

@@ -41,6 +41,7 @@ from services.jwt_auth import (
     get_current_user,
     _resolve_token_from_request,
     ACCESS_TOKEN_EXPIRE_HOURS,
+    REFRESH_TOKEN_EXPIRE_DAYS,
     SESSION_COOKIE_NAME,
     SESSION_COOKIE_DOMAIN,
     token_matches_session,
@@ -65,6 +66,7 @@ PUBLIC_APP_URL = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rs
 PUBLIC_API_URL = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
 OAUTH_STATE_COOKIE = "wtp_oauth_state"
 OAUTH_EXCHANGE_COOKIE = "wtp_oauth_exchange"
+BROWSER_REFRESH_COOKIE = "__Host-wtp-refresh"
 OAUTH_STATE_TTL_MINUTES = 10
 OAUTH_EXCHANGE_TTL_MINUTES = 5
 
@@ -329,14 +331,35 @@ class LoginRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
     expires_in: int  # seconds
     role: str
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: Optional[str] = None
+
+
+def _uses_browser_session(request: Request) -> bool:
+    # Cookie-backed refresh is opt-in. A cross-origin browser must pass
+    # the API's allowlisted CORS preflight before sending this header.
+    return request.headers.get("X-WTP-Browser-Session") == "1"
+
+
+def _issue_refresh_token(request: Request, response: Response, token: str) -> Optional[str]:
+    if not _uses_browser_session(request):
+        return token
+    response.set_cookie(
+        key=BROWSER_REFRESH_COOKIE,
+        value=token,
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+    return None
 
 
 class UserInfoResponse(BaseModel):
@@ -493,7 +516,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def login(
     body: LoginRequest,
@@ -534,7 +557,7 @@ def login(
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_issue_refresh_token(request, response, refresh_token),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
@@ -766,7 +789,7 @@ def oauth_callback(
     return response
 
 
-@router.post("/oauth/exchange", response_model=TokenResponse)
+@router.post("/oauth/exchange", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def oauth_exchange(request: Request, response: Response, db: Session = Depends(get_db)):
     """Exchange the HttpOnly callback cookie for the normal WTP session pair."""
@@ -798,13 +821,13 @@ def oauth_exchange(request: Request, response: Response, db: Session = Depends(g
     )
     return TokenResponse(
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_issue_refresh_token(request, response, refresh_token),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def refresh(
     body: RefreshRequest,
@@ -819,7 +842,12 @@ def refresh(
     presented token is rotated — the old jti is added to the revocation
     list so it can't be reused.
     """
-    payload = verify_token(body.refresh_token)
+    # Prefer the cookie when an older browser also supplies a migration token.
+    browser_token = request.cookies.get(BROWSER_REFRESH_COOKIE) if _uses_browser_session(request) else None
+    token = browser_token or body.refresh_token
+    if not token:
+        raise HTTPException(status_code=401, detail="Refresh token missing")
+    payload = verify_token(token)
 
     if payload.get("type") != "refresh":
         raise HTTPException(status_code=401, detail="Expected a refresh token")
@@ -854,7 +882,7 @@ def refresh(
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=new_refresh,
+        refresh_token=_issue_refresh_token(request, response, new_refresh),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
@@ -862,8 +890,19 @@ def refresh(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("30/minute")
-def logout(request: Request, response: Response):
-    """Clear the secure cross-subdomain session cookie."""
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Clear the session cookies and revoke the browser refresh token."""
+    if _uses_browser_session(request):
+        token = request.cookies.get(BROWSER_REFRESH_COOKIE)
+        if token:
+            try:
+                payload = verify_token(token)
+            except HTTPException:
+                pass
+            else:
+                if payload.get("type") == "refresh":
+                    revoke_refresh_token(payload, db, reason="logout")
+        response.delete_cookie(BROWSER_REFRESH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     _clear_session_cookie(response)
     return None
 

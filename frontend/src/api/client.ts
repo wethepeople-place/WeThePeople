@@ -47,7 +47,7 @@ import {
 
 // Helper to resolve API base URL, supporting ?api= override in dev
 export function getApiBaseUrl(): string {
-  if (typeof window !== 'undefined') {
+  if (import.meta.env.DEV && typeof window !== 'undefined') {
     const url = new URL(window.location.href);
     const apiOverride = url.searchParams.get('api');
     if (apiOverride) {

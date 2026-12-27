@@ -1,3 +1,4 @@
+import { getAccessToken } from './browserSession';
 import { getApiBaseUrl } from './client';
 
 const BASE = getApiBaseUrl();
@@ -51,8 +52,9 @@ function apiUrl(path: string) {
 }
 
 async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('wtp_access_token');
+  const token = getAccessToken();
   const response = await fetch(apiUrl(path), {
+    credentials: 'include',
     ...options,
     headers: {
       'Content-Type': 'application/json',

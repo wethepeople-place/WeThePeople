@@ -1,3 +1,4 @@
+import { getAccessToken } from './browserSession';
 import { getApiBaseUrl } from './client';
 
 export type PromiseActionRecord = {
@@ -548,8 +549,9 @@ export async function setGovernmentFeedBookmark(fetcher: FeedFetcher, eventId: s
 }
 
 export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal, preview = false): Promise<GovernmentFeedComment[]> {
-  const token = localStorage.getItem('wtp_access_token');
+  const token = getAccessToken();
   const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments${preview ? '?limit=3' : ''}`, {
+    credentials: 'include',
     signal,
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });

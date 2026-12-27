@@ -4,7 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import ForecastDiscoveryPage from '../pages/ForecastDiscoveryPage';
 
-afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
+const auth = vi.hoisted(() => ({ isAuthenticated: false }));
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => auth }));
+
+afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); auth.isAuthenticated = false; });
 
 const communityMarket = {
   id: 1, market_type: 'bill', subject_id: 'hr2725-119', question: 'Will H.R. 2725 become law?',
@@ -205,7 +208,7 @@ it('scopes agenda forecast routes to the selected issue', async () => {
 });
 
 it('lets a signed-in user submit a structured community forecast for review', async () => {
-  window.localStorage.setItem('wtp_access_token', 'test-token');
+  auth.isAuthenticated = true;
   const baseFetch = forecastFetch();
   const fetchMock = vi.fn((urlValue: string, init?: RequestInit) => {
     const url = String(urlValue);

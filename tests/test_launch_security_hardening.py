@@ -151,6 +151,21 @@ def test_authenticated_gets_are_never_publicly_cacheable():
     assert cookie_session.headers["cache-control"].startswith("private, no-store")
 
 
+def test_operator_responses_are_never_cacheable():
+    app = FastAPI()
+    app.add_middleware(SecurityHeadersMiddleware)
+
+    @app.get("/ops/runtime")
+    @app.get("/v1/ops/runtime")
+    def operator_runtime():
+        return {"ok": True}
+
+    client = TestClient(app)
+    for path in ("/ops/runtime", "/v1/ops/runtime"):
+        assert client.get(path, headers={"X-WTP-API-Key": "fixture"}).headers["cache-control"].startswith("no-store")
+        assert client.get(path, params={"token": "fixture"}).headers["cache-control"].startswith("no-store")
+
+
 def test_public_community_poster_preserves_immutable_cache_control():
     app = FastAPI()
     app.add_middleware(SecurityHeadersMiddleware)

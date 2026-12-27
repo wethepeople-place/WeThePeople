@@ -205,6 +205,7 @@ if _cors_origins:
             "Content-Type",
             "Authorization",
             "X-WTP-API-KEY",
+            "X-WTP-Browser-Session",
             "Idempotency-Key",
             "Tus-Resumable",
             "Upload-Length",
