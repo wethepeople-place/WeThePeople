@@ -1,11 +1,46 @@
 import { ExpoConfig, ConfigContext } from "expo/config";
 
-// Read from environment - set WTP_API_URL before running expo start/eas update
-// to override (e.g. local dev against http://10.0.0.x:8006). The fallback is
-// production so an EAS update without WTP_API_URL exported doesn't ship a
-// localhost URL that the phone can't reach.
-const API_URL = process.env.WTP_API_URL || "https://api.wethepeople.place";
-const PUBLIC_WEB_URL = process.env.WTP_PUBLIC_WEB_URL || "https://wethepeople.place";
+const LOCAL_API_URL = "http://127.0.0.1:8006";
+const LOCAL_PUBLIC_WEB_URL = "http://127.0.0.1:5173";
+const REQUIRE_REMOTE_ORIGINS =
+  process.env.WTP_REQUIRE_REMOTE_ORIGINS === "1"
+  || Boolean(process.env.EAS_BUILD_PROFILE || process.env.EAS_BUILD_PLATFORM);
+
+function resolveOrigin(variableName: "WTP_API_URL" | "WTP_PUBLIC_WEB_URL", localFallback: string): string {
+  const configured = process.env[variableName]?.trim();
+  if (!configured) {
+    if (REQUIRE_REMOTE_ORIGINS) {
+      throw new Error(`${variableName} must be set for a PoliticsGram release build.`);
+    }
+    return localFallback;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(configured);
+  } catch {
+    throw new Error(`${variableName} must be a valid URL origin.`);
+  }
+  if (!["http:", "https:"].includes(parsed.protocol)) {
+    throw new Error(`${variableName} must use HTTP or HTTPS.`);
+  }
+  if (
+    parsed.username
+    || parsed.password
+    || parsed.search
+    || parsed.hash
+    || parsed.pathname !== "/"
+  ) {
+    throw new Error(`${variableName} must contain an origin only, without credentials, a path, query, or fragment.`);
+  }
+  if (REQUIRE_REMOTE_ORIGINS && parsed.protocol !== "https:") {
+    throw new Error(`${variableName} must use HTTPS for a PoliticsGram release build.`);
+  }
+  return parsed.origin;
+}
+
+const API_URL = resolveOrigin("WTP_API_URL", LOCAL_API_URL);
+const PUBLIC_WEB_URL = resolveOrigin("WTP_PUBLIC_WEB_URL", LOCAL_PUBLIC_WEB_URL);
 const CREATOR_VIDEO_UPLOADS_ENABLED = process.env.WTP_CREATOR_VIDEO_UPLOADS_ENABLED === "1";
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
@@ -54,4 +89,3 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     },
   },
 });
-
