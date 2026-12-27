@@ -151,14 +151,14 @@ export default function ApiDocsPage() {
           <CodeBlock>{`curl "${apiOrigin}/stories/?limit=10&offset=0"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
-            Filter lobbying by sector
+            List finance companies
           </h3>
           <CodeBlock>{`curl "${apiOrigin}/finance/companies?limit=20"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
             Look up a bill
           </h3>
-          <CodeBlock>{`curl "${apiOrigin}/politics/bill/hr1234-118"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/bills/hr6685-119"`}</CodeBlock>
         </Section>
 
         <Section title="4. Rate limits">
