@@ -20,6 +20,14 @@ from verify import ApiFixture, check_body, request, verify_requests, wait_for_st
 
 
 class ForwardingFixture(ApiFixture):
+    def do_HEAD(self):
+        self.reply(200)
+
+    do_PUT = do_PATCH = do_DELETE = ApiFixture.do_POST
+
+    def do_BREW(self):
+        self.reply(405, {"Allow": "GET"})
+
     def do_GET(self):
         if self.path == "/fixture/forwarding":
             data = json.dumps({
@@ -61,7 +69,8 @@ def verify_telemetry(logfile, offset, secrets):
         assert all(secret not in raw for secret in secrets), "Synthetic private data reached the log"
         # A fatal startup exit may emit a plain-text error before Caddy configures logging.
         events = [json.loads(line) for line in raw[offset:].splitlines() if line.startswith("{")]
-        matches = 0
+        detection_matches = 0
+        guard_matches = 0
         for event in events:
             assert event.get("logger") == "http.handlers.waf.rule_ids", "Unexpected logger output"
             assert event.get("msg") == "coraza_rule_counts"
@@ -70,10 +79,13 @@ def verify_telemetry(logfile, offset, secrets):
             assert counts and all(key.isdecimal() and isinstance(val, int) and val > 0
                                   for key, val in counts.items())
             assert "911100" not in counts, "CRS rejected the method allowlist for a normal fixture request"
-            matches += counts.get("105001", 0)
-        if matches == 3:
+            detection_matches += counts.get("105001", 0)
+            guard_matches += counts.get("105002", 0)
+        if detection_matches == 3 and guard_matches == 1:
             return
-        assert matches < 3, f"Expected three marker matches, received {matches}"
+        assert detection_matches <= 3 and guard_matches <= 1, (
+            f"Unexpected rule counts: detection={detection_matches}, guard={guard_matches}"
+        )
         time.sleep(0.25)
     raise AssertionError("No complete rule-count window was emitted")
 
@@ -138,6 +150,11 @@ def main():
         except RuntimeError as exc:
             raise RuntimeError(f"{exc}\n{edge_log.read_text(encoding='utf-8')}") from exc
         verify_requests(edge_port)
+        for method in ("HEAD", "PUT", "PATCH", "DELETE"):
+            assert request(edge_port, method, "/health")[0] == 200, f"{method} failed"
+        status, headers, _ = request(edge_port, "BREW", "/health")
+        assert status == 405 and headers.get("allow") == "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+        assert headers.get("cache-control") == "no-store"
 
         status, _, body = request(edge_port, "GET", "/fixture/forwarding", headers={
             "Host": "api.politicsgram.com",
@@ -166,9 +183,11 @@ def main():
         verify_telemetry(waf_log, log_offset, secrets)
         stop(sidecar)
         assert request(edge_port, "GET", "/health")[0] == 200, "Primary failure did not fall back"
+        status, headers, _ = request(edge_port, "BREW", "/health")
+        assert status == 405 and headers.get("allow") == "GET", "Fallback API method handling changed"
         check_body(edge_port, "/auth/login", "application/json", b'{"fixture":"fallback"}')
 
-    print("Rule counts only: three detections, zero synthetic secret values in the output.")
+    print("Rule counts only: three detections, one method denial, no synthetic secret values.")
     print("Proxy fixture, trusted client IP, body limits, and direct fallback passed.")
 
 

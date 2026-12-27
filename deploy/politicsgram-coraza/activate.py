@@ -34,6 +34,11 @@ def headers(url, *options):
 
 def check_api(base, *options):
     assert headers(base + "/health", *options)[0] == 200, "API health check failed"
+    status, fields = headers(base + "/health", *options, "-X", "BREW")
+    assert status == 405 and fields.get("allow") == "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS", (
+        "Method guard check failed"
+    )
+    assert fields.get("cache-control") == "no-store", "Method guard cache control failed"
     status, fields = headers(base + "/messages/conversations", *options)
     assert status == 401 and fields.get("cache-control", "").startswith("no-store"), "Private-route check failed"
     status, fields = headers(base + "/auth/refresh", *options, "-X", "OPTIONS",
@@ -107,7 +112,7 @@ def activate(release):
         after = len(run(*sockets).splitlines())
         assert after > before, "The live gateway did not establish a new connection to Coraza"
         run("systemctl", "enable", UNIT)
-        print("Live gateway is using the detection-only sidecar; direct fallback remains configured.", flush=True)
+        print("Live gateway is using the verified Coraza policy; direct fallback remains configured.", flush=True)
     except BaseException:
         if edge_changed:
             os.replace(candidate(baseline, baseline_stat), CONFIG)
@@ -153,7 +158,7 @@ def update(release):
         run("systemctl", "reload", "caddy")
         reloaded = True
         check_api(f"https://{DOMAIN}", "--resolve", f"{DOMAIN}:443:127.0.0.1")
-        print("Updated detection-only policy, health checks and gateway are serving.", flush=True)
+        print("Updated Coraza policy passed gateway and API checks.", flush=True)
     except BaseException:
         os.replace(candidate(original, original_stat), PROXY_SNIPPET)
         if switched:

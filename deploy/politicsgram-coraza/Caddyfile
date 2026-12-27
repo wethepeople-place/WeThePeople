@@ -16,6 +16,19 @@
 	}
 }
 
+(pg_method_guard) {
+	coraza_waf {
+		directives `
+			SecRuleEngine On
+			SecAuditEngine Off
+			SecDebugLogLevel 0
+			SecRequestBodyAccess Off
+			SecResponseBodyAccess Off
+			SecRule REQUEST_METHOD "!@rx ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$" "id:105002,phase:1,t:none,deny,status:405,log,noauditlog,msg:'Unsupported API method'"
+		`
+	}
+}
+
 (pg_detection) {
 	coraza_waf {
 		load_owasp_crs
@@ -46,6 +59,7 @@ http://:{$PG_WAF_PORT:18241} {
 	bind 127.0.0.1
 	route {
 		import ../politicsgram-api-request-limits.caddy
+		import pg_method_guard
 
 		handle @pg_summary_upload {
 			route {
@@ -60,5 +74,13 @@ http://:{$PG_WAF_PORT:18241} {
 				import pg_api_upstream
 			}
 		}
+	}
+
+	handle_errors 405 {
+		header {
+			Allow "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+			Cache-Control no-store
+		}
+		respond 405
 	}
 }
