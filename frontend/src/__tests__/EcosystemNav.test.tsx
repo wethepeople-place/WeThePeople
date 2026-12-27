@@ -41,6 +41,8 @@ it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   expect(postLink.className).toContain('text-[#07090C]');
   expect(postLink.textContent).toContain('Post');
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Log in' }).getAttribute('href')).toBe('/login');
+  expect(screen.getByRole('link', { name: 'Sign up' }).getAttribute('href')).toBe('/signup');
 });
 
 it('switches themes and remembers the visitor preference', () => {

@@ -272,8 +272,8 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             <UserMenu messageCount={messageCount} />
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <a
-                href="https://wethepeople.place/login"
+              <Link
+                to="/login"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',
@@ -288,9 +288,9 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                 }}
               >
                 Log in
-              </a>
-              <a
-                href="https://wethepeople.place/signup"
+              </Link>
+              <Link
+                to="/signup"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',
@@ -305,7 +305,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                 }}
               >
                 Sign up
-              </a>
+              </Link>
             </div>
           )}
         </div>
