@@ -1029,7 +1029,7 @@ def forgot_password(
         # consumer can look the user up without re-querying by email.
         from services.jwt_auth import create_password_reset_token
         token = create_password_reset_token(user.id, user.email, user.session_version or 1)
-        reset_url = f"https://wethepeople.place/reset-password?token={token}"
+        reset_url = f"{PUBLIC_APP_URL}/reset-password?{urlencode({'token': token})}"
 
         # Compose the email. Plain HTML, no template engine needed.
         html = f"""

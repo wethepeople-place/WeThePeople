@@ -11,6 +11,7 @@ from typing import Dict, List, Optional
 import requests as http_requests
 
 from utils.logging import get_logger
+from utils.secrets import get_secret
 
 logger = get_logger(__name__)
 
@@ -25,7 +26,7 @@ def send_email(
     resend_key: Optional[str] = None,
 ) -> bool:
     """Send an email via Resend. Returns True on success, False on failure."""
-    key = resend_key or os.getenv("RESEND_API_KEY", "")
+    key = resend_key or get_secret("RESEND_API_KEY")
     if not key:
         logger.warning("No RESEND_API_KEY set — skipping email to %s", to)
         return False
