@@ -1,7 +1,8 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
+import ts from 'typescript'
 
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
 const NOINDEX_ROBOTS = 'noindex,nofollow'
@@ -116,6 +117,11 @@ const communityIssues = [
   { slug: 'police-conduct', title: 'Police Conduct', summary: 'Police accountability, training, use of force, oversight, public safety, and community trust.' },
   { slug: 'ai-safety', title: 'AI Safety', summary: 'Artificial-intelligence safety, accountability, transparency, labor effects, civil rights, and public oversight.' },
   { slug: 'wars', title: 'Wars', summary: 'War powers, national defense, military commitments, diplomacy, civilian protection, and public accountability.' },
+  { slug: 'food-quality', title: 'Food Quality', summary: 'Explore civic evidence and community priorities around the quality of our food.' },
+  { slug: 'mental-health', title: 'Mental Health', summary: 'Explore civic evidence, policy, and community priorities around mental health.' },
+  { slug: 'privacy', title: 'Privacy', summary: 'Explore civic evidence, policy, and community priorities around privacy.' },
+  { slug: 'quality-of-life', title: 'Quality of Life', summary: 'Explore civic evidence and community priorities around quality of life.' },
+  { slug: 'retirement', title: 'Retirement', summary: 'Explore civic evidence, policy, and community priorities around retirement.' },
 ]
 
 const candidateRoutes = (promiseQueue.candidates ?? []).flatMap((candidate) => {
@@ -191,7 +197,72 @@ for (const item of uniqueRoutes.values()) {
 const fallbackHtml = indexHtml
   .replace(/\s*<link rel="canonical" href="[^"]*" \/>/, '')
   .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${ORIGIN}/" />`)
-await writeFile(path.join(distRoot, '404.html'), fallbackHtml, 'utf8')
+if (site === identities.politicsgram) {
+  const appSource = await readFile(path.join(frontendRoot, 'src', 'App.tsx'), 'utf8')
+  const app = ts.createSourceFile('App.tsx', appSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const pagePaths = []
+  function collectRoutes(node) {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(app) === 'Route') {
+      const attribute = node.attributes.properties.find(
+        (property) => ts.isJsxAttribute(property) && property.name.getText(app) === 'path',
+      )
+      if (attribute) {
+        if (!attribute.initializer || !ts.isStringLiteral(attribute.initializer)) {
+          throw new Error('Expected a literal path for a direct-delivery React route')
+        }
+        pagePaths.push(attribute.initializer.text)
+      }
+    }
+    ts.forEachChild(node, collectRoutes)
+  }
+  collectRoutes(app)
+
+  const config = JSON.parse(await readFile(path.join(frontendRoot, 'vercel.json'), 'utf8'))
+  const validatedPages = new Map([
+    ['/issues/:slug', '/api/politicsgram-page-status?kind=issue&slug=:slug'],
+    ['/politics/people/:person_id', '/api/politicsgram-page-status?kind=person&slug=:person_id'],
+  ])
+  if (pagePaths.length === 0 || [...validatedPages.keys()].some((route) => !pagePaths.includes(route))) {
+    throw new Error('Missing expected React routes for PoliticsGram delivery')
+  }
+  config.rewrites = [
+    ...config.rewrites.slice(0, -1).map((rewrite) => ({
+      ...rewrite,
+      destination: rewrite.source === '/api/docs'
+        ? '/api-docs.html'
+        : rewrite.destination.replace(identities.wethepeople.apiOrigin, site.apiOrigin),
+    })),
+    ...pagePaths.filter((route) => !['*', '/', '/api/docs', '/watch/:videoId'].includes(route))
+      .map((source) => ({ source, destination: validatedPages.get(source) ?? '/index.html' })),
+  ]
+  config.headers.push({ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] })
+  config.functions = { 'api/politicsgram-page-status.js': { includeFiles: '{404.html,spa.html}' } }
+  await mkdir(path.join(distRoot, 'api'), { recursive: true })
+  // Vercel reserves /api for functions when this output contains a Node function.
+  await copyFile(path.join(distRoot, 'api', 'docs', 'index.html'), path.join(distRoot, 'api-docs.html'))
+  await copyFile(path.join(frontendRoot, 'scripts', 'page-status.cjs'), path.join(distRoot, 'api', 'politicsgram-page-status.js'))
+  await writeFile(path.join(distRoot, 'vercel.json'), JSON.stringify(config, null, 2), 'utf8')
+  await writeFile(path.join(distRoot, 'spa.html'), fallbackHtml.replace(INDEX_ROBOTS, NOINDEX_ROBOTS), 'utf8')
+  await writeFile(path.join(distRoot, '404.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Page not found | ${escapeHtml(site.name)}</title>
+</head>
+<body>
+  <main>
+    <h1>Page not found</h1>
+    <p>This page may have moved or been removed.</p>
+    <a href="/">Back to the feed</a>
+  </main>
+</body>
+</html>
+`, 'utf8')
+} else {
+  await writeFile(path.join(distRoot, '404.html'), fallbackHtml, 'utf8')
+}
 
 const sitemapRoutes = [...uniqueRoutes.values()]
   .filter((item) => item.index && item.canonicalPath === item.pathname)
