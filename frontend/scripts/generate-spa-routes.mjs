@@ -226,19 +226,25 @@ if (site === identities.politicsgram) {
     throw new Error('Missing expected React routes for PoliticsGram delivery')
   }
   config.rewrites = [
+    { source: '/api', destination: '/api-access.html' },
     ...config.rewrites.slice(0, -1).map((rewrite) => ({
       ...rewrite,
       destination: rewrite.source === '/api/docs'
         ? '/api-docs.html'
         : rewrite.destination.replace(identities.wethepeople.apiOrigin, site.apiOrigin),
     })),
-    ...pagePaths.filter((route) => !['*', '/', '/api/docs', '/watch/:videoId'].includes(route))
+    ...pagePaths.filter((route) => !['*', '/', '/api', '/api/docs', '/watch/:videoId'].includes(route))
       .map((source) => ({ source, destination: validatedPages.get(source) ?? '/index.html' })),
   ]
   config.headers.push({ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] })
+  config.redirects = [
+    ...(config.redirects ?? []),
+    { source: '/issues/government-reform', destination: '/issues/government-corruption', permanent: true },
+  ]
   config.functions = { 'api/politicsgram-page-status.js': { includeFiles: '{404.html,spa.html}' } }
   await mkdir(path.join(distRoot, 'api'), { recursive: true })
   // Vercel reserves /api for functions when this output contains a Node function.
+  await copyFile(path.join(distRoot, 'api', 'index.html'), path.join(distRoot, 'api-access.html'))
   await copyFile(path.join(distRoot, 'api', 'docs', 'index.html'), path.join(distRoot, 'api-docs.html'))
   await copyFile(path.join(frontendRoot, 'scripts', 'page-status.cjs'), path.join(distRoot, 'api', 'politicsgram-page-status.js'))
   await writeFile(path.join(distRoot, 'vercel.json'), JSON.stringify(config, null, 2), 'utf8')

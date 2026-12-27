@@ -415,6 +415,9 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={sanctionEvent} topics={[sanctionEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'View Government Corruption & Fraud agenda' }).getAttribute('href')).toBe('/issues/government-corruption');
+    expect(screen.getByRole('link', { name: 'View Government Corruption & Fraud jobs' }).getAttribute('href')).toBe('/issues/government-corruption#federal-jobs');
+    expect(screen.getByRole('link', { name: 'Act on Government Corruption & Fraud' }).getAttribute('href')).toBe('/act?topic=government-corruption&q=Government+Corruption+%26+Fraud#act-option-petitions');
     fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official sanctions record' })).toBeTruthy();
