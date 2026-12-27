@@ -1,6 +1,9 @@
+import { getSiteIdentity } from '../siteIdentity';
 import LongformDoc, {
   type LongformSection,
 } from '../components/LongformDoc';
+
+const { apiOrigin: API_BASE, name: SITE_NAME, origin: SITE_ORIGIN, supportEmail } = getSiteIdentity();
 
 /**
  * Public-facing API & data-access overview.
@@ -18,15 +21,13 @@ import LongformDoc, {
  * `routers/auth.py`).
  */
 
-const API_BASE = 'https://api.wethepeople.place';
-
 const SECTIONS: LongformSection[] = [
   {
     num: 1,
     id: 'overview',
     title: 'Three ways to get the data',
     body: [
-      'Every dataset on WeThePeople is publicly redistributable. There are three ways to access it, listed by increasing weight: a free read-only API for one-off lookups, per-table CSV downloads for spreadsheet work, and a nightly SQLite snapshot for full-corpus analysis.',
+      `Every dataset on ${SITE_NAME} is publicly redistributable. There are three ways to access it, listed by increasing weight: a free read-only API for one-off lookups, per-table CSV downloads for spreadsheet work, and a nightly SQLite snapshot for full-corpus analysis.`,
       'No registration is required for read-only API calls or for the CSV / SQLite downloads. An API key is needed only when you want a higher rate limit or access to the verification (Veritas) tier.',
     ],
   },
@@ -56,7 +57,7 @@ const SECTIONS: LongformSection[] = [
     list: [
       <span><strong>Free</strong> — 5 verification requests / day. No signup needed; rate-limited by IP.</span>,
       <span><strong>Pro</strong> — 100 verification requests / day. Create an account at /auth/register and mint a key at /auth/api-keys.</span>,
-      <span><strong>Enterprise</strong> — unlimited verification, priority support. Contact wethepeopleforus@gmail.com.</span>,
+      <span><strong>Enterprise</strong> — unlimited verification, priority support. Contact {supportEmail}.</span>,
     ],
     callout: {
       label: 'Get a key',
@@ -110,7 +111,7 @@ const SECTIONS: LongformSection[] = [
     title: 'License & attribution',
     body: [
       'The schema, code, and platform are AGPL-3.0. Underlying data is public-domain US government records (Senate LDA filings, FEC, USAspending.gov, congressional disclosures, FDA, etc.) and is redistributed under the originating agency\'s terms.',
-      'Attribution is appreciated but not required: "Data: WeThePeople (wethepeople.place), aggregated from public US government records."',
+      `Attribution is appreciated but not required: "Data: ${SITE_NAME} (${SITE_ORIGIN}), aggregated from public US government records."`,
     ],
   },
   {
@@ -118,7 +119,7 @@ const SECTIONS: LongformSection[] = [
     id: 'contact',
     title: 'Questions, bugs, partnerships',
     body: [
-      'Email wethepeopleforus@gmail.com for: API issues, dataset corrections, partnership inquiries, custom data work, security disclosures, or anything else not covered above.',
+      `Email ${supportEmail} for: API issues, dataset corrections, partnership inquiries, custom data work, security disclosures, or anything else not covered above.`,
       'Source code: github.com/Obelus-Labs-LLC/WeThePeople',
     ],
   },

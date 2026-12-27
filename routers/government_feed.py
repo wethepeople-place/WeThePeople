@@ -15,7 +15,7 @@ import os
 import re
 import textwrap
 from typing import Any, Literal
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, Response
@@ -46,6 +46,7 @@ from services.rbac import require_role
 from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
 from utils.bill_lifecycle import bill_lifecycle_context
 from utils.normalization import normalize_bill_id
+from utils.site_identity import PUBLIC_APP_MARK, PUBLIC_APP_NAME
 from utils.vote_legislation import vote_bill_reference
 from routers.og import _svg_to_png
 
@@ -824,8 +825,8 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
   <rect width="1200" height="630" fill="url(#glow)"/>
   <rect width="1200" height="9" fill="{accent}"/>
   <rect x="72" y="55" width="66" height="66" rx="12" fill="{accent}"/>
-  <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">WTP</text>
-  <text x="158" y="82" fill="#F8FAFC" font-size="27" font-family="Arial, Helvetica, sans-serif" font-weight="700">WeThePeople</text>
+  <text x="107" y="108" text-anchor="middle" fill="#090D14" font-size="24" font-family="Georgia, serif" font-weight="700">{escape(PUBLIC_APP_MARK)}</text>
+  <text x="158" y="82" fill="#F8FAFC" font-size="27" font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(PUBLIC_APP_NAME)}</text>
   <text x="158" y="111" fill="#94A3B8" font-size="17" font-family="Arial, Helvetica, sans-serif">Official data · linked to the public record</text>
   <rect x="782" y="66" width="346" height="40" rx="20" fill="{accent}" fill-opacity="0.13" stroke="{accent}" stroke-opacity="0.55"/>
   <text x="955" y="92" text-anchor="middle" fill="{accent}" font-size="14" font-family="Arial, Helvetica, sans-serif" font-weight="700" letter-spacing="1.4">{eyebrow}</text>
@@ -835,7 +836,7 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
   {detail_text}
   <line x1="72" y1="546" x2="1128" y2="546" stroke="#334155"/>
   <text x="72" y="584" fill="#94A3B8" font-size="18" font-family="Arial, Helvetica, sans-serif">{issue_title} · Source: {source}</text>
-  <text x="1128" y="584" text-anchor="end" fill="{accent}" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">wethepeople.place</text>
+  <text x="1128" y="584" text-anchor="end" fill="{accent}" font-size="20" font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(urlsplit(PUBLIC_WEB_ORIGIN).netloc)}</text>
 </svg>'''
 
 
@@ -844,7 +845,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card=3"
+    card_version = 4 if PUBLIC_APP_NAME == "PoliticsGram" else 3
+    image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
 
@@ -1421,23 +1423,24 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     escaped_share_url = escape(share_url, quote=True)
     escaped_destination = escape(destination_url, quote=True)
     escaped_image_url = escape(image_url, quote=True)
+    brand = escape(PUBLIC_APP_NAME, quote=True)
     redirect_script = json.dumps(destination_url)
     return HTMLResponse(f'''<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,follow">
-<title>{title} | WeThePeople</title><link rel="canonical" href="{escaped_share_url}">
-<meta property="og:type" content="article"><meta property="og:site_name" content="WeThePeople">
+<title>{title} | {brand}</title><link rel="canonical" href="{escaped_share_url}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="{brand}">
 <meta property="og:title" content="{title}"><meta property="og:description" content="{description}">
 <meta property="og:url" content="{escaped_share_url}"><meta property="og:image" content="{escaped_image_url}">
 <meta property="og:image:secure_url" content="{escaped_image_url}"><meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="WeThePeople preview card for {title}">
+<meta property="og:image:alt" content="{brand} preview card for {title}">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="{title}">
 <meta name="twitter:description" content="{description}"><meta name="twitter:image" content="{escaped_image_url}">
 <script>window.location.replace({redirect_script});</script></head>
 <body style="margin:0;background:#090d14;color:#f8fafc;font:16px/1.6 system-ui,sans-serif">
 <main style="max-width:760px;margin:8vh auto;padding:32px"><p style="color:#e2b714;font-weight:700">Official civic update</p>
 <h1>{title}</h1><p>{description}</p><p>Source: <a style="color:#f4d34a" href="{source_url}">{source_label}</a></p>
-<p><a style="color:#f4d34a;font-weight:700" href="{escaped_destination}">Continue to this update on WeThePeople</a></p></main>
+<p><a style="color:#f4d34a;font-weight:700" href="{escaped_destination}">Continue to this update on {brand}</a></p></main>
 </body></html>''', headers={
         "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
         "X-Content-Type-Options": "nosniff",

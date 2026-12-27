@@ -1,5 +1,8 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React, { useState } from 'react';
 import { Flag, X } from 'lucide-react';
+
+const { supportEmail } = getSiteIdentity();
 
 /**
  * Tiny "report an error on this data point" affordance. Audit item #9.
@@ -100,7 +103,7 @@ export default function ReportErrorButton({
         } else if (resp.status === 401) {
           setError('Sign in to report errors.');
         } else {
-          setError('Could not submit. Try again or email wethepeopleforus@gmail.com.');
+          setError(`Could not submit. Try again or email ${supportEmail}.`);
         }
         setSubmitting(false);
         return;

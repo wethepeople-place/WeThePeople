@@ -41,6 +41,8 @@ def _auth_headers(db_session):
 def test_request_requires_auth_and_stores_only_a_hash(client, db_session, monkeypatch):
     sent = []
     monkeypatch.setenv("WTP_EMAIL_VERIFICATION_DELIVERY_ENABLED", "1")
+    monkeypatch.setattr("routers.auth.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.auth.PUBLIC_APP_URL", "https://politicsgram.com")
     monkeypatch.setattr("routers.auth.secrets.token_urlsafe", lambda _size: TOKEN_ONE)
     monkeypatch.setattr("services.email.send_email", lambda **kwargs: sent.append(kwargs) or True)
 
@@ -54,7 +56,9 @@ def test_request_requires_auth_and_stores_only_a_hash(client, db_session, monkey
     ).one()
     assert record.consumed_at is None
     assert record.expires_at is not None
-    assert sent and TOKEN_ONE in sent[0]["html"]
+    assert sent[0]["subject"] == "Verify your PoliticsGram email"
+    assert "your PoliticsGram account" in sent[0]["html"]
+    assert f"https://politicsgram.com/verify-email?token={TOKEN_ONE}" in sent[0]["html"]
     assert db_session.query(AuditLog).filter_by(
         user_id=record.user_id, action="email_verification_sent"
     ).count() == 1

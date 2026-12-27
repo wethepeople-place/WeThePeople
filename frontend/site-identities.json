@@ -8,7 +8,9 @@
     "iconType": "image/svg+xml",
     "shareImage": "https://api.wethepeople.place/og/default.png",
     "twitterHandle": "@WTPForUs",
-    "twitterUrl": "https://twitter.com/WTPForUs"
+    "twitterUrl": "https://twitter.com/WTPForUs",
+    "supportEmail": "wethepeopleforus@gmail.com",
+    "privacyEmail": "wethepeopleforus@gmail.com"
   },
   "politicsgram": {
     "name": "PoliticsGram",
@@ -19,6 +21,8 @@
     "iconType": "image/png",
     "shareImage": "https://politicsgram.com/politicsgram-share.png",
     "twitterHandle": "",
-    "twitterUrl": ""
+    "twitterUrl": "",
+    "supportEmail": "support@politicsgram.com",
+    "privacyEmail": "privacy@politicsgram.com"
   }
 }

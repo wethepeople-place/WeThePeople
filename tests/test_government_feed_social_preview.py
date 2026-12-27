@@ -1,12 +1,21 @@
 from datetime import datetime, timezone
 from urllib.parse import quote
+import pytest
 
 from models.social_models import SystemEvent
 from services.system_events import SystemEventDraft, publish_system_event
 from routers.government_feed import _system_event_share_svg
 
 
-def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session):
+@pytest.mark.parametrize(("name", "mark", "host", "version"), [
+    ("WeThePeople", "WTP", "wethepeople.place", 3),
+    ("PoliticsGram", "PG", "politicsgram.com", 4),
+])
+def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session, monkeypatch, name, mark, host, version):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", name)
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_MARK", mark)
+    monkeypatch.setattr("routers.government_feed.PUBLIC_WEB_ORIGIN", f"https://{host}")
+    monkeypatch.setattr("routers.government_feed.PUBLIC_API_ORIGIN", f"https://api.{host}")
     event_id = f"enforcement:{'a' * 64}"
     occurred_at = datetime(2026, 12, 22, 10, 30, tzinfo=timezone.utc)
     publish_system_event(db_session, SystemEventDraft(
@@ -40,9 +49,10 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         assert preview.status_code == 200
         assert 'property="og:type" content="article"' in preview.text
         assert 'property="og:title" content="General &lt;Atomics&gt; &amp; Co. enters a public consent decree"' in preview.text
-        assert f"https://api.wethepeople.place/feed/government/{encoded_id}/image.png" in preview.text
-        assert "&amp;card=3" in preview.text
-        assert f"https://wethepeople.place/?system={encoded_id}" in preview.text
+        assert f'property="og:site_name" content="{name}"' in preview.text
+        assert f"https://api.{host}/feed/government/{encoded_id}/image.png" in preview.text
+        assert f"&amp;card={version}" in preview.text
+        assert f"https://{host}/?system={encoded_id}" in preview.text
         assert "window.location.replace" in preview.text
         assert "Department of Justice" in preview.text
 
@@ -50,6 +60,9 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         assert image.status_code == 200
         assert image.headers["content-type"] in {"image/png", "image/svg+xml"}
         assert len(image.content) > 1_000
+        artwork = _system_event_share_svg(detail.json())
+        for label in (name, mark, host):
+            assert f">{label}</text>" in artwork
     finally:
         db_session.query(SystemEvent).filter_by(event_key=event_id).delete()
         db_session.commit()

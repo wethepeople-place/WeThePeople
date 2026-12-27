@@ -1,3 +1,4 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
@@ -6,6 +7,8 @@ import { PRESS_TIER_PRICE } from '../config';
 import AccountActivity from '../components/AccountActivity';
 import { setStoredProfileZip } from '../hooks/useProfileZip';
 import './AccountPage.css';
+
+const { supportEmail, privacyEmail } = getSiteIdentity();
 
 const API_BASE = getApiBaseUrl();
 
@@ -953,7 +956,7 @@ export default function AccountPage() {
                 <h3>Password and access</h3>
                 <p>Password changes are handled by account support.</p>
                 <div>
-                  <a href="mailto:wethepeopleforus@gmail.com?subject=Password%20reset%20request">Request password reset</a>
+                  <a href={`mailto:${supportEmail}?subject=Password%20reset%20request`}>Request password reset</a>
                   <button type="button" onClick={logout}>Log out</button>
                 </div>
               </section>
@@ -1110,12 +1113,12 @@ export default function AccountPage() {
                     }}
                   >
                     Self-serve password change is not yet wired up. Until it
-                    is, email <strong>wethepeopleforus@gmail.com</strong> from
+                    is, email <strong>{supportEmail}</strong> from
                     your account address and we will reset it manually within
                     one business day.
                   </div>
                   <a
-                    href="mailto:wethepeopleforus@gmail.com?subject=Password%20reset%20request"
+                    href={`mailto:${supportEmail}?subject=Password%20reset%20request`}
                     style={{ ...secondaryBtn, marginTop: 4, display: 'inline-block', textDecoration: 'none' }}
                   >
                     Email password reset
@@ -2212,7 +2215,7 @@ export default function AccountPage() {
                       type="button"
                       onClick={() =>
                         alert(
-                          'Thanks! Per-tier donation checkout is coming soon. Email wethepeopleforus@gmail.com to set one up manually.',
+                          `Thanks! Per-tier donation checkout is coming soon. Email ${supportEmail} to set one up manually.`,
                         )
                       }
                       style={{
@@ -2347,8 +2350,8 @@ export default function AccountPage() {
                     onClick={() =>
                       alert(
                         row.danger
-                          ? 'Account deletion is coming soon. Email wethepeopleforus@gmail.com to request removal.'
-                          : 'Data export is coming soon. Email wethepeopleforus@gmail.com for a manual export.',
+                          ? `Account deletion is coming soon. Email ${privacyEmail} to request removal.`
+                          : `Data export is coming soon. Email ${privacyEmail} for a manual export.`,
                       )
                     }
                     style={{

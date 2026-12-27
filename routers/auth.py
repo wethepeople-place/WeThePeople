@@ -50,6 +50,7 @@ from services.privacy import anonymize_user, export_user_data
 from services.audit import log_from_request
 from services.usernames import allocate_unique_username, validate_username
 from utils.secrets import get_secret
+from utils.site_identity import PUBLIC_APP_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,6 @@ from slowapi.util import get_remote_address
 limiter = Limiter(key_func=get_remote_address)
 
 PUBLIC_APP_URL = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
-PUBLIC_APP_NAME = os.getenv("WTP_PUBLIC_APP_NAME", "").strip() or "WeThePeople"
 PUBLIC_API_URL = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
 OAUTH_STATE_COOKIE = "wtp_oauth_state"
 OAUTH_EXCHANGE_COOKIE = "wtp_oauth_exchange"
@@ -951,13 +951,12 @@ def request_email_verification(
     sent = False
     try:
         from services.email import send_email
-        app_url = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
-        verify_url = f"{app_url}/verify-email?token={raw_token}"
+        verify_url = f"{PUBLIC_APP_URL}/verify-email?{urlencode({'token': raw_token})}"
         sent = send_email(
-            to=[user.email], subject="Verify your WeThePeople email",
+            to=[user.email], subject=f"Verify your {PUBLIC_APP_NAME} email",
             html=(
-                "<p>Confirm that this email belongs to your WeThePeople account.</p>"
-                f'<p><a href="{verify_url}">Verify email</a></p>'
+                f"<p>Confirm that this email belongs to your {escape(PUBLIC_APP_NAME)} account.</p>"
+                f'<p><a href="{escape(verify_url, quote=True)}">Verify email</a></p>'
                 f"<p>This link expires in {EMAIL_VERIFICATION_TTL_HOURS} hours.</p>"
             ),
         )
