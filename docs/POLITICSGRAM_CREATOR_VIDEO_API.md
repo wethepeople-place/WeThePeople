@@ -89,6 +89,15 @@ finish downloading it.
    the video; uncertain or failed checks remain private for human review. The publication worker
    releases approved scheduled videos when due and recovers abandoned review claims.
 
+## Web recovery
+
+The open composer keeps the same upload ID when retrying the same file and metadata. It resumes
+the direct transfer from the Cloudflare TUS offset while the tab holds the capability. When the
+server already reports processing or ready, the composer continues from that stage without sending
+the video again. An upload already in review, scheduled, or published is treated as submitted.
+Selecting another file starts a new upload and requires fresh rights confirmation. Recovery after
+closing the composer or browser is a separate acceptance item.
+
 ## Production activation checklist
 
 - Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.

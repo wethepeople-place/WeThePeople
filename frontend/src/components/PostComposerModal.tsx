@@ -4,12 +4,9 @@ import { Link } from 'react-router-dom';
 
 import { createAgendaProposal, createDiscussion, createImageDiscussion } from '../api/civic';
 import {
+  completeCreatorVideoUpload,
   createCreatorVideoUpload,
   newClientUploadId,
-  storedTusUploadUrl,
-  submitCreatorVideoUpload,
-  uploadVideoWithTus,
-  waitForCreatorVideoProcessing,
 } from '../api/creatorVideos';
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
 import { useAuth } from '../contexts/AuthContext';
@@ -124,6 +121,9 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     if (file.size > 2_147_483_648) {
       setVideoFile(null); setVideoPreview(''); setError('Video exceeds the 2 GB upload limit.'); return;
     }
+    setClientUploadId(newClientUploadId());
+    setRightsConfirmed(false);
+    setUploadProgress(0); setUploadStage('');
     setVideoFile(file); setVideoPreview(URL.createObjectURL(file)); setError('');
   };
 
@@ -179,14 +179,13 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           rights_confirmed: rightsConfirmed,
           ...(scheduleFor ? { scheduled_for: new Date(scheduleFor).toISOString() } : {}),
         });
-        const uploadUrl = authorization.upload_url || storedTusUploadUrl(authorization.id);
-        if (!uploadUrl) throw new Error('The resumable upload session expired. Choose the video again.');
-        setUploadStage('Uploading directly to PoliticsGram video delivery');
-        await uploadVideoWithTus(authorization.id, uploadUrl, videoFile, setUploadProgress);
-        setUploadStage('Processing video');
-        await waitForCreatorVideoProcessing(authorization.id, (next) => setUploadProgress(next.processing_progress));
-        setUploadStage('Submitting for moderation');
-        await submitCreatorVideoUpload(authorization.id);
+        await completeCreatorVideoUpload(authorization, videoFile, (stage) => {
+          setUploadStage({
+            uploading: 'Uploading directly to PoliticsGram video delivery',
+            processing: 'Processing video',
+            submitting: 'Submitting for moderation',
+          }[stage]);
+        }, setUploadProgress);
         setUploadStage('Video pending AI safety review');
         setUploadProgress(100);
         setUploadComplete(true);
@@ -247,7 +246,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         </div>}
 
         {mode === 'video-upload' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
-          <label className="block text-sm font-bold">Video file<input required type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={(event) => chooseVideo(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
+          <label className="block text-sm font-bold">Video file<input required disabled={submitting} type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={(event) => chooseVideo(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
           {videoPreview && <video src={videoPreview} controls preload="metadata" className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain" />}
           <p className="mt-3 text-xs leading-5 text-[#94A3B8]">MP4 or MOV, up to 2 GB and 3 minutes. Uploads are resumable and go directly to the video delivery network.</p>
           <label className="mt-4 flex cursor-pointer items-start gap-3 text-sm leading-5 text-[#DDE2F4]"><input type="checkbox" checked={rightsConfirmed} onChange={(event) => setRightsConfirmed(event.target.checked)} className="mt-0.5 h-5 w-5 accent-[#F5B800]" /><span>I created this video or have permission to publish it on PoliticsGram.</span></label>

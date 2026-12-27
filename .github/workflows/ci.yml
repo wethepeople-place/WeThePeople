@@ -105,6 +105,8 @@ jobs:
       - run: npm run build
       - name: Verify Agenda release behavior
         run: npm test -- --run src/__tests__/AgendaPage.test.tsx
+      - name: Verify creator upload recovery
+        run: npm test -- --run src/__tests__/api/creatorVideos.test.ts
       - name: Run inherited frontend tests (known failures)
         continue-on-error: true
         run: npm test -- --run
