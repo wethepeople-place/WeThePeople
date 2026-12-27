@@ -5,8 +5,9 @@ All files that make Anthropic API calls should use this module to:
 1. Check remaining balance before calling
 2. Record spend after calling
 
-The budget ledger at ~/.claude_api_budget.json is shared across
+The default ledger at ~/.claude_api_budget.json is shared across
 WeThePeople, HedgeBrain, Guardian, HB_Futures, and CrusadeCommand.
+Deployments can set WTP_AI_BUDGET_FILE to a persistent writable path.
 """
 
 import json
@@ -43,7 +44,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-BUDGET_FILE = Path(os.path.expanduser("~/.claude_api_budget.json"))
+BUDGET_FILE = Path(
+    os.getenv("WTP_AI_BUDGET_FILE") or "~/.claude_api_budget.json"
+).expanduser()
 PROJECT_KEY = "wethepeople"
 
 # Pricing per 1M tokens
