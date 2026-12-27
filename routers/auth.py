@@ -16,6 +16,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timedelta, timezone
+from html import escape
 from typing import Optional, List
 from urllib.parse import urlencode
 
@@ -60,6 +61,7 @@ from slowapi.util import get_remote_address
 limiter = Limiter(key_func=get_remote_address)
 
 PUBLIC_APP_URL = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
+PUBLIC_APP_NAME = os.getenv("WTP_PUBLIC_APP_NAME", "").strip() or "WeThePeople"
 PUBLIC_API_URL = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
 OAUTH_STATE_COOKIE = "wtp_oauth_state"
 OAUTH_EXCHANGE_COOKIE = "wtp_oauth_exchange"
@@ -1032,22 +1034,24 @@ def forgot_password(
         reset_url = f"{PUBLIC_APP_URL}/reset-password?{urlencode({'token': token})}"
 
         # Compose the email. Plain HTML, no template engine needed.
+        app_name_html = escape(PUBLIC_APP_NAME)
+        greeting = f"Hi {escape(user.display_name)}" if user.display_name else "Hi"
         html = f"""
-        <p>Hi{(' ' + user.display_name) if user.display_name else ''},</p>
-        <p>You (or someone with your email) asked to reset your WeThePeople
+        <p>{greeting},</p>
+        <p>You (or someone with your email) asked to reset your {app_name_html}
         password. Click the link below to set a new one. The link expires
         in 30 minutes.</p>
         <p><a href=\"{reset_url}\" style=\"display:inline-block;padding:10px 18px;background:#caa427;color:#000;text-decoration:none;border-radius:6px;font-weight:600;\">Reset password</a></p>
         <p>Or copy this URL into your browser: <br><code>{reset_url}</code></p>
         <p style=\"color:#666;font-size:13px;\">If you didn't ask for this,
         you can safely ignore this email — your password won't change.</p>
-        <p style=\"color:#666;font-size:12px;\">— WeThePeople</p>
+        <p style=\"color:#666;font-size:12px;\">— {app_name_html}</p>
         """
         try:
             from services.email import send_email
             sent = send_email(
                 to=[user.email],
-                subject="Reset your WeThePeople password",
+                subject=f"Reset your {PUBLIC_APP_NAME} password",
                 html=html,
             )
             log_from_request(

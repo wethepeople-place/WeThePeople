@@ -44,10 +44,15 @@ def test_role_contract_matches_machine_readable_inventory():
     assert list(VALID_ROLES) == inventory["roles"]
 
 
-@pytest.mark.parametrize("app_url", ["https://wethepeople.place", "https://preview.politicsgram.com"])
-def test_password_reset_email_links_to_configured_app(client, monkeypatch, app_url):
+@pytest.mark.parametrize(("app_url", "app_name"), [
+    ("https://wethepeople.place", "WeThePeople"),
+    ("https://preview.politicsgram.com", "PoliticsGram"),
+    ("https://politicsgram.com", "PoliticsGram"),
+])
+def test_password_reset_email_uses_configured_app(client, monkeypatch, app_url, app_name):
     sent = []
     monkeypatch.setattr("routers.auth.PUBLIC_APP_URL", app_url)
+    monkeypatch.setattr("routers.auth.PUBLIC_APP_NAME", app_name)
     monkeypatch.setattr("services.email.send_email", lambda **message: sent.append(message) or True)
 
     response = client.post("/auth/forgot-password", json={"email": EMAIL})
@@ -55,6 +60,9 @@ def test_password_reset_email_links_to_configured_app(client, monkeypatch, app_u
     assert response.status_code == 200
     assert len(sent) == 1
     assert sent[0]["to"] == [EMAIL]
+    assert sent[0]["subject"] == f"Reset your {app_name} password"
+    assert f"asked to reset your {app_name}" in sent[0]["html"]
+    assert f"— {app_name}</p>" in sent[0]["html"]
     assert f'href="{app_url}/reset-password?token=' in sent[0]["html"]
 
 
