@@ -69,6 +69,7 @@ def verify_telemetry(logfile, offset, secrets):
             counts = event["counts"]
             assert counts and all(key.isdecimal() and isinstance(val, int) and val > 0
                                   for key, val in counts.items())
+            assert "911100" not in counts, "CRS rejected the method allowlist for a normal fixture request"
             matches += counts.get("105001", 0)
         if matches == 3:
             return

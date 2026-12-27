@@ -22,7 +22,7 @@
 		directives `
 			Include @coraza.conf-recommended
 			Include @crs-setup.conf.example
-			SecAction "id:105000,phase:1,pass,nolog,setvar:'tx.allowed_methods=GET HEAD POST PUT PATCH DELETE OPTIONS'"
+			SecAction "id:105000,phase:1,pass,nolog,setvar:'tx.allowed_methods=|GET| |HEAD| |POST| |PUT| |PATCH| |DELETE| |OPTIONS|'"
 			Include @owasp_crs/*.conf
 			SecRuleEngine DetectionOnly
 			SecAuditEngine Off

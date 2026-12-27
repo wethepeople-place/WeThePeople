@@ -75,9 +75,7 @@ def change_api_site(original):
     return original[:site.start()] + replacement + original[site.end():]
 
 
-def main():
-    release = Path(sys.argv[1]).resolve()
-    assert release.parent == ROOT / "releases" and re.fullmatch(r"[0-9a-f]{64}", release.name)
+def activate(release):
     current = ROOT / "current"
     required_free = (current, UNIT_PATH, PROXY_SNIPPET)
     assert all(not os.path.lexists(path) for path in required_free), "A sidecar is already installed"
@@ -123,6 +121,60 @@ def main():
         raise
     finally:
         draft.unlink(missing_ok=True)
+
+
+def update(release):
+    current = ROOT / "current"
+    previous = current.resolve(strict=True)
+    assert current.is_symlink() and previous.parent == release.parent and previous != release
+    assert UNIT_PATH.read_bytes() == (release / "deploy/politicsgram-coraza" / UNIT).read_bytes()
+    assert os.fspath(PROXY_SNIPPET).encode() in CONFIG.read_bytes()
+    original = PROXY_SNIPPET.read_bytes()
+    original_stat = PROXY_SNIPPET.stat()
+
+    def select(target):
+        with tempfile.TemporaryDirectory(prefix=".switch-", dir=ROOT) as work:
+            link = Path(work) / "current"
+            link.symlink_to(target, target_is_directory=True)
+            os.replace(link, current)
+
+    new_snippet = (release / "deploy/politicsgram-coraza/edge-proxy.caddy").read_bytes()
+    draft = candidate(new_snippet, original_stat)
+    switched = False
+    reloaded = False
+    try:
+        os.replace(draft, PROXY_SNIPPET)
+        run("runuser", "-u", "caddy", "--", "caddy", "validate", "--config", str(CONFIG), "--adapter", "caddyfile")
+        select(release)
+        switched = True
+        run("systemctl", "restart", UNIT)
+        check_api("http://127.0.0.1:18241", "-H", f"Host: {DOMAIN}",
+                  "-H", "X-Forwarded-For: 127.0.0.1", "-H", "X-Forwarded-Proto: https")
+        run("systemctl", "reload", "caddy")
+        reloaded = True
+        check_api(f"https://{DOMAIN}", "--resolve", f"{DOMAIN}:443:127.0.0.1")
+        print("Updated detection-only policy, health checks and gateway are serving.", flush=True)
+    except BaseException:
+        os.replace(candidate(original, original_stat), PROXY_SNIPPET)
+        if switched:
+            select(previous)
+            run("systemctl", "restart", UNIT)
+        if reloaded:
+            run("systemctl", "reload", "caddy")
+        raise
+    finally:
+        draft.unlink(missing_ok=True)
+
+
+def main():
+    release = Path(sys.argv[1]).resolve()
+    assert release.parent == ROOT / "releases" and re.fullmatch(r"[0-9a-f]{64}", release.name)
+    if sys.argv[2:] == ["--update"]:
+        update(release)
+    elif not sys.argv[2:]:
+        activate(release)
+    else:
+        raise SystemExit("Usage: activate.py /opt/politicsgram-coraza/releases/<sha256> [--update]")
 
 
 if __name__ == "__main__":
