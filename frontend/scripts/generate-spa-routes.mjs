@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadEnv } from 'vite'
 
-const ORIGIN = 'https://wethepeople.place'
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
 const NOINDEX_ROBOTS = 'noindex,nofollow'
 const DEFAULT_TITLE = 'WeThePeople - Civic Feed, Public Data, and Action'
@@ -11,6 +11,10 @@ const DEFAULT_DESCRIPTION = 'Follow the civic feed, explore public data, track r
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryRoot = path.resolve(frontendRoot, '..')
 const distRoot = path.join(frontendRoot, 'dist')
+const identities = JSON.parse(await readFile(path.join(frontendRoot, 'site-identities.json'), 'utf8'))
+const env = loadEnv('production', frontendRoot, 'VITE_')
+const site = env.VITE_SITE_IDENTITY === 'politicsgram' ? identities.politicsgram : identities.wethepeople
+const ORIGIN = site.origin
 const indexHtml = await readFile(path.join(distRoot, 'index.html'), 'utf8')
 const fixture = JSON.parse(await readFile(path.join(repositoryRoot, 'data', 'watch_housing_rent.json'), 'utf8'))
 const agenda = JSON.parse(await readFile(path.join(repositoryRoot, 'data', 'agenda_2026_apnorc.json'), 'utf8'))
@@ -29,8 +33,8 @@ const humanize = (value) => String(value)
 
 const route = (pathname, title, description, options = {}) => ({
   pathname,
-  title,
-  description,
+  title: title.replaceAll('WeThePeople', site.name),
+  description: description.replaceAll('WeThePeople', site.name),
   changefreq: options.changefreq ?? 'weekly',
   priority: options.priority ?? '0.6',
   index: options.index ?? true,
@@ -186,7 +190,7 @@ for (const item of uniqueRoutes.values()) {
 // React loads.
 const fallbackHtml = indexHtml
   .replace(/\s*<link rel="canonical" href="[^"]*" \/>/, '')
-  .replace(/<meta property="og:url" content="[^"]*" \/>/, '<meta property="og:url" content="https://wethepeople.place" />')
+  .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${ORIGIN}/" />`)
 await writeFile(path.join(distRoot, '404.html'), fallbackHtml, 'utf8')
 
 const sitemapRoutes = [...uniqueRoutes.values()]
@@ -204,6 +208,7 @@ const sitemap = [
   '',
 ].join('\n')
 await writeFile(path.join(distRoot, 'sitemap.xml'), sitemap, 'utf8')
+await writeFile(path.join(distRoot, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`, 'utf8')
 
 // Fail the build if the launch-critical SEO contracts regress.
 const requiredRoutes = ['/', '/agenda', '/promises', '/politics/people', '/issues/hemp-cannabis']

@@ -3,59 +3,53 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WeThePeople - Civic Feed, Public Data, and Action</title>
+    <title>__SITE_NAME__ - Civic Feed, Public Data, and Action</title>
     <meta name="description" content="Follow the civic feed, explore public data, track representatives and promises, and turn evidence into action." />
     <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1" />
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://wethepeople.place" />
-    <meta property="og:title" content="WeThePeople - Civic Feed, Public Data, and Action" />
+    <meta property="og:url" content="__SITE_ORIGIN__/" />
+    <meta property="og:title" content="__SITE_NAME__ - Civic Feed, Public Data, and Action" />
     <meta property="og:description" content="A nonpartisan civic platform connecting public evidence, community discussion, representatives, promises, and action." />
-    <meta property="og:image" content="https://api.wethepeople.place/og/default.png" />
+    <meta property="og:image" content="__SITE_SHARE_IMAGE__" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:site_name" content="WeThePeople" />
+    <meta property="og:site_name" content="__SITE_NAME__" />
     <meta property="og:locale" content="en_US" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="WeThePeople - Civic Feed, Public Data, and Action" />
+    <meta name="twitter:title" content="__SITE_NAME__ - Civic Feed, Public Data, and Action" />
     <meta name="twitter:description" content="Follow the civic feed, explore public evidence, and turn information into action." />
-    <meta name="twitter:image" content="https://api.wethepeople.place/og/default.png" />
-    <meta name="twitter:site" content="@WTPForUs" />
+    <meta name="twitter:image" content="__SITE_SHARE_IMAGE__" />
+    __SITE_TWITTER_META__
 
-    <!-- Prefer the SVG favicon (smaller, scalable). The .ico fallback
-         line is intentionally absent - favicon.ico isn't shipped, and
-         pointing browsers at a non-existent .ico made every page eat a
-         404 (which the SPA catch-all turned into the HTML index returned
-         with text/html, polluting devtools and the network tab). -->
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="canonical" href="https://wethepeople.place/" />
+    <link rel="icon" type="__SITE_ICON_TYPE__" href="__SITE_ICON__" />
+    <link rel="canonical" href="__SITE_ORIGIN__/" />
     <script type="application/ld+json" id="wtp-site-schema">
       {
         "@context": "https://schema.org",
         "@graph": [
           {
             "@type": "Organization",
-            "@id": "https://wethepeople.place/#organization",
-            "name": "WeThePeople",
-            "url": "https://wethepeople.place/",
-            "logo": "https://wethepeople.place/favicon.svg",
+            "@id": "__SITE_ORIGIN__/#organization",
+            "name": "__SITE_NAME__",
+            "url": "__SITE_ORIGIN__/",
+            "logo": "__SITE_ORIGIN____SITE_ICON__",
             "sameAs": [
-              "https://github.com/wethepeople-place/WeThePeople",
-              "https://twitter.com/WTPForUs"
+              "https://github.com/wethepeople-place/WeThePeople"__SITE_TWITTER_SCHEMA__
             ]
           },
           {
             "@type": "WebSite",
-            "@id": "https://wethepeople.place/#website",
-            "url": "https://wethepeople.place/",
-            "name": "WeThePeople",
-            "publisher": { "@id": "https://wethepeople.place/#organization" },
+            "@id": "__SITE_ORIGIN__/#website",
+            "url": "__SITE_ORIGIN__/",
+            "name": "__SITE_NAME__",
+            "publisher": { "@id": "__SITE_ORIGIN__/#organization" },
             "potentialAction": {
               "@type": "SearchAction",
-              "target": "https://wethepeople.place/search?q={search_term_string}",
+              "target": "__SITE_ORIGIN__/search?q={search_term_string}",
               "query-input": "required name=search_term_string"
             }
           }
@@ -70,8 +64,8 @@
          preconnect the browser opens the connection in parallel with
          JS download, so the first API call lands almost immediately
          after the bundle finishes evaluating. -->
-    <link rel="preconnect" href="https://api.wethepeople.place" crossorigin />
-    <link rel="dns-prefetch" href="https://api.wethepeople.place" />
+    <link rel="preconnect" href="__SITE_API_ORIGIN__" crossorigin />
+    <link rel="dns-prefetch" href="__SITE_API_ORIGIN__" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Jost:wght@500;600;700&family=Playfair+Display:ital,wght@0,700;0,900;1,400;1,700;1,900&family=Spline+Sans+Mono:wght@400;500;600&display=swap" rel="stylesheet" />

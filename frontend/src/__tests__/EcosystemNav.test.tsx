@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import EcosystemNav from '../components/EcosystemNav';
 import { ThemeProvider } from '../contexts/ThemeContext';
@@ -22,6 +22,18 @@ beforeEach(() => {
   authState.isAuthenticated = false;
   getMessageSummaryMock.mockReset();
   window.localStorage.clear();
+});
+
+afterEach(() => vi.unstubAllEnvs());
+
+it('uses the PoliticsGram wordmark and a same-site home link for that build', () => {
+  vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
+  render(<MemoryRouter initialEntries={['/agenda']}><EcosystemNav active="core" /></MemoryRouter>);
+
+  const home = screen.getByRole('link', { name: 'PoliticsGram home' });
+  expect(home.getAttribute('href')).toBe('/');
+  expect(home.textContent).toContain('PG');
+  expect(screen.getByRole('button', { name: 'Search PoliticsGram' })).toBeTruthy();
 });
 
 it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {

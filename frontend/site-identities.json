@@ -1,0 +1,24 @@
+{
+  "wethepeople": {
+    "name": "WeThePeople",
+    "mark": "WTP",
+    "origin": "https://wethepeople.place",
+    "apiOrigin": "https://api.wethepeople.place",
+    "icon": "/favicon.svg",
+    "iconType": "image/svg+xml",
+    "shareImage": "https://api.wethepeople.place/og/default.png",
+    "twitterHandle": "@WTPForUs",
+    "twitterUrl": "https://twitter.com/WTPForUs"
+  },
+  "politicsgram": {
+    "name": "PoliticsGram",
+    "mark": "PG",
+    "origin": "https://politicsgram.com",
+    "apiOrigin": "https://api.politicsgram.com",
+    "icon": "/politicsgram-icon.png",
+    "iconType": "image/png",
+    "shareImage": "https://politicsgram.com/politicsgram-share.png",
+    "twitterHandle": "",
+    "twitterUrl": ""
+  }
+}

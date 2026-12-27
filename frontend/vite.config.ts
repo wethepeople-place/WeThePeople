@@ -2,14 +2,40 @@ import path from 'path'
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import siteIdentities from './site-identities.json'
 
 export default defineConfig(({ mode }) => {
   // Load env from project root (one level up) so we pick up WTP_API_URL from ../.env
   const env = loadEnv(mode, path.resolve(__dirname, '..'), 'WTP_')
   const apiTarget = env.WTP_API_URL || 'https://api.wethepeople.place'
+  const publicEnv = loadEnv(mode, process.cwd(), 'VITE_')
+  const site = publicEnv.VITE_SITE_IDENTITY === 'politicsgram'
+    ? siteIdentities.politicsgram
+    : siteIdentities.wethepeople
 
   return {
-    plugins: [tailwindcss(), react()],
+    plugins: [
+      tailwindcss(),
+      react(),
+      {
+        name: 'site-identity-html',
+        transformIndexHtml(html) {
+          return html
+            .replaceAll('__SITE_NAME__', site.name)
+            .replaceAll('__SITE_ORIGIN__', site.origin)
+            .replaceAll('__SITE_API_ORIGIN__', site.apiOrigin)
+            .replaceAll('__SITE_ICON__', site.icon)
+            .replaceAll('__SITE_ICON_TYPE__', site.iconType)
+            .replaceAll('__SITE_SHARE_IMAGE__', site.shareImage)
+            .replace('__SITE_TWITTER_META__', site.twitterHandle
+              ? `<meta name="twitter:site" content="${site.twitterHandle}" />`
+              : '')
+            .replace('__SITE_TWITTER_SCHEMA__', site.twitterUrl
+              ? `, ${JSON.stringify(site.twitterUrl)}`
+              : '')
+        },
+      },
+    ],
     resolve: {
       alias: [
         { find: '@', replacement: path.resolve(__dirname, './src') },

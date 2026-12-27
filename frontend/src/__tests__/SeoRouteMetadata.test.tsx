@@ -1,10 +1,11 @@
 import { cleanup, render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import SeoRouteMetadata from '../components/SeoRouteMetadata';
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   cleanup();
   document.title = '';
   document.head.querySelectorAll('meta[name="description"], meta[name="robots"], meta[property^="og:"], meta[name^="twitter:"], link[rel="canonical"]')
@@ -16,6 +17,17 @@ function renderAt(pathname: string) {
 }
 
 describe('SeoRouteMetadata', () => {
+  it('uses the PoliticsGram brand and origin for client-side navigation', () => {
+    vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
+    renderAt('/issues/hemp-cannabis?source=feed');
+
+    expect(document.title).toBe('Hemp & Cannabis Issue Hub | PoliticsGram');
+    expect(document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href)
+      .toBe('https://politicsgram.com/issues/hemp-cannabis');
+    expect(document.head.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.content)
+      .toBe('https://politicsgram.com/issues/hemp-cannabis');
+  });
+
   it('publishes a route-specific canonical and metadata for issue pages', () => {
     renderAt('/issues/hemp-cannabis');
 
