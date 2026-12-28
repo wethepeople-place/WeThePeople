@@ -358,7 +358,7 @@ def get_tech_company_trends(company_id: str, db: Session = Depends(get_db)):
     contracts_by_year = {int(r[0]): r[1] for r in contract_rows if r[0]}
     enforcement_rows = db.query(extract_year(FTCEnforcement.case_date).label("yr"), func.count(FTCEnforcement.id)).filter_by(company_id=company_id).filter(FTCEnforcement.case_date.isnot(None)).group_by("yr").all()
     enforcement_by_year = {int(r[0]): r[1] for r in enforcement_rows if r[0]}
-    patent_rows = db.query(extract_year(TechPatent.filing_date).label("yr"), func.count(TechPatent.id)).filter_by(company_id=company_id).filter(TechPatent.filing_date.isnot(None)).group_by("yr").all()
+    patent_rows = db.query(extract_year(TechPatent.patent_date).label("yr"), func.count(TechPatent.id)).filter_by(company_id=company_id).filter(TechPatent.patent_date.isnot(None)).group_by("yr").all()
     patents_by_year = {int(r[0]): r[1] for r in patent_rows if r[0]}
     all_years_set = set(lobby_by_year) | set(contracts_by_year) | set(enforcement_by_year) | set(patents_by_year)
     all_years_set = {y for y in all_years_set if min_year <= y <= current_year}
