@@ -62,7 +62,7 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         assert image.headers["content-type"] in {"image/png", "image/svg+xml"}
         assert len(image.content) > 1_000
         artwork = _system_event_share_svg(detail.json())
-        for label in (name, mark, host):
+        for label in (name, mark, f"Visit {host} →" if name == "PoliticsGram" else host):
             assert f">{label}</text>" in artwork
     finally:
         db_session.query(SystemEvent).filter_by(event_key=event_id).delete()

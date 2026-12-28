@@ -43,6 +43,7 @@ from services.government_system_events import (
     BILL_ACTION_SUMMARY_PREFIXES,
     classify_bill_action,
 )
+from services.government_share_cards import snapshot_card
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
@@ -1259,7 +1260,7 @@ def _share_legislation_points(payload: dict[str, Any]) -> list[str]:
     points: list[str] = []
     for point in raw_points[:3]:
         clean = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", point).strip()
-        points.append(textwrap.shorten(clean, width=92, placeholder="…"))
+        points.append(textwrap.shorten(clean, width=76, placeholder="…"))
     return points
 
 
@@ -1275,10 +1276,7 @@ def _share_title_layout(title: str) -> tuple[list[str], int]:
     for size in range(52, 37, -2):
         if _share_svg_text_width(title) * size <= available_width:
             return [title], size
-    lines = textwrap.wrap(title, width=48, break_long_words=False, break_on_hyphens=False)
-    if len(lines) > 2:
-        lines = lines[:2]
-        lines[-1] = textwrap.shorten(lines[-1], width=48, placeholder="…")
+    lines = textwrap.wrap(title, width=48, break_on_hyphens=False, max_lines=2, placeholder="…")
     return lines, 39
 
 
@@ -1286,7 +1284,7 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
     title = " ".join(str(payload.get("bill_title") or payload.get("headline") or "Federal legislation").split())
     title_lines, title_size = _share_title_layout(title)
     title_text = "".join(
-        f'<text x="64" y="{170 + index * 45}" fill="#111827" font-size="{title_size}" '
+        f'<text x="64" y="{170 + index * 45}" fill="#111827" font-size="{min(title_size, int(970 / _share_svg_text_width(line)))}" '
         f'font-family="Georgia, Times New Roman, serif">{escape(line)}</text>'
         for index, line in enumerate(title_lines)
     )
@@ -1298,19 +1296,20 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
     issue_title = str(issue.get("title") if isinstance(issue, dict) else "Legislation")
     issue_title = textwrap.shorten(issue_title, width=34, placeholder="…")
     bill_display = textwrap.shorten(str(payload.get("bill_display") or "Congress"), width=18, placeholder="…")
-    badge_width = max(154, min(250, 34 + len(status) * 13))
+    badge_width = max(154, min(375, 34 + len(status) * 13))
     badge_x = 1110 - badge_width
-    action_size = 34 if len(action) <= 54 else 29
+    action_size = min(34, int((badge_x - 115) / (_share_svg_text_width(action) * 1.16)))
     compact = len(title_lines) > 1
     section_y = block_bottom + (35 if compact else 47)
     bullet_y = section_y + (36 if compact else 42)
     bullet_step = 32 if compact else 39
-    bullet_size = 24 if compact else 27
+    points = _share_legislation_points(payload)
+    bullet_size = min(24 if compact else 27, int(930 / max((_share_svg_text_width(p) for p in points), default=1)))
     bullets = "".join(
         f'<circle cx="71" cy="{bullet_y + index * bullet_step - 9}" r="4.5" fill="#9A7410"/>'
         f'<text x="90" y="{bullet_y + index * bullet_step}" fill="#202733" font-size="{bullet_size}" '
         f'font-family="Arial, Helvetica, sans-serif">{escape(point)}</text>'
-        for index, point in enumerate(_share_legislation_points(payload))
+        for index, point in enumerate(points)
     )
     source = escape(textwrap.shorten(str(payload.get("source_label") or "Official source"), width=42, placeholder="…"))
     return f'''<?xml version="1.0" encoding="UTF-8"?>
@@ -1320,9 +1319,9 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
   <rect x="64" y="36" width="50" height="51" fill="#F2C84F"/>
   <text x="89" y="68" text-anchor="middle" fill="#111827" font-size="24" font-family="Georgia, serif" font-weight="700">{escape(PUBLIC_APP_MARK)}</text>
   <text x="130" y="74" fill="#111827" font-size="29" font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(PUBLIC_APP_NAME)}</text>
-  <rect x="603" y="36" width="405" height="51" fill="#EEEAE0"/>
-  <text x="805" y="69" text-anchor="middle" fill="#38404A" font-size="24" font-family="Arial, Helvetica, sans-serif">{escape(issue_title)}</text>
-  <text x="1122" y="73" text-anchor="end" fill="#424A55" font-size="27" font-family="Arial, Helvetica, sans-serif">{escape(bill_display)}</text>
+  <rect x="430" y="36" width="440" height="51" fill="#EEEAE0"/>
+  <text x="650" y="69" text-anchor="middle" fill="#38404A" font-size="22" font-family="Arial, Helvetica, sans-serif">{escape(issue_title)}</text>
+  <text x="1122" y="73" text-anchor="end" fill="#424A55" font-size="23" font-family="Arial, Helvetica, sans-serif">{escape(bill_display)}</text>
   <line x1="64" y1="107" x2="1136" y2="107" stroke="#E5E1D8" stroke-width="2"/>
   {title_text}
   <rect x="64" y="{block_top}" width="1072" height="116" fill="#F6E7B3"/>
@@ -1414,6 +1413,14 @@ class _HouseVoteCard:
 
 
 _HOUSE_VOTE_CARDS = {
+    # House engrossed H.Con.Res. 126, December 10, 2026.
+    "roll-call:119:2:house:354": _HouseVoteCard(
+        version=39, bill_id="hconres126-119", bill="H.Con.Res. 126", tally=(213, 208, 11),
+        issue="War powers", title="House backs limits on U.S. military action against Iran",
+        heading="What does the resolution call for?",
+        detail="End U.S. fighting against Iran unless Congress authorizes it, with a "
+               "limited exception for defense against imminent attack.",
+    ),
     # House roll call 379 and Senate vote 316, December 17, 2026.
     "roll-call:119:2:house:379": _HouseVoteCard(
         version=37, bill_id="hr185-119", bill="H.R. 185", tally=(415, 5, 12),
@@ -2033,6 +2040,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             value = value[:limit - 1].rsplit(" ", 1)[0] + "…"
         return escape(value)
 
+    snapshot = copy.get("layout") == "snapshot"
     divider = 480
     paired = "first_label" in copy
     forecast = copy["issue"] in {"Market forecast", "Forecast change"}
@@ -2054,10 +2062,11 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         )
         if paired:
             divider = 570
-            right = fit("filing", 58 if forecast else 34)
+            right = fit("filing", 24 if snapshot else 58 if forecast else 34)
+            second_size = min(49, (640 if snapshot else 700) // min(27, len(copy["second"])))
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 36)}</text>
-  <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
+  <text x="610" y="259" font-size="{second_size}" font-weight="bold">{fit("second", 27)}</text>
   <text x="610" y="302" font-size="{22 if len(copy['second_label']) > 36 else 24}" fill="#5D4C24">{fit("second_label", 38)}</text>'''
         elif "counts" in copy:
             divider = 355
@@ -2122,6 +2131,13 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if paired:
         amount_size = min(49, 650 // min(27, len(copy["amount"])))
     period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 26 if forecast else 19)
+    title_svg = f'<text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", title_limit)}</text>'
+    if snapshot and len(copy["title"]) > 49:
+        rows = textwrap.wrap(copy["title"], width=51, max_lines=2, placeholder="…")
+        title_svg = "".join(
+            f'<text x="60" y="{144 + i * 40}" font-family="DejaVu Serif" font-size="35">{escape(line)}</text>'
+            for i, line in enumerate(rows)
+        )
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
@@ -2132,7 +2148,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="{660 if forecast else 720}" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
   <text x="1140" y="66" text-anchor="end" font-size="{20 if filed or len(period) > 15 else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
-  <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", title_limit)}</text>
+  {title_svg}
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
   <text x="94" y="{259 if paired else 286}" font-size="{amount_size}" font-weight="bold">{fit("amount", 27)}</text>
@@ -2145,8 +2161,31 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 </svg>'''
 
 
+def _snapshot_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    kind = payload.get("event_type")
+    if kind in _PROMISE_EVENTS and _promise_share_copy(payload):
+        return None
+    if kind in {"forecast_opened", "forecast_movement"} and _forecast_share_copy(payload):
+        return None
+    if kind == "petition_launched" and _petition_launch_copy(payload):
+        return None
+    if payload.get("id") in {_KIM_COMMITTEE_EVENT, _BOFA_COMPLAINT_EVENT}:
+        return None
+    if kind == "anomaly_detected" and _trade_timing_share_copy(payload):
+        return None
+    if kind in {
+        *_PROMISE_EVENTS, *PREFERENCE_EVENT_TYPES["forecasts"], *PREFERENCE_EVENT_TYPES["petitions"],
+        "sanctions_match", "regulatory_comment", "closed_influence_loop", "consumer_complaint_spike",
+        "anomaly_detected", "member_vote", "political_donation", "bill_vetoed",
+    }:
+        return snapshot_card(payload)
+    return None
+
+
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and (snapshot := _snapshot_share_copy(payload)):
+        return _financial_share_svg(snapshot)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "petition_launched":
         copy = _petition_launch_copy(payload)
         if copy:
@@ -2247,6 +2286,8 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
         return _legislation_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram":
+        return _financial_share_svg(snapshot_card(payload))
     content = _share_poster_content(payload)
     accent = content["accent"]
     entity = escape(textwrap.shorten(content["entity"], width=54, placeholder="…"))
@@ -2294,12 +2335,12 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
 </svg>'''
 
 
-def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
+def _system_event_share_urls(row: SystemEvent, *, snapshot: bool = False) -> tuple[str, str, str]:
     encoded_id = quote(row.event_key, safe="")
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
+    card_version = 40 if PUBLIC_APP_NAME == "PoliticsGram" else 3
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote":
         card = _HOUSE_VOTE_CARDS.get(row.event_key)
         card_version = card.version if card else 6
@@ -2363,6 +2404,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 35
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _CREATE_AI_REFERRAL_EVENT:
         card_version = 36
+    if snapshot and PUBLIC_APP_NAME == "PoliticsGram":
+        card_version = 40
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2941,7 +2984,14 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     """Serve crawler-readable metadata, then send browsers to the exact update."""
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
-    share_url, destination_url, image_url = _system_event_share_urls(row)
+    snapshot = _snapshot_share_copy(payload) if PUBLIC_APP_NAME == "PoliticsGram" else None
+    share_url, destination_url, image_url = _system_event_share_urls(row, snapshot=bool(snapshot))
+    if snapshot:
+        payload["headline"] = snapshot["title"]
+        payload["summary"] = (
+            f'{snapshot["amount"]} · {snapshot["first_label"]} · '
+            f'{snapshot["second"]} · {snapshot["second_label"]}. {snapshot["detail"]}'
+        )
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote"
             and row.event_key in _HOUSE_VOTE_CARDS):
         payload = _hydrate_published_events(db, [row], None)[0]
@@ -2992,10 +3042,10 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
             payload["headline"] = copy["title"]
             payload["summary"] = (f'{copy["amount"]} · {copy["first_label"]} · '
                                   f'{copy["second"]} advance notice proposed. {copy["detail"]}')
-    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "petition_launched":
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in PREFERENCE_EVENT_TYPES["petitions"]:
         if payload.get("petition_path") and re.fullmatch(r"/act/petitions/\d+", payload["petition_path"]):
             destination_url = PUBLIC_WEB_ORIGIN + payload["petition_path"]
-        copy = _petition_launch_copy(payload)
+        copy = _petition_launch_copy(payload) if row.event_type == "petition_launched" else None
         if copy:
             payload["headline"] = copy["title"]
             payload["summary"] = f'{copy["period"]} · Signature goal: {copy["amount"]}. {copy["detail"]}'
