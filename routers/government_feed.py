@@ -1211,6 +1211,43 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _fara_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    rows = payload.get("fara_foreign_principals")
+    number = str(payload.get("fara_registration_number") or "").strip()
+    name = str(payload.get("fara_registrant_name") or "").strip()
+    if (not name or not number or not isinstance(rows, list) or not rows
+            or len(rows) != payload.get("fara_foreign_principal_count")
+            or any(not isinstance(r, dict) or not r.get("name") for r in rows)):
+        return None
+    try:
+        day = date.fromisoformat(str(payload.get("fara_registration_date")))
+    except ValueError:
+        return None
+    count = len(rows)
+    clients = [str(r["name"]).strip() for r in rows]
+    copy = dict(
+        title=name, issue="FARA disclosures", period=f"{day:%b} {day.day}, {day.year}",
+        amount=str(count), first_label="Foreign principal" if count == 1 else "Foreign principals",
+        second=number, second_label="Registration number", heading="Who is listed?",
+        detail=", ".join(clients), agency="U.S. Department of Justice", filing=f"Registration #{number}",
+        footer="Explore the filings", description=f"{name} · FARA #{number} · " + ", ".join(clients),
+    )
+    # Service descriptions come from the two September exhibits, not the
+    # registrant's name or the countries in other disclosure batches.
+    if (number == "6212" and name == "Finn Partners, Inc." and day == date(2026, 9, 30)
+            and sorted(clients) == ["Belize Tourism Board", "Enterprise Singapore"]):
+        copy.update(
+            title="Finn Partners discloses two foreign clients", date_prefix="Filed ",
+            amount="Belize Tourism Board", first_label="Tourism marketing",
+            second="Enterprise Singapore", second_label="U.S. communications",
+            heading="What do these filings tell us?",
+            detail="Under the Foreign Agents Registration Act, Finn Partners disclosed who "
+                   "it represents and what services it agreed to provide in the United States.",
+            description="Belize Tourism Board · Tourism marketing. Enterprise Singapore · U.S. communications.",
+        )
+    return copy
+
+
 def _recall_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     if _is_ethilon_notice(payload):
         return dict(
@@ -1444,7 +1481,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     paired = "first_label" in copy
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
-        lines = textwrap.wrap(copy["detail"], width=73 if paired and "date_prefix" not in copy else 70 if paired else 67)
+        width = 70 if copy["issue"].startswith("SEC ") else 73
+        lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
         detail = "".join(
@@ -1545,6 +1583,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "fara_registration_batch":
+        copy = _fara_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "product_recall":
         copy = _recall_share_copy(payload)
         if copy:
@@ -1664,6 +1706,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 15
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall":
         card_version = 16
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "fara_registration_batch":
+        card_version = 17
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2243,6 +2287,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "fara_registration_batch":
+        copy = _fara_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = copy["description"]
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall":
         copy = _recall_share_copy(payload)
         if copy:
