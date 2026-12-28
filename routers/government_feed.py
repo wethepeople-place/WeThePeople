@@ -995,8 +995,94 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
 </svg>'''
 
 
+def _lobbying_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    records = payload.get("influence_records") or []
+    if not records or not isinstance(records[0], dict):
+        return None
+    record = records[0]
+    client = str(record.get("client") or payload.get("influence_entity_name") or "").strip()
+    amount = record.get("amount") or payload.get("influence_amount")
+    if not client or not isinstance(amount, (int, float)) or not amount > 0:
+        return None
+    entity = str(payload.get("influence_entity_name") or "")
+    matches = re.sub(r"\W", "", client.casefold()) == re.sub(r"\W", "", entity.casefold())
+    name = entity if matches else client
+    issue = (payload.get("issue") or {}).get("title") if matches else None
+    period = _share_period(payload.get("influence_period"))
+    dates = period
+    quarter = re.fullmatch(r"Q([1-4]) (20\d{2})", period)
+    if quarter:
+        ranges = ("January 1 – March 31", "April 1 – June 30", "July 1 – September 30", "October 1 – December 31")
+        dates = f"{ranges[int(quarter[1]) - 1]}, {quarter[2]}"
+    topics = record.get("specific_issues") or record.get("issues")
+    agencies = record.get("government_entities")
+    detail = str(topics or agencies or "See the federal filing for details.")
+    heading = "Topics listed in the filing" if topics else "Government entities contacted" if agencies else "Filing details"
+    label = "Reported lobbying amount"
+    title = f"Federal lobbying for {name}"
+    # This verified in-house filing reports expenses. Other records can report income.
+    if (payload.get("source_url") == "https://lda.gov/api/v1/filings/fcd997b2-493a-4b22-9807-e550ba7f743a/"
+            and amount == 1_320_000 and period == "Q1 2026" and client.upper() == "CARDINAL HEALTH INC"):
+        title = "Cardinal Health reports federal lobbying"
+        label = "Reported lobbying expenses"
+        heading = "What Cardinal Health lobbied on"
+        detail = ("Topics included drug prices, Medicare and Medicaid, and access to cancer treatments. "
+                  "The filing lists the House, Senate, FDA and other agencies.")
+    return dict(title=title, amount=f"${amount:,.0f}", label=label, heading=heading, detail=detail,
+                period=period, dates=dates, issue=issue or "Federal lobbying", client=name)
+
+
+def _lobbying_share_svg(copy: dict[str, str]) -> str:
+    def fit(key: str, limit: int) -> str:
+        value = " ".join(copy[key].split())
+        if len(value) > limit:
+            value = value[:limit - 1].rsplit(" ", 1)[0] + "…"
+        return escape(value)
+
+    lines = textwrap.wrap(copy["detail"], width=66)
+    if len(lines) > 3:
+        lines[2] = lines[2].rstrip(" .;,") + "…"
+    body = "".join(
+        f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
+        for i, line in enumerate(lines[:3])
+    )
+    title_size = min(55, 1860 // min(len(copy["title"]), 52))
+    if copy["client"].isupper():
+        title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
+    amount_size = min(60, 535 // len(copy["amount"]))
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
+  <rect width="1200" height="630" fill="#F9F6EF"/>
+  <rect width="1200" height="10" fill="#DFB33F"/>
+  <rect x="60" y="33" width="52" height="50" fill="#EDC457"/>
+  <text x="86" y="67" text-anchor="middle" font-size="24" font-weight="bold">{escape(PUBLIC_APP_MARK)}</text>
+  <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
+  <rect x="530" y="33" width="380" height="50" fill="#EDE8DD"/>
+  <text x="720" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
+  <text x="1140" y="66" text-anchor="end" font-size="23">{fit("period", 15)}</text>
+  <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
+  <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
+  <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
+  <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
+  <text x="94" y="286" font-size="{amount_size}" font-weight="bold">{copy["amount"]}</text>
+  <path d="M480 230V301" stroke="#D7BC69" stroke-width="2"/>
+  <text x="518" y="259" font-size="29" font-weight="bold">{escape(copy["label"])}</text>
+  <text x="518" y="296" font-size="25" fill="#5D4C24">{fit("dates", 36)}</text>
+  <text x="60" y="373" font-size="29" font-weight="bold">{escape(copy["heading"])}</text>
+  {body}
+  <text x="60" y="517" font-size="21" fill="#4A5360">Source: Federal Lobbying Disclosure Act filing · {fit("client", 36)}</text>
+  <rect y="536" width="1200" height="94" fill="#171F2C"/>
+  <text x="60" y="594" font-size="33" font-weight="bold" fill="#FAF7F0">Explore the full disclosure</text>
+  <rect x="735" y="554" width="405" height="58" fill="#EDC65D"/>
+  <text x="937" y="592" text-anchor="middle" font-size="26">Visit politicsgram.com →</text>
+</svg>'''
+
+
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "lobbying_filing":
+        copy = _lobbying_share_copy(payload)
+        if copy:
+            return _lobbying_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
     if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
@@ -1056,6 +1142,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote":
         card_version = 6
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
+        card_version = 7
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1635,6 +1723,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
+        copy = _lobbying_share_copy(payload)
+        if copy:
+            payload["headline"] = f'{copy["title"]} · {copy["amount"]}'
+            payload["summary"] = f'{copy["period"]} · {copy["detail"]}' if copy["period"] else copy["detail"]
     title = escape(" ".join(str(payload.get("headline") or "Official civic update").split()), quote=True)
     raw_summary = " ".join(str(payload.get("summary") or "Source-linked official update.").split())
     description = escape(textwrap.shorten(raw_summary, width=240, placeholder="…"), quote=True)

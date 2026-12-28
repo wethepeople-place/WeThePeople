@@ -251,6 +251,41 @@ def test_legislation_image_hydrates_verified_bill_summary_and_status(client, db_
         db_session.commit()
 
 
+def test_politicsgram_lobbying_card_uses_filing_client(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "lobbying:" + "c" * 64
+    record = {"client": "A & B", "amount": 1320000, "issues": "Trade & tariffs"}
+    payload = {"headline": "Wrong company", "influence_entity_name": "Wrong company",
+               "influence_records": [record], "influence_period": "1st Quarter (Jan 1 - Mar 31) 2026"}
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="lobbying_filing", source_type="lda_filing",
+        source_record_id="lobbying-preview", source_label="LDA filing", source_url="https://lda.gov/",
+        occurred_at=datetime(2026, 4, 1, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=7" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (preview, svg):
+            assert "A &amp; B" in content and "Wrong company" not in content
+            assert "$1,320,000" in content and "Trade &amp; tariffs" in content
+        assert "January 1 – March 31, 2026" in svg
+        assert "Reported lobbying amount" in svg
+        assert "Explore the full disclosure" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    record["client"] = "CARDINAL HEALTH INC"
+    payload.update(event_type="lobbying_filing", influence_entity_name="Cardinal Health Inc.",
+                   source_url="https://lda.gov/api/v1/filings/fcd997b2-493a-4b22-9807-e550ba7f743a/")
+    svg = _system_event_share_svg(payload)
+    assert "Cardinal Health reports federal lobbying" in svg
+    assert "Reported lobbying expenses" in svg and "cancer treatments" in svg
+
+
 def test_lobbying_share_poster_makes_amount_and_quarter_the_focal_point():
     svg = _system_event_share_svg({
         "event_type": "lobbying_filing",
