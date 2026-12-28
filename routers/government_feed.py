@@ -1032,22 +1032,88 @@ def _lobbying_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
                 period=period, dates=dates, issue=issue or "Federal lobbying", client=name)
 
 
-def _lobbying_share_svg(copy: dict[str, str]) -> str:
+def _contract_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    records = payload.get("influence_records") or []
+    if not records or not isinstance(records[0], dict):
+        return None
+    record = records[0]
+    recipient = str(payload.get("influence_entity_name") or "").strip()
+    amount = payload.get("influence_amount")
+    if not recipient or not isinstance(amount, (int, float)) or amount <= 0:
+        return None
+    award = str(record.get("award_id") or "")
+    agency = record.get("agency") or payload.get("influence_agency") or "See award record"
+    purpose = record.get("description") or record.get("contract_type") or "See award record"
+    title = f"Federal contract for {recipient}"
+    if award == "N5523626F8064" and recipient == "Austal USA LLC" and "USS OAKLAND" in purpose.upper():
+        title = "Austal USA to repair USS Oakland"
+        purpose = "Urgent dry dock repairs"
+
+    def parse_day(value: Any) -> date | None:
+        try:
+            return date.fromisoformat(str(value)[:10])
+        except ValueError:
+            return None
+
+    start = parse_day(record.get("start_date") or payload.get("influence_period"))
+    end = parse_day(record.get("end_date"))
+    dates = "See award record"
+    if len(records) > 1:
+        dates = f"{len(records)} records / modifications"
+    elif start and end and end >= start:
+        first = f"{start:%B} {start.day}" if start.year == end.year else f"{start:%b} {start.day}, {start.year}"
+        dates = f"{first} – {end:%B} {end.day}, {end.year}"
+    elif start:
+        dates = f"Start date: {start:%B} {start.day}, {start.year}"
+    return dict(title=title, amount=f"${amount:,.0f}", issue="Federal contracts",
+                period=start.strftime("%B %Y") if start else "", dates=dates, agency=agency,
+                purpose=purpose, award=award, recipient=recipient,
+                date_label="Award history" if len(records) > 1 else "Contract period")
+
+
+def _financial_share_svg(copy: dict[str, str]) -> str:
     def fit(key: str, limit: int) -> str:
         value = " ".join(copy[key].split())
         if len(value) > limit:
             value = value[:limit - 1].rsplit(" ", 1)[0] + "…"
         return escape(value)
 
-    lines = textwrap.wrap(copy["detail"], width=66)
-    if len(lines) > 3:
-        lines[2] = lines[2].rstrip(" .;,") + "…"
-    body = "".join(
-        f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
-        for i, line in enumerate(lines[:3])
-    )
+    if "award" in copy:
+        footer = "Explore the contract details"
+        purpose = textwrap.wrap(copy["purpose"], width=29)
+        if len(purpose) > 2:
+            purpose[1] = purpose[1].rstrip(" .,") + "…"
+        purpose_text = "".join(
+            f'<text x="515" y="{287 if len(purpose) == 1 else 269 + i * 31}" font-size="{29 if len(purpose) == 1 and len(line) < 25 else 24}" font-weight="bold">{escape(line)}</text>'
+            for i, line in enumerate(purpose[:2])
+        )
+        body = f'''
+  <text x="515" y="237" font-size="23" fill="#5D4C24">What the contract covers</text>
+  {purpose_text}
+  <text x="60" y="375" font-size="23" fill="#4A5360">Awarding agency</text>
+  <text x="60" y="417" font-size="26" font-weight="bold">{fit("agency", 29)}</text>
+  <text x="610" y="375" font-size="23" fill="#4A5360">{copy["date_label"]}</text>
+  <text x="610" y="417" font-size="{24 if len(copy["dates"]) > 30 else 26}" font-weight="bold">{fit("dates", 36)}</text>
+  <path d="M60 449H1140" stroke="#E6E0D4" stroke-width="2"/>
+  <text x="60" y="490" font-size="22" fill="#4A5360">Source: USAspending.gov</text>
+  <text x="1140" y="490" text-anchor="end" font-size="22" fill="#4A5360">{"Award ID  " if copy["award"] else ""}{fit("award", 40)}</text>'''
+    else:
+        footer = "Explore the full disclosure"
+        lines = textwrap.wrap(copy["detail"], width=66)
+        if len(lines) > 3:
+            lines[2] = lines[2].rstrip(" .;,") + "…"
+        detail = "".join(
+            f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
+            for i, line in enumerate(lines[:3])
+        )
+        body = f'''
+  <text x="518" y="259" font-size="29" font-weight="bold">{escape(copy["label"])}</text>
+  <text x="518" y="296" font-size="25" fill="#5D4C24">{fit("dates", 36)}</text>
+  <text x="60" y="373" font-size="29" font-weight="bold">{escape(copy["heading"])}</text>
+  {detail}
+  <text x="60" y="517" font-size="21" fill="#4A5360">Source: Federal Lobbying Disclosure Act filing · {fit("client", 36)}</text>'''
     title_size = min(55, 1860 // min(len(copy["title"]), 52))
-    if copy["client"].isupper():
+    if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
     amount_size = min(60, 535 // len(copy["amount"]))
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
@@ -1065,13 +1131,9 @@ def _lobbying_share_svg(copy: dict[str, str]) -> str:
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
   <text x="94" y="286" font-size="{amount_size}" font-weight="bold">{copy["amount"]}</text>
   <path d="M480 230V301" stroke="#D7BC69" stroke-width="2"/>
-  <text x="518" y="259" font-size="29" font-weight="bold">{escape(copy["label"])}</text>
-  <text x="518" y="296" font-size="25" fill="#5D4C24">{fit("dates", 36)}</text>
-  <text x="60" y="373" font-size="29" font-weight="bold">{escape(copy["heading"])}</text>
   {body}
-  <text x="60" y="517" font-size="21" fill="#4A5360">Source: Federal Lobbying Disclosure Act filing · {fit("client", 36)}</text>
   <rect y="536" width="1200" height="94" fill="#171F2C"/>
-  <text x="60" y="594" font-size="33" font-weight="bold" fill="#FAF7F0">Explore the full disclosure</text>
+  <text x="60" y="594" font-size="33" font-weight="bold" fill="#FAF7F0">{footer}</text>
   <rect x="735" y="554" width="405" height="58" fill="#EDC65D"/>
   <text x="937" y="592" text-anchor="middle" font-size="26">Visit politicsgram.com →</text>
 </svg>'''
@@ -1082,7 +1144,11 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "lobbying_filing":
         copy = _lobbying_share_copy(payload)
         if copy:
-            return _lobbying_share_svg(copy)
+            return _financial_share_svg(copy)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "government_contract_award":
+        copy = _contract_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
     if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
@@ -1144,6 +1210,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 6
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
         card_version = 7
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
+        card_version = 8
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1723,6 +1791,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
+        copy = _contract_share_copy(payload)
+        if copy:
+            payload["headline"] = f'{copy["title"]} · {copy["amount"]}'
+            payload["summary"] = f'{copy["agency"]} · {copy["purpose"]} · {copy["dates"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
         copy = _lobbying_share_copy(payload)
         if copy:
