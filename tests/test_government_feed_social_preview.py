@@ -342,6 +342,44 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_trade_timing_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "anomaly:" + "b" * 64
+    url = "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20030977.pdf"
+    record = dict(transaction_date="2025-01-17", disclosure_date="2026-01-13", asset="MMM",
+                  days_between_reported_dates=361, transaction_type="purchase", amount_range="$1,001 - $15,000")
+    payload = dict(accountability_entity_name="Julia Letlow", influence_type="late_trade_disclosure",
+                   influence_records=[record], influence_amount=10)
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="anomaly_detected", source_type="internal_anomaly_detector",
+        source_record_id="timing-test", source_label="Source-backed timing review", source_url=url,
+        occurred_at=datetime(2026, 12, 16, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=19" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "Julia Letlow’s report lists a 3M stock purchase" in content
+            assert "361 days" in content and "$1,001 – $15,000" in content
+            assert "Aug 11, 2025 notification." in content and "doesn’t establish a violation." in content
+        assert "From purchase to signature" in svg and "#20030977" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="anomaly_detected", source_url=url + "x")
+    generic = _system_event_share_svg(payload)
+    assert "From trade to disclosure" in generic and "notification" not in generic
+    payload.update(source_url=url)
+    for changes in (dict(days_between_reported_dates=12), dict(transaction_date="bad"), dict(asset="ABC")):
+        svg = _system_event_share_svg({**payload, "influence_records": [{**record, **changes}]})
+        assert "From purchase to signature" not in svg
+    assert "From purchase to signature" not in _system_event_share_svg({**payload, "influence_type": "other"})
+
+
 def test_emissions_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))

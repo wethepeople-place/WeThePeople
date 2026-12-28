@@ -1249,6 +1249,49 @@ def _fara_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _trade_timing_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    records = payload.get("influence_records")
+    name = str(payload.get("accountability_entity_name") or "").strip()
+    if (payload.get("influence_type") != "late_trade_disclosure" or not name
+            or not isinstance(records, list) or len(records) != 1 or not isinstance(records[0], dict)):
+        return None
+    record = records[0]
+    asset = str(record.get("asset") or "").strip()
+    price = str(record.get("amount_range") or "").replace(" - ", " – ")
+    if not asset or not price:
+        return None
+    try:
+        trade = date.fromisoformat(record["transaction_date"])
+        disclosure = date.fromisoformat(record["disclosure_date"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    days = (disclosure - trade).days
+    if days <= 0 or days != record.get("days_between_reported_dates"):
+        return None
+    copy = dict(
+        title=f"{name} · {asset} trade disclosure", issue="Trade disclosure", period=str(disclosure.year),
+        amount=f"{days} days" if days != 1 else "1 day", first_label="From trade to disclosure",
+        second=price, second_label="Reported transaction range", heading="What the dates show",
+        detail=f"The record lists a trade on {trade:%b %d, %Y} and disclosure on {disclosure:%b %d, %Y}. "
+               "The gap alone doesn’t establish a violation.",
+        agency="Congressional financial disclosure", filing="Transaction dates",
+        footer="Read the disclosure",
+    )
+    # Only this House report supplies the verified notification and signature dates.
+    if (payload.get("source_url") == "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20030977.pdf"
+            and name == "Julia Letlow" and asset == "MMM" and record.get("transaction_type") == "purchase"
+            and trade == date(2025, 1, 17) and disclosure == date(2026, 1, 13)
+            and price == "$1,001 – $15,000"):
+        copy.update(
+            title="Julia Letlow’s report lists a 3M stock purchase", period="U.S. House",
+            first_label="From purchase to signature", second_label="Reported purchase range",
+            detail="The report lists a Jan 17, 2025 purchase and an Aug 11, 2025 notification. "
+                   "Letlow signed on Jan 13, 2026. The gap alone doesn’t establish a violation.",
+            agency="Clerk of the U.S. House of Representatives", filing="Transaction report #20030977",
+        )
+    return copy
+
+
 def _emissions_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     name = str(payload.get("accountability_entity_name") or "").strip()
     if name == "ExxonMobil Corporation":
@@ -1528,6 +1571,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
         width = 70 if copy["issue"].startswith("SEC ") else 73
+        if copy["issue"] == "Trade disclosure":
+            width = 75
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
@@ -1629,6 +1674,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "anomaly_detected":
+        copy = _trade_timing_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "emissions_report":
         copy = _emissions_share_copy(payload)
         if copy:
@@ -1760,6 +1809,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 17
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "emissions_report":
         card_version = 18
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "anomaly_detected":
+        card_version = 19
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2339,6 +2390,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "anomaly_detected":
+        copy = _trade_timing_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["amount"]} · {copy["second"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "emissions_report":
         copy = _emissions_share_copy(payload)
         if copy:
