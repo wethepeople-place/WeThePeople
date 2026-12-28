@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_emissions_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "emissions:" + "a" * 64
+    rows = [dict(facility_id=i + 1, state=state, total_co2e=600000) for i, state in enumerate(["TX", "TX", "OK"])]
+    payload = dict(accountability_entity_name="ExxonMobil Corporation", emission_reporting_year=2023,
+                   emission_previous_year=2022, emission_total_co2e=1800000, emission_previous_total_co2e=2000000,
+                   emission_facility_count=3, emission_facilities=rows)
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="emissions_report", source_type="epa_ghgrp",
+        source_record_id="exxonmobil:2023", source_label="EPA GHGRP record",
+        source_url="https://ghgdata.epa.gov/", occurred_at=datetime(2024, 1, 1, tzinfo=timezone.utc),
+        payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=18" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "Emissions at 3 sites linked to ExxonMobil" in content
+            assert "Down 10.0%" in content and "1.80 million" in content
+            assert "2 sites in Texas" in content and "ownership share." in content
+        assert "2023 reporting year" in svg and "Greenhouse Gas Reporting Program" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="emissions_report", accountability_entity_name="A & B", emission_previous_total_co2e=1000000)
+    svg = _system_event_share_svg(payload)
+    assert "Up 80.0%" in svg and "A &amp; B" in svg and "ExxonMobil" not in svg
+    for invalid in (dict(emission_previous_total_co2e=0), dict(emission_facilities=rows[:2]),
+                    dict(emission_facilities=rows[:2] + rows[:1]), dict(emission_total_co2e=5)):
+        assert "Explore the facilities" not in _system_event_share_svg({**payload, **invalid})
+
+
 def test_fara_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
