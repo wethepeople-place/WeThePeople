@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_ground_stop_introduction_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:da2bcb625e2611a3dd7d429971e39777759d5ac6825fb52eba347e49322b1a48"
+    payload = dict(bill_id="hr11617-119", bill_display="H.R. 11617", headline="H.R. 11617 introduced",
+                   bill_title="Mandatory Groundstop Transparency Act", summary="Introduced in House",
+                   bill_latest_action="Referred to the House Committee on Transportation and Infrastructure.")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_introduced", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/11617",
+        occurred_at=datetime(2026, 12, 24, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=35" in preview and "within 7 days after a nationwide ground stop lasting at least 2 hours" in preview
+        assert "Minimum nationwide ground stop" in svg and "Briefing deadline after the stop ends" in svg
+        for content in (preview, svg):
+            assert "House bill would require FAA ground stop briefings" in content
+            assert "H.R. 11617" in content and "Dec 24, 2026" in content
+            assert "2 hours" in content and "7 days" in content and "Weather-related stops would be excluded." in content
+        sample = dict(payload, id=key, event_type="bill_introduced")
+        for change in (dict(bill_id="hr11617-118"), dict(event_type="bill_committee"), dict(id="bill-action:1")):
+            assert "Minimum nationwide ground stop" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=35" not in client.get(path + "/preview").text
+        assert "Minimum nationwide ground stop" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_senate_rx_passage_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
