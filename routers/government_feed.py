@@ -1400,6 +1400,28 @@ def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
     }
 
 
+_HOUSE_OVERRIDE_EVENT = "roll-call:119:2:house:379"
+_HOUSE_OVERRIDE_TITLE = "House votes to override veto of Epstein files bill"
+_HOUSE_OVERRIDE_DETAIL = (
+    "The Senate also voted to override the veto, 98–1. The Epstein Files "
+    "Transparency Act II became law that day."
+)
+
+
+def _is_house_override(payload: dict[str, Any]) -> bool:
+    # House roll call 379 and Senate vote 316, December 17, 2026.
+    return (
+        payload.get("id") == _HOUSE_OVERRIDE_EVENT
+        and payload.get("bill_id") == "hr185-119"
+        and payload.get("vote_chamber") == "house"
+        and payload.get("vote_result") == "Passed"
+        and payload.get("vote_yea_count") == 415
+        and payload.get("vote_nay_count") == 5
+        and payload.get("vote_not_voting_count") == 12
+        and not payload.get("vote_present_count")
+    )
+
+
 def _roll_call_share_svg(payload: dict[str, Any]) -> str:
     chamber = str(payload.get("vote_chamber") or "Congress").capitalize()
     bill = payload.get("bill_display") or ""
@@ -1437,6 +1459,13 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
             detail = ("It would extend farm programs through 2031 and delay by two years "
                       "the requirement for some states to pay part of SNAP benefit costs.")
     issue = (payload.get("issue") or {}).get("title") or "Roll call"
+    title_limit = 44
+    if _is_house_override(payload):
+        issue = "Veto override"
+        title = _HOUSE_OVERRIDE_TITLE
+        title_limit = len(title)
+        heading = "What happened next?"
+        detail = _HOUSE_OVERRIDE_DETAIL
     source = f"Source: U.S. {chamber}"
     if payload.get("vote_roll_number"):
         source += f" · Roll call {payload['vote_roll_number']}"
@@ -1479,7 +1508,7 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
   <text x="729" y="66" text-anchor="middle" font-size="22">{fit(issue, 30)}</text>
   <text x="1140" y="66" text-anchor="end" font-size="23">{fit(bill, 15)}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
-  <text x="60" y="182" font-size="{min(62, 1800 // min(len(title), 44))}" font-family="DejaVu Serif">{fit(title, 44)}</text>
+  <text x="60" y="182" font-size="{min(62, 1800 // min(len(title), title_limit))}" font-family="DejaVu Serif">{fit(title, title_limit)}</text>
   <rect x="60" y="221" width="1080" height="139" fill="#F6E8B8"/>
   <rect x="60" y="221" width="8" height="139" fill="#DEB03D"/>
   {"".join(chart)}
@@ -2253,7 +2282,7 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
     card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote":
-        card_version = 6
+        card_version = 37 if row.event_key == _HOUSE_OVERRIDE_EVENT else 6
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
         card_version = 7
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
@@ -2893,6 +2922,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote"
+            and row.event_key == _HOUSE_OVERRIDE_EVENT):
+        payload = _hydrate_published_events(db, [row], None)[0]
+        if _is_house_override(payload):
+            payload["headline"] = _HOUSE_OVERRIDE_TITLE
+            payload["summary"] = f"H.R. 185 · House vote 415–5 · 12 not voting. {_HOUSE_OVERRIDE_DETAIL}"
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_committee":
         copy = _committee_referral_share_copy(payload)
         if copy:
