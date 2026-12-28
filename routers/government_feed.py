@@ -704,6 +704,37 @@ def _is_ethilon_notice(payload: dict[str, Any]) -> bool:
 
 
 _KIM_COMMITTEE_EVENT = "closed-loop:32e1299afcee4ad6ca25070c26b937e02a75ff0ee17e07edf2b469d8a08c8e6f"
+_OMNIPAQUE_EVENT = "health-alert:15125e18608be3cf9211973455c07e31112e4780638ed47113fd5f8c505bb05b"
+_OMNIPAQUE_SOURCE = (
+    "https://api.fda.gov/drug/event.json?search=receivedate:20260916+AND+serious:1"
+    "+AND+patient.drug.medicinalproduct:%22OMNIPAQUE%22&limit=10"
+)
+_FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish whether "
+               "{drug} caused the reported events or how often those events occur.")
+
+
+def _fda_report_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    count = payload.get("report_count")
+    drug = str(payload.get("drug_name") or "").strip()
+    if type(count) is not int or count < 1 or not drug or len(drug) > 20:
+        return None
+    try:
+        received = date.fromisoformat(str(payload.get("occurred_at"))[:10])
+    except ValueError:
+        return None
+    detail = _FDA_DETAIL.format(drug=drug)
+    if len(textwrap.wrap(detail, width=73)) > 2:
+        detail = _FDA_DETAIL.format(drug="the drug")
+    return dict(
+        title=f"{drug} appears in FDA safety reports", issue="Drug safety", period="FDA records",
+        amount=f"{count:,} reports" if count != 1 else "1 report", first_label="Classified as serious",
+        second=f"{received:%b} {received.day}, {received.year}", second_label="Date the FDA received them",
+        heading="What these reports can tell us", detail=detail,
+        agency="U.S. Food and Drug Administration", filing="openFDA · Adverse event reports",
+        footer="Review the reports",
+    )
+
+
 _KIM_TIMELINE = dict(
     title="H.R. 2040 predates Young Kim’s committee seat", issue="Committee records", period="U.S. House",
     amount="March 2021", first_label="Bill referred to Financial Services",
@@ -735,6 +766,18 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "health_safety_alert"
+            and row.event_key == _OMNIPAQUE_EVENT):
+        # The product-wide openFDA query includes 27266081 in addition to
+        # company-linked reports 27265070, 27265076 and 27269274.
+        payload.update(
+            label="Drug safety", headline="Omnipaque appears in FDA safety reports",
+            summary="On Sep 16, 2026, the FDA received 4 reports classified as serious that mention Omnipaque. "
+                    + _FDA_DETAIL.format(drug="Omnipaque"),
+            report_count=4, drug_name="Omnipaque", entity_id=None, entity_type=None,
+            accountability_path=None, outcomes=[], reactions=[],
+            source_url=_OMNIPAQUE_SOURCE, source_label="openFDA adverse event reports",
+        )
     # Preserve the shared event ID and discussion while replacing the invalid
     # committee match with the contemporaneous House records.
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "closed_influence_loop"
@@ -1709,6 +1752,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "health_safety_alert":
+        copy = _fda_report_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _KIM_COMMITTEE_EVENT:
         return _financial_share_svg(_KIM_TIMELINE)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "anomaly_detected":
@@ -1850,6 +1897,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 19
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _KIM_COMMITTEE_EVENT:
         card_version = 20
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "health_safety_alert":
+        card_version = 21
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
