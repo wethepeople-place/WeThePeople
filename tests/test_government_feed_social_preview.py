@@ -342,6 +342,44 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_petition_launch_goal_and_destination(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed.PUBLIC_WEB_ORIGIN", "https://politicsgram.com")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "petition:1:petition_launched"
+    payload = dict(headline="Immediately reverse the hemp ban", petition_id=1, petition_signature_count=1,
+                   petition_signature_goal=5_000_000, petition_target_name="United States Congress",
+                   petition_scope="federal", petition_status="open", petition_path="//example.com")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="petition_launched", source_type="community_petition",
+        source_record_id="1", source_label="WeThePeople community petition",
+        source_url="https://wethepeople.place/act/petitions/1",
+        occurred_at=datetime(2026, 12, 17, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["petition_path"] == "/act/petitions/1"
+        assert item["petition_signature_count"] == 1 and item["petition_signature_goal"] == 5_000_000
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert 'window.location.replace("https://politicsgram.com/act/petitions/1")' in preview
+        assert "card=25" in preview and "Federal · Hemp &amp; Cannabis" in svg
+        for content in (preview, svg):
+            assert "Petition asks Congress to reverse hemp restrictions" in content
+            assert "Signature goal" in content and "5 million" in content and "community support." in content
+        assert "U.S. Congress" in svg and "Petition recipient" in svg
+        for change in (dict(id="petition:2:petition_launched"), dict(petition_signature_goal=500),
+                       dict(event_type="petition_milestone"), dict(petition_target_name="Governor")):
+            assert "5 million" not in _system_event_share_svg({**item, **change})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=25" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_lawler_promise_status_share(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
