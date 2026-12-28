@@ -727,6 +727,24 @@ _PROMISE_EVENTS = PREFERENCE_EVENT_TYPES["promises"]
 _STEIL_SPONSORSHIP_EVENT = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321d26c18b77bf789fe8f77a5f3ac"
 _BATTERY_LAW_EVENT = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a481fbfd57136d16b7ac"
 _DENTAL_PRESENTATION_EVENT = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d97680b037b3bbb1d59e903a86c"
+_RAILCAR_PASSAGE_EVENT = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a25ecf37aaeb5d6e81f0c676"
+
+
+def _passage_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # Preserve the House vote even when the bill's latest action changes.
+    if (payload.get("id") != _RAILCAR_PASSAGE_EVENT or payload.get("bill_id") != "s71-119"
+            or payload.get("event_type") != "bill_passed_congress"):
+        return None
+    return dict(
+        title="Congress passes bill for baby changing tables on trains",
+        issue="Passed Congress", period="Dec 21, 2026",
+        amount="S. 71", first_label="Baby Changing on Board Act",
+        second="At least one", second_label="Restroom with a table per covered car",
+        heading="Which trains would be covered?",
+        detail="The bill would apply to new Amtrak and other eligible intercity railcars with "
+               "public restrooms. Accessible public restrooms would need a table, too.",
+        agency="Congressional Record · H8117", filing="House voice vote · 119th Congress", footer="Read the bill",
+    )
 
 
 def _presentation_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1914,7 +1932,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
-        if copy["issue"] in {"Bill sponsorship", "Sent to the president"}:
+        if copy["issue"] in {"Bill sponsorship", "Sent to the president", "Passed Congress"}:
             width = 78
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
@@ -1984,7 +2002,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="60" y="373" font-size="29" font-weight="bold">{escape(copy["heading"])}</text>
   {detail}
   <text x="60" y="517" font-size="21" fill="#4A5360">Source: Federal Lobbying Disclosure Act filing · {fit("client", 36)}</text>'''
-    title_limit = 54 if copy["issue"] == "Sent to the president" else 52
+    title_limit = {"Sent to the president": 54, "Passed Congress": 55}.get(copy["issue"], 52)
     title_size = min(55, 1860 // min(len(copy["title"]), title_limit))
     if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
@@ -2092,6 +2110,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_passed_congress":
+        copy = _passage_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_sent_to_president":
         copy = _presentation_share_copy(payload)
         if copy:
@@ -2211,6 +2233,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 30
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _DENTAL_PRESENTATION_EVENT:
         card_version = 31
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _RAILCAR_PASSAGE_EVENT:
+        card_version = 32
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2790,8 +2814,8 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
-    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_sent_to_president":
-        copy = _presentation_share_copy(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"bill_passed_congress", "bill_sent_to_president"}:
+        copy = _passage_share_copy(payload) if row.event_type == "bill_passed_congress" else _presentation_share_copy(payload)
         if copy:
             payload["headline"] = copy["title"]
             payload["summary"] = (f'{copy["amount"]} · {copy["period"]} · {copy["second"]} '
