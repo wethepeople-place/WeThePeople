@@ -651,6 +651,20 @@ def _person(member: TrackedMember) -> FeedPerson:
     )
 
 
+_FLEETCOR_NOTICE = (
+    "https://www.federalregister.gov/documents/2026/09/22/2026-19289/"
+    "fleetcor-technologies-analysis-of-proposed-consent-order-to-aid-public-comment"
+)
+_FLEETCOR_ORDER = (
+    "https://www.ftc.gov/news-events/news/press-releases/2026/12/"
+    "ftc-gives-final-approval-order-requiring-fleetcor-pay-100-million-charging-unauthorized-fees"
+)
+_FLEETCOR_DETAIL = (
+    "The FTC alleged that FleetCor charged businesses fuel card fees they "
+    "never agreed to pay. Most customers were small businesses."
+)
+
+
 def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     try:
         payload = json.loads(row.payload_json)
@@ -671,6 +685,19 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    # Keep the original dated proposal in the records, with the subsequent FTC
+    # decision as the primary source. The importer matched an unrelated company.
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action"
+            and row.source_url == _FLEETCOR_NOTICE):
+        payload.update(
+            headline="FTC settles FleetCor fuel card case",
+            summary=("In December 2026, the FTC finalized an order requiring FleetCor and Ronald Clarke "
+                     "to pay $100 million for affected business customers. " + _FLEETCOR_DETAIL),
+            source_label="Federal Trade Commission", source_url=_FLEETCOR_ORDER,
+            label="FTC settlement", influence_type="Final order", influence_entity_name="FleetCor",
+            influence_path=None, entity_id=None, entity_type=None,
+            issue={"slug": "consumer-protection", "title": "Consumer protection"},
+        )
     if not payload.get("issue"):
         issue_slug = (row.issue_slug or "").strip() or LEGISLATION_ISSUE.slug
         payload["issue"] = {
@@ -1071,6 +1098,31 @@ def _contract_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
                 date_label="Award history" if len(records) > 1 else "Contract period")
 
 
+def _enforcement_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    if payload.get("source_url") == _FLEETCOR_ORDER:
+        return dict(title="FTC settles FleetCor fuel card case", issue="Consumer protection",
+                    period="December 2026", amount="$100 million", label="Settlement funds for",
+                    beneficiary="Affected business customers", heading="Why the FTC brought the case",
+                    detail=_FLEETCOR_DETAIL, agency="Federal Trade Commission", status="Final order",
+                    footer="Explore the FTC settlement")
+    records = payload.get("influence_records") or []
+    if not records or not isinstance(records[0], dict):
+        return None
+    record = records[0]
+    title = str(record.get("title") or "").strip()
+    if not title:
+        return None
+    agency = str(record.get("agency") or payload.get("source_label") or "Official record")
+    proposed = "proposed" in title.lower()
+    amount = record.get("penalty_amount")
+    return dict(title=title, issue="Enforcement", period=str(record.get("case_date") or ""),
+                amount=f"${amount:,.0f}" if isinstance(amount, (float, int)) and amount > 0 else "See record",
+                label="Proposed amount" if proposed else "Reported amount", beneficiary=agency,
+                heading="From the official record", detail=str(record.get("description") or title),
+                agency=agency, status="Proposed order" if "proposed consent order" in title.lower()
+                else "Proposal" if proposed else "Agency record", footer="Explore the case")
+
+
 def _financial_share_svg(copy: dict[str, str]) -> str:
     def fit(key: str, limit: int) -> str:
         value = " ".join(copy[key].split())
@@ -1078,7 +1130,24 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             value = value[:limit - 1].rsplit(" ", 1)[0] + "…"
         return escape(value)
 
-    if "award" in copy:
+    if "status" in copy:
+        footer = copy["footer"]
+        lines = textwrap.wrap(copy["detail"], width=67)
+        if len(lines) > 2:
+            lines[1] = lines[1].rstrip(" .,") + "…"
+        detail = "".join(
+            f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
+            for i, line in enumerate(lines[:2])
+        )
+        body = f'''
+  <text x="515" y="249" font-size="24" fill="#5D4C24">{fit("label", 30)}</text>
+  <text x="515" y="292" font-size="28" font-weight="bold">{fit("beneficiary", 31)}</text>
+  <text x="60" y="373" font-size="29" font-weight="bold">{fit("heading", 45)}</text>
+  {detail}
+  <path d="M60 472H1140" stroke="#E6E0D4" stroke-width="2"/>
+  <text x="60" y="511" font-size="22" fill="#4A5360">Source: {fit("agency", 51)}</text>
+  <text x="1140" y="511" text-anchor="end" font-size="22">{fit("status", 20)}</text>'''
+    elif "award" in copy:
         footer = "Explore the contract details"
         purpose = textwrap.wrap(copy["purpose"], width=29)
         if len(purpose) > 2:
@@ -1141,6 +1210,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "enforcement_action":
+        copy = _enforcement_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "lobbying_filing":
         copy = _lobbying_share_copy(payload)
         if copy:
@@ -1212,6 +1285,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 7
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
         card_version = 8
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action":
+        card_version = 9
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1791,6 +1866,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action":
+        copy = _enforcement_share_copy(payload)
+        if copy:
+            suffix = f' · {copy["amount"]}' if copy["amount"].startswith("$") else ""
+            payload["headline"] = copy["title"] + suffix
+            payload["summary"] = f'{copy["agency"]} · {copy["status"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
         copy = _contract_share_copy(payload)
         if copy:
