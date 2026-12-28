@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { getSiteIdentity } from '../siteIdentity';
 
-const ORIGIN = 'https://wethepeople.place';
 const DEFAULT_TITLE = 'WeThePeople - Civic Feed, Public Data, and Action';
 const DEFAULT_DESCRIPTION = 'Follow the civic feed, explore public data, track representatives and promises, and turn evidence into action.';
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1';
@@ -170,22 +170,25 @@ function setMeta(selector: string, attributes: Record<string, string>) {
 
 export default function SeoRouteMetadata() {
   const location = useLocation();
+  const site = getSiteIdentity();
 
   useEffect(() => {
     const path = normalizePath(location.pathname);
     const canonicalRoute = canonicalPath(path);
-    const canonical = `${ORIGIN}${canonicalRoute === '/' ? '/' : canonicalRoute}`;
+    const canonical = `${site.origin}${canonicalRoute}`;
     const metadata = metadataFor(canonicalRoute);
+    const title = metadata.title.replaceAll('WeThePeople', site.name);
+    const description = metadata.description.replaceAll('WeThePeople', site.name);
     const noindex = NOINDEX_PATHS.has(path) || path.endsWith('/moderation') || canonicalRoute !== path;
 
-    document.title = metadata.title;
-    setMeta('meta[name="description"]', { name: 'description', content: metadata.description });
+    document.title = title;
+    setMeta('meta[name="description"]', { name: 'description', content: description });
     setMeta('meta[name="robots"]', { name: 'robots', content: noindex ? NOINDEX_ROBOTS : INDEX_ROBOTS });
-    setMeta('meta[property="og:title"]', { property: 'og:title', content: metadata.title });
-    setMeta('meta[property="og:description"]', { property: 'og:description', content: metadata.description });
+    setMeta('meta[property="og:title"]', { property: 'og:title', content: title });
+    setMeta('meta[property="og:description"]', { property: 'og:description', content: description });
     setMeta('meta[property="og:url"]', { property: 'og:url', content: canonical });
-    setMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: metadata.title });
-    setMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: metadata.description });
+    setMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: title });
+    setMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: description });
 
     let canonicalLink = document.head.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonicalLink) {
@@ -194,7 +197,7 @@ export default function SeoRouteMetadata() {
       document.head.appendChild(canonicalLink);
     }
     canonicalLink.href = canonical;
-  }, [location.pathname]);
+  }, [location.pathname, site]);
 
   return null;
 }

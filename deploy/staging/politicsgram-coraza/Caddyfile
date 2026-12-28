@@ -1,0 +1,50 @@
+{
+	admin off
+	persist_config off
+	order coraza_waf first
+	log {
+		format json
+	}
+}
+
+(pg_stage_detection) {
+	coraza_waf {
+		load_owasp_crs
+		directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			SecAction "id:105000,phase:1,pass,nolog,setvar:'tx.allowed_methods=GET HEAD POST PUT PATCH DELETE OPTIONS'"
+			Include @owasp_crs/*.conf
+			SecRuleEngine DetectionOnly
+			SecAuditEngine Off
+			SecDebugLogLevel 0
+			SecResponseBodyAccess Off
+			SecRequestBodyAccess {args[0]}
+			SecRequestBodyLimit 262144
+			SecRequestBodyNoFilesLimit 262144
+			SecRequestBodyLimitAction ProcessPartial
+			SecRule REQUEST_HEADERS:X-PoliticsGram-WAF-Probe "@streq staging-check" "id:105001,phase:1,deny,status:403,log,noauditlog,severity:WARNING,msg:'PoliticsGram synthetic detection marker'"
+		`
+	}
+}
+
+http://127.0.0.1:{$PG_WAF_PORT:18241} {
+	route {
+		import ../../politicsgram-api-request-limits.caddy
+
+		# Inspect headers on the multipart fallback without parsing file bytes.
+		handle @pg_summary_upload {
+			route {
+				import pg_stage_detection Off
+				reverse_proxy 127.0.0.1:{$PG_WAF_FIXTURE_PORT}
+			}
+		}
+
+		handle {
+			route {
+				import pg_stage_detection On
+				reverse_proxy 127.0.0.1:{$PG_WAF_FIXTURE_PORT}
+			}
+		}
+	}
+}

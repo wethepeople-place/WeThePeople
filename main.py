@@ -22,6 +22,7 @@ load_dotenv()
 
 # --- Structured Logging (must be first, before any logger usage) ---
 from utils.logging import setup_logging, get_logger
+from utils.site_identity import PUBLIC_APP_NAME
 setup_logging(level=os.getenv("WTP_LOG_LEVEL", "INFO"))
 _logger = get_logger(__name__)
 
@@ -147,7 +148,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="WeThePeople API",
+    title=f"{PUBLIC_APP_NAME} API",
     description="Civic transparency platform tracking corporate influence on Congress across 11 sectors",
     version="1.0.0",
     docs_url="/docs",
@@ -204,6 +205,7 @@ if _cors_origins:
             "Content-Type",
             "Authorization",
             "X-WTP-API-KEY",
+            "X-WTP-Browser-Session",
             "Idempotency-Key",
             "Tus-Resumable",
             "Upload-Length",

@@ -1,3 +1,4 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -18,6 +19,8 @@ import {
   hasPressApiKey,
   getApiBaseUrl,
 } from '../api/client';
+
+const { supportEmail } = getSiteIdentity();
 
 const API_BASE = getApiBaseUrl();
 
@@ -568,7 +571,7 @@ export default function PressToolsPage() {
               </div>
             </div>
             <a
-              href="mailto:wethepeopleforus@gmail.com?subject=Press%20access%20request"
+              href={`mailto:${supportEmail}?subject=Press%20access%20request`}
               style={{
                 padding: '11px 20px',
                 borderRadius: '9px',

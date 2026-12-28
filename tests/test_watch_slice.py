@@ -211,20 +211,14 @@ def test_watch_automatically_includes_published_community_provider_videos(tmp_pa
 
     thumbnail = _jpeg_bytes()
 
-    class ThumbnailResponse:
-        content = thumbnail
-        headers = {"Content-Type": "image/jpeg"}
-        def raise_for_status(self):
-            return None
-
-    monkeypatch.setattr("routers.videos.requests.get", lambda *args, **kwargs: ThumbnailResponse())
+    monkeypatch.setattr("routers.videos.download_media", lambda *args, **kwargs: (thumbnail, "image/jpeg"))
     poster = client.get(f"/videos/community/{post_id}/poster")
     assert poster.status_code == 200
     assert poster.headers["content-type"] == "image/webp"
     assert len(poster.content) < len(thumbnail)
     assert Image.open(BytesIO(poster.content)).size == (640, 360)
 
-    monkeypatch.setattr("routers.videos.requests.get", lambda *args, **kwargs: pytest.fail("cached poster fetched upstream"))
+    monkeypatch.setattr("routers.videos.download_media", lambda *args, **kwargs: pytest.fail("cached poster fetched upstream"))
     cached = client.get(f"/videos/community/{post_id}/poster")
     assert cached.content == poster.content
     assert cached.headers["cache-control"] == "public, max-age=2592000, immutable"
@@ -254,46 +248,17 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
         session.commit()
         post_id = post.id
 
-    class OEmbedResponse:
-        url = "https://www.tiktok.com/oembed"
-        content = b""
-        text = ""
-        headers = {"Content-Type": "application/json"}
-
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {}
-
-    class PageResponse:
-        url = "https://www.tiktok.com/@civic.creator/video/7512345678901234567"
-        text = '{"video":{"cover":"https:\\u002F\\u002Fp16-sign.tiktokcdn.com\\u002Ftiktok-cover.jpeg"}}'
-        content = text.encode()
-        headers = {"Content-Type": "text/html"}
-
-        def raise_for_status(self):
-            return None
-
     thumbnail = _jpeg_bytes()
+    page = '{"video":{"cover":"https:\\u002F\\u002Fp16-sign.tiktokcdn.com\\u002Ftiktok-cover.jpeg"}}'
 
-    class ImageResponse:
-        url = "https://p16-sign.tiktokcdn.com/tiktok-cover.jpeg"
-        content = thumbnail
-        text = ""
-        headers = {"Content-Type": "image/jpeg"}
-
-        def raise_for_status(self):
-            return None
-
-    def fake_get(url, *args, **kwargs):
+    def fake_download(url, *args, **kwargs):
         if url == "https://www.tiktok.com/oembed":
-            return OEmbedResponse()
+            return b"{}", "application/json"
         if url.startswith("https://www.tiktok.com/"):
-            return PageResponse()
-        return ImageResponse()
+            return page.encode(), "text/html"
+        return thumbnail, "image/jpeg"
 
-    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+    monkeypatch.setattr("routers.videos.download_media", fake_download)
 
     item = next(video for video in client.get("/videos").json()["videos"] if video["video_id"] == f"community-{post_id}")
     assert item["delivery"]["poster_url"] == f"/videos/community/{post_id}/poster"
@@ -311,25 +276,18 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
 
 
 def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
-    class PageResponse:
-        url = "https://www.facebook.com/reel/1381393410775584"
-        text = (
+    calls = []
+
+    def fake_download(url, *args, **kwargs):
+        calls.append((url, kwargs))
+        markup = (
             '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">'
             '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t39.30808-1/avatar.jpg">'
         )
-        content = text.encode()
-
-        def raise_for_status(self):
-            return None
-
-    calls = []
-
-    def fake_get(url, *args, **kwargs):
-        calls.append((url, kwargs))
-        return PageResponse()
+        return markup.encode(), "text/html"
 
     monkeypatch.setattr("routers.videos._webshare_proxy_url", lambda: "http://proxy.example:9000")
-    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+    monkeypatch.setattr("routers.videos.download_media", fake_download)
 
     poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
 
@@ -343,28 +301,19 @@ def test_facebook_reel_poster_extracts_validated_fbcdn_image(monkeypatch):
 
 
 def test_facebook_reel_poster_retries_directly_when_proxy_has_no_preview(monkeypatch):
-    class PageResponse:
-        url = "https://www.facebook.com/reel/1381393410775584"
-
-        def __init__(self, text):
-            self.text = text
-            self.content = text.encode()
-
-        def raise_for_status(self):
-            return None
-
     calls = []
 
-    def fake_get(url, *args, **kwargs):
+    def fake_download(url, *args, **kwargs):
         calls.append(kwargs.get("proxies"))
         if kwargs.get("proxies"):
-            return PageResponse("<html><body>Facebook login</body></html>")
-        return PageResponse(
-            '<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">'
+            return b"<html><body>Facebook login</body></html>", "text/html"
+        return (
+            b'<img src="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">',
+            "text/html",
         )
 
     monkeypatch.setattr("routers.videos._webshare_proxy_url", lambda: "http://proxy.example:9000")
-    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+    monkeypatch.setattr("routers.videos.download_media", fake_download)
 
     poster = _facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
 
@@ -379,18 +328,11 @@ def test_plain_youtube_links_get_proxied_posters(tmp_path, monkeypatch):
     client, _ = _client(tmp_path)
     requested_urls = []
 
-    class ThumbnailResponse:
-        content = b"youtube-thumbnail"
-        headers = {"Content-Type": "image/jpeg; charset=binary"}
-
-        def raise_for_status(self):
-            return None
-
-    def fake_get(url, *args, **kwargs):
+    def fake_download(url, *args, **kwargs):
         requested_urls.append(url)
-        return ThumbnailResponse()
+        return b"youtube-thumbnail", "image/jpeg"
 
-    monkeypatch.setattr("routers.videos.requests.get", fake_get)
+    monkeypatch.setattr("routers.videos.download_media", fake_download)
 
     for shared_url in (
         "https://youtu.be/maODCSHgPww",

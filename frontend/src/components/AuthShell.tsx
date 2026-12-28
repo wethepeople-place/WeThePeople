@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { getSiteIdentity } from '../siteIdentity';
 
 /**
  * Shared layout for login, signup, and similar auth screens.
@@ -19,6 +20,7 @@ interface AuthShellProps {
 }
 
 export default function AuthShell({ children, footer }: AuthShellProps) {
+  const site = getSiteIdentity();
   return (
     <div
       style={{
@@ -66,7 +68,7 @@ export default function AuthShell({ children, footer }: AuthShellProps) {
               color: 'var(--color-accent)',
             }}
           >
-            WTP
+            {site.mark}
           </div>
           <span
             style={{
@@ -76,7 +78,7 @@ export default function AuthShell({ children, footer }: AuthShellProps) {
               color: 'var(--color-text-1)',
             }}
           >
-            WeThePeople
+            {site.name}
           </span>
         </Link>
 

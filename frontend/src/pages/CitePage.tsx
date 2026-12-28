@@ -1,7 +1,10 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React from 'react';
 import LongformDoc, {
   type LongformSection,
 } from '../components/LongformDoc';
+
+const { name: SITE_NAME, origin: SITE_ORIGIN, supportEmail } = getSiteIdentity();
 
 /**
  * /cite — recommended citation formats for journalists and researchers
@@ -19,7 +22,7 @@ const SECTIONS: LongformSection[] = [
     id: 'principle',
     title: 'Cite the primary source first',
     body: [
-      "Almost every data point on the platform links back to its primary source: a Senate LDA filing, an FEC committee report, a USASpending award, a roll-call vote on Congress.gov, an SEC filing, a FARA registration. When you cite the platform in your reporting, link the primary source. WeThePeople is the aggregator, not the publisher of record.",
+      `Almost every data point on the platform links back to its primary source: a Senate LDA filing, an FEC committee report, a USASpending award, a roll-call vote on Congress.gov, an SEC filing, a FARA registration. When you cite the platform in your reporting, link the primary source. ${SITE_NAME} is the aggregator, not the publisher of record.`,
       "If you can't link the primary source for some reason (the original record has been removed, your CMS doesn't allow long URLs, etc.), use the platform's permalink for the entity or sector view. Every page on this site has a stable, shareable URL that does not change based on session state.",
     ],
   },
@@ -31,9 +34,9 @@ const SECTIONS: LongformSection[] = [
       "When attribution to the platform is appropriate, use one of the following:",
     ],
     list: [
-      'Inline: "...according to FEC records aggregated by WeThePeople."',
-      'Parenthetical: "(WeThePeople, retrieved 2026-05-02, using FEC committee filings)"',
-      'Footnote / endnote: "WeThePeople, https://wethepeople.place/politics/people/{id}, retrieved 2026-05-02. Underlying data: U.S. Federal Election Commission, Committee Reports, https://www.fec.gov/data/committees/."',
+      `Inline: "...according to FEC records aggregated by ${SITE_NAME}."`,
+      `Parenthetical: "(${SITE_NAME}, retrieved 2026-05-02, using FEC committee filings)"`,
+      `Footnote / endnote: "${SITE_NAME}, ${SITE_ORIGIN}/politics/people/{id}, retrieved 2026-05-02. Underlying data: U.S. Federal Election Commission, Committee Reports, https://www.fec.gov/data/committees/."`,
     ],
   },
   {
@@ -72,7 +75,7 @@ const SECTIONS: LongformSection[] = [
     id: 'corrections',
     title: 'Errors and corrections',
     body: [
-      "If you spot an error before or after publishing, please email wethepeopleforus@gmail.com with the URL of the page, the field that's wrong, and the correct value (with a link to the primary source if possible). Corrections that change a published datum are logged on /corrections so you can verify the platform updated.",
+      `If you spot an error before or after publishing, please email ${supportEmail} with the URL of the page, the field that's wrong, and the correct value (with a link to the primary source if possible). Corrections that change a published datum are logged on /corrections so you can verify the platform updated.`,
     ],
   },
 ];
@@ -81,7 +84,7 @@ export default function CitePage() {
   return (
     <LongformDoc
       overline="For Journalists"
-      title="How to cite WeThePeople."
+      title={`How to cite ${SITE_NAME}.`}
       lastUpdated="May 2026"
       sections={SECTIONS}
     />

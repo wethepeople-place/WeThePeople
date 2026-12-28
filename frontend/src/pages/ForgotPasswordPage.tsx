@@ -1,7 +1,10 @@
+import { getSiteIdentity } from '../siteIdentity';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import AuthShell, { AuthField } from '../components/AuthShell';
 import { getApiBaseUrl } from '../api/client';
+
+const { supportEmail } = getSiteIdentity();
 
 /**
  * Forgot-password landing.
@@ -105,10 +108,10 @@ export default function ForgotPasswordPage() {
         >
           Didn&rsquo;t get it? Check your spam folder, or email
           <a
-            href="mailto:wethepeopleforus@gmail.com"
+            href={`mailto:${supportEmail}`}
             style={{ color: 'var(--color-accent-text)', marginLeft: 6 }}
           >
-            wethepeopleforus@gmail.com
+            {supportEmail}
           </a>
           {' '}from your account address and we&rsquo;ll reset it manually.
         </p>

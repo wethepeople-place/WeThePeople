@@ -18,6 +18,7 @@ import {
 
 import { fastSearch, type FastSearchResult, type SearchEntityType } from '../api/search';
 import { subscribeToSearchOpen } from './searchBus';
+import { getSiteIdentity } from '../siteIdentity';
 
 const GROUPS: Array<{ types: SearchEntityType[]; label: string; icon: LucideIcon }> = [
   { types: ['politician', 'state_legislator'], label: 'People', icon: UserRound },
@@ -36,6 +37,7 @@ function resultTypeLabel(type: SearchEntityType) {
 }
 
 export default function GlobalSearch() {
+  const site = getSiteIdentity();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FastSearchResult[]>([]);
@@ -139,7 +141,7 @@ export default function GlobalSearch() {
     {open && <motion.div
       className="fixed inset-0 z-[10000] flex items-start justify-center px-3 pt-[8vh] sm:pt-[12vh]"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      role="dialog" aria-modal="true" aria-label="Search WeThePeople"
+      role="dialog" aria-modal="true" aria-label={`Search ${site.name}`}
     >
       <button className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={close} aria-label="Close search" />
       <motion.section

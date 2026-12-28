@@ -659,7 +659,10 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const personPath = item.person ? `/politics/people/${encodeURIComponent(item.person.person_id)}` : null;
   const shareUrl = governmentFeedShareUrl(item.id);
   const personMeta = item.person ? representativeIdentity(item.person) : '';
-  const currentTopic = item.issue || legislationTopic;
+  // Published cards can still carry the topic slug stored before the rename.
+  const currentTopic = item.issue?.slug === 'government-reform'
+    ? { slug: 'government-corruption', title: 'Government Corruption & Fraud' }
+    : item.issue || legislationTopic;
   const billContext = item.bill_id && item.bill_display ? {
     issueSlug: currentTopic.slug,
     billId: item.bill_id,

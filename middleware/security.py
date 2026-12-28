@@ -39,12 +39,20 @@ _HSTS_VALUE = "max-age=31536000; includeSubDomains"
 # Sensitive endpoint prefixes that should never be cached
 _SENSITIVE_PREFIXES = (
     "/auth",
+    "/ops",
+    "/messages",
+    "/creator/videos/uploads",
+    "/creator/videos/admin",
     "/claims",
     "/chat",
     "/digest",
     "/lookup",
     "/videos",
     "/v1/auth",
+    "/v1/ops",
+    "/v1/messages",
+    "/v1/creator/videos/uploads",
+    "/v1/creator/videos/admin",
     "/v1/claims",
     "/v1/chat",
     "/v1/digest",
@@ -160,10 +168,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         # Skip on non-GET so POST/PATCH responses don't get cached.
         has_credentials = bool(
             request.headers.get("authorization") or request.headers.get("cookie")
+            or request.headers.get("x-wtp-api-key")
         )
-        if any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES) and not (
-            _is_public_community_poster(path)
-        ):
+        sensitive_path = any(path.startswith(prefix) for prefix in _SENSITIVE_PREFIXES)
+        if response.status_code in (401, 403) or (sensitive_path and not _is_public_community_poster(path)):
             # Preserve the established no-store contract for always-sensitive paths.
             response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
             response.headers["Pragma"] = "no-cache"

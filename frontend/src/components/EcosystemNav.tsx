@@ -34,6 +34,7 @@ import { openChatAgent } from './chatAgentBus';
 import useMobileHeaderAutoHide from '../hooks/useMobileHeaderAutoHide';
 import { getMessageSummary } from '../api/messages';
 import { useTheme } from '../contexts/ThemeContext';
+import { getSiteIdentity } from '../siteIdentity';
 
 type EcosystemSite = 'core' | 'civic' | 'verify';
 
@@ -41,50 +42,6 @@ interface EcosystemNavProps {
   /** Highlights the current site in the switcher. Defaults to 'core'. */
   active?: EcosystemSite;
 }
-
-interface SiteDef {
-  key: EcosystemSite;
-  name: string;
-  display: string;
-  href: string;
-  accent: string;
-  dim: string;
-  text: string;
-  mark: string;
-}
-
-const SITES: Record<Exclude<EcosystemSite, 'core'>, SiteDef> & { core: SiteDef } = {
-  core: {
-    key: 'core',
-    name: 'WeThePeople',
-    display: 'WeThePeople',
-    href: 'https://wethepeople.place',
-    accent: '#C5A028',
-    dim: 'rgba(197,160,40,0.12)',
-    text: '#D8B84A',
-    mark: 'WTP',
-  },
-  civic: {
-    key: 'civic',
-    name: 'Agenda',
-    display: 'Agenda',
-    href: '/agenda',
-    accent: '#C5A028',
-    dim: 'rgba(197,160,40,0.12)',
-    text: '#D8B84A',
-    mark: 'CIV',
-  },
-  verify: {
-    key: 'verify',
-    name: 'Verify',
-    display: 'Verify',
-    href: 'https://verify.wethepeople.place',
-    accent: '#10B981',
-    dim: 'rgba(16,185,129,0.12)',
-    text: '#3DD5C7',
-    mark: 'VFY',
-  },
-};
 
 const T2 = 'var(--color-text-2)';
 const BORDER = 'var(--color-border)';
@@ -94,6 +51,7 @@ const PLAYFAIR = "'Playfair Display', Georgia, serif";
 const INTER = "'Inter', sans-serif";
 
 export default function EcosystemNav(_props: EcosystemNavProps) {
+  const site = getSiteIdentity();
   const { isAuthenticated, authedFetch } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [messageCount, setMessageCount] = useState(0);
@@ -142,7 +100,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
         }
       `}</style>
       <nav
-        aria-label="WeThePeople ecosystem"
+        aria-label={`${site.name} ecosystem`}
         className="wtp-ecosystem-nav sticky top-0 z-[60] w-full overflow-visible px-2 sm:px-7"
         style={{
           display: 'flex',
@@ -156,9 +114,9 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           gap: 0,
         }}
       >
-        {/* WTP home link - gold-bordered "WTP" + wordmark */}
-        <a
-          href={SITES.core.href}
+        <Link
+          to="/"
+          aria-label={`${site.name} home`}
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -186,12 +144,12 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
               color: GOLD,
             }}
           >
-            WTP
+            {site.mark}
           </div>
           <span className="hidden sm:inline" style={{ fontFamily: INTER, fontSize: 12, fontWeight: 600, color: T2 }}>
-            WeThePeople
+            {site.name}
           </span>
-        </a>
+        </Link>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 12 }}>
           <Link
@@ -214,7 +172,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
           <button
             type="button"
             onClick={openGlobalSearch}
-            aria-label="Search WeThePeople"
+            aria-label={`Search ${site.name}`}
             title="Search (Ctrl+K)"
             className="theme-nav-control flex min-h-9 items-center gap-2 rounded-lg border border-white/10 bg-white/[.04] px-2.5 text-white/70 transition hover:border-white/20 hover:bg-white/[.08] hover:text-white sm:px-3"
           >
@@ -272,8 +230,8 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
             <UserMenu messageCount={messageCount} />
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <a
-                href="https://wethepeople.place/login"
+              <Link
+                to="/login"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',
@@ -288,9 +246,9 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                 }}
               >
                 Log in
-              </a>
-              <a
-                href="https://wethepeople.place/signup"
+              </Link>
+              <Link
+                to="/signup"
                 className="no-underline"
                 style={{
                   padding: '6px 14px',
@@ -305,7 +263,7 @@ export default function EcosystemNav(_props: EcosystemNavProps) {
                 }}
               >
                 Sign up
-              </a>
+              </Link>
             </div>
           )}
         </div>

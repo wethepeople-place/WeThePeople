@@ -1,8 +1,11 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React from 'react';
 import LongformDoc, {
   type LongformSection,
 } from '../components/LongformDoc';
 import { LEGAL_LAST_UPDATED } from '../config';
+
+const { privacyEmail } = getSiteIdentity();
 
 // Content for the Privacy Policy page. Four sections covering what we collect,
 // what we don't, user rights, and our cookie posture. Rendered via the shared
@@ -35,7 +38,7 @@ const SECTIONS: LongformSection[] = [
     id: 'rights',
     title: 'Your rights',
     body: [
-      'Email wethepeopleforus@gmail.com to export, correct, or delete your data. We respond within 30 days.',
+      `Email ${privacyEmail} to export, correct, or delete your data. We respond within 30 days.`,
     ],
   },
   {

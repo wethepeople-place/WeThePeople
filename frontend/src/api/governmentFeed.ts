@@ -1,4 +1,6 @@
+import { getAccessToken } from './browserSession';
 import { getApiBaseUrl } from './client';
+import { getSiteIdentity } from '../siteIdentity';
 
 export type PromiseActionRecord = {
   verdict: 'kept' | 'broken' | 'mixed' | 'pending' | string;
@@ -428,7 +430,11 @@ export async function fetchGovernmentFeedEvent(
 }
 
 export function governmentFeedShareUrl(eventId: string): string {
-  const path = `${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/preview`;
+  const encodedId = encodeURIComponent(eventId);
+  if (import.meta.env.VITE_SITE_IDENTITY === 'politicsgram') {
+    return new URL(`/share/government/${encodedId}`, getSiteIdentity().origin).toString();
+  }
+  const path = `${getApiBaseUrl()}/feed/government/${encodedId}/preview`;
   if (/^https?:\/\//i.test(path)) return path;
   return new URL(path, window.location.origin).toString();
 }
@@ -548,8 +554,9 @@ export async function setGovernmentFeedBookmark(fetcher: FeedFetcher, eventId: s
 }
 
 export async function fetchGovernmentFeedComments(eventId: string, signal?: AbortSignal, preview = false): Promise<GovernmentFeedComment[]> {
-  const token = localStorage.getItem('wtp_access_token');
+  const token = getAccessToken();
   const response = await fetch(`${getApiBaseUrl()}/feed/government/${encodeURIComponent(eventId)}/comments${preview ? '?limit=3' : ''}`, {
+    credentials: 'include',
     signal,
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   });

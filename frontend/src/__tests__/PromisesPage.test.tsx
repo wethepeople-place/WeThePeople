@@ -3,6 +3,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import PromisesPage from '../pages/PromisesPage';
 
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: false }) }));
+
 const api = vi.hoisted(() => ({
   fetchPromiseCandidates: vi.fn(),
   fetchCandidatePromises: vi.fn(),

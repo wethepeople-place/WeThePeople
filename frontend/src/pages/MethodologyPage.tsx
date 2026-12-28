@@ -1,7 +1,10 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React from 'react';
 import LongformDoc, {
   type LongformSection,
 } from '../components/LongformDoc';
+
+const { apiOrigin: API_ORIGIN, supportEmail } = getSiteIdentity();
 
 // Content for the Methodology page. Structure mirrors the design handoff:
 // a 5-section longform doc covering data sources, the Influence Score,
@@ -57,7 +60,7 @@ const SECTIONS: LongformSection[] = [
     id: 'corrections',
     title: 'Corrections and data audits',
     body: [
-      'Errors in upstream government data are frequent and often discovered weeks late. We run nightly reconciliation jobs. Code changes are tracked in the project changelog. If you find an error, email wethepeopleforus@gmail.com.',
+      `Errors in upstream government data are frequent and often discovered weeks late. We run nightly reconciliation jobs. Code changes are tracked in the project changelog. If you find an error, email ${supportEmail}.`,
     ],
   },
   {
@@ -65,7 +68,7 @@ const SECTIONS: LongformSection[] = [
     id: 'replicability',
     title: 'Reproducing our work',
     body: [
-      'All computation code is open-source at github.com/Obelus-Labs-LLC/WeThePeople. The API itself is the canonical export surface — every published number traces back to a public api.wethepeople.place endpoint, which returns JSON suitable for tooling. Academic researchers can request a bulk ETL snapshot via wethepeopleforus@gmail.com.',
+      `All computation code is open-source at github.com/Obelus-Labs-LLC/WeThePeople. The API itself is the canonical export surface — every published number traces back to a public ${API_ORIGIN} endpoint, which returns JSON suitable for tooling. Academic researchers can request a bulk ETL snapshot via ${supportEmail}.`,
     ],
   },
 ];

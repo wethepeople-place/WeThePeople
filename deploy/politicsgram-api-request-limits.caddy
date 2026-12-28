@@ -1,0 +1,24 @@
+# Import inside the api.politicsgram.com proxy handler.
+# Direct creator uploads go to the video provider. The API receives base64
+# image posts and a separate multipart fallback capped at 100 MiB by the app.
+@pg_summary_too_large {
+	path_regexp ^/(v1/)?discussions/[0-9]+/video-summary-upload$
+	expression `{http.request.header.Content-Length}.matches('^[0-9]{1,19}$') && int({http.request.header.Content-Length}) > 117440512`
+}
+respond @pg_summary_too_large "Request body too large" 413
+
+@pg_standard_too_large {
+	not path_regexp ^/(v1/)?discussions/[0-9]+/video-summary-upload$
+	expression `{http.request.header.Content-Length}.matches('^[0-9]{1,19}$') && int({http.request.header.Content-Length}) > 12582912`
+}
+respond @pg_standard_too_large "Request body too large" 413
+
+@pg_summary_upload path_regexp ^/(v1/)?discussions/[0-9]+/video-summary-upload$
+request_body @pg_summary_upload {
+	max_size 117440512
+}
+
+@pg_standard_body not path_regexp ^/(v1/)?discussions/[0-9]+/video-summary-upload$
+request_body @pg_standard_body {
+	max_size 12582912
+}

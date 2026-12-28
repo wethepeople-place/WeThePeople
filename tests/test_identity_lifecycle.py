@@ -44,6 +44,28 @@ def test_role_contract_matches_machine_readable_inventory():
     assert list(VALID_ROLES) == inventory["roles"]
 
 
+@pytest.mark.parametrize(("app_url", "app_name"), [
+    ("https://wethepeople.place", "WeThePeople"),
+    ("https://preview.politicsgram.com", "PoliticsGram"),
+    ("https://politicsgram.com", "PoliticsGram"),
+])
+def test_password_reset_email_uses_configured_app(client, monkeypatch, app_url, app_name):
+    sent = []
+    monkeypatch.setattr("routers.auth.PUBLIC_APP_URL", app_url)
+    monkeypatch.setattr("routers.auth.PUBLIC_APP_NAME", app_name)
+    monkeypatch.setattr("services.email.send_email", lambda **message: sent.append(message) or True)
+
+    response = client.post("/auth/forgot-password", json={"email": EMAIL})
+
+    assert response.status_code == 200
+    assert len(sent) == 1
+    assert sent[0]["to"] == [EMAIL]
+    assert sent[0]["subject"] == f"Reset your {app_name} password"
+    assert f"asked to reset your {app_name}" in sent[0]["html"]
+    assert f"— {app_name}</p>" in sent[0]["html"]
+    assert f'href="{app_url}/reset-password?token=' in sent[0]["html"]
+
+
 def test_password_reset_invalidates_all_older_access_and_refresh_tokens(client, db_session):
     login = _login(client)
     assert login.status_code == 200
@@ -102,6 +124,39 @@ def test_privacy_export_requires_password_and_covers_classified_social_data(clie
     assert payload["classified_records"]["forecast_predictions"][0]["option_key"] == "yes"
     assert "hashed_password" not in str(payload)
     assert "key_hash" not in str(payload)
+
+
+def test_browser_refresh_cookie_rotation_and_logout(client):
+    from routers.auth import BROWSER_REFRESH_COOKIE
+
+    browser = {"X-WTP-Browser-Session": "1"}
+    login = client.post("/auth/login", json={"email": EMAIL, "password": RESET_PASSWORD}, headers=browser)
+    assert login.status_code == 200
+    assert "refresh_token" not in login.json()
+    assert BROWSER_REFRESH_COOKIE in login.cookies
+
+    legacy = _login(client, RESET_PASSWORD).json()["refresh_token"]
+
+    migrated = client.post("/auth/refresh", json={"refresh_token": legacy}, headers=browser)
+    assert migrated.status_code == 200
+    assert "refresh_token" not in migrated.json()
+    first_cookie = migrated.cookies[BROWSER_REFRESH_COOKIE]
+    header = next(value for value in migrated.headers.get_list("set-cookie")
+                  if value.startswith(f"{BROWSER_REFRESH_COOKIE}="))
+    assert {"HttpOnly", "Secure", "SameSite=lax", "Path=/"} <= set(header.split("; ")[1:])
+    assert "Domain=" not in header
+
+    cookie = {"Cookie": f"{BROWSER_REFRESH_COOKIE}={first_cookie}"}
+    assert client.post("/auth/refresh", json={}, headers=cookie).status_code == 401
+    rotated = client.post("/auth/refresh", json={}, headers={**browser, **cookie})
+    assert rotated.status_code == 200
+    assert "refresh_token" not in rotated.json()
+    assert client.post("/auth/refresh", json={}, headers={**browser, **cookie}).status_code == 401
+
+    second_cookie = rotated.cookies[BROWSER_REFRESH_COOKIE]
+    rotated_headers = {**browser, "Cookie": f"{BROWSER_REFRESH_COOKIE}={second_cookie}"}
+    assert client.post("/auth/logout", headers=rotated_headers).status_code == 204
+    assert client.post("/auth/refresh", json={}, headers=rotated_headers).status_code == 401
 
 
 def test_account_anonymization_is_reauthenticated_bounded_and_invalidates_session(client, db_session):

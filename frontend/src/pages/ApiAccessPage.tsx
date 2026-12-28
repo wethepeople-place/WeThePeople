@@ -1,6 +1,9 @@
+import { getSiteIdentity } from '../siteIdentity';
 import LongformDoc, {
   type LongformSection,
 } from '../components/LongformDoc';
+
+const { apiOrigin: API_BASE, name: SITE_NAME, origin: SITE_ORIGIN, supportEmail } = getSiteIdentity();
 
 /**
  * Public-facing API & data-access overview.
@@ -10,24 +13,20 @@ import LongformDoc, {
  *   - The three tiers (free / pro / enterprise) and their daily quotas
  *   - The /docs Swagger UI for endpoint reference
  *   - The /export/{table}.csv per-table downloads
- *   - The /bulk/snapshot nightly SQLite dump
+ *   - Availability of bulk downloads
  *   - The HuggingFace dataset (once published)
  *
- * No new backend wiring — this page is documentation. The endpoints it
- * describes are live as of this commit (see `routers/bulk.py` and
- * `routers/auth.py`).
+ * See `routers/bulk.py` and `routers/auth.py` for the endpoint contracts.
  */
-
-const API_BASE = 'https://api.wethepeople.place';
 
 const SECTIONS: LongformSection[] = [
   {
     num: 1,
     id: 'overview',
-    title: 'Three ways to get the data',
+    title: 'Ways to get the data',
     body: [
-      'Every dataset on WeThePeople is publicly redistributable. There are three ways to access it, listed by increasing weight: a free read-only API for one-off lookups, per-table CSV downloads for spreadsheet work, and a nightly SQLite snapshot for full-corpus analysis.',
-      'No registration is required for read-only API calls or for the CSV / SQLite downloads. An API key is needed only when you want a higher rate limit or access to the verification (Veritas) tier.',
+      `Use the ${SITE_NAME} read-only API for individual lookups or download CSV files for spreadsheet work.`,
+      'No registration is required for read-only API calls or CSV downloads. An API key is needed only when you want a higher rate limit or access to the verification (Veritas) tier.',
     ],
   },
   {
@@ -56,7 +55,7 @@ const SECTIONS: LongformSection[] = [
     list: [
       <span><strong>Free</strong> — 5 verification requests / day. No signup needed; rate-limited by IP.</span>,
       <span><strong>Pro</strong> — 100 verification requests / day. Create an account at /auth/register and mint a key at /auth/api-keys.</span>,
-      <span><strong>Enterprise</strong> — unlimited verification, priority support. Contact wethepeopleforus@gmail.com.</span>,
+      <span><strong>Enterprise</strong> — unlimited verification, priority support. Contact {supportEmail}.</span>,
     ],
     callout: {
       label: 'Get a key',
@@ -68,15 +67,16 @@ const SECTIONS: LongformSection[] = [
     id: 'csv-exports',
     title: 'CSV exports (per table)',
     body: [
-      'Single-table downloads, streamed as CSV. Useful when you want to pull one slice into a spreadsheet without standing up a database. Each export has a row cap so a single request stays bounded; for the full corpus see the bulk snapshot below.',
+      'Download one table at a time as CSV. Each export has a row limit. See the export index for available tables, columns, and filters.',
+      'Exports with no matching records contain column headers only.',
     ],
     list: [
-      <code>GET /export/stories.csv</code>,
-      <code>GET /export/lobbying.csv?sector=tech&year=2024</code>,
-      <code>GET /export/congressional_trades.csv</code>,
-      <code>GET /export/company_donations.csv?year=2024</code>,
-      <code>GET /export/tracked_members.csv</code>,
-      <span>Full machine-readable index: <a href={`${API_BASE}/export/_index`} target="_blank" rel="noopener noreferrer">/export/_index</a></span>,
+      <a href={`${API_BASE}/export/lobbying.csv?year=2024`}>Lobbying CSV (2024)</a>,
+      <a href={`${API_BASE}/export/stories.csv`}>Published stories CSV</a>,
+      <a href={`${API_BASE}/export/congressional_trades.csv`}>Congressional trades CSV</a>,
+      <a href={`${API_BASE}/export/company_donations.csv?year=2024`}>Company donations CSV (2024)</a>,
+      <a href={`${API_BASE}/export/tracked_members.csv`}>Tracked members CSV</a>,
+      <a href={`${API_BASE}/export/_index`}>Export index (JSON)</a>,
     ],
   },
   {
@@ -84,24 +84,15 @@ const SECTIONS: LongformSection[] = [
     id: 'bulk-snapshot',
     title: 'Bulk SQLite snapshot',
     body: [
-      'Nightly compressed dump of the entire public dataset. Sensitive tables (users, API keys, audit logs, watchlists) are stripped; story drafts and retractions are filtered out. Everything else — every lobbying filing, every contract, every congressional trade, every donation, every published story — is included.',
-      'Schema is the same as the live database. Open it in any SQLite client (DB Browser for SQLite, sqlite3 CLI, DuckDB, etc.) and run SQL directly.',
+      'The bulk SQLite snapshot and its checksum manifest are currently unavailable. Use the per-table CSV downloads above.',
     ],
-    list: [
-      <a href={`${API_BASE}/bulk/snapshot`} target="_blank" rel="noopener noreferrer">Latest snapshot (redirects to .db.gz) →</a>,
-      <a href={`${API_BASE}/bulk/manifest`} target="_blank" rel="noopener noreferrer">Manifest (filename, size, sha256) →</a>,
-    ],
-    callout: {
-      label: 'Verify your download',
-      text: 'The manifest exposes a sha256 of the .db.gz. After downloading, run sha256sum on your file and compare. If it matches, the dump is intact and bit-for-bit what we generated.',
-    },
   },
   {
     num: 6,
     id: 'huggingface',
     title: 'HuggingFace dataset',
     body: [
-      'For ML / academic use we plan to publish a mirror as a HuggingFace dataset (huggingface.co/datasets/obelus-labs/wethepeople). Updates align with the nightly snapshot. Same content, different distribution channel — pick whichever fits your tooling.',
+      'A Hugging Face mirror for machine learning and academic use is planned.',
     ],
   },
   {
@@ -110,7 +101,7 @@ const SECTIONS: LongformSection[] = [
     title: 'License & attribution',
     body: [
       'The schema, code, and platform are AGPL-3.0. Underlying data is public-domain US government records (Senate LDA filings, FEC, USAspending.gov, congressional disclosures, FDA, etc.) and is redistributed under the originating agency\'s terms.',
-      'Attribution is appreciated but not required: "Data: WeThePeople (wethepeople.place), aggregated from public US government records."',
+      `Attribution is appreciated but not required: "Data: ${SITE_NAME} (${SITE_ORIGIN}), aggregated from public US government records."`,
     ],
   },
   {
@@ -118,7 +109,7 @@ const SECTIONS: LongformSection[] = [
     id: 'contact',
     title: 'Questions, bugs, partnerships',
     body: [
-      'Email wethepeopleforus@gmail.com for: API issues, dataset corrections, partnership inquiries, custom data work, security disclosures, or anything else not covered above.',
+      `Email ${supportEmail} for: API issues, dataset corrections, partnership inquiries, custom data work, security disclosures, or anything else not covered above.`,
       'Source code: github.com/Obelus-Labs-LLC/WeThePeople',
     ],
   },

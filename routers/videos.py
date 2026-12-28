@@ -32,6 +32,7 @@ from models.response_schemas import VideoInteractionState, VideoInteractionUpdat
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionFollow, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
 from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
+from services.media_download import download_media
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.video_summaries import _webshare_proxy_url
@@ -60,6 +61,10 @@ FACEBOOK_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 FACEBOOK_IMG_SRC = re.compile(r"src\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
 POSTER_SIZE = (640, 360)
+POSTER_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/avif"})
+POSTER_HTML_TYPES = frozenset({"text/html"})
+POSTER_AGENT = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"}
+POSTER_MAX_BYTES = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -686,17 +691,15 @@ def _youtube_video_id(raw_url: str) -> str:
 def _fetch_youtube_poster(video_id: str) -> tuple[bytes, str]:
     if not YOUTUBE_ID.fullmatch(video_id):
         raise ValueError("Invalid YouTube video ID")
-    response = requests.get(
+    # The initial URL is fixed except for the validated video ID.
+    return download_media(
         f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
-        timeout=(2, 5),
-        allow_redirects=False,
+        validate_url=lambda url: url,
+        headers=POSTER_AGENT,
+        max_bytes=1_500_000,
+        content_types=frozenset({"image/jpeg"}),
+        max_redirects=0,
     )
-    response.raise_for_status()
-    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-    if media_type != "image/jpeg" or len(response.content) > 1_500_000:
-        raise ValueError("Invalid YouTube thumbnail")
-    return response.content, media_type
 
 
 def _validated_tiktok_page_url(raw_url: str) -> str:
@@ -728,39 +731,37 @@ def _validated_tiktok_image_url(raw_url: str) -> str:
 
 def _tiktok_thumbnail_url(raw_url: str) -> str:
     canonical_url = _validated_tiktok_page_url(raw_url)
-    headers = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"}
     try:
-        response = requests.get(
+        body, _ = download_media(
             "https://www.tiktok.com/oembed",
+            validate_url=_validated_tiktok_page_url,
             params={"url": canonical_url},
-            headers=headers,
-            timeout=(2, 6),
-            allow_redirects=False,
+            headers=POSTER_AGENT,
+            max_bytes=128_000,
+            content_types=frozenset({"application/json"}),
+            max_redirects=0,
         )
-        response.raise_for_status()
-        thumbnail_url = response.json().get("thumbnail_url")
+        thumbnail_url = json.loads(body).get("thumbnail_url")
         if isinstance(thumbnail_url, str):
             return _validated_tiktok_image_url(thumbnail_url)
     except (requests.RequestException, AttributeError, TypeError, ValueError):
         pass
 
-    page = requests.get(
+    body, _ = download_media(
         canonical_url,
-        headers=headers,
-        timeout=(2, 7),
-        allow_redirects=True,
+        validate_url=_validated_tiktok_page_url,
+        headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES,
+        content_types=POSTER_HTML_TYPES,
     )
-    page.raise_for_status()
-    _validated_tiktok_page_url(page.url)
-    if len(page.content) > 2_000_000:
-        raise ValueError("TikTok page is too large")
-    for tag in TIKTOK_META_TAG.findall(page.text):
+    page = body.decode("utf-8", errors="replace")
+    for tag in TIKTOK_META_TAG.findall(page):
         if not TIKTOK_META_KIND.search(tag):
             continue
         match = TIKTOK_META_CONTENT.search(tag)
         if match:
             return _validated_tiktok_image_url(unescape(match.group(1)))
-    for match in TIKTOK_JSON_COVER.finditer(page.text):
+    for match in TIKTOK_JSON_COVER.finditer(page):
         try:
             candidate = json.loads(f'"{match.group(1)}"')
             return _validated_tiktok_image_url(candidate)
@@ -770,19 +771,13 @@ def _tiktok_thumbnail_url(raw_url: str) -> str:
 
 
 def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
-    thumbnail_url = _tiktok_thumbnail_url(raw_url)
-    response = requests.get(
-        thumbnail_url,
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
-        timeout=(2, 7),
-        allow_redirects=True,
+    return download_media(
+        _tiktok_thumbnail_url(raw_url),
+        validate_url=_validated_tiktok_image_url,
+        headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES,
+        content_types=POSTER_IMAGE_TYPES,
     )
-    response.raise_for_status()
-    _validated_tiktok_image_url(response.url)
-    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-    if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
-        raise ValueError("Invalid TikTok thumbnail")
-    return response.content, media_type
 
 
 def _validated_facebook_page_url(raw_url: str) -> str:
@@ -845,8 +840,9 @@ def fetch_facebook_frame_ratio(raw_url: str) -> float | None:
     canonical_url = _validated_facebook_page_url(raw_url)
     for proxies in _facebook_request_proxies():
         try:
-            with requests.get(
+            body, _ = download_media(
                 "https://www.facebook.com/plugins/video.php",
+                validate_url=_validated_facebook_page_url,
                 params={"href": canonical_url, "show_text": "false", "width": "560", "autoplay": "false"},
                 headers={
                     "User-Agent": (
@@ -855,18 +851,15 @@ def fetch_facebook_frame_ratio(raw_url: str) -> float | None:
                     ),
                     "Accept": "text/html",
                 },
-                timeout=(2, 8),
-                allow_redirects=False,
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_HTML_TYPES,
+                max_redirects=0,
                 proxies=proxies,
-            ) as response:
-                if response.status_code != 200 or response.headers.get("Content-Type", "").split(";")[0] != "text/html":
-                    continue
-                if len(response.content) > 2_000_000:
-                    continue
-                ratio = _facebook_player_frame_ratio(response.text)
-                if ratio is not None:
-                    return ratio
-        except requests.RequestException:
+            )
+            ratio = _facebook_player_frame_ratio(body.decode("utf-8", errors="replace"))
+            if ratio is not None:
+                return ratio
+        except (requests.RequestException, ValueError):
             continue
     return None
 
@@ -876,8 +869,9 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
     last_error: Exception | None = None
     for proxies in _facebook_request_proxies():
         try:
-            response = requests.get(
+            body, _ = download_media(
                 "https://www.facebook.com/plugins/video.php",
+                validate_url=_validated_facebook_page_url,
                 params={
                     "href": canonical_url,
                     "show_text": "false",
@@ -892,16 +886,13 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
                     ),
                     "Accept-Language": "en-US,en;q=0.9",
                 },
-                timeout=(2, 8),
-                allow_redirects=True,
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_HTML_TYPES,
                 proxies=proxies,
             )
-            response.raise_for_status()
-            _validated_facebook_page_url(response.url)
-            if len(response.content) > 2_000_000:
-                raise ValueError("Facebook page is too large")
+            markup = body.decode("utf-8", errors="replace")
 
-            for tag in FACEBOOK_META_TAG.findall(response.text):
+            for tag in FACEBOOK_META_TAG.findall(markup):
                 if not FACEBOOK_META_KIND.search(tag):
                     continue
                 match = FACEBOOK_META_CONTENT.search(tag)
@@ -912,7 +903,7 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
             # first CDN-backed image even when the regular reel URL is a login
             # page. Prefer the video-preview image over the profile avatar.
             plugin_images = []
-            for tag in FACEBOOK_IMG_TAG.findall(response.text):
+            for tag in FACEBOOK_IMG_TAG.findall(markup):
                 match = FACEBOOK_IMG_SRC.search(tag)
                 if not match:
                     continue
@@ -924,7 +915,7 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
                 video_preview = next((url for url in plugin_images if "/v/t15." in urlparse(url).path), None)
                 return video_preview or plugin_images[0]
 
-            page = unescape(response.text[:2_000_000]).replace("\\/", "/")
+            page = unescape(markup).replace("\\/", "/")
             for match in FACEBOOK_JSON_IMAGE.finditer(page):
                 try:
                     candidate = json.loads(f'"{match.group(1)}"')
@@ -943,22 +934,14 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     last_error: Exception | None = None
     for proxies in _facebook_request_proxies():
         try:
-            response = requests.get(
+            return download_media(
                 thumbnail_url,
-                headers={
-                    "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)",
-                    "Referer": canonical_url,
-                },
-                timeout=(2, 8),
-                allow_redirects=True,
+                validate_url=_validated_facebook_image_url,
+                headers={**POSTER_AGENT, "Referer": canonical_url},
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_IMAGE_TYPES,
                 proxies=proxies,
             )
-            response.raise_for_status()
-            _validated_facebook_image_url(response.url)
-            media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-            if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
-                raise ValueError("Invalid Facebook thumbnail")
-            return response.content, media_type
         except (requests.RequestException, ValueError) as exc:
             last_error = exc
     raise ValueError("Facebook thumbnail unavailable") from last_error
@@ -968,6 +951,8 @@ def _optimized_poster(content: bytes) -> tuple[bytes, str]:
     """Create the small, fixed-ratio derivative that issue cards actually render."""
     try:
         with Image.open(BytesIO(content)) as source:
+            if source.width * source.height > 16_000_000:
+                raise ValueError("Poster image has too many pixels")
             source.load()
             image = ImageOps.exif_transpose(source).convert("RGB")
             image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)

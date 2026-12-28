@@ -1,3 +1,4 @@
+import { useAuth } from '../contexts/AuthContext';
 import { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ExternalLink, FileQuestion, Scale, UsersRound } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -88,6 +89,7 @@ function EvidenceCard({
 }
 
 export default function CommunityPromiseReview({ personId }: { personId: string }) {
+  const { isAuthenticated } = useAuth();
   const [items, setItems] = useState<CommunityEvidenceItem[]>([]);
   const [rule, setRule] = useState('');
   const [loading, setLoading] = useState(true);
@@ -117,7 +119,7 @@ export default function CommunityPromiseReview({ personId }: { personId: string 
   const visible = useMemo(() => showAll ? items : items.slice(0, 3), [items, showAll]);
 
   const handleVote = async (reviewId: number, choice: CommunityEvidenceChoice) => {
-    if (!localStorage.getItem('wtp_access_token')) {
+    if (!isAuthenticated) {
       setMessage('Sign in to save your judgment.');
       return;
     }
@@ -154,7 +156,7 @@ export default function CommunityPromiseReview({ personId }: { personId: string 
         <Scale className="mt-0.5 h-4 w-4 shrink-0 text-amber-200" />
         <p className="m-0 text-xs leading-5 text-slate-300"><strong className="text-white">Community opinion is separate from the official score.</strong> {rule || 'Editors can use the consensus as a review signal, but it cannot automatically mark a promise Kept or Broken.'}</p>
       </div>
-      {message && <p className="mt-3 rounded-lg bg-white/[.05] p-3 text-xs text-slate-300">{message} {!localStorage.getItem('wtp_access_token') && <Link to="/login" className="ml-1 font-black text-[#F5C438]">Sign in</Link>}</p>}
+      {message && <p className="mt-3 rounded-lg bg-white/[.05] p-3 text-xs text-slate-300">{message} {!isAuthenticated && <Link to="/login" className="ml-1 font-black text-[#F5C438]">Sign in</Link>}</p>}
       {!loading && items.length > 0 ? <div className="mt-4 space-y-3">{visible.map((item) => <EvidenceCard key={item.review_id} item={item} busy={busyReviewId === item.review_id} onVote={handleVote} />)}</div> : !loading ? <div className="mt-4 flex items-center gap-2 text-sm text-slate-400"><FileQuestion className="h-4 w-4" />No unresolved evidence remains.</div> : null}
       {items.length > 3 && <button type="button" onClick={() => setShowAll((value) => !value)} className="mt-4 min-h-10 rounded-lg border border-[#3A465C] px-4 text-xs font-black text-white">{showAll ? 'Show fewer' : `View more (${items.length - 3})`}</button>}
     </div>}
