@@ -11,7 +11,7 @@ from services.phase5_remaining_system_events import reconcile_phase5_remaining_e
 
 def test_remaining_phase5_streams_are_source_backed_and_idempotent(db_session, monkeypatch):
     member = TrackedMember(
-        person_id="phase5-member", bioguide_id="P500001", display_name="Phase Five Member",
+        person_id="phase5-remaining-member", bioguide_id="P500002", display_name="Phase Five Member",
         chamber="house", state="MD", party="I", is_active=1,
     )
     comment = RegulatoryComment(
