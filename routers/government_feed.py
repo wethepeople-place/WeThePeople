@@ -1200,6 +1200,40 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _sec_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    records = payload.get("sec_filings") or []
+    if not records or not all(isinstance(row, dict) for row in records):
+        return None
+    try:
+        day = date.fromisoformat(str(payload.get("sec_filing_date")))
+    except ValueError:
+        return None
+    forms = list(dict.fromkeys(str(r["form_type"]) for r in records if r.get("form_type")))
+    if not forms:
+        return None
+    company = str(payload.get("accountability_entity_name") or "Public company")
+    count = len(records)
+    kinds = ", ".join(forms)
+    copy = dict(title=company, issue="SEC disclosure", period=f"{day:%b} {day.day}, {day.year}",
+                amount=str(count), issuer="Filing" if count == 1 else "Filings",
+                second=kinds, second_label="Form type" if len(forms) == 1 else "Form types",
+                heading="What was filed", detail=str(payload.get("summary") or f"{company} filed {kinds} with the SEC."),
+                agency="U.S. Securities and Exchange Commission", filing="EDGAR",
+                footer="Explore the SEC filing" if count == 1 else "Explore the SEC filings",
+                headline=f"{company} · SEC {kinds}")
+    # Amounts and purpose are verified for this accession only. Never infer
+    # bond terms from a form type or apply them to an entire mixed batch.
+    if (count == 1 and records[0].get("accession_number") == "0000885725-26-000076"
+            and kinds == "8-K" and day == date(2026, 11, 20)):
+        copy.update(title="Boston Scientific prices two bond offerings", issue="SEC filing · Form 8-K",
+                    amount="$3 billion", issuer="Boston Scientific", second="€4.25 billion",
+                    second_label="AMS Europe, its finance subsidiary", heading="What the money is for",
+                    detail="Boston Scientific plans to use the proceeds to help pay for its acquisition "
+                           "of Penumbra. It also agreed to guarantee the euro bonds.",
+                    filing="NYSE · BSX", headline="Boston Scientific prices $3 billion and €4.25 billion in bonds")
+    return copy
+
+
 def _financial_share_svg(copy: dict[str, str]) -> str:
     def fit(key: str, limit: int) -> str:
         value = " ".join(copy[key].split())
@@ -1208,16 +1242,23 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         return escape(value)
 
     divider = 480
-    if "status" in copy or "counts" in copy:
+    if "status" in copy or "counts" in copy or "issuer" in copy:
         footer = copy.get("footer", "Explore the full disclosure")
-        lines = textwrap.wrap(copy["detail"], width=67)
+        lines = textwrap.wrap(copy["detail"], width=70 if "issuer" in copy else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
         detail = "".join(
             f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
             for i, line in enumerate(lines[:2])
         )
-        if "counts" in copy:
+        if "issuer" in copy:
+            divider = 570
+            right = fit("filing", 20)
+            band = f'''
+  <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("issuer", 30)}</text>
+  <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
+  <text x="610" y="302" font-size="24" fill="#5D4C24">{fit("second_label", 36)}</text>'''
+        elif "counts" in copy:
             divider = 355
             right = fit("filing", 20)
             band = f'''
@@ -1275,7 +1316,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
     amount_size = min(60, (380 if "counts" in copy else 535) // len(copy["amount"]))
-    period = ("Filed " if "counts" in copy and copy["period"] else "") + fit("period", 15)
+    filed = "counts" in copy or "issuer" in copy
+    if "issuer" in copy:
+        amount_size = 49
+    period = ("Filed " if filed and copy["period"] else "") + fit("period", 15)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
@@ -1284,12 +1328,12 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
   <rect x="530" y="33" width="380" height="50" fill="#EDE8DD"/>
   <text x="720" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
-  <text x="1140" y="66" text-anchor="end" font-size="{20 if "counts" in copy else 23}">{period}</text>
+  <text x="1140" y="66" text-anchor="end" font-size="{20 if filed else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
   <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
-  <text x="94" y="286" font-size="{amount_size}" font-weight="bold">{copy["amount"]}</text>
+  <text x="94" y="{259 if "issuer" in copy else 286}" font-size="{amount_size}" font-weight="bold">{escape(copy["amount"])}</text>
   <path d="M{divider} 230V301" stroke="#D7BC69" stroke-width="2"/>
   {body}
   <rect y="536" width="1200" height="94" fill="#171F2C"/>
@@ -1301,6 +1345,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "sec_filing_batch":
+        copy = _sec_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "congressional_trade_batch":
         copy = _trade_share_copy(payload)
         if copy:
@@ -1384,6 +1432,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 9
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch":
         card_version = 10
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "sec_filing_batch":
+        card_version = 11
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1963,6 +2013,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "sec_filing_batch":
+        copy = _sec_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["headline"]
+            payload["summary"] = f'{copy["issue"]} · {copy["period"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch":
         copy = _trade_share_copy(payload)
         if copy:
