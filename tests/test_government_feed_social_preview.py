@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_complaint_snapshot_feed_and_share(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "complaint-spike:9b6a845024226edb5e69cba0e75f39a7851fc58439d569201b4f0354deb29f62"
+    payload = dict(headline="Complaint spike", summary="18.3 times the weekly baseline", current_count=45,
+                   entity_id="bank-of-america", spike_ratio=18.3, accountability_path="/finance/bank-of-america")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="consumer_complaint_spike", source_type="cfpb_complaint_database",
+        source_record_id=key.split(":")[1], source_label="CFPB Consumer Complaint Database",
+        source_url="https://www.consumerfinance.gov/data-research/consumer-complaints/",
+        occurred_at=datetime(2026, 12, 24, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["label"] == "Consumer complaints" and item["accountability_path"] == "/finance/bank-of-america"
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=22" in preview and "29 of 45" in svg
+        for content in (svg, preview, str(item)):
+            assert "Bank of America credit reporting complaints" in content
+            assert "Dec 21–24, 2026" in content and "45 complaints" in content
+            assert "PoliticsGram snapshot" in content and "18.3 times" not in content
+            assert "nine complaints" in content and "do not establish fault." in content
+        other = dict(payload, id="complaint-spike:" + "a" * 64, event_type="consumer_complaint_spike")
+        assert "29 of 45" not in _system_event_share_svg(other)
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert client.get(path).json()["headline"] == "Complaint spike"
+        assert "card=22" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_fda_product_scope_feed_and_share(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
