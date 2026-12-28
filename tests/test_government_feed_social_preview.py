@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_dental_bill_presentation_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d97680b037b3bbb1d59e903a86c"
+    payload = dict(bill_id="hr2001-119", bill_display="H.R. 2001", headline="H.R. 2001 sent to the President",
+                   bill_title="Action for Dental Health Act", summary="Presented to President.")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_sent_to_president", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/2001",
+        occurred_at=datetime(2026, 12, 23, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=31" in preview and "GovInfo · Enrolled bill" in svg
+        assert "Action for Dental Health Act" in svg and "Sent to the president" in svg
+        for content in (preview, svg):
+            assert "Congress sends dental workforce bill to the president" in content
+            assert "H.R. 2001" in content and "Dec 23, 2026" in content
+            assert "$15 million" in content and "per year for fiscal years 2027–2031" in content.lower()
+            assert "Congress approves funding separately." in content
+        sample = dict(payload, id=key, event_type="bill_sent_to_president")
+        for change in (dict(bill_id="hr2001-118"), dict(event_type="bill_enacted"), dict(id="bill-action:1")):
+            assert "$15 million" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=31" not in client.get(path + "/preview").text
+        assert "$15 million" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_battery_law_enactment_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
