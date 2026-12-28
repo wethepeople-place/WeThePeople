@@ -1200,6 +1200,54 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _donation_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    rows = payload.get("money_recipients")
+    if not isinstance(rows, list) or not rows or payload.get("money_recipient_count") != len(rows):
+        return None
+    if any(not isinstance(r, dict) or not isinstance(r.get("amount"), (float, int))
+           or not 0 < r["amount"] < float("inf") for r in rows):
+        return None
+    total = sum(r["amount"] for r in rows)
+    reported = payload.get("money_amount")
+    if not isinstance(reported, (float, int)) or round(total, 2) != round(reported, 2):
+        return None
+
+    def dollars(value: float) -> str:
+        return f"${value:,.2f}".removesuffix(".00")
+
+    count = len(rows)
+    committee = str(payload.get("money_committee_name") or payload.get("money_entity_name") or "PAC")
+    match = re.search(r"[?&]committee_id=(C[0-9]{8})(?:&|$)", str(payload.get("source_url") or ""))
+    committee_id = match.group(1) if match else ""
+    if committee_id == "C00364778":
+        committee = "Bank of America PAC"
+    cycle = str(payload.get("money_cycle") or "")
+    title = f"{committee} backed {count} campaign{'s' if count != 1 else ''}"
+    first, first_label = dollars(total), "Tracked contributions"
+    second, second_label = str(count), "Campaign" if count == 1 else "Campaigns"
+    # Only display a two-party split when it accounts for every recipient.
+    if {str(r.get("party")) for r in rows} == {"R", "D"}:
+        def group(code: str, name: str) -> tuple[str, str]:
+            values = [r["amount"] for r in rows if r["party"] == code]
+            return dollars(sum(values)), f"{len(values)} {name} candidate{'s' if len(values) != 1 else ''}"
+
+        first, first_label = group("R", "Republican")
+        second, second_label = group("D", "Democratic")
+    top = max(rows, key=lambda r: r["amount"])
+    name = top.get("display_name")
+    detail = "This total covers only the campaigns tracked here and excludes other committee spending."
+    if count > 1 and name and sum(r["amount"] == top["amount"] for r in rows) == 1:
+        detail = (f"{name}’s campaign received the most among the {count} tracked here, "
+                  f"with {dollars(top['amount'])}. The total excludes the PAC’s other spending.")
+    return dict(
+        title=title, issue="Campaign finance", period=f"{cycle} election cycle" if cycle else "",
+        amount=first, first_label=first_label, second=second, second_label=second_label,
+        heading=f"{dollars(total)} in tracked contributions", detail=detail,
+        agency="Federal Election Commission", filing=f"Committee ID {committee_id}" if committee_id else "",
+        footer="Explore the contributions",
+    )
+
+
 def _state_bill_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     records = payload.get("influence_records")
     if not isinstance(records, list) or not records or not isinstance(records[0], dict):
@@ -1428,7 +1476,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     filed = "counts" in copy or "date_prefix" in copy
     if paired:
         amount_size = min(49, 650 // min(27, len(copy["amount"])))
-    period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 15)
+    period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 19)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
@@ -1437,7 +1485,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
   <rect x="530" y="33" width="380" height="50" fill="#EDE8DD"/>
   <text x="720" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
-  <text x="1140" y="66" text-anchor="end" font-size="{20 if filed else 23}">{period}</text>
+  <text x="1140" y="66" text-anchor="end" font-size="{20 if filed or len(period) > 15 else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
   <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
@@ -1454,6 +1502,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "donation_batch":
+        copy = _donation_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "state_bill_update":
         copy = _state_bill_share_copy(payload)
         if copy:
@@ -1561,6 +1613,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 13
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "state_bill_update":
         card_version = 14
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "donation_batch":
+        card_version = 15
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2140,6 +2194,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "donation_batch":
+        copy = _donation_share_copy(payload)
+        if copy:
+            payload["headline"] = f'{copy["title"]} · {copy["heading"]}'
+            payload["summary"] = f'{copy["period"]} · {copy["detail"]}'.lstrip(" ·")
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "state_bill_update":
         copy = _state_bill_share_copy(payload)
         if copy:
