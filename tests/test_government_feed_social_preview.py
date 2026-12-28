@@ -342,6 +342,40 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_sec_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "sec-filings:" + "a" * 64
+    record = dict(form_type="8-K", accession_number="0000885725-26-000076")
+    payload = dict(sec_filings=[record], sec_filing_date="2026-11-20",
+                   accountability_entity_name="Boston Scientific Corporation")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="sec_filing_batch", source_type="sec_filing",
+        source_record_id=record["accession_number"], source_label="SEC EDGAR",
+        source_url="https://www.sec.gov/Archives/edgar/data/885725/000088572526000076/bsx-20261119.htm",
+        occurred_at=datetime(2026, 11, 20, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=11" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "$3 billion" in content and "€4.25 billion" in content
+            assert "Penumbra" in content and "guarantee the euro bonds." in content
+        assert "AMS Europe" in svg and "Filed Nov 20, 2026" in svg and "NYSE · BSX" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="sec_filing_batch", accountability_entity_name="A & B")
+    payload["sec_filings"].append(dict(form_type="4"))
+    mixed = _system_event_share_svg(payload)
+    assert "A &amp; B" in mixed and "8-K, 4" in mixed and "billion" not in mixed
+    payload["sec_filings"] = [dict(form_type="8-K", accession_number="other")]
+    assert "Penumbra" not in _system_event_share_svg(payload)
+
+
 def test_trade_disclosure_share(client, db_session, monkeypatch):
     from routers.government_feed import _NEWHOUSE_REPORT
 
