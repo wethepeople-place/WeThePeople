@@ -725,6 +725,23 @@ _NUNN_BATCH_EVENT = "promise-batch:c528f3bf89754c9224b87ceb:20261215"
 _MURPHY_EVIDENCE_EVENT = "promise-evidence:79234cf4cd2e77d5c6b5307c:5ae278cfec0bd64e982d75ab"
 _PROMISE_EVENTS = PREFERENCE_EVENT_TYPES["promises"]
 _STEIL_SPONSORSHIP_EVENT = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321d26c18b77bf789fe8f77a5f3ac"
+_BATTERY_LAW_EVENT = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a481fbfd57136d16b7ac"
+
+
+def _enactment_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # Public Law 119-156 § 2(a) sets the agency's rulemaking deadline.
+    if (payload.get("id") != _BATTERY_LAW_EVENT or payload.get("event_type") != "bill_enacted"
+            or payload.get("bill_id") != "hr973-119"):
+        return None
+    return dict(
+        title="New law requires e-bike battery safety standards", issue="Signed into law", period="Dec 9, 2026",
+        amount="H.R. 973", first_label="Public Law 119-156",
+        second="180 days", second_label="Agency deadline after enactment",
+        heading="What must the agency do?",
+        detail="The Consumer Product Safety Commission must adopt three safety standards "
+               "for lithium-ion batteries and electrical systems in e-bikes and e-scooters.",
+        agency="GovInfo · Public Law 119-156", filing="Section 2 · 119th Congress", footer="Read the law",
+    )
 
 
 def _sponsorship_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1875,7 +1892,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
         width = 70 if copy["issue"].startswith("SEC ") else 73
-        if copy["issue"] in {"Trade disclosure", "Promise tracker"}:
+        if copy["issue"] in {"Trade disclosure", "Promise tracker", "Signed into law"}:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
@@ -2056,6 +2073,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_enacted":
+        copy = _enactment_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "member_sponsored":
         copy = _sponsorship_share_copy(payload)
         if copy:
@@ -2163,6 +2184,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 28
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _STEIL_SPONSORSHIP_EVENT:
         card_version = 29
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _BATTERY_LAW_EVENT:
+        card_version = 30
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2742,6 +2765,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_enacted":
+        copy = _enactment_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'{copy["amount"]} · {copy["first_label"]} · {copy["period"]} · '
+                                  f'{copy["second_label"]}: {copy["second"]}. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "member_sponsored":
         copy = _sponsorship_share_copy(payload)
         if copy:
