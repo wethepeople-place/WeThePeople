@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_battery_law_enactment_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a481fbfd57136d16b7ac"
+    payload = dict(bill_id="hr973-119", bill_display="H.R. 973", headline="H.R. 973 signed into law",
+                   bill_title="Setting Consumer Standards for Lithium-Ion Batteries Act",
+                   summary="Became Public Law No: 119-156.")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_enacted", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/973",
+        occurred_at=datetime(2026, 12, 9, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=30" in preview and "Section 2 · 119th Congress" in svg
+        for content in (preview, svg):
+            assert "New law requires e-bike battery safety standards" in content
+            assert "H.R. 973" in content and "Public Law 119-156" in content and "Dec 9, 2026" in content
+            assert "180 days" in content and "Agency deadline after enactment" in content
+            assert "three safety standards" in content and "e-bikes and e-scooters." in content
+        sample = dict(payload, id=key, event_type="bill_enacted")
+        for change in (dict(bill_id="hr973-118"), dict(event_type="bill_introduced"), dict(id="bill-action:1")):
+            assert "180 days" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=30" not in client.get(path + "/preview").text
+        assert "180 days" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_steil_sponsorship_share_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
