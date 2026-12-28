@@ -342,6 +342,45 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_forecast_movement_uses_yes_prices(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "forecast-move:f1e0919e064e22fb1f018ef3:99e941a2eca8aaf1"
+    options = [dict(label="No", probability_before=.725, probability_after=.585),
+               dict(label="Yes", probability_before=.275, probability_after=.415)]
+    payload = dict(forecast_options=options, forecast_provider="polymarket", headline="No fell 14 percentage points",
+                   forecast_question="Will Michael Flynn announce a presidential run before 2028?")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="forecast_movement", source_type="external_forecast_movement",
+        source_record_id=key.split(":", 1)[1], source_label="Polymarket", source_url="https://polymarket.com/",
+        occurred_at=datetime(2026, 12, 28, 0, 43, 40, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=26" in preview and "Announcement deadline · Dec 31, 2027 at 11:59 p.m. ET" in svg
+        for content in (preview, svg):
+            assert "Will Michael Flynn announce a 2028 run?" in content
+            assert "27.5% → 41.5%" in content and "+14 percentage points" in content
+            assert "Dec 28, 2026 · 00:43 UTC" in content and "brief dip." in content
+        sample = dict(payload, id=key, event_type="forecast_movement", occurred_at="2026-12-28T01:43:40+01:00")
+        for change in (dict(forecast_options=options[:1]), dict(forecast_options=options[:1] * 2),
+                       dict(forecast_question="Other"), dict(occurred_at="bad"), dict(forecast_provider="other"),
+                       dict(forecast_options=[options[0], dict(options[1], probability_before=.5)])):
+            assert "brief dip" not in _system_event_share_svg({**sample, **change})
+        for row in options:
+            row["probability_before"], row["probability_after"] = row["probability_after"], row["probability_before"]
+        decline = _system_event_share_svg(sample)
+        assert "-14 percentage points" in decline and "brief dip" not in decline and "00:43 UTC" in decline
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=26" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_petition_launch_goal_and_destination(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed.PUBLIC_WEB_ORIGIN", "https://politicsgram.com")
