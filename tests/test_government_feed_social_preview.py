@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_senate_rx_passage_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:e2aff9e7a1b74985ad1f983f444841ef443fcad09f21293dde18b4a212ac3fe0"
+    payload = dict(bill_id="s527-119", bill_display="S. 527", headline="S. 527 passed the Senate",
+                   bill_title="Prescription Pricing for the People Act of 2025",
+                   summary="Passed Senate without amendment by Unanimous Consent.",
+                   bill_latest_action="Held at the desk.", bill_latest_action_date="2026-12-21")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_passed_senate", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/senate-bill/527",
+        occurred_at=datetime(2026, 12, 18, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=34" in preview and "Unanimous consent · 119th Congress" in svg
+        assert "Interim report after enactment" in svg and "Full report after enactment" in svg
+        for content in (preview, svg):
+            assert "Senate passes bill to study prescription drug prices" in content
+            assert "S. 527" in content and "Dec 18, 2026" in content and "Held at the desk" not in content
+            assert "180 days" in content and "1 year" in content and "higher-priced drugs in coverage plans." in content
+        sample = dict(payload, id=key, event_type="bill_passed_senate")
+        for change in (dict(bill_id="s527-118"), dict(event_type="bill_passed_house"), dict(id="bill-action:1")):
+            assert "180 days" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=34" not in client.get(path + "/preview").text
+        assert "180 days" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_house_farm_bill_preview_keeps_house_tally(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
