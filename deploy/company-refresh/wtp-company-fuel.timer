@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PoliticsGram fuel refresh
+
+[Timer]
+OnCalendar=*-*-* 07:32:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-company@fuel.service
+
+[Install]
+WantedBy=timers.target

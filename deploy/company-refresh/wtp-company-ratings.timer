@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PoliticsGram ratings refresh
+
+[Timer]
+OnCalendar=*-*-* 06:22:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-company@ratings.service
+
+[Install]
+WantedBy=timers.target
