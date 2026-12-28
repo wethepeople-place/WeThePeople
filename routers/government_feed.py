@@ -729,10 +729,24 @@ _BATTERY_LAW_EVENT = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a4
 _DENTAL_PRESENTATION_EVENT = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d97680b037b3bbb1d59e903a86c"
 _RAILCAR_PASSAGE_EVENT = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a25ecf37aaeb5d6e81f0c676"
 _HOUSE_FARM_EVENT = "bill-action:fcede5593c66aadeb4cfddbd74f55b96d34ac0f9432d880d8403afe5df583011"
+_SENATE_RX_EVENT = "bill-action:e2aff9e7a1b74985ad1f983f444841ef443fcad09f21293dde18b4a212ac3fe0"
+_PASSAGE_EVENTS = {"bill_passed_congress", "bill_passed_house", "bill_passed_senate"}
 
 
 def _passage_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
-    # Preserve the House vote even when the bill's latest action changes.
+    # Preserve the passage event even when the bill's latest action changes.
+    if (payload.get("id") == _SENATE_RX_EVENT and payload.get("bill_id") == "s527-119"
+            and payload.get("event_type") == "bill_passed_senate"):
+        return dict(
+            title="Senate passes bill to study prescription drug prices",
+            issue="Passed the Senate", period="Dec 18, 2026",
+            amount="180 days", first_label="Interim report after enactment",
+            second="1 year", second_label="Full report after enactment",
+            heading="What would the FTC investigate?",
+            detail="The FTC would examine whether pharmacy benefit managers steer patients "
+                   "to pharmacies they own or favor higher-priced drugs in coverage plans.",
+            agency="GovInfo · S. 527, Section 3", filing="Unanimous consent · 119th Congress", footer="Read the bill",
+        )
     if (payload.get("id") == _HOUSE_FARM_EVENT and payload.get("bill_id") == "hr11270-119"
             and payload.get("event_type") == "bill_passed_house"):
         # Clerk roll call 355 and the House-engrossed text, not the later Senate vote.
@@ -1941,7 +1955,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     forecast = copy["issue"] in {"Market forecast", "Forecast change"}
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
-        width = 70 if copy["issue"].startswith("SEC ") else 73
+        width = 70 if copy["issue"].startswith("SEC ") or copy["issue"] == "Passed the Senate" else 73
         if copy["issue"] in {"Trade disclosure", "Promise tracker", "Signed into law"}:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
@@ -2124,7 +2138,7 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"bill_passed_congress", "bill_passed_house"}:
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in _PASSAGE_EVENTS:
         copy = _passage_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
@@ -2251,6 +2265,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 32
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _HOUSE_FARM_EVENT:
         card_version = 33
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _SENATE_RX_EVENT:
+        card_version = 34
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2830,6 +2846,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_passed_senate":
+        copy = _passage_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'S. 527 · {copy["period"]} · Reports due within {copy["amount"]} and '
+                                  f'{copy["second"]} of enactment. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_passed_house":
         copy = _passage_share_copy(payload)
         if copy:
