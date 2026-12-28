@@ -342,6 +342,40 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_trade_disclosure_share(client, db_session, monkeypatch):
+    from routers.government_feed import _NEWHOUSE_REPORT
+
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "trade-batch:" + "b" * 64
+    payload = dict(influence_record_count=10, influence_records=[dict(source_url=_NEWHOUSE_REPORT)] * 10)
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="congressional_trade_batch", source_type="congressional_trade",
+        source_record_id="20034998", source_label="House", source_url=_NEWHOUSE_REPORT,
+        occurred_at=datetime(2026, 7, 17, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["influence_record_count"] == len({r["ticker"] for r in item["influence_records"]}) == 31
+        assert all(r["owner"] == "Spouse" for r in item["influence_records"])
+        preview = client.get(path + "/preview").text
+        assert "card=10" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (preview, svg):
+            assert "Newhouse reports spouse" in content and "31 trades" in content
+            assert "12 purchases · 19 sales" in content
+        assert "$1,001 – $15,000" in svg and "Filing #20034998" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    generic = _system_event_share_svg(dict(event_type="congressional_trade_batch",
+        influence_entity_name="A & B", influence_records=[dict(transaction_type="sale_partial"),
+                                                        dict(transaction_type="exchange")]))
+    assert "A &amp; B" in generic and "1 sale · 1 other" in generic and "Newhouse" not in generic
+
+
 def test_enforcement_order_and_proposal(client, db_session, monkeypatch):
     from routers.government_feed import _FLEETCOR_NOTICE, _FLEETCOR_ORDER
 

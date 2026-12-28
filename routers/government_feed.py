@@ -651,6 +651,36 @@ def _person(member: TrackedMember) -> FeedPerson:
     )
 
 
+_NEWHOUSE_REPORT = "https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20034998.pdf"
+
+
+def _newhouse_records() -> list[dict[str, str]]:
+    # Verified against House PTR 20034998, pages 1–4. The imported rows
+    # omitted transactions, including multi-line asset names.
+    groups = {
+        "purchase": "ACN AMCR APH ANET COST DUK FIS FE HON MU MS UBER",
+        "sale": "ADBE FMC INTU HSY TMO UPS UNH",
+        "sale_partial": "AMD GOOGL AMAT CSX DE LLY FTNT HONAV MGA MPC NVDA PANW",
+    }
+    names = {
+        "ACN": "Accenture", "AMCR": "Amcor", "APH": "Amphenol", "ANET": "Arista Networks",
+        "COST": "Costco Wholesale", "DUK": "Duke Energy", "FIS": "Fidelity National Information Services",
+        "FE": "FirstEnergy", "HON": "Honeywell International", "MU": "Micron Technology",
+        "MS": "Morgan Stanley", "UBER": "Uber Technologies", "ADBE": "Adobe", "FMC": "FMC",
+        "INTU": "Intuit", "HSY": "Hershey", "TMO": "Thermo Fisher Scientific",
+        "UPS": "United Parcel Service", "UNH": "UnitedHealth Group", "AMD": "Advanced Micro Devices",
+        "GOOGL": "Alphabet", "AMAT": "Applied Materials", "CSX": "CSX", "DE": "Deere & Company",
+        "LLY": "Eli Lilly", "FTNT": "Fortinet", "HONAV": "Honeywell Aerospace", "MGA": "Magna International",
+        "MPC": "Marathon Petroleum", "NVDA": "Nvidia", "PANW": "Palo Alto Networks",
+    }
+    return sorted([
+        dict(asset=names[ticker], ticker=ticker, transaction_type=kind, owner="Spouse",
+             transaction_date="2026-07-10", reporting_gap="7 Days",
+             amount_range="$1,001 - $15,000", source_url=_NEWHOUSE_REPORT)
+        for kind, tickers in groups.items() for ticker in tickers.split()
+    ], key=lambda row: row["ticker"])
+
+
 _FLEETCOR_NOTICE = (
     "https://www.federalregister.gov/documents/2026/09/22/2026-19289/"
     "fleetcor-technologies-analysis-of-proposed-consent-order-to-aid-public-comment"
@@ -685,6 +715,16 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch"
+            and row.source_url == _NEWHOUSE_REPORT
+            and all(isinstance(r, dict) and r.get("source_url") == _NEWHOUSE_REPORT
+                    for r in payload.get("influence_records") or [])):
+        records = _newhouse_records()
+        payload.update(
+            headline="Rep. Dan Newhouse reports spouse’s trades",
+            summary="The July 17 House filing lists 12 purchases and 19 sales in his spouse’s IRA on July 10, 2026.",
+            influence_records=records, influence_record_count=len(records),
+        )
     # Keep the original dated proposal in the records, with the subsequent FTC
     # decision as the primary source. The importer matched an unrelated company.
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action"
@@ -1123,6 +1163,43 @@ def _enforcement_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
                 else "Proposal" if proposed else "Agency record", footer="Explore the case")
 
 
+def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    rows = payload.get("influence_records") or []
+    if not rows or not all(isinstance(r, dict) for r in rows):
+        return None
+
+    def day(value: Any) -> str:
+        try:
+            d = date.fromisoformat(str(value))
+            return f"{d:%b} {d.day}, {d.year}"
+        except ValueError:
+            return ""
+
+    purchases = sum(r.get("transaction_type") == "purchase" for r in rows)
+    sales = sum(r.get("transaction_type") in ("sale", "sale_partial") for r in rows)
+    counts = " · ".join(f"{n} {label}{'s' if n != 1 and label != 'other' else ''}" for n, label in (
+        (purchases, "purchase"), (sales, "sale"), (len(rows) - purchases - sales, "other")
+    ) if n)
+    dates = {day(r.get("transaction_date")) for r in rows}
+    amounts = {str(r.get("amount_range") or "") for r in rows}
+    amount = next(iter(amounts)) if len(amounts) == 1 else "Varies"
+    name = str(payload.get("influence_entity_name") or "Congress")
+    copy = dict(title=f"{name} · Trade disclosure", amount=f"{len(rows)} trade{'s' if len(rows) != 1 else ''}",
+                issue="Congressional trades", period=day(payload.get("influence_period")),
+                trade_date=(next(iter(dates)) or "Trade activity") if len(dates) == 1 else "Multiple dates",
+                counts=counts, price=amount.replace(" - ", " – ") or "See filing",
+                heading="About this disclosure", detail=payload.get("influence_disclaimer") or
+                "The amounts are reported as ranges. See the filing for ownership and individual transactions.",
+                agency="STOCK Act disclosure", filing="")
+    if payload.get("source_url") == _NEWHOUSE_REPORT and rows == _newhouse_records():
+        copy.update(title="Rep. Dan Newhouse reports spouse’s trades", period="July 17, 2026",
+                    trade_date="July 10, 2026", heading="Inside the spouse’s retirement account",
+                    detail="The filing lists purchases of Costco and Uber shares, a sale of Adobe shares "
+                           "and a partial sale of Nvidia shares.",
+                    agency="Clerk of the U.S. House of Representatives", filing="Filing #20034998")
+    return copy
+
+
 def _financial_share_svg(copy: dict[str, str]) -> str:
     def fit(key: str, limit: int) -> str:
         value = " ".join(copy[key].split())
@@ -1130,8 +1207,9 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             value = value[:limit - 1].rsplit(" ", 1)[0] + "…"
         return escape(value)
 
-    if "status" in copy:
-        footer = copy["footer"]
+    divider = 480
+    if "status" in copy or "counts" in copy:
+        footer = copy.get("footer", "Explore the full disclosure")
         lines = textwrap.wrap(copy["detail"], width=67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
@@ -1139,14 +1217,26 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
             for i, line in enumerate(lines[:2])
         )
-        body = f'''
+        if "counts" in copy:
+            divider = 355
+            right = fit("filing", 20)
+            band = f'''
+  <text x="385" y="249" font-size="23" fill="#5D4C24">{fit("trade_date", 20)}</text>
+  <text x="385" y="292" font-size="{min(27, 600 // len(copy["counts"]))}" font-weight="bold">{escape(copy["counts"])}</text>
+  <path d="M777 230V301" stroke="#D7BC69" stroke-width="2"/>
+  <text x="806" y="249" font-size="23" fill="#5D4C24">Amount per trade</text>
+  <text x="806" y="292" font-size="{min(27, 465 // max(1, len(copy["price"])))}" font-weight="bold">{fit("price", 28)}</text>'''
+        else:
+            right = fit("status", 20)
+            band = f'''
   <text x="515" y="249" font-size="24" fill="#5D4C24">{fit("label", 30)}</text>
-  <text x="515" y="292" font-size="28" font-weight="bold">{fit("beneficiary", 31)}</text>
+  <text x="515" y="292" font-size="28" font-weight="bold">{fit("beneficiary", 31)}</text>'''
+        body = f'''{band}
   <text x="60" y="373" font-size="29" font-weight="bold">{fit("heading", 45)}</text>
   {detail}
   <path d="M60 472H1140" stroke="#E6E0D4" stroke-width="2"/>
   <text x="60" y="511" font-size="22" fill="#4A5360">Source: {fit("agency", 51)}</text>
-  <text x="1140" y="511" text-anchor="end" font-size="22">{fit("status", 20)}</text>'''
+  <text x="1140" y="511" text-anchor="end" font-size="22">{right}</text>'''
     elif "award" in copy:
         footer = "Explore the contract details"
         purpose = textwrap.wrap(copy["purpose"], width=29)
@@ -1184,7 +1274,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     title_size = min(55, 1860 // min(len(copy["title"]), 52))
     if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
-    amount_size = min(60, 535 // len(copy["amount"]))
+    amount_size = min(60, (380 if "counts" in copy else 535) // len(copy["amount"]))
+    period = ("Filed " if "counts" in copy and copy["period"] else "") + fit("period", 15)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
@@ -1193,13 +1284,13 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
   <rect x="530" y="33" width="380" height="50" fill="#EDE8DD"/>
   <text x="720" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
-  <text x="1140" y="66" text-anchor="end" font-size="23">{fit("period", 15)}</text>
+  <text x="1140" y="66" text-anchor="end" font-size="{20 if "counts" in copy else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
   <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
   <text x="94" y="286" font-size="{amount_size}" font-weight="bold">{copy["amount"]}</text>
-  <path d="M480 230V301" stroke="#D7BC69" stroke-width="2"/>
+  <path d="M{divider} 230V301" stroke="#D7BC69" stroke-width="2"/>
   {body}
   <rect y="536" width="1200" height="94" fill="#171F2C"/>
   <text x="60" y="594" font-size="33" font-weight="bold" fill="#FAF7F0">{footer}</text>
@@ -1210,6 +1301,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "congressional_trade_batch":
+        copy = _trade_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "enforcement_action":
         copy = _enforcement_share_copy(payload)
         if copy:
@@ -1287,6 +1382,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 8
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action":
         card_version = 9
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch":
+        card_version = 10
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1866,6 +1963,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch":
+        copy = _trade_share_copy(payload)
+        if copy:
+            payload["headline"] = f'{copy["title"]} · {copy["amount"]}'
+            payload["summary"] = f'{copy["counts"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "enforcement_action":
         copy = _enforcement_share_copy(payload)
         if copy:
