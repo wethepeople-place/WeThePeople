@@ -342,6 +342,40 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_nunn_pledge_batch_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "promise-batch:c528f3bf89754c9224b87ceb:20261215"
+    items = [dict(id=i, status="pending", source_url=f"https://nunn.house.gov/{i % 8}/")
+             for i in range(5561, 5573)]
+    payload = dict(promise_person_id="zachary_nunn", promise_count=12, promise_items=items, headline="New pledges")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="promise_created", source_type="representative_promise_batch",
+        source_record_id=key, source_label="House", source_url=items[0]["source_url"],
+        occurred_at=datetime(2026, 12, 15, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=27" in preview and "Explore the pledges" in svg
+        for content in (preview, svg):
+            assert "PoliticsGram adds 12 pledges by Rep. Zach Nunn" in content
+            assert "8 sources" in content and "All marked pending at entry" in content
+            assert "Medicare benefits." in content
+        sample = dict(payload, id=key, event_type="promise_created")
+        for change in (dict(status="fulfilled"), dict(id=5562), dict(source_url="https://nunn.house.gov/extra/")):
+            altered = [dict(items[0], **change), *items[1:]]
+            assert "Explore the pledges" not in _system_event_share_svg(dict(sample, promise_items=altered))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=27" not in client.get(path + "/preview").text
+        assert "Explore the pledges" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_forecast_movement_uses_yes_prices(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))

@@ -721,6 +721,7 @@ _FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish w
 
 
 _LAWLER_STATUS_EVENT = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
+_NUNN_BATCH_EVENT = "promise-batch:c528f3bf89754c9224b87ceb:20261215"
 
 
 def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -741,7 +742,30 @@ def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     )
 
 
-def _promise_status_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+def _promise_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    if payload.get("event_type") == "promise_created":
+        items = payload.get("promise_items")
+        if (payload.get("id") != _NUNN_BATCH_EVENT or payload.get("promise_person_id") != "zachary_nunn"
+                or payload.get("promise_count") != 12 or not isinstance(items, list) or len(items) != 12):
+            return None
+        # These examples describe only the reviewed batch at entry.
+        for item in items:
+            if (not isinstance(item, dict) or not isinstance(item.get("id"), int)
+                    or item.get("status") != "pending"
+                    or not str(item.get("source_url")).startswith("https://nunn.house.gov/")):
+                return None
+        if ({item["id"] for item in items} != set(range(5561, 5573))
+                or len({item["source_url"] for item in items}) != 8):
+            return None
+        return dict(
+            title="PoliticsGram adds 12 pledges by Rep. Zach Nunn", issue="Promise tracker", period="Dec 15, 2026",
+            amount="12 pledges", first_label="All marked pending at entry",
+            second="8 sources", second_label="From Nunn’s House website",
+            heading="What did Nunn pledge to do?",
+            detail="His pledges include supporting term limits, banning stock trading by "
+                   "members of Congress and protecting Social Security and Medicare benefits.",
+            agency="Office of Rep. Zach Nunn", filing="U.S. House · Iowa’s 3rd District", footer="Explore the pledges",
+        )
     # The reviewed evidence for this transition is H.R. 2577 and H.R. 18.
     # The separate action verdict does not determine the promise status.
     record = payload.get("promise_action_record")
@@ -1920,8 +1944,8 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
         copy = _petition_launch_copy(payload)
         if copy:
             return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "promise_status_changed":
-        copy = _promise_status_share_copy(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"promise_created", "promise_status_changed"}:
+        copy = _promise_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"forecast_opened", "forecast_movement"}:
@@ -2087,6 +2111,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 25
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_movement":
         card_version = 26
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _NUNN_BATCH_EVENT:
+        card_version = 27
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2673,11 +2699,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
         if copy:
             payload["headline"] = copy["title"]
             payload["summary"] = f'{copy["period"]} · Signature goal: {copy["amount"]}. {copy["detail"]}'
-    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "promise_status_changed":
-        copy = _promise_status_share_copy(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"promise_created", "promise_status_changed"}:
+        copy = _promise_share_copy(payload)
         if copy:
             payload["headline"] = copy["title"]
-            payload["summary"] = f'{copy["period"]} · {copy["amount"]} · {copy["first_label"]}. {copy["detail"]}'
+            metric = copy["second"] if row.event_type == "promise_created" else copy["amount"]
+            payload["summary"] = f'{copy["period"]} · {metric} · {copy["first_label"]}. {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"forecast_opened", "forecast_movement"}:
         copy = _forecast_share_copy(payload)
         if copy:
