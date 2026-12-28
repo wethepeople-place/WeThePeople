@@ -1260,7 +1260,7 @@ def _share_legislation_points(payload: dict[str, Any]) -> list[str]:
     points: list[str] = []
     for point in raw_points[:3]:
         clean = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", point).strip()
-        points.append(textwrap.shorten(clean, width=76, placeholder="…"))
+        points.append(textwrap.shorten(clean, width=70, placeholder="…"))
     return points
 
 
@@ -1284,7 +1284,7 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
     title = " ".join(str(payload.get("bill_title") or payload.get("headline") or "Federal legislation").split())
     title_lines, title_size = _share_title_layout(title)
     title_text = "".join(
-        f'<text x="64" y="{170 + index * 45}" fill="#111827" font-size="{min(title_size, int(970 / _share_svg_text_width(line)))}" '
+        f'<text x="64" y="{170 + index * 45}" fill="#111827" font-size="{min(title_size, int(844 / _share_svg_text_width(line)))}" '
         f'font-family="Georgia, Times New Roman, serif">{escape(line)}</text>'
         for index, line in enumerate(title_lines)
     )
@@ -1296,15 +1296,17 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
     issue_title = str(issue.get("title") if isinstance(issue, dict) else "Legislation")
     issue_title = textwrap.shorten(issue_title, width=34, placeholder="…")
     bill_display = textwrap.shorten(str(payload.get("bill_display") or "Congress"), width=18, placeholder="…")
-    badge_width = max(154, min(375, 34 + len(status) * 13))
+    badge_width = max(170, 40 + len(status) * 15)
     badge_x = 1110 - badge_width
-    action_size = min(34, int((badge_x - 115) / (_share_svg_text_width(action) * 1.16)))
+    # Keep the status on the heading line. Cairo uses wider bold glyphs
+    # than the browser's Arial fallback on the production host.
+    action_size = min(32, int(745 / _share_svg_text_width(action)))
     compact = len(title_lines) > 1
     section_y = block_bottom + (35 if compact else 47)
     bullet_y = section_y + (36 if compact else 42)
     bullet_step = 32 if compact else 39
     points = _share_legislation_points(payload)
-    bullet_size = min(24 if compact else 27, int(930 / max((_share_svg_text_width(p) for p in points), default=1)))
+    bullet_size = min(24 if compact else 26, int(820 / max((_share_svg_text_width(p) for p in points), default=1)))
     bullets = "".join(
         f'<circle cx="71" cy="{bullet_y + index * bullet_step - 9}" r="4.5" fill="#9A7410"/>'
         f'<text x="90" y="{bullet_y + index * bullet_step}" fill="#202733" font-size="{bullet_size}" '
@@ -1328,8 +1330,8 @@ def _legislation_share_svg(payload: dict[str, Any]) -> str:
   <rect x="64" y="{block_top}" width="7" height="116" fill="#E7B72F"/>
   <text x="93" y="{block_top + 42}" fill="#53441F" font-size="24" font-family="Arial, Helvetica, sans-serif" font-weight="700">What happened</text>
   <text x="93" y="{block_top + 84}" fill="#111827" font-size="{action_size}" font-family="Arial, Helvetica, sans-serif" font-weight="600">{escape(action)}</text>
-  <rect x="{badge_x}" y="{block_top + 39}" width="{badge_width}" height="43" fill="#EBD793"/>
-  <text x="{badge_x + badge_width / 2}" y="{block_top + 68}" text-anchor="middle" fill="#483A19" font-size="22" font-family="Arial, Helvetica, sans-serif">{escape(status)}</text>
+  <rect x="{badge_x}" y="{block_top + 9}" width="{badge_width}" height="39" fill="#EBD793"/>
+  <text x="{badge_x + badge_width / 2}" y="{block_top + 36}" text-anchor="middle" fill="#483A19" font-size="22" font-family="Arial, Helvetica, sans-serif">{escape(status)}</text>
   <text x="64" y="{section_y}" fill="#151B24" font-size="29" font-family="Arial, Helvetica, sans-serif" font-weight="700">What this bill would do</text>
   {bullets}
   <text x="64" y="521" fill="#39414C" font-size="20" font-family="Arial, Helvetica, sans-serif">Source: {source}</text>
@@ -2404,6 +2406,8 @@ def _system_event_share_urls(row: SystemEvent, *, snapshot: bool = False) -> tup
         card_version = 35
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _CREATE_AI_REFERRAL_EVENT:
         card_version = 36
+    if PUBLIC_APP_NAME == "PoliticsGram" and card_version == 40 and row.event_type in LEGISLATION_EVENT_TYPES:
+        card_version = 41
     if snapshot and PUBLIC_APP_NAME == "PoliticsGram":
         card_version = 40
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
