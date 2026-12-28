@@ -764,8 +764,52 @@ def _promise_status_share_copy(payload: dict[str, Any]) -> dict[str, str] | None
     )
 
 
+def _forecast_movement_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    options = payload.get("forecast_options")
+    if (payload.get("forecast_provider") != "polymarket"
+            or not str(payload.get("id")).startswith("forecast-move:f1e0919e064e22fb1f018ef3:")
+            or payload.get("forecast_question") != "Will Michael Flynn announce a presidential run before 2028?"
+            or not isinstance(options, list) or len(options) != 2):
+        return None
+    try:
+        captured = datetime.fromisoformat(payload["occurred_at"])
+        by_label = {option["label"]: option for option in options}
+        yes, no = by_label["Yes"], by_label["No"]
+        for field in ("probability_before", "probability_after"):
+            pair = (yes[field], no[field])
+            if (not all(type(p) in (float, int) and 0 <= p <= 1 for p in pair)
+                    or not math.isclose(sum(pair), 1.0)):
+                return None
+    except (TypeError, KeyError, ValueError):
+        return None
+    if captured.tzinfo is None:
+        return None
+    captured = captured.astimezone(timezone.utc)
+    before, after = (round(yes[field] * 100, 2) for field in ("probability_before", "probability_after"))
+    delta = round(after - before, 2)
+    if not delta:
+        return None
+    context = "These prices reflect the two observations shown."
+    # The preceding 00:38 UTC observation recorded a drop from 41.5% to 27.5%.
+    if (payload["id"] == "forecast-move:f1e0919e064e22fb1f018ef3:99e941a2eca8aaf1"
+            and (before, after) == (27.5, 41.5)):
+        context = "The price returned to its earlier level after a brief dip."
+    return dict(
+        title="Will Michael Flynn announce a 2028 run?", issue="Forecast change",
+        period=f"{captured:%b} {captured.day}, {captured:%Y · %H:%M UTC}",
+        amount=f"{before:g}% → {after:g}%", first_label="Market-implied probability",
+        second=f"{delta:+g} percentage " + ("point" if abs(delta) == 1 else "points"),
+        second_label="Since the previous snapshot", heading="What the market measures",
+        detail="Traders are pricing whether Flynn will announce a U.S. presidential bid before 2028. " + context,
+        agency="Polymarket", filing="Announcement deadline · Dec 31, 2027 at 11:59 p.m. ET",
+        footer="Explore the forecast",
+    )
+
+
 def _forecast_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     """Use the published snapshot, never the latest trading price."""
+    if payload.get("event_type") == "forecast_movement":
+        return _forecast_movement_copy(payload)
     options = payload.get("forecast_options")
     if (payload.get("event_type") != "forecast_opened"
             or payload.get("forecast_provider") != "polymarket"
@@ -1763,7 +1807,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
     divider = 480
     paired = "first_label" in copy
-    forecast = copy["issue"] == "Market forecast"
+    forecast = copy["issue"] in {"Market forecast", "Forecast change"}
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
         width = 70 if copy["issue"].startswith("SEC ") else 73
@@ -1780,7 +1824,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         )
         if paired:
             divider = 570
-            right = fit("filing", 48 if forecast else 34)
+            right = fit("filing", 58 if forecast else 34)
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 36)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
@@ -1880,7 +1924,7 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
         copy = _promise_status_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "forecast_opened":
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"forecast_opened", "forecast_movement"}:
         copy = _forecast_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
@@ -2041,6 +2085,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 24
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "petition_launched":
         card_version = 25
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_movement":
+        card_version = 26
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2632,7 +2678,7 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
         if copy:
             payload["headline"] = copy["title"]
             payload["summary"] = f'{copy["period"]} · {copy["amount"]} · {copy["first_label"]}. {copy["detail"]}'
-    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_opened":
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"forecast_opened", "forecast_movement"}:
         copy = _forecast_share_copy(payload)
         if copy:
             payload["headline"] = copy["title"]
