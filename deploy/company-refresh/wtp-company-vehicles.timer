@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PoliticsGram vehicles refresh
+
+[Timer]
+OnCalendar=Sun *-*-* 05:32:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-company@vehicles.service
+
+[Install]
+WantedBy=timers.target

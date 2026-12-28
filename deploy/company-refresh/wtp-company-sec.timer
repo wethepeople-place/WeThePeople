@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PoliticsGram sec refresh
+
+[Timer]
+OnCalendar=*-*-* 02:22:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-company@sec.service
+
+[Install]
+WantedBy=timers.target

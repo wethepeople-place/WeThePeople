@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily PoliticsGram finance refresh
+
+[Timer]
+OnCalendar=*-*-* 03:22:00 UTC
+RandomizedDelaySec=300
+Persistent=true
+Unit=wtp-company@finance.service
+
+[Install]
+WantedBy=timers.target
