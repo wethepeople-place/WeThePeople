@@ -713,6 +713,43 @@ _FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish w
                "{drug} caused the reported events or how often those events occur.")
 
 
+def _forecast_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    """Use the published snapshot, never the latest trading price."""
+    options = payload.get("forecast_options")
+    if (payload.get("event_type") != "forecast_opened"
+            or payload.get("forecast_provider") != "polymarket"
+            or payload.get("id") != "external-forecast:9cb7b758c68544bee1528ca6"
+            or payload.get("forecast_question") != "Miguel Díaz-Canel out as leader of Cuba by January 31, 2027?"
+            or not isinstance(options, list) or len(options) != 2):
+        return None
+    try:
+        captured = datetime.fromisoformat(payload["occurred_at"])
+        close = datetime.fromisoformat(payload["forecast_closes_at"])
+        prices = {option["key"]: option["probability"] for option in options}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if (captured.tzinfo is None or close != datetime(2027, 2, 1, 4, 59, tzinfo=timezone.utc)
+            or captured >= close or set(prices) != {"yes", "no"}
+            or not all(type(p) in (int, float) and 0 <= p <= 1 for p in prices.values())
+            or not math.isclose(sum(prices.values()), 1.0)):
+        return None
+    captured = captured.astimezone(timezone.utc)
+
+    def percent(key: str) -> str:
+        return f"{prices[key] * 100:.2f}".rstrip("0").rstrip(".") + "%"
+
+    return dict(
+        title="Díaz-Canel out as Cuba’s president by Jan 31, 2027?", issue="Market forecast",
+        period=f"{captured:%b} {captured.day}, {captured:%Y · %H:%M UTC}",
+        amount=f'{percent("yes")} Yes', second=f'{percent("no")} No',
+        first_label="Market-implied probability", second_label="Market-implied probability",
+        heading="What counts as a Yes?",
+        detail="An announced resignation or removal by the deadline counts even if it takes "
+               "effect later. The percentages reflect market prices at the time shown.",
+        agency="Polymarket", filing="Deadline · Jan 31, 2027 at 11:59 p.m. ET", footer="Explore the forecast",
+    )
+
+
 def _fda_report_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     count = payload.get("report_count")
     drug = str(payload.get("drug_name") or "").strip()
@@ -1668,12 +1705,13 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
     divider = 480
     paired = "first_label" in copy
+    forecast = copy["issue"] == "Market forecast"
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
         width = 70 if copy["issue"].startswith("SEC ") else 73
         if copy["issue"] == "Trade disclosure":
             width = 75
-        if copy["issue"] == "Committee records":
+        if copy["issue"] == "Committee records" or forecast:
             width = 77
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
@@ -1684,7 +1722,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         )
         if paired:
             divider = 570
-            right = fit("filing", 34)
+            right = fit("filing", 48 if forecast else 34)
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 36)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
@@ -1750,15 +1788,15 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     filed = "counts" in copy or "date_prefix" in copy
     if paired:
         amount_size = min(49, 650 // min(27, len(copy["amount"])))
-    period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 19)
+    period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 26 if forecast else 19)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
   <rect x="60" y="33" width="52" height="50" fill="#EDC457"/>
   <text x="86" y="67" text-anchor="middle" font-size="24" font-weight="bold">{escape(PUBLIC_APP_MARK)}</text>
   <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
-  <rect x="530" y="33" width="380" height="50" fill="#EDE8DD"/>
-  <text x="720" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
+  <rect x="530" y="33" width="{260 if forecast else 380}" height="50" fill="#EDE8DD"/>
+  <text x="{660 if forecast else 720}" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
   <text x="1140" y="66" text-anchor="end" font-size="{20 if filed or len(period) > 15 else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
   <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
@@ -1776,6 +1814,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "forecast_opened":
+        copy = _forecast_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _BOFA_COMPLAINT_EVENT:
         return _financial_share_svg(_BOFA_COMPLAINT_CARD)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "health_safety_alert":
@@ -1927,6 +1969,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 21
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _BOFA_COMPLAINT_EVENT:
         card_version = 22
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_opened":
+        card_version = 23
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2506,6 +2550,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_opened":
+        copy = _forecast_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["amount"]} · {copy["second"]} · {copy["period"]} · Polymarket. {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "anomaly_detected":
         copy = _trade_timing_share_copy(payload)
         if copy:

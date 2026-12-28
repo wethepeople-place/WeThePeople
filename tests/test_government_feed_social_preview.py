@@ -342,6 +342,43 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_forecast_card_uses_saved_prices_and_market_rules(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "external-forecast:9cb7b758c68544bee1528ca6"
+    options = [dict(key="no", label="No", probability=.75), dict(key="yes", label="Yes", probability=.25)]
+    question = "Miguel Díaz-Canel out as leader of Cuba by January 31, 2027?"
+    payload = dict(forecast_options=options, forecast_question=question, headline=question,
+                   forecast_provider="polymarket", forecast_closes_at="2027-02-01T04:59:00+00:00")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="forecast_opened", source_type="external_forecast_market",
+        source_record_id="polymarket:10015", source_label="Polymarket", source_url="https://polymarket.com/",
+        occurred_at=datetime(2026, 12, 28, 9, 18, 5, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=23" in preview and "Jan 31, 2027 at 11:59 p.m. ET" in svg
+        for content in (svg, preview):
+            assert "25% Yes" in content and "75% No" in content
+            assert "Dec 28, 2026 · 09:18 UTC" in content
+            assert "Díaz-Canel out as Cuba’s president by Jan 31, 2027?" in content
+            assert "announced resignation" in content and "time shown." in content
+        sample = dict(payload, id=key, event_type="forecast_opened", occurred_at="2026-12-28T10:18:05+01:00")
+        assert "09:18 UTC" in _system_event_share_svg(sample)
+        for change in (dict(id="external-forecast:" + "a" * 24), dict(forecast_options=options[:1]),
+                       dict(forecast_options=[options[0], options[0]]), dict(forecast_closes_at="2027-03-01"),
+                       dict(forecast_question="Another question?"), dict(occurred_at="bad")):
+            assert "announced resignation" not in _system_event_share_svg({**sample, **change})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=23" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_complaint_snapshot_feed_and_share(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
