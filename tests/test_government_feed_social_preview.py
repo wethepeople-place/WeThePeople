@@ -101,6 +101,44 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert len(image.content) > 1_000
 
 
+def test_roll_call_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    vote = dict(vote_chamber="senate", vote_roll_number=317, vote_question="On Passage of the Bill",
+                vote_result="Bill Passed", vote_yea_count=88, vote_nay_count=9, vote_not_voting_count=3,
+                vote_present_count=0, bill_display="H.R. 11270", issue={"title": "Food Costs & Food Security"})
+    key = "roll-call:119:2:senate:317"
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="roll_call_vote", source_type="roll_call_vote",
+        source_record_id="119:2:senate:317", source_label="Official roll call",
+        source_url="https://www.senate.gov/", occurred_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
+        payload=vote,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        assert "&amp;card=6" in client.get(path + "/preview").text
+        image = client.get(path + "/image.png").text
+        assert image.count("<circle ") == 100
+        assert "Senate passes H.R. 11270, 88–9" in image
+        assert "Food Costs &amp; Food Security" in image
+        assert "Roll call 317 · December 18, 2026" in image
+        assert "See how your senators voted" in image
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    vote.update(event_type="roll_call_vote", bill_id="hr11270-119", bill_summary="Programs through FY2031 and SNAP")
+    assert "Senate passes the farm bill, 88–9" in _system_event_share_svg(vote)
+    vote.update(vote_question="On a motion", vote_result="Failed", vote_chamber="house",
+                vote_present_count=1, vote_yea_count=120, vote_nay_count=311)
+    svg = _system_event_share_svg(vote)
+    assert svg.count("<circle ") == 435
+    assert "Present" in svg and "On a motion" in svg and "farm bill" not in svg
+    assert "See how your representative voted" in svg
+    vote["vote_nay_count"] = None
+    assert "120–" not in _system_event_share_svg(vote)
+
+
 def test_legislation_share_poster_uses_approved_explainer_layout(monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_MARK", "PG")
