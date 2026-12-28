@@ -342,6 +342,43 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_house_farm_bill_preview_keeps_house_tally(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:fcede5593c66aadeb4cfddbd74f55b96d34ac0f9432d880d8403afe5df583011"
+    payload = dict(bill_id="hr11270-119", bill_display="H.R. 11270", headline="House passes farm bill",
+                   bill_title="Farm, Food, and National Security Act of 2026",
+                   summary="Passed by the Yeas and Nays: 376 - 43 (Roll no. 355).",
+                   bill_latest_action="Presented to President.", bill_latest_action_date="2026-12-18")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_passed_house", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/11270",
+        occurred_at=datetime(2026, 12, 11, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=33" in preview and "Sources: House Clerk and GovInfo" in svg
+        assert "Roll call 355 · 119th Congress" in svg and "Passed the House" in svg
+        for content in (preview, svg):
+            assert "House passes farm bill with conservation grants" in content
+            assert "H.R. 11270" in content and "Dec 11, 2026" in content and "Presented to President" not in content
+            assert "376–43" in content and "12 did not vote" in content
+            assert "2027 through 2031" in content and "wildlife habitat on farmland." in content
+        sample = dict(payload, id=key, event_type="bill_passed_house")
+        for change in (dict(bill_id="hr11270-118"), dict(event_type="bill_passed_senate"), dict(id="bill-action:1")):
+            assert "376–43" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=33" not in client.get(path + "/preview").text
+        assert "376–43" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_railcar_passage_preview_preserves_vote(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
