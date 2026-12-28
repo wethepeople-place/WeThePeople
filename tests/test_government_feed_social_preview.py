@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_state_bill_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "state-bill:" + "a" * 64
+    record = dict(bill_id="al--SB326", identifier="SB 326", title="Vessels; anchoring and rafting",
+                  description="Carried Over to the Call of the Chair")
+    payload = dict(influence_period="2026-04-07", influence_records=[record])
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="state_bill_update", source_type="openstates_bill_action",
+        source_record_id="al--SB326:2026-04-07", source_label="OpenStates bill record",
+        source_url="https://alison.legislature.state.al.us/bill-search",
+        occurred_at=datetime(2026, 4, 7, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=14" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "Alabama boating bill" in content and "35–0" in content
+            assert "did not become law" in content.lower() and "SB 326" in content
+        assert "Sponsor: Sen. Chris Elliott" in svg and "drawn fines." in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="state_bill_update", influence_period="2025-04-07")
+    record.update(sponsor="Smith & Jones")
+    generic = _system_event_share_svg(payload)
+    assert "Smith &amp; Jones" in generic and "35–0" not in generic and "Apr 7, 2025" in generic
+    payload["influence_period"] = "2026-04-07"
+    record.update(bill_id="other--SB326")
+    assert "Chris Elliott" not in _system_event_share_svg(payload)
+
+
 def test_insider_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))

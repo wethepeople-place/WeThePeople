@@ -1200,6 +1200,48 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _state_bill_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    records = payload.get("influence_records")
+    if not isinstance(records, list) or not records or not isinstance(records[0], dict):
+        return None
+    record = records[0]
+    try:
+        day = date.fromisoformat(str(payload.get("influence_period")))
+    except ValueError:
+        return None
+    # State identifiers recur across sessions. The verified vote and
+    # outcome belong only to this specific action on the boating bill.
+    if (record.get("bill_id") == "al--SB326" and day == date(2026, 4, 7)
+            and record.get("description") == "Carried Over to the Call of the Chair"
+            and "anchoring and rafting" in str(record.get("title")).lower()):
+        return dict(
+            title="Alabama boating bill stalls in the House", issue="Alabama · SB 326",
+            period="2026 session", amount="35–0", first_label="Senate vote · March 10",
+            second="Did not become law", second_label="House delayed action on April 7",
+            heading="What would have changed for boaters?",
+            detail="The bill would have let state officials set rules for anchoring boats and "
+                   "tying them together on the water. Violations could have drawn fines.",
+            agency="Alabama Legislature", filing="Sponsor: Sen. Chris Elliott",
+            footer="Explore the bill’s history",
+            description="SB 326 passed the Alabama Senate 35–0. The House delayed action on April 7, "
+                        "and the proposal to regulate anchoring and rafting did not become law.",
+        )
+    identifier = str(record.get("identifier") or "").strip()
+    title = str(record.get("title") or "").strip()
+    if not identifier or not title:
+        return None
+    chamber = str(payload.get("accountability_entity_name") or "State legislature")
+    action = str(record.get("description") or payload.get("influence_type") or "See bill history")
+    sponsor = str(record.get("sponsor") or "").strip()
+    period = f"{day:%b} {day.day}, {day.year}"
+    return dict(
+        title=title, issue="State legislation", period="", amount=identifier, first_label=chamber,
+        second=period, second_label="Action date", heading="Legislative action", detail=action,
+        agency=str(payload.get("source_label") or "OpenStates"), filing=f"Sponsor: {sponsor}" if sponsor else "",
+        footer="Explore the bill’s history", description=f"{chamber} · {identifier} · {period} · {action}",
+    )
+
+
 def _insider_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     try:
         day = date.fromisoformat(str(payload.get("transaction_date")))
@@ -1320,7 +1362,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         )
         if paired:
             divider = 570
-            right = fit("filing", 20)
+            right = fit("filing", 30)
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 30)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
@@ -1412,6 +1454,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "state_bill_update":
+        copy = _state_bill_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_insider_trade":
         copy = _insider_share_copy(payload)
         if copy:
@@ -1513,6 +1559,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 12
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_insider_trade":
         card_version = 13
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "state_bill_update":
+        card_version = 14
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2092,6 +2140,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "state_bill_update":
+        copy = _state_bill_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = copy["description"]
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_insider_trade":
         copy = _insider_share_copy(payload)
         if copy:
