@@ -11,6 +11,7 @@ from datetime import date, datetime, time, timezone
 from html import escape
 import json
 import logging
+import math
 import os
 import re
 import textwrap
@@ -1248,6 +1249,51 @@ def _fara_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _emissions_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    name = str(payload.get("accountability_entity_name") or "").strip()
+    if name == "ExxonMobil Corporation":
+        name = "ExxonMobil"
+    rows = payload.get("emission_facilities")
+    year = payload.get("emission_reporting_year")
+    if (not name or not isinstance(year, int) or payload.get("emission_previous_year") != year - 1
+            or not isinstance(rows, list) or not rows or len(rows) != payload.get("emission_facility_count")
+            or not all(isinstance(r, dict) and r.get("facility_id") for r in rows)
+            or len({str(r["facility_id"]) for r in rows}) != len(rows)):
+        return None
+    try:
+        total = float(payload["emission_total_co2e"])
+        previous = float(payload["emission_previous_total_co2e"])
+        subtotal = sum(float(r["total_co2e"]) for r in rows)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    if (not math.isfinite(total) or not math.isfinite(previous) or total < 0 or previous <= 0
+            or not math.isclose(total, subtotal, abs_tol=0.001 * len(rows))):
+        return None
+    pct = (total - previous) / previous * 100
+    change = "Unchanged" if not pct else ("Up " if pct > 0 else "Down ") + (
+        "<0.1%" if abs(pct) < 0.05 else f"{abs(pct):,.1f}%")
+    amount = f"{total / 1e6:.2f} million" if total >= 1e6 else f"{total:,.0f}"
+    count = len(rows)
+    sites = "site" if count == 1 else "sites"
+    states = [str(r.get("state") or "").upper() for r in rows]
+    scope = "The total counts each site’s full emissions regardless of ownership share."
+    if len(set(states)) > 1 and all(re.fullmatch("[A-Z]{2}", s) for s in states):
+        where = f"The {count} facilities span {len(set(states))} states"
+        if states.count("TX") > 1:
+            where += f', including {states.count("TX")} sites in Texas'
+        scope = f"{where}. The total counts each site’s full emissions regardless of {name}’s ownership share."
+        if len(textwrap.wrap(scope, width=73)) > 2:
+            scope = f"{where}. Totals include full site emissions regardless of ownership share."
+    return dict(
+        title=f"Emissions at {count} {sites} linked to {name}", issue="Greenhouse gas emissions",
+        period=f"{year} reporting year", amount=amount, first_label="Metric tons of CO₂ equivalent",
+        second=change, second_label=f"Compared with the {year - 1} total",
+        heading="What the total includes", detail=scope, agency="U.S. Environmental Protection Agency",
+        filing="Greenhouse Gas Reporting Program", footer="Explore the facilities",
+        description=f"{year} · {amount} metric tons of CO₂ equivalent · {change} vs. {year - 1}. {scope}",
+    )
+
+
 def _recall_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     if _is_ethilon_notice(payload):
         return dict(
@@ -1491,7 +1537,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         )
         if paired:
             divider = 570
-            right = fit("filing", 30)
+            right = fit("filing", 34)
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 30)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
@@ -1583,6 +1629,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "emissions_report":
+        copy = _emissions_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "fara_registration_batch":
         copy = _fara_share_copy(payload)
         if copy:
@@ -1708,6 +1758,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 16
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "fara_registration_batch":
         card_version = 17
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "emissions_report":
+        card_version = 18
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2287,6 +2339,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "emissions_report":
+        copy = _emissions_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = copy["description"]
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "fara_registration_batch":
         copy = _fara_share_copy(payload)
         if copy:
