@@ -342,6 +342,47 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_donation_share_card(client, db_session, monkeypatch):
+    from routers.government_feed import _donation_share_copy
+
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "donation-batch:" + "a" * 64
+    rows = [dict(display_name="Kevin Cramer", party="R", amount=10000),
+            dict(display_name="Example", party="D", amount=7500),
+            dict(display_name="Another", party="R", amount=2500)]
+    payload = dict(money_recipients=rows, money_amount=20000, money_recipient_count=3,
+                   money_cycle="2024", money_committee_name="BANK OF AMERICA CORPORATION FEDERAL PAC")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="donation_batch", source_type="fec", source_record_id="test-pac",
+        source_label="FEC", source_url="https://www.fec.gov/data/disbursements/?committee_id=C00364778",
+        occurred_at=datetime(2024, 10, 1, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=15" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "Bank of America PAC backed 3 campaigns" in content
+            assert "$20,000 in tracked contributions" in content and "Kevin Cramer" in content
+        assert "$12,500" in svg and "2 Republican candidates" in svg
+        assert "$7,500" in svg and "1 Democratic candidate" in svg
+        assert "2024 election cycle" in svg and "Committee ID C00364778" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    rows[0].update(party="I", amount=7500)
+    assert _donation_share_copy(payload) is None
+    payload.update(money_amount=17500, money_committee_name="A & B PAC", event_type="donation_batch")
+    svg = _system_event_share_svg(payload)
+    assert "A &amp; B PAC" in svg and "$17,500" in svg and "Republican" not in svg
+    assert "received the most" not in svg
+    rows.pop()
+    assert _donation_share_copy(payload) is None
+
+
 def test_state_bill_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
