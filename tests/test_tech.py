@@ -65,3 +65,18 @@ def test_tech_recent_activity(client):
     data = r.json()
     assert "items" in data
     assert isinstance(data["items"], list)
+
+
+def test_tech_trends_count_grants(client, db_session):
+    from datetime import date
+    from models.tech_models import TechPatent
+
+    path = "/tech/companies/test-tech/trends"
+    assert not any(client.get(path).json()["series"]["patents"])
+    for number, granted in enumerate([date(2023, 1, 2), date(2023, 12, 31), None]):
+        db_session.add(TechPatent(company_id="test-tech", patent_number=str(number),
+                                  patent_date=granted, dedupe_hash=f"grant-{number}"))
+    db_session.commit()
+    data = client.get(path).json()
+    assert data["series"]["patents"][data["years"].index(2023)] == 2
+    assert sum(data["series"]["patents"]) == 2
