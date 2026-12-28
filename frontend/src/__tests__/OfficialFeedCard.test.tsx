@@ -39,9 +39,13 @@ const event: GovernmentFeedEvent = {
 };
 
 describe('OfficialFeedCard', () => {
-  it('shares a permanent preview for the exact system update', async () => {
+  it.each([
+    ['wethepeople', '/api/feed/government/bill-action%3A44/preview'],
+    ['politicsgram', 'https://politicsgram.com/share/government/bill-action%3A44'],
+  ])('shares a permanent %s preview for the exact system update', async (site, expectedUrl) => {
     const share = vi.fn().mockResolvedValue(undefined);
     const previousShare = navigator.share;
+    vi.stubEnv('VITE_SITE_IDENTITY', site);
     Object.defineProperty(navigator, 'share', { configurable: true, value: share });
     try {
       render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
@@ -49,10 +53,11 @@ describe('OfficialFeedCard', () => {
       await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
       const shared = share.mock.calls[0][0] as ShareData;
       const sharedUrl = new URL(String(shared.url));
-      expect(sharedUrl.pathname).toBe('/api/feed/government/bill-action%3A44/preview');
+      expect(sharedUrl.href).toBe(new URL(expectedUrl, window.location.origin).href);
       expect(shared.title).toBe(event.headline);
       expect(shared.text).toBe(event.summary);
     } finally {
+      vi.unstubAllEnvs();
       Object.defineProperty(navigator, 'share', { configurable: true, value: previousShare });
     }
   });

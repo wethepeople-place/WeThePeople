@@ -227,6 +227,8 @@ if (site === identities.politicsgram) {
   }
   config.rewrites = [
     { source: '/api', destination: '/api-access.html' },
+    { source: '/share/government/:eventId/image.png', destination: '/api/politicsgram-government-share?eventId=:eventId&format=image' },
+    { source: '/share/government/:eventId', destination: '/api/politicsgram-government-share?eventId=:eventId&format=preview' },
     // Community videos use the feed app, while reviewed videos keep their share previews.
     {
       source: '/watch/:videoId(community-[1-9][0-9]*)',
@@ -241,6 +243,9 @@ if (site === identities.politicsgram) {
     ...pagePaths.filter((route) => !['*', '/', '/api', '/api/docs', '/watch/:videoId'].includes(route))
       .map((source) => ({ source, destination: validatedPages.get(source) ?? '/index.html' })),
   ]
+  config.headers = config.headers.map((rule) => rule.source === '/((?!api/|assets/|watch/).*)'
+    ? { ...rule, source: '/((?!api/|assets/|watch/|share/government/).*)' }
+    : rule)
   config.headers.push({ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] })
   config.redirects = [
     ...(config.redirects ?? []),
@@ -252,6 +257,7 @@ if (site === identities.politicsgram) {
   await copyFile(path.join(distRoot, 'api', 'index.html'), path.join(distRoot, 'api-access.html'))
   await copyFile(path.join(distRoot, 'api', 'docs', 'index.html'), path.join(distRoot, 'api-docs.html'))
   await copyFile(path.join(frontendRoot, 'scripts', 'page-status.cjs'), path.join(distRoot, 'api', 'politicsgram-page-status.js'))
+  await copyFile(path.join(frontendRoot, 'scripts', 'government-share.cjs'), path.join(distRoot, 'api', 'politicsgram-government-share.js'))
   await writeFile(path.join(distRoot, 'vercel.json'), JSON.stringify(config, null, 2), 'utf8')
   await writeFile(path.join(distRoot, 'spa.html'), fallbackHtml.replace(INDEX_ROBOTS, NOINDEX_ROBOTS), 'utf8')
   await writeFile(path.join(distRoot, '404.html'), `<!doctype html>

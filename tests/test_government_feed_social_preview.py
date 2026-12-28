@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 import pytest
 
+from models.database import Bill
 from models.social_models import SystemEvent
 from services.system_events import SystemEventDraft, publish_system_event
 from routers.government_feed import _system_event_share_svg
@@ -9,7 +10,7 @@ from routers.government_feed import _system_event_share_svg
 
 @pytest.mark.parametrize(("name", "mark", "host", "version"), [
     ("WeThePeople", "WTP", "wethepeople.place", 3),
-    ("PoliticsGram", "PG", "politicsgram.com", 4),
+    ("PoliticsGram", "PG", "politicsgram.com", 5),
 ])
 def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session, monkeypatch, name, mark, host, version):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", name)
@@ -100,25 +101,116 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert len(image.content) > 1_000
 
 
-def test_legislation_share_poster_uses_bill_number_and_status_instead_of_a_paragraph():
+def test_legislation_share_poster_uses_approved_explainer_layout(monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_MARK", "PG")
+    monkeypatch.setattr("routers.government_feed.PUBLIC_WEB_ORIGIN", "https://politicsgram.com")
     svg = _system_event_share_svg({
-        "event_type": "bill_action",
-        "label": "Passed Congress",
-        "headline": "S. 3923: Weather <Research> & Forecasting",
-        "summary": "Reauthorizes federal weather forecasting programs through FY2031.",
-        "bill_display": "S. 3923",
+        "event_type": "bill_committee",
+        "label": "Committee action",
+        "headline": "S. 5814: Housing for Homeless Students Act of 2026",
+        "summary": "Read twice and referred to the Committee on Finance.",
+        "bill_display": "S. 5814",
+        "bill_title": "Housing for Homeless Students Act of 2026",
+        "bill_summary": (
+            "Expand eligibility for low-income tax-credit housing.\n"
+            "Include certain full-time students experiencing homelessness.\n"
+            "Include certain full-time students who are veterans.\n"
+            "Apply the changes to earlier eligibility determinations."
+        ),
+        "bill_current_status": "In committee",
+        "bill_latest_action": "Read twice and referred to the Committee on Finance.",
+        "source_label": "Congress.gov",
+        "issue": {"title": "Poverty, Hunger & Homelessness"},
+    })
+
+    assert "S. 5814" in svg
+    assert "Housing for Homeless Students Act of 2026" in svg
+    assert "Poverty, Hunger &amp; Homelessness" in svg
+    assert "What happened" in svg
+    assert "The Senate sent the bill to its Finance Committee." in svg
+    assert "In committee" in svg
+    assert "What this bill would do" in svg
+    assert "Expand eligibility for low-income tax-credit housing." in svg
+    assert "Include certain full-time students experiencing homelessness." in svg
+    assert "Include certain full-time students who are veterans." in svg
+    assert "Apply the changes to earlier eligibility determinations." not in svg
+    assert "Source: Congress.gov" in svg
+    assert "ACT and make a difference" in svg
+    assert "Visit politicsgram.com" in svg
+
+
+def test_legislation_share_poster_wraps_a_long_real_title_without_losing_sections(monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    svg = _system_event_share_svg({
+        "event_type": "bill_introduced",
+        "bill_display": "H.R. 9999",
         "bill_title": "Weather Research and Forecasting Innovation Reauthorization Act of 2026",
-        "source_label": "Congress.gov & public record",
+        "bill_summary": "Reauthorizes federal weather forecasting programs through FY2031.",
+        "bill_current_status": "Introduced",
+        "summary": "Introduced in the House and referred for committee review.",
+        "source_label": "Congress.gov",
         "issue": {"title": "Environment & Climate"},
     })
 
-    assert "S. 3923" in svg
-    assert "PASSED CONGRESS" in svg
-    assert "Weather Research and Forecasting Innovation" in svg
-    assert "Reauthorizes federal weather forecasting" not in svg
-    assert "Environment &amp; Climate" in svg
-    assert "Congress.gov &amp; public record" in svg
-    assert "<Research>" not in svg
+    assert "Weather Research and Forecasting" in svg
+    assert "Innovation" in svg
+    assert "Reauthorization Act of 2026" in svg
+    assert "What happened" in svg
+    assert "What this bill would do" in svg
+    assert "Source: Congress.gov" in svg
+
+
+def test_legislation_image_hydrates_verified_bill_summary_and_status(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    bill = Bill(
+        bill_id="s5814-119",
+        congress=119,
+        bill_type="s",
+        bill_number=5814,
+        title="Housing for Homeless Students Act of 2026",
+        status_bucket="in_committee",
+        latest_action_text="Read twice and referred to the Committee on Finance.",
+        summary_text=(
+            "Expand eligibility for low-income tax-credit housing.\n"
+            "Include certain full-time students experiencing homelessness.\n"
+            "Include certain full-time students who are veterans."
+        ),
+    )
+    db_session.add(bill)
+    event_id = f"bill-action:{'c' * 64}"
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=event_id,
+        event_type="bill_committee",
+        source_type="bill_action",
+        source_record_id=event_id.partition(":")[2],
+        source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/senate-bill/5814",
+        occurred_at=datetime(2026, 11, 20, tzinfo=timezone.utc),
+        bill_id=bill.bill_id,
+        payload={
+            "label": "Committee action",
+            "headline": "S. 5814: Housing for Homeless Students Act of 2026",
+            "summary": "Read twice and referred to the Committee on Finance.",
+            "bill_display": "S. 5814",
+            "bill_title": bill.title,
+            "issue": {"slug": "poverty-hunger-homelessness", "title": "Poverty, Hunger & Homelessness"},
+        },
+    ))
+    db_session.commit()
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+
+    try:
+        image = client.get(f"/feed/government/{quote(event_id, safe='')}/image.png")
+        artwork = image.text
+        assert image.status_code == 200
+        assert "The Senate sent the bill to its Finance Committee." in artwork
+        assert "In committee" in artwork
+        assert "Include certain full-time students experiencing homelessness." in artwork
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=event_id).delete()
+        db_session.query(Bill).filter_by(bill_id=bill.bill_id).delete()
+        db_session.commit()
 
 
 def test_lobbying_share_poster_makes_amount_and_quarter_the_focal_point():

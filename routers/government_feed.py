@@ -731,6 +731,117 @@ def _share_period(value: Any) -> str:
     return textwrap.shorten(period, width=42, placeholder="…")
 
 
+def _share_is_legislation(payload: dict[str, Any]) -> bool:
+    return bool(payload.get("bill_display") and payload.get("bill_title")) and str(payload.get("event_type") or "") in {
+        *LEGISLATION_EVENT_TYPES,
+        "bill_action", "member_vote", "roll_call_vote",
+    }
+
+
+def _share_legislation_action(payload: dict[str, Any]) -> str:
+    action = " ".join(str(payload.get("bill_latest_action") or payload.get("summary") or "").split())
+    committee = re.fullmatch(
+        r"(?:Read twice and )?[Rr]eferred to the Committee on (.+?)\.?",
+        action,
+    )
+    if committee:
+        chamber = "Senate" if str(payload.get("bill_display") or "").startswith("S.") else "House"
+        return f"The {chamber} sent the bill to its {committee.group(1)} Committee."
+    return action or "Congress recorded an official update for this bill."
+
+
+def _share_legislation_points(payload: dict[str, Any]) -> list[str]:
+    summary = str(payload.get("bill_summary") or "").strip()
+    if not summary:
+        return ["A plain-language bill summary is not available yet."]
+    raw_points = [point.strip() for point in summary.splitlines() if point.strip()]
+    if len(raw_points) < 2:
+        raw_points = [point.strip() for point in re.split(r"(?<=[.!?])\s+", summary) if point.strip()]
+    points: list[str] = []
+    for point in raw_points[:3]:
+        clean = re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", point).strip()
+        points.append(textwrap.shorten(clean, width=92, placeholder="…"))
+    return points
+
+
+def _share_svg_text_width(value: str) -> float:
+    """Estimate proportional serif width in ems closely enough for SVG layout."""
+    narrow = sum(value.count(character) for character in " ilI.,:;'|")
+    wide = sum(value.count(character) for character in "MWQG@%&")
+    return max(1.0, len(value) * 0.52 - narrow * 0.25 + wide * 0.22)
+
+
+def _share_title_layout(title: str) -> tuple[list[str], int]:
+    available_width = 1072
+    for size in range(52, 37, -2):
+        if _share_svg_text_width(title) * size <= available_width:
+            return [title], size
+    lines = textwrap.wrap(title, width=48, break_long_words=False, break_on_hyphens=False)
+    if len(lines) > 2:
+        lines = lines[:2]
+        lines[-1] = textwrap.shorten(lines[-1], width=48, placeholder="…")
+    return lines, 39
+
+
+def _legislation_share_svg(payload: dict[str, Any]) -> str:
+    title = " ".join(str(payload.get("bill_title") or payload.get("headline") or "Federal legislation").split())
+    title_lines, title_size = _share_title_layout(title)
+    title_text = "".join(
+        f'<text x="64" y="{170 + index * 45}" fill="#111827" font-size="{title_size}" '
+        f'font-family="Georgia, Times New Roman, serif">{escape(line)}</text>'
+        for index, line in enumerate(title_lines)
+    )
+    block_top = 203 + (len(title_lines) - 1) * 45
+    block_bottom = block_top + 116
+    action = textwrap.shorten(_share_legislation_action(payload), width=62, placeholder="…")
+    status = textwrap.shorten(str(payload.get("bill_current_status") or payload.get("label") or "Official update"), width=28, placeholder="…")
+    issue = payload.get("issue")
+    issue_title = str(issue.get("title") if isinstance(issue, dict) else "Legislation")
+    issue_title = textwrap.shorten(issue_title, width=34, placeholder="…")
+    bill_display = textwrap.shorten(str(payload.get("bill_display") or "Congress"), width=18, placeholder="…")
+    badge_width = max(154, min(250, 34 + len(status) * 13))
+    badge_x = 1110 - badge_width
+    action_size = 34 if len(action) <= 54 else 29
+    compact = len(title_lines) > 1
+    section_y = block_bottom + (35 if compact else 47)
+    bullet_y = section_y + (36 if compact else 42)
+    bullet_step = 32 if compact else 39
+    bullet_size = 24 if compact else 27
+    bullets = "".join(
+        f'<circle cx="71" cy="{bullet_y + index * bullet_step - 9}" r="4.5" fill="#9A7410"/>'
+        f'<text x="90" y="{bullet_y + index * bullet_step}" fill="#202733" font-size="{bullet_size}" '
+        f'font-family="Arial, Helvetica, sans-serif">{escape(point)}</text>'
+        for index, point in enumerate(_share_legislation_points(payload))
+    )
+    source = escape(textwrap.shorten(str(payload.get("source_label") or "Official source"), width=42, placeholder="…"))
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#F8F6F0"/>
+  <rect width="1200" height="10" fill="#E4B62F"/>
+  <rect x="64" y="36" width="50" height="51" fill="#F2C84F"/>
+  <text x="89" y="68" text-anchor="middle" fill="#111827" font-size="24" font-family="Georgia, serif" font-weight="700">{escape(PUBLIC_APP_MARK)}</text>
+  <text x="130" y="74" fill="#111827" font-size="29" font-family="Arial, Helvetica, sans-serif" font-weight="700">{escape(PUBLIC_APP_NAME)}</text>
+  <rect x="603" y="36" width="405" height="51" fill="#EEEAE0"/>
+  <text x="805" y="69" text-anchor="middle" fill="#38404A" font-size="24" font-family="Arial, Helvetica, sans-serif">{escape(issue_title)}</text>
+  <text x="1122" y="73" text-anchor="end" fill="#424A55" font-size="27" font-family="Arial, Helvetica, sans-serif">{escape(bill_display)}</text>
+  <line x1="64" y1="107" x2="1136" y2="107" stroke="#E5E1D8" stroke-width="2"/>
+  {title_text}
+  <rect x="64" y="{block_top}" width="1072" height="116" fill="#F6E7B3"/>
+  <rect x="64" y="{block_top}" width="7" height="116" fill="#E7B72F"/>
+  <text x="93" y="{block_top + 42}" fill="#53441F" font-size="24" font-family="Arial, Helvetica, sans-serif" font-weight="700">What happened</text>
+  <text x="93" y="{block_top + 84}" fill="#111827" font-size="{action_size}" font-family="Arial, Helvetica, sans-serif" font-weight="600">{escape(action)}</text>
+  <rect x="{badge_x}" y="{block_top + 39}" width="{badge_width}" height="43" fill="#EBD793"/>
+  <text x="{badge_x + badge_width / 2}" y="{block_top + 68}" text-anchor="middle" fill="#483A19" font-size="22" font-family="Arial, Helvetica, sans-serif">{escape(status)}</text>
+  <text x="64" y="{section_y}" fill="#151B24" font-size="29" font-family="Arial, Helvetica, sans-serif" font-weight="700">What this bill would do</text>
+  {bullets}
+  <text x="64" y="521" fill="#39414C" font-size="20" font-family="Arial, Helvetica, sans-serif">Source: {source}</text>
+  <rect x="0" y="536" width="1200" height="94" fill="#151D2A"/>
+  <text x="64" y="594" fill="#F8FAFC" font-size="36" font-family="Arial, Helvetica, sans-serif" font-weight="600">ACT and make a difference</text>
+  <rect x="725" y="553" width="411" height="60" fill="#F1CA59"/>
+  <text x="755" y="591" fill="#111827" font-size="27" font-family="Arial, Helvetica, sans-serif" font-weight="600">Visit {escape(urlsplit(PUBLIC_WEB_ORIGIN).netloc)}  →</text>
+</svg>'''
+
+
 def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
     event_type = str(payload.get("event_type") or "")
     entity = _share_entity_name(payload)
@@ -793,6 +904,8 @@ def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
+        return _legislation_share_svg(payload)
     content = _share_poster_content(payload)
     accent = content["accent"]
     entity = escape(textwrap.shorten(content["entity"], width=54, placeholder="…"))
@@ -845,7 +958,7 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     share_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/preview"
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
-    card_version = 4 if PUBLIC_APP_NAME == "PoliticsGram" else 3
+    card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1402,7 +1515,16 @@ def get_government_feed_event(
 @router.get("/{event_id}/image.png", include_in_schema=False)
 def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)):
     row = _published_event_or_404(db, event_id)
-    content, media_type = _svg_to_png(_system_event_share_svg(_system_event_payload(row)))
+    payload = _system_event_payload(row)
+    if row.bill_id:
+        bill = db.query(Bill).filter(Bill.bill_id == row.bill_id).first()
+        if bill is not None:
+            payload["bill_title"] = bill.title or payload.get("bill_title")
+            payload["bill_summary"] = _feed_bill_summary(bill)
+            current_status, _ = bill_lifecycle_context(bill.status_bucket, bill.bill_type)
+            payload["bill_current_status"] = current_status
+            payload["bill_latest_action"] = bill.latest_action_text or payload.get("summary")
+    content, media_type = _svg_to_png(_system_event_share_svg(payload))
     return Response(content=content, media_type=media_type, headers={
         "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
         "X-Content-Type-Options": "nosniff",

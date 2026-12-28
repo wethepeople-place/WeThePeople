@@ -1,3 +1,18 @@
+# Keep crawler policy available when the API is restarting.
+@api_robots {
+	path /robots.txt
+	method GET HEAD
+}
+header @api_robots Content-Type "text/plain; charset=utf-8"
+header @api_robots Cache-Control "public, max-age=60"
+respond @api_robots "User-agent: facebookexternalhit
+Allow: /feed/government/
+Disallow: /
+
+User-agent: *
+Disallow: /
+"
+
 # Keep the application reachable if the detection-only sidecar goes down.
 reverse_proxy {$PG_WAF_EDGE_TARGET:127.0.0.1:18241} {$PG_WAF_FALLBACK:127.0.0.1:8014} {
 	lb_policy first
