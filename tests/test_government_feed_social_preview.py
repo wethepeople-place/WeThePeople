@@ -342,6 +342,38 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_court_order_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "court-event:" + "c" * 64
+    payload = dict(case_name="26A476", court_name="Supreme Court of the United States",
+                   docket_number="26A476", label="Court decision", headline="Decision in 26A476")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="major_court_event", source_type="official_court_record",
+        source_record_id="26A476", source_label="Supreme Court",
+        source_url="https://www.supremecourt.gov/opinions/26pdf/26a476_k537.pdf",
+        occurred_at=datetime(2026, 10, 14, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=12" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "48-hour deadline" in content and "FCC v. Brown" in content
+            assert "Stay granted" in content and "same low rates as candidates." in content
+        assert "Case No. 26A476" in svg and "Filed Oct" not in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    other = _system_event_share_svg(dict(payload, event_type="major_court_event",
+        occurred_at="2026-10-20", source_url="https://www.supremecourt.gov/other.pdf",
+        case_name="A & B", docket_number="26A476"))
+    assert "A &amp; B" in other and "26A476" in other
+    assert "Stay granted" not in other and "48-hour" not in other
+
+
 def test_sec_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))

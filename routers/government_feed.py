@@ -1200,6 +1200,37 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _court_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # A docket can have multiple decisions. Only this order supports the
+    # 48-hour deadline and stay, even if a later document has the same number.
+    if payload.get("source_url") == "https://www.supremecourt.gov/opinions/26pdf/26a476_k537.pdf":
+        return dict(
+            title="Supreme Court pauses FCC’s 48-hour deadline", issue="U.S. Supreme Court",
+            period="Oct 14, 2026", amount="FCC v. Brown", first_label="Campaign advertising rates",
+            second="Stay granted", second_label="Fourth Circuit order paused",
+            heading="Who gets the lowest TV and radio ad rates?",
+            detail="The Court gave the FCC more time to review a challenge. It did not decide "
+                   "whether political parties qualify for the same low rates as candidates.",
+            agency="Supreme Court of the United States", filing="Case No. 26A476",
+            footer="Read the Court’s order",
+        )
+    case = str(payload.get("case_name") or "").strip()
+    court = str(payload.get("court_name") or "").strip()
+    if not case or not court:
+        return None
+    try:
+        day = date.fromisoformat(str(payload.get("occurred_at"))[:10])
+    except ValueError:
+        return None
+    return dict(
+        title=case, issue="Court record", period=f"{day:%b} {day.day}, {day.year}",
+        amount=str(payload.get("label") or "Court update"), first_label="Court activity",
+        second=str(payload.get("docket_number") or "See record"), second_label="Docket number",
+        heading="From the court record", detail=str(payload.get("summary") or case),
+        agency=court, filing="", footer="Read the court record",
+    )
+
+
 def _sec_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     records = payload.get("sec_filings") or []
     if not records or not all(isinstance(row, dict) for row in records):
@@ -1214,8 +1245,8 @@ def _sec_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     company = str(payload.get("accountability_entity_name") or "Public company")
     count = len(records)
     kinds = ", ".join(forms)
-    copy = dict(title=company, issue="SEC disclosure", period=f"{day:%b} {day.day}, {day.year}",
-                amount=str(count), issuer="Filing" if count == 1 else "Filings",
+    copy = dict(title=company, issue="SEC disclosure", period=f"{day:%b} {day.day}, {day.year}", date_prefix="Filed ",
+                amount=str(count), first_label="Filing" if count == 1 else "Filings",
                 second=kinds, second_label="Form type" if len(forms) == 1 else "Form types",
                 heading="What was filed", detail=str(payload.get("summary") or f"{company} filed {kinds} with the SEC."),
                 agency="U.S. Securities and Exchange Commission", filing="EDGAR",
@@ -1226,7 +1257,7 @@ def _sec_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     if (count == 1 and records[0].get("accession_number") == "0000885725-26-000076"
             and kinds == "8-K" and day == date(2026, 11, 20)):
         copy.update(title="Boston Scientific prices two bond offerings", issue="SEC filing · Form 8-K",
-                    amount="$3 billion", issuer="Boston Scientific", second="€4.25 billion",
+                    amount="$3 billion", first_label="Boston Scientific", second="€4.25 billion",
                     second_label="AMS Europe, its finance subsidiary", heading="What the money is for",
                     detail="Boston Scientific plans to use the proceeds to help pay for its acquisition "
                            "of Penumbra. It also agreed to guarantee the euro bonds.",
@@ -1242,20 +1273,21 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         return escape(value)
 
     divider = 480
-    if "status" in copy or "counts" in copy or "issuer" in copy:
+    paired = "first_label" in copy
+    if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
-        lines = textwrap.wrap(copy["detail"], width=70 if "issuer" in copy else 67)
+        lines = textwrap.wrap(copy["detail"], width=73 if paired and "date_prefix" not in copy else 70 if paired else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
         detail = "".join(
-            f'<text x="60" y="{412 + i * 34}" font-size="26">{escape(line)}</text>'
+            f'<text x="60" y="{412 + i * 34}" font-size="{25 if len(line) > 70 else 26}">{escape(line)}</text>'
             for i, line in enumerate(lines[:2])
         )
-        if "issuer" in copy:
+        if paired:
             divider = 570
             right = fit("filing", 20)
             band = f'''
-  <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("issuer", 30)}</text>
+  <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 30)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
   <text x="610" y="302" font-size="24" fill="#5D4C24">{fit("second_label", 36)}</text>'''
         elif "counts" in copy:
@@ -1316,10 +1348,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
     amount_size = min(60, (380 if "counts" in copy else 535) // len(copy["amount"]))
-    filed = "counts" in copy or "issuer" in copy
-    if "issuer" in copy:
-        amount_size = 49
-    period = ("Filed " if filed and copy["period"] else "") + fit("period", 15)
+    filed = "counts" in copy or "date_prefix" in copy
+    if paired:
+        amount_size = min(49, 650 // min(27, len(copy["amount"])))
+    period = (copy.get("date_prefix", "Filed ") if filed and copy["period"] else "") + fit("period", 15)
     return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
   <rect width="1200" height="630" fill="#F9F6EF"/>
   <rect width="1200" height="10" fill="#DFB33F"/>
@@ -1333,7 +1365,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
-  <text x="94" y="{259 if "issuer" in copy else 286}" font-size="{amount_size}" font-weight="bold">{escape(copy["amount"])}</text>
+  <text x="94" y="{259 if paired else 286}" font-size="{amount_size}" font-weight="bold">{fit("amount", 27)}</text>
   <path d="M{divider} 230V301" stroke="#D7BC69" stroke-width="2"/>
   {body}
   <rect y="536" width="1200" height="94" fill="#171F2C"/>
@@ -1345,6 +1377,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_court_event":
+        copy = _court_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "sec_filing_batch":
         copy = _sec_share_copy(payload)
         if copy:
@@ -1434,6 +1470,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 10
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "sec_filing_batch":
         card_version = 11
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_court_event":
+        card_version = 12
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2013,6 +2051,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_court_event":
+        copy = _court_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["amount"]} · {copy["second"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "sec_filing_batch":
         copy = _sec_share_copy(payload)
         if copy:
