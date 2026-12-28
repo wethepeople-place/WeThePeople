@@ -731,7 +731,24 @@ _RAILCAR_PASSAGE_EVENT = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a2
 _HOUSE_FARM_EVENT = "bill-action:fcede5593c66aadeb4cfddbd74f55b96d34ac0f9432d880d8403afe5df583011"
 _SENATE_RX_EVENT = "bill-action:e2aff9e7a1b74985ad1f983f444841ef443fcad09f21293dde18b4a212ac3fe0"
 _GROUND_STOP_EVENT = "bill-action:da2bcb625e2611a3dd7d429971e39777759d5ac6825fb52eba347e49322b1a48"
+_CREATE_AI_REFERRAL_EVENT = "bill-action:309c32e64b0608bca7f222998573c3b3a0fd1ae13389fb9adfcb873f0d15a063"
 _PASSAGE_EVENTS = {"bill_passed_congress", "bill_passed_house", "bill_passed_senate"}
+
+
+def _committee_referral_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    if (payload.get("id") != _CREATE_AI_REFERRAL_EVENT or payload.get("bill_id") != "hr2385-119"
+            or payload.get("event_type") != "bill_committee"):
+        return None
+    return dict(
+        title="CREATE AI Act goes to Senate Commerce Committee",
+        issue="Committee referral", period="Dec 15, 2026",
+        amount="H.R. 2385", first_label="Passed the House",
+        second="NSF review", second_label="Pilot must first be judged successful",
+        heading="What would the program offer?",
+        detail="The National Science Foundation would give U.S. researchers and educators "
+               "access to shared computing power, datasets, software and learning materials.",
+        agency="GovInfo · Senate referral", filing="U.S. Senate · 119th Congress", footer="Read the bill",
+    )
 
 
 def _introduction_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1976,7 +1993,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         width = 70 if copy["issue"].startswith("SEC ") or copy["issue"] == "Passed the Senate" else 73
         if copy["issue"] in {"Trade disclosure", "Promise tracker", "Signed into law"}:
             width = 75
-        if copy["issue"] == "Committee records" or forecast:
+        if copy["issue"] in {"Committee records", "Committee referral"} or forecast:
             width = 77
         if copy["issue"] in {"Bill sponsorship", "Sent to the president", "Passed Congress", "Bill introduced"}:
             width = 78
@@ -2156,6 +2173,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_committee":
+        copy = _committee_referral_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_introduced":
         copy = _introduction_share_copy(payload)
         if copy:
@@ -2291,6 +2312,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 34
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _GROUND_STOP_EVENT:
         card_version = 35
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _CREATE_AI_REFERRAL_EVENT:
+        card_version = 36
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2870,6 +2893,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_committee":
+        copy = _committee_referral_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'{copy["amount"]} · {copy["period"]} · {copy["first_label"]}. '
+                                  f'{copy["second_label"]}. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_introduced":
         copy = _introduction_share_copy(payload)
         if copy:

@@ -342,6 +342,39 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_create_ai_referral_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:309c32e64b0608bca7f222998573c3b3a0fd1ae13389fb9adfcb873f0d15a063"
+    payload = dict(bill_id="hr2385-119", bill_display="H.R. 2385", headline="H.R. 2385: CREATE AI Act of 2026",
+                   bill_title="CREATE AI Act of 2026", summary="Referred to the Committee on Commerce, Science, and Transportation.")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_committee", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/2385",
+        occurred_at=datetime(2026, 12, 15, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=36" in preview and "GovInfo · Senate referral" in svg and "NSF review" in svg
+        for content in (preview, svg):
+            assert "CREATE AI Act goes to Senate Commerce Committee" in content
+            assert "H.R. 2385" in content and "Dec 15, 2026" in content and "Passed the House" in content
+            assert "Pilot must first be judged successful" in content and "software and learning materials." in content
+        sample = dict(payload, id=key, event_type="bill_committee")
+        for change in (dict(bill_id="hr2385-118"), dict(event_type="bill_introduced"), dict(id="bill-action:1")):
+            assert "NSF review" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=36" not in client.get(path + "/preview").text
+        assert "NSF review" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_ground_stop_introduction_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
