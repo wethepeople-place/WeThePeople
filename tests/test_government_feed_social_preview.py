@@ -306,6 +306,42 @@ def test_lobbying_share_poster_makes_amount_and_quarter_the_focal_point():
     assert "deliberately long paragraph" not in svg
 
 
+def test_contract_award_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "contract:" + "d" * 64
+    record = dict(award_id="N5523626F8064", agency="Department of Defense",
+                  description="460C AWARD URGENT DRY DOCK REPAIRS FOR USS OAKLAND",
+                  start_date="2026-07-21", end_date="2026-11-27")
+    payload = dict(influence_records=[record], influence_amount=10815844.47, influence_entity_name="Austal USA LLC")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="government_contract_award", source_type="usaspending_award",
+        source_record_id="N5523626F8064", source_label="USAspending.gov", source_url="https://www.usaspending.gov/",
+        occurred_at=datetime(2026, 7, 21, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=8" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (preview, svg):
+            assert "Austal USA to repair USS Oakland" in content
+            assert "$10,815,844" in content and "Urgent dry dock repairs" in content
+            assert "July 21 – November 27, 2026" in content
+        assert "N5523626F8064" in svg and "Explore the contract details" in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="government_contract_award", influence_entity_name="A & B")
+    record.update(award_id="ABC", description="Tools & equipment", start_date=None, end_date=None)
+    svg = _system_event_share_svg(payload)
+    assert "Tools &amp; equipment" in svg and "See award record" in svg and "A &amp; B" in svg
+    payload["influence_records"].append({"amount": 123})
+    svg = _system_event_share_svg(payload)
+    assert "2 records / modifications" in svg and "$10,815,844" in svg
+
+
 def test_contract_enforcement_and_trade_share_posters_use_their_key_facts():
     contract = _system_event_share_svg({
         "event_type": "government_contract_award", "label": "Federal contract award",
