@@ -288,6 +288,13 @@ class GovernmentFeedEvent(BaseModel):
     promise_items: list[dict[str, Any]] = Field(default_factory=list)
     promise_status: str | None = None
     promise_action_record: dict[str, Any] | None = None
+    petition_id: int | None = None
+    petition_path: str | None = None
+    petition_status: str | None = None
+    petition_signature_count: int | None = None
+    petition_signature_goal: int | None = None
+    petition_target_name: str | None = None
+    petition_scope: str | None = None
     promise_previous_status: str | None = None
     promise_progress: int | None = None
     promise_evidence_title: str | None = None
@@ -716,6 +723,24 @@ _FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish w
 _LAWLER_STATUS_EVENT = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
 
 
+def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # The campaign goal and request belong to this launch, not later milestones.
+    if (payload.get("id") != "petition:1:petition_launched"
+            or payload.get("headline") != "Immediately reverse the hemp ban"
+            or payload.get("petition_signature_goal") != 5_000_000
+            or payload.get("petition_target_name") != "United States Congress"):
+        return None
+    return dict(
+        title="Petition asks Congress to reverse hemp restrictions", issue="Community petition",
+        period="Dec 17, 2026", amount="5 million", first_label="Signature goal",
+        second="U.S. Congress", second_label="Petition recipient",
+        heading="What the petition asks for",
+        detail="The organizers want Congress to act immediately and publish an effective "
+               "date and clear instructions. Signatures record community support.",
+        agency="WeThePeople community petition", filing="Federal · Hemp & Cannabis", footer="Read the petition",
+    )
+
+
 def _promise_status_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     # The reviewed evidence for this transition is H.R. 2577 and H.R. 18.
     # The separate action verdict does not determine the promise status.
@@ -844,6 +869,13 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    if row.event_type.startswith("petition_"):
+        match = re.fullmatch(r"petition:(\d+):petition_(?:launched|updated|milestone:\d+)", row.event_key)
+        if match:
+            petition_id = int(match[1])
+            payload.update(petition_id=petition_id, petition_path=f"/act/petitions/{petition_id}")
+            if PUBLIC_APP_NAME == "PoliticsGram":
+                payload["source_url"] = PUBLIC_WEB_ORIGIN + payload["petition_path"]
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "consumer_complaint_spike"
             and row.event_key == _BOFA_COMPLAINT_EVENT):
         payload.update(
@@ -1840,6 +1872,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "petition_launched":
+        copy = _petition_launch_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "promise_status_changed":
         copy = _promise_status_share_copy(payload)
         if copy:
@@ -2003,6 +2039,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 23
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _LAWLER_STATUS_EVENT:
         card_version = 24
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "petition_launched":
+        card_version = 25
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2582,6 +2620,13 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "petition_launched":
+        if payload.get("petition_path") and re.fullmatch(r"/act/petitions/\d+", payload["petition_path"]):
+            destination_url = PUBLIC_WEB_ORIGIN + payload["petition_path"]
+        copy = _petition_launch_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["period"]} · Signature goal: {copy["amount"]}. {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "promise_status_changed":
         copy = _promise_status_share_copy(payload)
         if copy:
