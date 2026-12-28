@@ -342,6 +342,46 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_fda_product_scope_feed_and_share(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "health-alert:15125e18608be3cf9211973455c07e31112e4780638ed47113fd5f8c505bb05b"
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="health_safety_alert", source_type="openfda_adverse_event",
+        source_record_id=key.split(":")[1], source_label="FDA records", source_url="https://open.fda.gov/",
+        occurred_at=datetime(2026, 9, 16, tzinfo=timezone.utc),
+        payload=dict(headline="3 reports", summary="GE HealthCare", report_count=3, drug_name="OMNIPAQUE",
+                     entity_id="ge-healthcare", entity_type="health", accountability_path="/health/ge-healthcare"),
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["entity_id"] is None and item["accountability_path"] is None
+        assert "receivedate:20260916" in item["source_url"] and "OMNIPAQUE" in item["source_url"]
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=21" in preview and "Classified as serious" in svg
+        for content in (svg, preview, str(item)):
+            assert "Omnipaque appears in FDA safety reports" in content
+            assert "Sep 16, 2026" in content and "4 reports" in content and "GE HealthCare" not in content
+            assert "cannot establish" in content and "events occur." in content
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert client.get(path).json()["headline"] == "3 reports"
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
+def test_other_fda_cards_use_their_own_records(monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    data = dict(event_type="health_safety_alert", drug_name="A & B", report_count=6, occurred_at="2026-05-07")
+    svg = _system_event_share_svg(data)
+    assert "A &amp; B" in svg and "6 reports" in svg and "May 7, 2026" in svg and "Omnipaque" not in svg
+    for invalid in (dict(report_count=0), dict(occurred_at=None), dict(drug_name="")):
+        assert "Classified as serious" not in _system_event_share_svg({**data, **invalid})
+
+
 def test_committee_timeline_corrects_feed_and_share(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
