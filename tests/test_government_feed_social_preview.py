@@ -10,7 +10,7 @@ from routers.government_feed import _system_event_share_svg
 
 @pytest.mark.parametrize(("name", "mark", "host", "version"), [
     ("WeThePeople", "WTP", "wethepeople.place", 3),
-    ("PoliticsGram", "PG", "politicsgram.com", 5),
+    ("PoliticsGram", "PG", "politicsgram.com", 9),
 ])
 def test_system_update_permalink_serves_exact_event_and_social_metadata(client, db_session, monkeypatch, name, mark, host, version):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", name)
@@ -340,6 +340,40 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     payload["influence_records"].append({"amount": 123})
     svg = _system_event_share_svg(payload)
     assert "2 records / modifications" in svg and "$10,815,844" in svg
+
+
+def test_enforcement_order_and_proposal(client, db_session, monkeypatch):
+    from routers.government_feed import _FLEETCOR_NOTICE, _FLEETCOR_ORDER
+
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "enforcement:" + "e" * 64
+    record = dict(title="FleetCor Technologies; Analysis of Proposed Consent Order", agency="FTC",
+                  case_date="2026-09-22", source_url=_FLEETCOR_NOTICE)
+    payload = dict(influence_records=[record], influence_entity_name="ACT Inc.", influence_path="/wrong")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="enforcement_action", source_type="official_enforcement_action",
+        source_record_id="2026-19289", source_label="FTC", source_url=_FLEETCOR_NOTICE,
+        occurred_at=datetime(2026, 9, 22, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["source_url"] == _FLEETCOR_ORDER and item["influence_path"] is None
+        assert item["influence_entity_name"] == "FleetCor"
+        assert item["influence_records"][0]["source_url"] == _FLEETCOR_NOTICE
+        preview = client.get(path + "/preview").text
+        assert "card=9" in preview
+        for content in (preview, client.get(path + "/image.png").text):
+            assert "FTC settles FleetCor" in content and "$100 million" in content
+            assert "Final order" in content and "ACT Inc." not in content
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    record.update(title="A & B Proposed Consent Order", source_url="https://example.org/notice")
+    svg = _system_event_share_svg(dict(payload, event_type="enforcement_action"))
+    assert "Proposed order" in svg and "A &amp; B" in svg and "Final order" not in svg
 
 
 def test_contract_enforcement_and_trade_share_posters_use_their_key_facts():
