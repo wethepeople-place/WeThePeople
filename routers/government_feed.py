@@ -597,7 +597,8 @@ def _validate_event_id(event_id: str) -> None:
     numeric_event = prefix in {"bill-action", "member-action", "member-vote"} and (value.isdigit() or re.fullmatch(r"[0-9a-f]{64}", value) is not None)
     donation_event = prefix in {"donation", "donation-batch"} and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     roll_call_event = prefix == "roll-call" and re.fullmatch(r"\d+:\d+:(?:house|senate|congress):\d+", value) is not None
-    recall_event = prefix == "recall" and re.fullmatch(r"(?:fda|nhtsa):[0-9a-f]{64}", value) is not None
+    # Recall event keys retain the importer's 32- or 64-character dedupe hash.
+    recall_event = prefix == "recall" and re.fullmatch(r"(?:fda|nhtsa):(?:[0-9a-f]{32}){1,2}", value) is not None
     sanction_event = prefix == "sanction" and re.fullmatch(r"[a-z0-9_-]+:[a-zA-Z0-9_-]+:[0-9a-f]{64}", value) is not None
     sec_event = prefix == "sec-filings" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
     emissions_event = prefix == "emissions" and re.fullmatch(r"[0-9a-f]{64}", value) is not None
@@ -695,6 +696,12 @@ _FLEETCOR_DETAIL = (
 )
 
 
+def _is_ethilon_notice(payload: dict[str, Any]) -> bool:
+    return (payload.get("recall_agency") == "FDA"
+            and payload.get("recall_number") == "Z-0284-2027"
+            and payload.get("recall_product") == "ETHILON Nylon Suture, Product Code 697G")
+
+
 def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     try:
         payload = json.loads(row.payload_json)
@@ -715,6 +722,10 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall"
+            and _is_ethilon_notice(payload)):
+        payload["source_url"] = "https://www.accessdata.fda.gov/SCRIPTs/cdrh/cfdocs/cfRes/res.cfm?id=222959"
+        payload["source_label"] = "FDA recall Z-0284-2027"
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "congressional_trade_batch"
             and row.source_url == _NEWHOUSE_REPORT
             and all(isinstance(r, dict) and r.get("source_url") == _NEWHOUSE_REPORT
@@ -1200,6 +1211,38 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _recall_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    if _is_ethilon_notice(payload):
+        return dict(
+            title="Ethicon recalls one lot of ETHILON sutures", issue="FDA · Class II recall",
+            period="Sep 23, 2026", amount="697G", first_label="Product code · Nylon suture",
+            second="10B3QS", second_label="Affected lot number",
+            heading="Why Ethicon issued the recall",
+            detail="Misshapen needles could break or injure tissue during surgery. Ethicon "
+                   "asked customers to isolate and return the affected sutures.",
+            agency="U.S. Food and Drug Administration", filing="Recall #Z-0284-2027",
+            footer="Read the recall notice", description="Product 697G · Lot 10B3QS · FDA recall Z-0284-2027",
+        )
+    agency = payload.get("recall_agency")
+    number = str(payload.get("recall_number") or "").strip()
+    product = str(payload.get("recall_product") or "").strip()
+    if agency not in ("FDA", "NHTSA") or not product or not number or len(number) > 27:
+        return None
+    try:
+        day = date.fromisoformat(str(payload.get("occurred_at"))[:10])
+    except ValueError:
+        return None
+    period = f"{day:%b} {day.day}, {day.year}"
+    classification = str(payload.get("recall_classification") or "").strip()
+    return dict(
+        title=product, issue=f"{agency} recall", period=period, amount=number,
+        first_label="Recall number", second=classification or agency,
+        second_label="Classification" if classification else "Reporting agency",
+        heading="Reason for recall", detail=str(payload.get("recall_reason") or "See the official recall notice."),
+        agency=agency, filing="", footer="Read the recall notice", description=f"{agency} recall {number}",
+    )
+
+
 def _donation_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     rows = payload.get("money_recipients")
     if not isinstance(rows, list) or not rows or payload.get("money_recipient_count") != len(rows):
@@ -1502,6 +1545,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "product_recall":
+        copy = _recall_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "donation_batch":
         copy = _donation_share_copy(payload)
         if copy:
@@ -1615,6 +1662,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 14
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "donation_batch":
         card_version = 15
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall":
+        card_version = 16
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2194,6 +2243,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall":
+        copy = _recall_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["description"]} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "donation_batch":
         copy = _donation_share_copy(payload)
         if copy:

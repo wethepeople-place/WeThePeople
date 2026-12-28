@@ -342,6 +342,40 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_recall_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "recall:fda:" + "a" * 32
+    payload = dict(recall_agency="FDA", recall_number="Z-0284-2027", recall_classification="Class II",
+                   recall_product="ETHILON Nylon Suture, Product Code 697G")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="product_recall", source_type="fda_recall", source_record_id="Z-0284-2027",
+        source_label="FDA", source_url="https://www.accessdata.fda.gov/scripts/ires/index.cfm",
+        occurred_at=datetime(2026, 9, 23, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        assert client.get(path).json()["source_url"].endswith("res.cfm?id=222959")
+        preview = client.get(path + "/preview").text
+        assert "card=16" in preview
+        for content in (preview, client.get(path + "/image.png").text):
+            assert "Ethicon recalls one lot" in content and "697G" in content
+            assert "10B3QS" in content and "Z-0284-2027" in content and "return the affected sutures." in content
+        assert client.get(path + "b/preview").status_code == 404
+        db_session.query(SystemEvent).filter_by(event_key=key).one().publish_state = "suppressed"
+        db_session.commit()
+        for suffix in ("", "/preview", "/image.png"):
+            assert client.get(path + suffix).status_code == 404
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="product_recall", recall_number="OTHER", occurred_at="2026-09-23",
+                   recall_reason="A & B")
+    generic = _system_event_share_svg(payload)
+    assert "OTHER" in generic and "A &amp; B" in generic and "10B3QS" not in generic
+
+
 def test_donation_share_card(client, db_session, monkeypatch):
     from routers.government_feed import _donation_share_copy
 
