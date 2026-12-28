@@ -91,7 +91,7 @@ export function refreshCreatorVideoUpload(uploadId: string) {
 }
 
 export function submitCreatorVideoUpload(uploadId: string) {
-  return apiRequest<{ id: string; publication_status: 'pending_review'; moderation_status: 'pending'; message: string }>(
+  return apiRequest<{ id: string; publication_status: 'pending_review' | 'scheduled' | 'published'; moderation_status: 'pending' | 'reviewing' | 'approved'; message: string }>(
     `/creator/videos/uploads/${encodeURIComponent(uploadId)}/submit`,
     { method: 'POST' },
   );

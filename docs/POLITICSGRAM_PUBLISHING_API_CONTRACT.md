@@ -62,6 +62,10 @@ creator-bound; it does not impersonate unrelated accounts.
 `client_upload_id` is the creator-scoped idempotency key. An exact retry returns the original asset;
 conflicting reuse returns `409`.
 
+Submitting a ready draft is a one-time transition for that upload ID. Repeating a submission
+returns its current review, scheduled, or published state without restarting review. Rejected
+and cancelled uploads still return `409`.
+
 Short-lived Cloudflare TUS capability URLs are returned only when needed and are never persisted.
 Remote import URLs are forwarded directly to Cloudflare; only the source hostname and a SHA-256
 fingerprint are retained. Query tokens and full URLs must never enter logs, idempotency response
