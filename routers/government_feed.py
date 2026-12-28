@@ -713,6 +713,32 @@ _FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish w
                "{drug} caused the reported events or how often those events occur.")
 
 
+_LAWLER_STATUS_EVENT = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
+
+
+def _promise_status_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # The reviewed evidence for this transition is H.R. 2577 and H.R. 18.
+    # The separate action verdict does not determine the promise status.
+    record = payload.get("promise_action_record")
+    person = payload.get("person")
+    if (payload.get("id") != _LAWLER_STATUS_EVENT or payload.get("promise_id") != 58
+            or not isinstance(person, dict) or person.get("person_id") != "michael_lawler"
+            or payload.get("promise_previous_status") != "pending"
+            or payload.get("promise_status") != "in_progress"
+            or not isinstance(record, dict) or record.get("supporting_actions") != 2
+            or record.get("contradicting_actions") != 0):
+        return None
+    return dict(
+        title="Mike Lawler’s gun policy pledge moves forward", issue="Promise tracker", period="Dec 16, 2026",
+        amount="In progress", first_label="Previously rated pending",
+        second="2 bills", second_label="Cosponsored by Lawler",
+        heading="What the tracker reviewed",
+        detail="Lawler cosponsored H.R. 2577 on school safety planning and H.R. 18 on "
+               "expanded background checks. The rating reflects his actions on these bills.",
+        agency="U.S. House cosponsor records", filing="119th Congress · NY-17", footer="Track the pledge",
+    )
+
+
 def _forecast_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     """Use the published snapshot, never the latest trading price."""
     options = payload.get("forecast_options")
@@ -1709,7 +1735,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
     if "status" in copy or "counts" in copy or paired:
         footer = copy.get("footer", "Explore the full disclosure")
         width = 70 if copy["issue"].startswith("SEC ") else 73
-        if copy["issue"] == "Trade disclosure":
+        if copy["issue"] in {"Trade disclosure", "Promise tracker"}:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
@@ -1814,6 +1840,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "promise_status_changed":
+        copy = _promise_status_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "forecast_opened":
         copy = _forecast_share_copy(payload)
         if copy:
@@ -1971,6 +2001,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 22
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_opened":
         card_version = 23
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _LAWLER_STATUS_EVENT:
+        card_version = 24
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2550,6 +2582,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "promise_status_changed":
+        copy = _promise_status_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = f'{copy["period"]} · {copy["amount"]} · {copy["first_label"]}. {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "forecast_opened":
         copy = _forecast_share_copy(payload)
         if copy:

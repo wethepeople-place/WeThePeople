@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_lawler_promise_status_share(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
+    payload = dict(promise_id=58, promise_previous_status="pending", promise_status="in_progress",
+                   person=dict(person_id="michael_lawler", display_name="Michael Lawler"),
+                   promise_action_record=dict(supporting_actions=2, contradicting_actions=0, verdict="kept"))
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="promise_status_changed", source_type="representative_promise_status",
+        source_record_id=key.split(":", 1)[1], source_label="Campaign",
+        source_url="https://www.lawlerforcongress.com/issues/",
+        occurred_at=datetime(2026, 12, 16, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=24" in preview and "2 bills" in svg and "119th Congress · NY-17" in svg
+        for content in (svg, preview):
+            assert "Mike Lawler’s gun policy pledge moves forward" in content
+            assert "Previously rated pending" in content and "In progress" in content
+            assert "H.R. 2577" in content and "H.R. 18" in content and "these bills." in content
+            assert "Kept by actions" not in content
+        sample = dict(payload, id=key, event_type="promise_status_changed")
+        for change in (dict(id=key + "x"), dict(promise_status="fulfilled"), dict(promise_id=59),
+                       dict(person=None), dict(promise_action_record=dict(supporting_actions=1))):
+            assert "H.R. 2577" not in _system_event_share_svg({**sample, **change})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=24" not in client.get(path + "/preview").text
+        assert "H.R. 2577" not in client.get(path + "/image.png").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_forecast_card_uses_saved_prices_and_market_rules(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
