@@ -342,6 +342,43 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_committee_timeline_corrects_feed_and_share(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "closed-loop:32e1299afcee4ad6ca25070c26b937e02a75ff0ee17e07edf2b469d8a08c8e6f"
+    payload = dict(headline="Influence chain", summary="Reported donations", influence_amount=359200.85,
+                   accountability_entity_name="Hartford", accountability_path="/finance/hartford",
+                   influence_records=[dict(title="Reported donations")])
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="closed_influence_loop", source_type="closed_loop_analysis",
+        source_record_id=key.split(":")[1], source_label="Analysis", source_url="https://wethepeople.place/",
+        occurred_at=datetime(2026, 12, 28, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        item = client.get(path).json()
+        assert item["id"] == key and item["influence_amount"] is None
+        assert item["accountability_path"] is None and "Hartford" not in str(item)
+        assert len(item["influence_records"]) == item["influence_record_count"] == 3
+        assert "118hrpt969" in item["influence_records"][2]["source_url"]
+        preview = client.get(path + "/preview").text
+        assert "card=20" in preview and "incorrectly linked" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "H.R. 2040 predates Young Kim’s committee seat" in content
+            assert "March 2021" in content and "January 2023" in content
+            assert "Reported donations" not in content
+        assert "Bill referred to Financial Services" in svg and "next one." in svg
+        assert "Young Kim" not in _system_event_share_svg({**item, "id": "closed-loop:" + "b" * 64,
+                                                          "headline": "Other", "summary": "Other"})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert client.get(path).json()["headline"] == "Influence chain"
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_trade_timing_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))

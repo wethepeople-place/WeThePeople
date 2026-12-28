@@ -840,6 +840,11 @@ def find_closed_loops(
                 if bill_info["policy_area"] not in target_policies:
                     continue
 
+                # House reports 117-701 and 118-969: Kim joined Financial
+                # Services in January 2023, after this bill's Congress ended.
+                if pid == "young_kim" and bill_info["bill_id"] == "hr2040-117":
+                    continue
+
                 dedup_key = (eid, bill_info["bill_id"], pid)
                 if dedup_key in seen:
                     continue
