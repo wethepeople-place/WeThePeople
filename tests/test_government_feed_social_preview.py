@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_steil_sponsorship_share_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321d26c18b77bf789fe8f77a5f3ac"
+    payload = dict(bill_id="hr11142-119", bill_display="H.R. 11142", bill_title="Stop Insider Trading Act",
+                   headline="Bryan Steil sponsored H.R. 11142",
+                   person=dict(person_id="bryan_steil", display_name="Bryan Steil"))
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="member_sponsored", source_type="sponsorship_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/house-bill/11142",
+        occurred_at=datetime(2026, 11, 24, tzinfo=timezone.utc), payload=payload,
+        bill_id=payload["bill_id"], person_id="bryan_steil",
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=29" in preview and "Proposed notice before a covered sale" in svg
+        assert "Nov 24, 2026" in svg and "GovInfo · Bill as introduced" in svg
+        for content in (preview, svg):
+            assert "Rep. Bryan Steil introduces stock trading bill" in content
+            assert "H.R. 11142" in content and "7–14 days" in content
+            assert "require public notice before sales." in content
+        sample = dict(payload, id=key, event_type="member_sponsored")
+        for change in (dict(bill_id="hr11143-119"), dict(person=None), dict(id="member-action:2")):
+            assert "7–14 days" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=29" not in client.get(path + "/preview").text
+        assert "7–14 days" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_murphy_pledge_evidence_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
