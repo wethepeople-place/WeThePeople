@@ -902,8 +902,103 @@ def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _roll_call_share_svg(payload: dict[str, Any]) -> str:
+    chamber = str(payload.get("vote_chamber") or "Congress").capitalize()
+    bill = payload.get("bill_display") or ""
+    result = payload.get("vote_result") or "Roll call"
+    question = payload.get("vote_question") or payload.get("headline") or result
+    counts = [
+        ("Yea", payload.get("vote_yea_count"), "#09675E"),
+        ("Nay", payload.get("vote_nay_count"), "#A43927"),
+        ("Not voting", payload.get("vote_not_voting_count"), "#171E2A"),
+        ("Present", payload.get("vote_present_count"), "#625399"),
+    ]
+    counts = [(label, n, color) for label, n, color in counts
+              if isinstance(n, int) and 0 <= n <= 535 and (label != "Present" or n)]
+    total = sum(n for _, n, _ in counts)
+    if len(counts) < 2 or counts[0][0] != "Yea" or counts[1][0] != "Nay" or not 0 < total <= 535:
+        return _legislation_share_svg(payload)
+
+    tally = f"{counts[0][1]}–{counts[1][1]}"
+    title = f"{chamber} · {result} · {tally}"
+    heading = "What came to a vote"
+    detail = str(question)
+    if str(question).lower().startswith("on passage") and bill:
+        if str(result).lower() in {"passed", "bill passed", "failed", "bill failed", "rejected"}:
+            verb = "passes" if "passed" in result.lower() else "rejects"
+            title = f"{chamber} {verb} {bill}, {tally}"
+        detail = payload.get("bill_title") or detail
+        summary = str(payload.get("bill_summary") or "").removeprefix(detail).strip()
+        if summary and not summary.startswith("There is one summary"):
+            heading = "What the bill would change"
+            detail = summary
+        # Approved editorial copy for this bill, shared by both chambers.
+        if payload.get("bill_id") == "hr11270-119" and "FY2031" in summary and "SNAP" in summary:
+            title = title.replace("H.R. 11270", "the farm bill")
+            heading = "What the bill would change"
+            detail = ("It would extend farm programs through 2031 and delay by two years "
+                      "the requirement for some states to pay part of SNAP benefit costs.")
+    issue = (payload.get("issue") or {}).get("title") or "Roll call"
+    source = f"Source: U.S. {chamber}"
+    if payload.get("vote_roll_number"):
+        source += f" · Roll call {payload['vote_roll_number']}"
+    if payload.get("occurred_at"):
+        day = date.fromisoformat(str(payload["occurred_at"])[:10])
+        source += f" · {day:%B} {day.day}, {day.year}"
+    members = {"Senate": "senators", "House": "representative"}.get(chamber, "members")
+    columns = 20 if total <= 100 else 44 if total <= 440 else 54
+    rows = (total + columns - 1) // columns
+    pitch = min(500 / columns, 104 / rows)
+    chart = []
+    index = 0
+    for x, (label, n, color) in zip((95, 224, 349, 495), counts):
+        chart.append(f'<text x="{x}" y="293" font-size="49" font-weight="bold" fill="{color}">{n}</text>'
+                     f'<text x="{x}" y="331" font-size="24">{label}</text>')
+        style = 'fill="none" stroke="#525866" stroke-width="1.6"' if label == "Not voting" else f'fill="{color}"'
+        for _ in range(n):
+            cx = 610 + (index % columns + 0.5) * 500 / columns
+            cy = 238 + (index // columns + 0.5) * 104 / rows
+            chart.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{pitch * 0.38:.1f}" {style}/>')
+            index += 1
+
+    def fit(value: str, limit: int) -> str:
+        return escape(textwrap.shorten(value, width=limit, placeholder="…"))
+
+    lines = textwrap.wrap(detail, width=69)
+    if len(lines) > 2:
+        lines[1] = lines[1].rstrip(" .,") + "…"
+    body = "".join(
+        f'<text x="60" y="{444 + i * 36}" font-size="27">{escape(line)}</text>'
+        for i, line in enumerate(lines[:2])
+    )
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" font-family="DejaVu Sans" fill="#171E2A">
+  <rect width="1200" height="630" fill="#F9F6EF"/>
+  <rect width="1200" height="10" fill="#DFB33F"/>
+  <rect x="60" y="33" width="52" height="50" fill="#EDC457"/>
+  <text x="86" y="67" text-anchor="middle" font-size="24" font-weight="bold">{escape(PUBLIC_APP_MARK)}</text>
+  <text x="130" y="68" font-size="28" font-weight="bold">{escape(PUBLIC_APP_NAME)}</text>
+  <rect x="529" y="33" width="400" height="50" fill="#EDE8DD"/>
+  <text x="729" y="66" text-anchor="middle" font-size="22">{fit(issue, 30)}</text>
+  <text x="1140" y="66" text-anchor="end" font-size="23">{fit(bill, 15)}</text>
+  <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
+  <text x="60" y="182" font-size="{min(62, 1800 // min(len(title), 44))}" font-family="DejaVu Serif">{fit(title, 44)}</text>
+  <rect x="60" y="221" width="1080" height="139" fill="#F6E8B8"/>
+  <rect x="60" y="221" width="8" height="139" fill="#DEB03D"/>
+  {"".join(chart)}
+  <text x="60" y="405" font-size="29" font-weight="bold">{heading}</text>
+  {body}
+  <text x="60" y="518" font-size="21" fill="#4A5360">{escape(source)}</text>
+  <rect y="536" width="1200" height="94" fill="#171F2C"/>
+  <text x="60" y="594" font-size="31" font-weight="bold" fill="#FAF7F0">See how your {members} voted</text>
+  <rect x="735" y="554" width="405" height="58" fill="#EDC65D"/>
+  <text x="937" y="592" text-anchor="middle" font-size="26">Visit politicsgram.com →</text>
+</svg>'''
+
+
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
+        return _roll_call_share_svg(payload)
     if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
         return _legislation_share_svg(payload)
     content = _share_poster_content(payload)
@@ -959,6 +1054,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     destination_url = f"{PUBLIC_WEB_ORIGIN}/?system={encoded_id}"
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
     card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote":
+        card_version = 6
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -1515,8 +1612,9 @@ def get_government_feed_event(
 @router.get("/{event_id}/image.png", include_in_schema=False)
 def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)):
     row = _published_event_or_404(db, event_id)
-    payload = _system_event_payload(row)
-    if row.bill_id:
+    is_roll_call = PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote"
+    payload = _hydrate_published_events(db, [row], None)[0] if is_roll_call else _system_event_payload(row)
+    if row.bill_id and not is_roll_call:
         bill = db.query(Bill).filter(Bill.bill_id == row.bill_id).first()
         if bill is not None:
             payload["bill_title"] = bill.title or payload.get("bill_title")
