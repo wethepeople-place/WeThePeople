@@ -722,6 +722,8 @@ _FDA_DETAIL = ("Reports may be incomplete or duplicated. They cannot establish w
 
 _LAWLER_STATUS_EVENT = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
 _NUNN_BATCH_EVENT = "promise-batch:c528f3bf89754c9224b87ceb:20261215"
+_MURPHY_EVIDENCE_EVENT = "promise-evidence:79234cf4cd2e77d5c6b5307c:5ae278cfec0bd64e982d75ab"
+_PROMISE_EVENTS = PREFERENCE_EVENT_TYPES["promises"]
 
 
 def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -743,6 +745,25 @@ def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
 
 
 def _promise_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    if payload.get("event_type") == "promise_evidence_added":
+        person = payload.get("person")
+        if (payload.get("id") != _MURPHY_EVIDENCE_EVENT or payload.get("promise_id") != 4281
+                or not isinstance(person, dict) or person.get("person_id") != "gregory_f_murphy"
+                or payload.get("promise_status") != "pending"
+                or payload.get("source_url") != "https://murphy.house.gov/media/press-releases/"
+                   "murphy-legislation-improve-medicare-reimbursement-stability-passes-ways-and"):
+            return None
+        # The rating is the saved pledge status, independent of the bill's progress.
+        return dict(
+            title="Rep. Murphy pledges to push for Medicare pay reform", issue="Pledge evidence",
+            period="Dec 14, 2026", amount="H.R. 8163", first_label="Medicare payments to doctors",
+            second="Pending", second_label="Pledge rating when evidence was added",
+            heading="What did Greg Murphy say?",
+            detail="After the House Ways and Means Committee approved his bill, Murphy said "
+                   "he would urge the full House to pass it.",
+            agency="Rep. Greg Murphy · May 21, 2026", filing="Evidence added Dec 14, 2026",
+            footer="Review the evidence",
+        )
     if payload.get("event_type") == "promise_created":
         items = payload.get("promise_items")
         if (payload.get("id") != _NUNN_BATCH_EVENT or payload.get("promise_person_id") != "zachary_nunn"
@@ -1852,7 +1873,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             band = f'''
   <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 36)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
-  <text x="610" y="302" font-size="24" fill="#5D4C24">{fit("second_label", 36)}</text>'''
+  <text x="610" y="302" font-size="{22 if len(copy['second_label']) > 36 else 24}" fill="#5D4C24">{fit("second_label", 38)}</text>'''
         elif "counts" in copy:
             divider = 355
             right = fit("filing", 20)
@@ -1944,7 +1965,7 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
         copy = _petition_launch_copy(payload)
         if copy:
             return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"promise_created", "promise_status_changed"}:
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in _PROMISE_EVENTS:
         copy = _promise_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
@@ -2113,6 +2134,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 26
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _NUNN_BATCH_EVENT:
         card_version = 27
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _MURPHY_EVIDENCE_EVENT:
+        card_version = 28
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2699,11 +2722,13 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
         if copy:
             payload["headline"] = copy["title"]
             payload["summary"] = f'{copy["period"]} · Signature goal: {copy["amount"]}. {copy["detail"]}'
-    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"promise_created", "promise_status_changed"}:
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in _PROMISE_EVENTS:
         copy = _promise_share_copy(payload)
         if copy:
             payload["headline"] = copy["title"]
             metric = copy["second"] if row.event_type == "promise_created" else copy["amount"]
+            if row.event_type == "promise_evidence_added":
+                metric += f' · Pledge rating at entry: {copy["second"]}'
             payload["summary"] = f'{copy["period"]} · {metric} · {copy["first_label"]}. {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"forecast_opened", "forecast_movement"}:
         copy = _forecast_share_copy(payload)

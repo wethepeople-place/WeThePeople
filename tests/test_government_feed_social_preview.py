@@ -342,6 +342,41 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_murphy_pledge_evidence_preview(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "promise-evidence:79234cf4cd2e77d5c6b5307c:5ae278cfec0bd64e982d75ab"
+    source = ("https://murphy.house.gov/media/press-releases/"
+              "murphy-legislation-improve-medicare-reimbursement-stability-passes-ways-and")
+    payload = dict(promise_id=4281, promise_status="pending", headline="New evidence",
+                   person=dict(person_id="gregory_f_murphy", display_name="Gregory F. Murphy"))
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="promise_evidence_added", source_type="promise_milestone",
+        source_record_id=key.split(":", 1)[1], source_label="murphy.house.gov", source_url=source,
+        occurred_at=datetime(2026, 12, 14, tzinfo=timezone.utc), payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=28" in preview and "Pledge rating at entry: Pending" in preview
+        assert "Pledge rating when evidence was added" in svg and "May 21, 2026" in svg
+        for content in (preview, svg):
+            assert "Rep. Murphy pledges to push for Medicare pay reform" in content
+            assert "H.R. 8163" in content and "Dec 14, 2026" in content
+            assert "urge the full House to pass it." in content
+        sample = dict(payload, id=key, event_type="promise_evidence_added", source_url=source)
+        for change in (dict(promise_status="fulfilled"), dict(source_url=""), dict(person=None), dict(promise_id=1)):
+            assert "Review the evidence" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=28" not in client.get(path + "/preview").text
+        assert "Review the evidence" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_nunn_pledge_batch_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
