@@ -31,6 +31,16 @@ def test_every_event_type_has_branded_artwork_even_for_sparse_records(kind):
     assert "linearGradient" not in svg and "<example>" not in svg
 
 
+def test_bill_status_clears_the_action_line():
+    root = ElementTree.fromstring(feed._system_event_share_svg(dict(
+        event_type="bill_introduced", bill_display="H.R. 11619", bill_title="PAID Act",
+        bill_current_status="Introduced", summary="Referred to the House Committee on Financial Services.",
+    )))
+    badge = root.find(".//{*}rect[@fill='#EBD793']")
+    action = next(t for t in root.findall(".//{*}text") if "Financial Services" in (t.text or ""))
+    assert int(badge.get("y")) + int(badge.get("height")) < int(action.get("y")) - int(action.get("font-size"))
+
+
 @pytest.mark.parametrize("key,kind,fields,expected", [
     ("sanction:finance:sample:" + "a" * 64, "sanctions_match",
      dict(sanction_record_name="Example", sanction_authority="OFAC", sanction_status="Name match"),
