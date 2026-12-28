@@ -703,6 +703,18 @@ def _is_ethilon_notice(payload: dict[str, Any]) -> bool:
             and payload.get("recall_product") == "ETHILON Nylon Suture, Product Code 697G")
 
 
+_KIM_COMMITTEE_EVENT = "closed-loop:32e1299afcee4ad6ca25070c26b937e02a75ff0ee17e07edf2b469d8a08c8e6f"
+_KIM_TIMELINE = dict(
+    title="H.R. 2040 predates Young Kim’s committee seat", issue="Committee records", period="U.S. House",
+    amount="March 2021", first_label="Bill referred to Financial Services",
+    second="January 2023", second_label="Kim joined the committee",
+    heading="Why the dates matter",
+    detail="The bill would have changed when banks must report certain transactions. "
+           "It went no further in that Congress. Kim joined the committee in the next one.",
+    agency="U.S. House of Representatives", filing="H.R. 2040 · 117th Congress", footer="Compare the records",
+)
+
+
 def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     try:
         payload = json.loads(row.payload_json)
@@ -723,6 +735,27 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    # Preserve the shared event ID and discussion while replacing the invalid
+    # committee match with the contemporaneous House records.
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "closed_influence_loop"
+            and row.event_key == _KIM_COMMITTEE_EVENT):
+        records = [
+            dict(title="March 2021 · H.R. 2040 referred to House Financial Services",
+                 source_url="https://www.govinfo.gov/app/details/BILLS-117hr2040ih"),
+            dict(title="117th Congress · Financial Services committee roster",
+                 source_url="https://www.govinfo.gov/content/pkg/CRPT-117hrpt701/html/CRPT-117hrpt701.htm"),
+            dict(title="January 2023 · Young Kim joined Financial Services in the 118th Congress",
+                 source_url="https://www.govinfo.gov/content/pkg/CRPT-118hrpt969/html/CRPT-118hrpt969.htm"),
+        ]
+        payload.update(
+            label="Committee timeline correction", headline=_KIM_TIMELINE["title"],
+            summary="The earlier post incorrectly linked Young Kim to H.R. 2040 through House Financial Services. "
+                    "The referral was in March 2021. Kim joined in January 2023, after that Congress ended.",
+            influence_type="No committee overlap", influence_amount=None, influence_period="2021–2023",
+            influence_records=records, influence_record_count=len(records), influence_disclaimer=None,
+            accountability_entity_name=None, accountability_path=None,
+            source_label="U.S. House of Representatives", source_url=records[0]["source_url"],
+        )
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "product_recall"
             and _is_ethilon_notice(payload)):
         payload["source_url"] = "https://www.accessdata.fda.gov/SCRIPTs/cdrh/cfdocs/cfRes/res.cfm?id=222959"
@@ -1573,6 +1606,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
         width = 70 if copy["issue"].startswith("SEC ") else 73
         if copy["issue"] == "Trade disclosure":
             width = 75
+        if copy["issue"] == "Committee records":
+            width = 77
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
@@ -1584,7 +1619,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             divider = 570
             right = fit("filing", 34)
             band = f'''
-  <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 30)}</text>
+  <text x="94" y="302" font-size="24" fill="#5D4C24">{fit("first_label", 36)}</text>
   <text x="610" y="259" font-size="{min(49, 700 // min(27, len(copy["second"])))}" font-weight="bold">{fit("second", 27)}</text>
   <text x="610" y="302" font-size="24" fill="#5D4C24">{fit("second_label", 36)}</text>'''
         elif "counts" in copy:
@@ -1674,6 +1709,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _KIM_COMMITTEE_EVENT:
+        return _financial_share_svg(_KIM_TIMELINE)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "anomaly_detected":
         copy = _trade_timing_share_copy(payload)
         if copy:
@@ -1811,6 +1848,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 18
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "anomaly_detected":
         card_version = 19
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _KIM_COMMITTEE_EVENT:
+        card_version = 20
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
