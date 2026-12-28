@@ -730,7 +730,25 @@ _DENTAL_PRESENTATION_EVENT = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d
 _RAILCAR_PASSAGE_EVENT = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a25ecf37aaeb5d6e81f0c676"
 _HOUSE_FARM_EVENT = "bill-action:fcede5593c66aadeb4cfddbd74f55b96d34ac0f9432d880d8403afe5df583011"
 _SENATE_RX_EVENT = "bill-action:e2aff9e7a1b74985ad1f983f444841ef443fcad09f21293dde18b4a212ac3fe0"
+_GROUND_STOP_EVENT = "bill-action:da2bcb625e2611a3dd7d429971e39777759d5ac6825fb52eba347e49322b1a48"
 _PASSAGE_EVENTS = {"bill_passed_congress", "bill_passed_house", "bill_passed_senate"}
+
+
+def _introduction_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # Section 2(a) covers nationwide orders. Regional orders have a separate schedule.
+    if (payload.get("id") != _GROUND_STOP_EVENT or payload.get("bill_id") != "hr11617-119"
+            or payload.get("event_type") != "bill_introduced"):
+        return None
+    return dict(
+        title="House bill would require FAA ground stop briefings",
+        issue="Bill introduced", period="Dec 24, 2026",
+        amount="2 hours", first_label="Minimum nationwide ground stop",
+        second="7 days", second_label="Briefing deadline after the stop ends",
+        heading="What would the FAA have to explain?",
+        detail="The FAA would brief Congress on how the halt in departures affected flights "
+               "and any early findings on the cause. Weather-related stops would be excluded.",
+        agency="GovInfo · H.R. 11617, Section 2", filing="U.S. House · 119th Congress", footer="Read the bill",
+    )
 
 
 def _passage_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1960,7 +1978,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
-        if copy["issue"] in {"Bill sponsorship", "Sent to the president", "Passed Congress"}:
+        if copy["issue"] in {"Bill sponsorship", "Sent to the president", "Passed Congress", "Bill introduced"}:
             width = 78
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
@@ -2138,6 +2156,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_introduced":
+        copy = _introduction_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in _PASSAGE_EVENTS:
         copy = _passage_share_copy(payload)
         if copy:
@@ -2267,6 +2289,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 33
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _SENATE_RX_EVENT:
         card_version = 34
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _GROUND_STOP_EVENT:
+        card_version = 35
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2846,6 +2870,13 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_introduced":
+        copy = _introduction_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'H.R. 11617 · {copy["period"]} · The FAA would brief Congress within '
+                                  f'{copy["second"]} after a nationwide ground stop lasting at least '
+                                  f'{copy["amount"]} ends. Weather-related stops would be excluded.')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_passed_senate":
         copy = _passage_share_copy(payload)
         if copy:
