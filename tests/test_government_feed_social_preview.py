@@ -139,6 +139,41 @@ def test_roll_call_share_card(client, db_session, monkeypatch):
     assert "120–" not in _system_event_share_svg(vote)
 
 
+def test_house_override_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    vote = dict(vote_chamber="house", vote_roll_number=379, vote_result="Passed",
+                vote_yea_count=415, vote_nay_count=5, vote_not_voting_count=12,
+                bill_display="H.R. 185", vote_question="Passage, Objections of the President To The Contrary Notwithstanding")
+    key = "roll-call:119:2:house:379"
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="roll_call_vote", source_type="roll_call_vote",
+        source_record_id="119:2:house:379", source_label="Official roll call",
+        source_url="https://clerk.house.gov/Votes/2026379", bill_id="hr185-119",
+        occurred_at=datetime(2026, 12, 17, tzinfo=timezone.utc), payload=vote,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=37" in preview and "415–5 · 12 not voting" in preview
+        for content in (preview, svg):
+            assert "House votes to override veto of Epstein files bill" in content
+            assert "98–1" in content and "became law that day." in content
+        assert "Veto override" in svg and "Roll call 379 · December 17, 2026" in svg
+        assert svg.count("<circle ") == 432 and svg.count('stroke="#525866"') == 12
+        vote.update(id=key, event_type="roll_call_vote", bill_id="hr185-119")
+        for change in (dict(id="roll-call:119:2:house:378"), dict(vote_result="Failed"),
+                       dict(bill_id="hr186-119"), dict(vote_yea_count=414)):
+            assert "became law" not in _system_event_share_svg({**vote, **change})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=37" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_legislation_share_poster_uses_approved_explainer_layout(monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_MARK", "PG")
