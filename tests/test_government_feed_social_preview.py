@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_railcar_passage_preview_preserves_vote(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a25ecf37aaeb5d6e81f0c676"
+    payload = dict(bill_id="s71-119", bill_display="S. 71", headline="S. 71 passed Congress",
+                   bill_title="Baby Changing on Board Act", summary="Passed House by voice vote.",
+                   bill_latest_action="Presented to President.", bill_latest_action_date="2026-12-22")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="bill_passed_congress", source_type="bill_action",
+        source_record_id=key.split(":")[1], source_label="Congress.gov",
+        source_url="https://www.congress.gov/bill/119th-congress/senate-bill/71",
+        occurred_at=datetime(2026, 12, 21, tzinfo=timezone.utc), payload=payload, bill_id=payload["bill_id"],
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=32" in preview and "Congressional Record · H8117" in svg
+        assert "House voice vote · 119th Congress" in svg and "Baby Changing on Board Act" in svg
+        for content in (preview, svg):
+            assert "Congress passes bill for baby changing tables on trains" in content
+            assert "S. 71" in content and "Dec 21, 2026" in content and "Presented to President" not in content
+            assert "At least one" in content and "restroom with a table per covered car" in content.lower()
+            assert "Accessible public restrooms would need a table, too." in content
+        sample = dict(payload, id=key, event_type="bill_passed_congress")
+        for change in (dict(bill_id="s71-118"), dict(event_type="bill_sent_to_president"), dict(id="bill-action:1")):
+            assert "per covered car" not in _system_event_share_svg(dict(sample, **change))
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=32" not in client.get(path + "/preview").text
+        assert "per covered car" not in _system_event_share_svg(sample)
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_dental_bill_presentation_preview(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
