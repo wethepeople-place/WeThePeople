@@ -728,10 +728,24 @@ _STEIL_SPONSORSHIP_EVENT = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321
 _BATTERY_LAW_EVENT = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a481fbfd57136d16b7ac"
 _DENTAL_PRESENTATION_EVENT = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d97680b037b3bbb1d59e903a86c"
 _RAILCAR_PASSAGE_EVENT = "bill-action:fe416f5625da7f467436f15ebd71c383fad3de68a25ecf37aaeb5d6e81f0c676"
+_HOUSE_FARM_EVENT = "bill-action:fcede5593c66aadeb4cfddbd74f55b96d34ac0f9432d880d8403afe5df583011"
 
 
 def _passage_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     # Preserve the House vote even when the bill's latest action changes.
+    if (payload.get("id") == _HOUSE_FARM_EVENT and payload.get("bill_id") == "hr11270-119"
+            and payload.get("event_type") == "bill_passed_house"):
+        # Clerk roll call 355 and the House-engrossed text, not the later Senate vote.
+        return dict(
+            title="House passes farm bill with conservation grants", issue="Passed the House", period="Dec 11, 2026",
+            amount="376–43", first_label="House vote · 12 did not vote",
+            second="H.R. 11270", second_label="2026 farm bill",
+            heading="What would the grants support?",
+            detail="From fiscal year 2027 through 2031, eligible states and tribes could use "
+                   "grants to improve soil health and wildlife habitat on farmland.",
+            source_label="Sources", agency="House Clerk and GovInfo", filing="Roll call 355 · 119th Congress",
+            footer="Read the bill",
+        )
     if (payload.get("id") != _RAILCAR_PASSAGE_EVENT or payload.get("bill_id") != "s71-119"
             or payload.get("event_type") != "bill_passed_congress"):
         return None
@@ -1966,7 +1980,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="60" y="373" font-size="29" font-weight="bold">{fit("heading", 45)}</text>
   {detail}
   <path d="M60 472H1140" stroke="#E6E0D4" stroke-width="2"/>
-  <text x="60" y="511" font-size="22" fill="#4A5360">Source: {fit("agency", 51)}</text>
+  <text x="60" y="511" font-size="22" fill="#4A5360">{escape(copy.get("source_label", "Source"))}: {fit("agency", 51)}</text>
   <text x="1140" y="511" text-anchor="end" font-size="22">{right}</text>'''
     elif "award" in copy:
         footer = "Explore the contract details"
@@ -2110,7 +2124,7 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_passed_congress":
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"bill_passed_congress", "bill_passed_house"}:
         copy = _passage_share_copy(payload)
         if copy:
             return _financial_share_svg(copy)
@@ -2235,6 +2249,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 31
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _RAILCAR_PASSAGE_EVENT:
         card_version = 32
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _HOUSE_FARM_EVENT:
+        card_version = 33
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2814,6 +2830,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_passed_house":
+        copy = _passage_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'{copy["second"]} · {copy["period"]} · {copy["amount"]} '
+                                  f'{copy["first_label"]}. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type in {"bill_passed_congress", "bill_sent_to_president"}:
         copy = _passage_share_copy(payload) if row.event_type == "bill_passed_congress" else _presentation_share_copy(payload)
         if copy:
