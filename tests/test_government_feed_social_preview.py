@@ -342,6 +342,42 @@ def test_contract_award_share_card(client, db_session, monkeypatch):
     assert "2 records / modifications" in svg and "$10,815,844" in svg
 
 
+def test_fara_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "fara:" + "d" * 64
+    rows = [dict(name="Enterprise Singapore"), dict(name="Belize Tourism Board")]
+    payload = dict(fara_registration_number="6212", fara_registration_date="2026-09-30",
+                   fara_registrant_name="Finn Partners, Inc.", fara_foreign_principal_count=2,
+                   fara_foreign_principals=rows)
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="fara_registration_batch", source_type="doj_fara",
+        source_record_id="6212:2026-09-30", source_label="DOJ FARA records",
+        source_url="https://efile.fara.gov/", occurred_at=datetime(2026, 9, 30, tzinfo=timezone.utc),
+        payload=payload,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        assert "card=17" in preview
+        svg = client.get(path + "/image.png").text
+        for content in (svg, preview):
+            assert "Finn Partners discloses two foreign clients" in content
+            assert "Belize Tourism Board" in content and "Enterprise Singapore" in content
+            assert "Tourism marketing" in content and "U.S. communications" in content
+        assert "Filed Sep 30, 2026" in svg and "Registration #6212" in svg and "United States." in svg
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+    payload.update(event_type="fara_registration_batch", fara_registration_date="2025-09-30")
+    assert "Tourism marketing" not in _system_event_share_svg(payload)
+    payload.update(fara_registration_date="2026-09-30")
+    rows[0]["name"] = "A & B"
+    generic = _system_event_share_svg(payload)
+    assert "A &amp; B" in generic and "U.S. communications" not in generic
+
+
 def test_recall_share_card(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
