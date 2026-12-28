@@ -1200,6 +1200,41 @@ def _trade_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return copy
 
 
+def _insider_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    try:
+        day = date.fromisoformat(str(payload.get("transaction_date")))
+    except ValueError:
+        return None
+    count = payload.get("record_count")
+    total = payload.get("total_value")
+    if not isinstance(count, int) or count < 1 or not isinstance(total, (int, float)) or total <= 0:
+        return None
+    # Only the footnote to this Form 4 establishes the reason for withholding.
+    # A grouped event can contain several transactions from different filings.
+    if (payload.get("source_url") == "https://www.sec.gov/Archives/edgar/data/40729/000173825526000006/"
+            and day == date(2026, 10, 20) and count == 1 and round(total) == 3_733_552):
+        return dict(
+            title="Ally Financial withholds shares for taxes", issue="Insider disclosure · Form 4",
+            period="Oct 20, 2026", amount="98,329 shares", first_label="Withheld at $37.97 per share",
+            second="$3.73 million", second_label="Value of shares withheld",
+            heading="Why Ally withheld the shares",
+            detail="When Douglas Timmerman’s stock award vested, Ally kept some shares "
+                   "to cover his taxes. He still held 379,830 Ally shares directly.",
+            agency="SEC Form 4 · Douglas R. Timmerman", filing="Filed Oct 22, 2026",
+            footer="Explore the disclosure", headline="Ally Financial withholds 98,329 shares for taxes",
+        )
+    headline = str(payload.get("headline") or "Insider disclosure")
+    filer, _, company = headline.partition(" reported ")
+    company = company.partition(" in ")[2].removesuffix(" transactions")
+    return dict(
+        title=company or headline, issue="Insider disclosure · Form 4",
+        period=f"{day:%b} {day.day}, {day.year}", amount=f"${total:,.0f}", first_label="Reported value",
+        second=f"{count:,}", second_label="Transaction" if count == 1 else "Transactions",
+        heading="Reporting person", detail=filer if company else str(payload.get("summary") or headline),
+        agency="SEC Form 4", filing="", footer="Explore the disclosure", headline=headline,
+    )
+
+
 def _court_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     # A docket can have multiple decisions. Only this order supports the
     # 48-hour deadline and stay, even if a later document has the same number.
@@ -1377,6 +1412,10 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_insider_trade":
+        copy = _insider_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_court_event":
         copy = _court_share_copy(payload)
         if copy:
@@ -1472,6 +1511,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 11
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_court_event":
         card_version = 12
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_insider_trade":
+        card_version = 13
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2051,6 +2092,11 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_insider_trade":
+        copy = _insider_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["headline"]
+            payload["summary"] = f'{copy["amount"]} · {copy["second"]} {copy["second_label"].lower()} · {copy["detail"]}'
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "major_court_event":
         copy = _court_share_copy(payload)
         if copy:
