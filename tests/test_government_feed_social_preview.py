@@ -174,6 +174,41 @@ def test_house_override_share_card(client, db_session, monkeypatch):
         db_session.commit()
 
 
+def test_college_sports_share_card(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    monkeypatch.setattr("routers.government_feed._svg_to_png", lambda svg: (svg.encode(), "image/svg+xml"))
+    key = "roll-call:119:2:house:364"
+    vote = dict(vote_chamber="house", vote_roll_number=364, vote_question="On Passage",
+                vote_result="Passed", vote_yea_count=218, vote_nay_count=205,
+                vote_not_voting_count=9, bill_display="S. 4668")
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="roll_call_vote", source_type="roll_call_vote",
+        source_record_id="119:2:house:364", source_label="Official roll call",
+        source_url="https://clerk.house.gov/Votes/2026364", bill_id="s4668-119",
+        occurred_at=datetime(2026, 12, 15, tzinfo=timezone.utc), payload=vote,
+    ))
+    db_session.commit()
+    try:
+        path = "/feed/government/" + quote(key, safe="")
+        preview = client.get(path + "/preview").text
+        svg = client.get(path + "/image.png").text
+        assert "card=38" in preview and "218–205 · 9 not voting" in preview
+        for content in (preview, svg):
+            assert "House passes Protect College Sports Act" in content
+            assert "contract buyout" in content and "average annual base salary." in content
+        assert "Roll call 364 · December 15, 2026" in svg and "What would change for coaches?" in svg
+        assert svg.count("<circle ") == 432 and svg.count('stroke="#525866"') == 9
+        vote.update(id=key, event_type="roll_call_vote", bill_id="s4668-119")
+        for change in (dict(id="roll-call:119:2:house:365"), dict(vote_present_count=1),
+                       dict(bill_id="s4669-119"), dict(vote_nay_count=204)):
+            assert "contract buyout" not in _system_event_share_svg({**vote, **change})
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert "card=38" not in client.get(path + "/preview").text
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
+
+
 def test_legislation_share_poster_uses_approved_explainer_layout(monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_MARK", "PG")

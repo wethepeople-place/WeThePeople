@@ -7,6 +7,7 @@ move away from request-time projections.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from html import escape
 import json
@@ -1400,26 +1401,46 @@ def _share_poster_content(payload: dict[str, Any]) -> dict[str, str]:
     }
 
 
-_HOUSE_OVERRIDE_EVENT = "roll-call:119:2:house:379"
-_HOUSE_OVERRIDE_TITLE = "House votes to override veto of Epstein files bill"
-_HOUSE_OVERRIDE_DETAIL = (
-    "The Senate also voted to override the veto, 98–1. The Epstein Files "
-    "Transparency Act II became law that day."
-)
+@dataclass(frozen=True)
+class _HouseVoteCard:
+    version: int
+    bill_id: str
+    bill: str
+    tally: tuple[int, int, int]  # Yea, nay, not voting
+    issue: str
+    title: str
+    heading: str
+    detail: str
 
 
-def _is_house_override(payload: dict[str, Any]) -> bool:
+_HOUSE_VOTE_CARDS = {
     # House roll call 379 and Senate vote 316, December 17, 2026.
-    return (
-        payload.get("id") == _HOUSE_OVERRIDE_EVENT
-        and payload.get("bill_id") == "hr185-119"
-        and payload.get("vote_chamber") == "house"
-        and payload.get("vote_result") == "Passed"
-        and payload.get("vote_yea_count") == 415
-        and payload.get("vote_nay_count") == 5
-        and payload.get("vote_not_voting_count") == 12
-        and not payload.get("vote_present_count")
-    )
+    "roll-call:119:2:house:379": _HouseVoteCard(
+        version=37, bill_id="hr185-119", bill="H.R. 185", tally=(415, 5, 12),
+        issue="Veto override", title="House votes to override veto of Epstein files bill",
+        heading="What happened next?",
+        detail="The Senate also voted to override the veto, 98–1. The Epstein Files "
+               "Transparency Act II became law that day.",
+    ),
+    # S. 4668, House engrossed amendments, item 8 (limited buyouts).
+    "roll-call:119:2:house:364": _HouseVoteCard(
+        version=38, bill_id="s4668-119", bill="S. 4668", tally=(218, 205, 9),
+        issue="College sports", title="House passes Protect College Sports Act",
+        heading="What would change for coaches?",
+        detail="At schools covered by the bill, a coach’s contract buyout would have "
+               "to be less than the coach’s average annual base salary.",
+    ),
+}
+
+
+def _house_vote_card(payload: dict[str, Any]) -> _HouseVoteCard | None:
+    card = _HOUSE_VOTE_CARDS.get(payload.get("id", ""))
+    tally = (payload.get("vote_yea_count"), payload.get("vote_nay_count"), payload.get("vote_not_voting_count"))
+    if (card and payload.get("bill_id") == card.bill_id and payload.get("vote_chamber") == "house"
+            and payload.get("vote_result") == "Passed" and not payload.get("vote_present_count")
+            and tally == card.tally):
+        return card
+    return None
 
 
 def _roll_call_share_svg(payload: dict[str, Any]) -> str:
@@ -1460,12 +1481,10 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
                       "the requirement for some states to pay part of SNAP benefit costs.")
     issue = (payload.get("issue") or {}).get("title") or "Roll call"
     title_limit = 44
-    if _is_house_override(payload):
-        issue = "Veto override"
-        title = _HOUSE_OVERRIDE_TITLE
+    if card := _house_vote_card(payload):
+        issue, bill, title = card.issue, card.bill, card.title
         title_limit = len(title)
-        heading = "What happened next?"
-        detail = _HOUSE_OVERRIDE_DETAIL
+        heading, detail = card.heading, card.detail
     source = f"Source: U.S. {chamber}"
     if payload.get("vote_roll_number"):
         source += f" · Roll call {payload['vote_roll_number']}"
@@ -2282,7 +2301,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
     version = int((row.published_at or row.updated_at or row.occurred_at).timestamp())
     card_version = 5 if PUBLIC_APP_NAME == "PoliticsGram" else 3
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote":
-        card_version = 37 if row.event_key == _HOUSE_OVERRIDE_EVENT else 6
+        card = _HOUSE_VOTE_CARDS.get(row.event_key)
+        card_version = card.version if card else 6
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "lobbying_filing":
         card_version = 7
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "government_contract_award":
@@ -2923,11 +2943,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote"
-            and row.event_key == _HOUSE_OVERRIDE_EVENT):
+            and row.event_key in _HOUSE_VOTE_CARDS):
         payload = _hydrate_published_events(db, [row], None)[0]
-        if _is_house_override(payload):
-            payload["headline"] = _HOUSE_OVERRIDE_TITLE
-            payload["summary"] = f"H.R. 185 · House vote 415–5 · 12 not voting. {_HOUSE_OVERRIDE_DETAIL}"
+        if card := _house_vote_card(payload):
+            yea, nay, absent = card.tally
+            payload["headline"] = card.title
+            payload["summary"] = f"{card.bill} · House vote {yea}–{nay} · {absent} not voting. {card.detail}"
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_committee":
         copy = _committee_referral_share_copy(payload)
         if copy:
