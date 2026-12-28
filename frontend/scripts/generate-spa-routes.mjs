@@ -227,6 +227,11 @@ if (site === identities.politicsgram) {
   }
   config.rewrites = [
     { source: '/api', destination: '/api-access.html' },
+    // Community videos use the feed app, while reviewed videos keep their share previews.
+    {
+      source: '/watch/:videoId(community-[1-9][0-9]*)',
+      destination: '/api/politicsgram-page-status?kind=community-video&slug=:videoId',
+    },
     ...config.rewrites.slice(0, -1).map((rewrite) => ({
       ...rewrite,
       destination: rewrite.source === '/api/docs'

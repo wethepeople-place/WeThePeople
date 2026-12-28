@@ -5,6 +5,7 @@ const API_ORIGIN = 'https://api.politicsgram.com';
 const lookupPaths = new Map([
   ['issue', '/issues/'],
   ['person', '/people/'],
+  ['community-video', '/videos/'],
 ]);
 
 module.exports = async function pageStatus(req, res) {
@@ -20,7 +21,8 @@ module.exports = async function pageStatus(req, res) {
   const lookup = lookupPaths.get(kind);
   let status = 404;
 
-  if (lookup && typeof slug === 'string' && /^[a-z0-9_-]{1,100}$/i.test(slug)) {
+  const validSlug = kind === 'community-video' ? /^community-[1-9][0-9]{0,18}$/ : /^[a-z0-9_-]{1,100}$/i;
+  if (lookup && typeof slug === 'string' && validSlug.test(slug)) {
     try {
       const result = await fetch(API_ORIGIN + lookup + encodeURIComponent(slug), {
         redirect: 'error',
