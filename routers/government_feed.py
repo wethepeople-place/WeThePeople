@@ -726,6 +726,24 @@ _MURPHY_EVIDENCE_EVENT = "promise-evidence:79234cf4cd2e77d5c6b5307c:5ae278cfec0b
 _PROMISE_EVENTS = PREFERENCE_EVENT_TYPES["promises"]
 _STEIL_SPONSORSHIP_EVENT = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321d26c18b77bf789fe8f77a5f3ac"
 _BATTERY_LAW_EVENT = "bill-action:1349183a9053ccc333d35752c6fa24dca021dd482bd8a481fbfd57136d16b7ac"
+_DENTAL_PRESENTATION_EVENT = "bill-action:f445c2c987450e394c15a12697f70c4807dc7d97680b037b3bbb1d59e903a86c"
+
+
+def _presentation_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # Section 2 of the enrolled bill authorizes appropriations for FY 2027–2031.
+    if (payload.get("id") != _DENTAL_PRESENTATION_EVENT or payload.get("bill_id") != "hr2001-119"
+            or payload.get("event_type") != "bill_sent_to_president"):
+        return None
+    return dict(
+        title="Congress sends dental workforce bill to the president",
+        issue="Sent to the president", period="Dec 23, 2026",
+        amount="H.R. 2001", first_label="Action for Dental Health Act",
+        second="$15 million", second_label="Per year for fiscal years 2027–2031",
+        heading="What would the bill do?",
+        detail="It would renew a grant program to help states expand dental care in areas with "
+               "too few providers. Congress approves funding separately.",
+        agency="GovInfo · Enrolled bill", filing="Section 2 · 119th Congress", footer="Read the bill",
+    )
 
 
 def _enactment_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1896,7 +1914,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
-        if copy["issue"] == "Bill sponsorship":
+        if copy["issue"] in {"Bill sponsorship", "Sent to the president"}:
             width = 78
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
@@ -1966,7 +1984,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="60" y="373" font-size="29" font-weight="bold">{escape(copy["heading"])}</text>
   {detail}
   <text x="60" y="517" font-size="21" fill="#4A5360">Source: Federal Lobbying Disclosure Act filing · {fit("client", 36)}</text>'''
-    title_size = min(55, 1860 // min(len(copy["title"]), 52))
+    title_limit = 54 if copy["issue"] == "Sent to the president" else 52
+    title_size = min(55, 1860 // min(len(copy["title"]), title_limit))
     if (copy.get("client") or copy.get("recipient") or "").isupper():
         title_size = min(title_size, 1520 // min(len(copy["title"]), 52))
     amount_size = min(60, (380 if "counts" in copy else 535) // len(copy["amount"]))
@@ -1984,7 +2003,7 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
   <text x="{660 if forecast else 720}" y="66" text-anchor="middle" font-size="22">{fit("issue", 28)}</text>
   <text x="1140" y="66" text-anchor="end" font-size="{20 if filed or len(period) > 15 else 23}">{period}</text>
   <path d="M60 104H1140" stroke="#E6E0D4" stroke-width="2"/>
-  <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", 52)}</text>
+  <text x="60" y="172" font-family="DejaVu Serif" font-size="{title_size}">{fit("title", title_limit)}</text>
   <rect x="60" y="205" width="1080" height="121" fill="#F6E8B8"/>
   <rect x="60" y="205" width="8" height="121" fill="#DEB03D"/>
   <text x="94" y="{259 if paired else 286}" font-size="{amount_size}" font-weight="bold">{fit("amount", 27)}</text>
@@ -2073,6 +2092,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_sent_to_president":
+        copy = _presentation_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_enacted":
         copy = _enactment_share_copy(payload)
         if copy:
@@ -2186,6 +2209,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 29
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _BATTERY_LAW_EVENT:
         card_version = 30
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _DENTAL_PRESENTATION_EVENT:
+        card_version = 31
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2765,6 +2790,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_sent_to_president":
+        copy = _presentation_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'{copy["amount"]} · {copy["period"]} · {copy["second"]} '
+                                  f'{copy["second_label"].lower()}. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "bill_enacted":
         copy = _enactment_share_copy(payload)
         if copy:
