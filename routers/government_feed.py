@@ -735,6 +735,21 @@ def _fda_report_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     )
 
 
+# The importer caps rows before computing its weekly baseline. Keep this
+# independently counted breakdown tied to the dated snapshot, not the ratio.
+_BOFA_COMPLAINT_EVENT = "complaint-spike:9b6a845024226edb5e69cba0e75f39a7851fc58439d569201b4f0354deb29f62"
+_BOFA_COMPLAINT_CARD = dict(
+    title="Bank of America credit reporting complaints", issue="Consumer complaints",
+    period="Dec 21–24, 2026", amount="45 complaints", first_label="In the PoliticsGram snapshot",
+    second="29 of 45", second_label="Cited incorrect information",
+    heading="What consumers reported",
+    detail="Another nine complaints concerned how the company investigated a dispute. "
+           "These reports describe consumer experiences and do not establish fault.",
+    agency="Consumer Financial Protection Bureau", filing="Consumer Complaint Database",
+    footer="Explore the complaints",
+)
+
+
 _KIM_TIMELINE = dict(
     title="H.R. 2040 predates Young Kim’s committee seat", issue="Committee records", period="U.S. House",
     amount="March 2021", first_label="Bill referred to Financial Services",
@@ -766,6 +781,15 @@ def _system_event_payload(row: SystemEvent) -> dict[str, Any]:
     payload.setdefault("label", row.event_type.replace("_", " ").title())
     payload.setdefault("headline", row.event_key)
     payload.setdefault("summary", "Official source-backed update.")
+    if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "consumer_complaint_spike"
+            and row.event_key == _BOFA_COMPLAINT_EVENT):
+        payload.update(
+            label="Consumer complaints", headline=_BOFA_COMPLAINT_CARD["title"],
+            summary="Dec 21–24, 2026 · Of 45 complaints in the PoliticsGram snapshot, 29 cited incorrect "
+                    "information. Another nine complaints concerned dispute investigations. "
+                    "These reports do not establish fault.",
+            current_count=45, baseline_weekly=None, spike_ratio=None,
+        )
     if (PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "health_safety_alert"
             and row.event_key == _OMNIPAQUE_EVENT):
         # The product-wide openFDA query includes 27266081 in addition to
@@ -1752,6 +1776,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
 
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _BOFA_COMPLAINT_EVENT:
+        return _financial_share_svg(_BOFA_COMPLAINT_CARD)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "health_safety_alert":
         copy = _fda_report_copy(payload)
         if copy:
@@ -1899,6 +1925,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 20
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "health_safety_alert":
         card_version = 21
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _BOFA_COMPLAINT_EVENT:
+        card_version = 22
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
