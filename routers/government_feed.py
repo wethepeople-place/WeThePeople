@@ -724,6 +724,25 @@ _LAWLER_STATUS_EVENT = "promise-status:a87a8ccaf487281de23c95e1:2c754eaabf46"
 _NUNN_BATCH_EVENT = "promise-batch:c528f3bf89754c9224b87ceb:20261215"
 _MURPHY_EVIDENCE_EVENT = "promise-evidence:79234cf4cd2e77d5c6b5307c:5ae278cfec0bd64e982d75ab"
 _PROMISE_EVENTS = PREFERENCE_EVENT_TYPES["promises"]
+_STEIL_SPONSORSHIP_EVENT = "member-action:7755e026461b2d89b31fbc5309cfcb10d5b321d26c18b77bf789fe8f77a5f3ac"
+
+
+def _sponsorship_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    # The notice period is specific to H.R. 11142 as introduced (section 2).
+    person = payload.get("person")
+    if (payload.get("id") != _STEIL_SPONSORSHIP_EVENT or payload.get("event_type") != "member_sponsored"
+            or payload.get("bill_id") != "hr11142-119" or not isinstance(person, dict)
+            or person.get("person_id") != "bryan_steil"):
+        return None
+    return dict(
+        title="Rep. Bryan Steil introduces stock trading bill", issue="Bill sponsorship", period="Nov 24, 2026",
+        amount="H.R. 11142", first_label="Stop Insider Trading Act",
+        second="7–14 days", second_label="Proposed notice before a covered sale",
+        heading="What would the bill change?",
+        detail="It would generally bar members of Congress, their spouses and dependent "
+               "children from buying individual stocks and require public notice before sales.",
+        agency="GovInfo · Bill as introduced", filing="U.S. House · 119th Congress", footer="Read the bill",
+    )
 
 
 def _petition_launch_copy(payload: dict[str, Any]) -> dict[str, str] | None:
@@ -1860,6 +1879,8 @@ def _financial_share_svg(copy: dict[str, str]) -> str:
             width = 75
         if copy["issue"] == "Committee records" or forecast:
             width = 77
+        if copy["issue"] == "Bill sponsorship":
+            width = 78
         lines = textwrap.wrap(copy["detail"], width=width if paired else 67)
         if len(lines) > 2:
             lines[1] = lines[1].rstrip(" .,") + "…"
@@ -2035,6 +2056,10 @@ def _system_event_share_svg(payload: dict[str, Any]) -> str:
             return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
         return _roll_call_share_svg(payload)
+    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "member_sponsored":
+        copy = _sponsorship_share_copy(payload)
+        if copy:
+            return _financial_share_svg(copy)
     if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
         return _legislation_share_svg(payload)
     content = _share_poster_content(payload)
@@ -2136,6 +2161,8 @@ def _system_event_share_urls(row: SystemEvent) -> tuple[str, str, str]:
         card_version = 27
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _MURPHY_EVIDENCE_EVENT:
         card_version = 28
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_key == _STEIL_SPONSORSHIP_EVENT:
+        card_version = 29
     image_url = f"{PUBLIC_API_ORIGIN}/feed/government/{encoded_id}/image.png?v={version}&card={card_version}"
     return share_url, destination_url, image_url
 
@@ -2715,6 +2742,12 @@ def get_government_feed_share_preview(event_id: str, db: Session = Depends(get_d
     row = _published_event_or_404(db, event_id)
     payload = _system_event_payload(row)
     share_url, destination_url, image_url = _system_event_share_urls(row)
+    if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "member_sponsored":
+        copy = _sponsorship_share_copy(payload)
+        if copy:
+            payload["headline"] = copy["title"]
+            payload["summary"] = (f'{copy["amount"]} · {copy["first_label"]} · '
+                                  f'{copy["second"]} advance notice proposed. {copy["detail"]}')
     if PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "petition_launched":
         if payload.get("petition_path") and re.fullmatch(r"/act/petitions/\d+", payload["petition_path"]):
             destination_url = PUBLIC_WEB_ORIGIN + payload["petition_path"]
