@@ -3,7 +3,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import ts from 'typescript'
-import { instagramGallery, instagramRedirects, instagramLinkHandler } from './instagram-gallery.mjs'
+import { instagramPosts, instagramRedirects } from './instagram-gallery.mjs'
+import { tiktokPosts } from './tiktok-gallery.mjs'
+import { socialGallery, galleryLinkHandler } from './social-gallery.mjs'
 
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
 const NOINDEX_ROBOTS = 'noindex,nofollow'
@@ -227,12 +229,17 @@ if (site === identities.politicsgram) {
     throw new Error('Missing expected React routes for PoliticsGram delivery')
   }
   const previews = []
-  const gallery = instagramGallery(site, escapeHtml, (url, data) => {
+  const emitPreview = (url, data) => {
     previews.push(writeFile(path.join(distRoot, url), data))
-  })
+  }
+  const gallery = socialGallery(site, escapeHtml, emitPreview, 'Instagram', instagramPosts)
+  const tiktok = socialGallery(site, escapeHtml, emitPreview, 'TikTok', tiktokPosts)
   await Promise.all(previews)
+  await writeFile(path.join(distRoot, 'tiktok.html'), tiktok, 'utf8')
   await writeFile(path.join(distRoot, 'instagram.html'), gallery, 'utf8')
   config.rewrites = [
+    { source: '/tiktok', destination: '/tiktok.html' },
+    { source: '/t/:slug', destination: '/api/tiktok-link?slug=:slug' },
     { source: '/instagram', destination: '/instagram.html' },
     { source: '/instagram/:slug', destination: '/api/instagram-link?slug=:slug' },
     { source: '/api', destination: '/api-access.html' },
@@ -263,7 +270,8 @@ if (site === identities.politicsgram) {
   ]
   config.functions = { 'api/politicsgram-page-status.js': { includeFiles: '{404.html,spa.html}' } }
   await mkdir(path.join(distRoot, 'api'), { recursive: true })
-  await writeFile(path.join(distRoot, 'api', 'instagram-link.js'), instagramLinkHandler(), 'utf8')
+  await writeFile(path.join(distRoot, 'api', 'instagram-link.js'), galleryLinkHandler(instagramPosts), 'utf8')
+  await writeFile(path.join(distRoot, 'api', 'tiktok-link.js'), galleryLinkHandler(tiktokPosts), 'utf8')
   // Vercel reserves /api for functions when this output contains a Node function.
   await copyFile(path.join(distRoot, 'api', 'index.html'), path.join(distRoot, 'api-access.html'))
   await copyFile(path.join(distRoot, 'api', 'docs', 'index.html'), path.join(distRoot, 'api-docs.html'))
