@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import io
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -40,6 +41,19 @@ import pytest
 class TestYahooFinanceConnector:
     """Stooq-CSV parsing + Finnhub mapping + composed fetch_overview shape."""
 
+    @pytest.mark.parametrize("age", [None, -1, 0, 7, 8, 365])
+    def test_quote_age(self, age):
+        from connectors.yahoo_finance import fetch_overview, _trading_day
+
+        stamp = datetime.now(timezone.utc) - timedelta(days=age) if age is not None else None
+        expected = stamp.date().isoformat() if age in (0, 7) else None
+        assert _trading_day(stamp) == expected
+        assert _trading_day(stamp.date().isoformat() if stamp else "") == expected
+        info = {"regularMarketTime": stamp.timestamp() if stamp else None, "marketCap": 100}
+        with patch("connectors.yahoo_finance._fetch_yfinance", return_value=info):
+            row = fetch_overview("EXAMPLE")
+        assert (row and row["_latest_trading_day"]) == expected
+
     def test_yfinance_info_maps_displayed_fundamentals(self):
         """The production dependency must provide the three fields rendered
         by every sector comparison page."""
@@ -47,6 +61,7 @@ class TestYahooFinanceConnector:
 
         info = {
             "symbol": "AVAV",
+            "regularMarketTime": datetime.now(timezone.utc).timestamp(),
             "regularMarketPrice": 250.0,
             "marketCap": 9_500_000_000,
             "trailingPE": 45.2,
@@ -67,6 +82,7 @@ class TestYahooFinanceConnector:
 
         info = {
             "symbol": "EXAMPLE",
+            "regularMarketTime": datetime.now(timezone.utc).timestamp(),
             "regularMarketPrice": 25.0,
             "sharesOutstanding": 40_000_000,
             "trailingEps": 2.0,

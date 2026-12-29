@@ -169,7 +169,7 @@ def verify_document(cik, form, names, content):
             exchange = root.findtext("exchange/entityName")
             if (root.tag == "notificationOfRemoval" and exchange
                     and root.findtext("issuer/cik", "").zfill(10) == cik
-                    and re.search(r"\b(common (stock|shares|units)|ordinary shares|subordinate voting shares)\b", security, re.I)):
+                    and is_equity_class(security)):
                 return f"Exchange removal notice filed by {exchange} for {security}"
         elif (root.findtext("primaryIssuer/cik", "").zfill(10) == cik
               and issuer_key(root.findtext("primaryIssuer/entityName", "")) == issuer_key(names[0])):
@@ -185,6 +185,16 @@ def verify_document(cik, form, names, content):
         if len(before_label) > 1 and any(normalize(before_label[0]).endswith(normalize(n)) for n in names):
             return f"{form} depositary share filing for {names[0]}"
     return None
+
+
+def is_equity_class(description):
+    # A warrant may mention the shares it can buy. Only consider the
+    # security named at the beginning of each independently listed class.
+    return any(re.match(
+        r"^(?:class\s+[a-z0-9.-]+\s+)?(?:common (?:stock|shares|units)|ordinary shares|"
+        r"subordinate voting shares)\b(?!\s+(?:warrants?|purchase rights?|rights?|options?)\b)",
+        part.strip(), re.I,
+    ) for part in description.split(";"))
 
 
 def document_url(cik, item):

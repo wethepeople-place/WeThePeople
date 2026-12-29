@@ -50,6 +50,17 @@ def test_notice_issuer_and_security_class():
     assert not sec.verify_document("0000001234", "25-NSE", (), doc.replace("Common Stock", "Purchase Rights"))
 
 
+@pytest.mark.parametrize("security", [
+    "Redeemable Warrants, each exercisable for one share of Common Stock",
+    "Class A Common Stock Purchase Rights",
+    "Common stock warrants", "Notes convertible into common shares",
+    "Depositary Shares each representing two ordinary shares",
+])
+def test_underlying_shares_are_not_the_security_being_removed(security):
+    assert not sec.is_equity_class(security)
+    assert sec.is_equity_class(security + "; Class B Common Stock")
+
+
 def test_special_form_identity():
     xml = "<edgarSubmission><primaryIssuer><cik>861966</cik><entityName>SOLVAY SA /FI</entityName></primaryIssuer></edgarSubmission>"
     assert sec.verify_document("0000861966", "D/A", ("Solvay SA",), xml)
