@@ -1,0 +1,11 @@
+[Unit]
+Description=PoliticsGram lobbying refresh
+
+[Timer]
+OnCalendar=*-*-* 00:32:00 UTC
+RandomizedDelaySec=180
+Persistent=true
+Unit=wtp-company@lobbying.service
+
+[Install]
+WantedBy=timers.target
