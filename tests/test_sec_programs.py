@@ -30,6 +30,9 @@ def test_fmr_amendment_period_and_primary_manager():
       <otherManager><name>FMR LLC</name></otherManager></formData></edgarSubmission>"""
     args = ("0000315066", "13F-HR/A", ("FMR LLC",))
     assert "amendment for the quarter ended 2022-03-31" in sec.verify_document(*args, xml)
+    notice = xml.replace("13F-HR/A", "13F-NT").replace("<coverPage>", "<coverPage><reportType>13F NOTICE</reportType>")
+    assert "notice for the quarter" in sec.verify_document(args[0], "13F-NT", args[2], notice)
+    assert not sec.verify_document(args[0], "13F-NT", args[2], notice.replace("13F NOTICE", "13F HOLDINGS REPORT"))
     for value in ("315066", "03-31-2022", "FMR LLC", "13F-HR/A"):
         assert not sec.verify_document(*args, xml.replace(value, "other", 1))
 
@@ -121,9 +124,21 @@ def test_finance_targets_require_current_identity(tmp_path):
     data = {"name": "Example Bank", "cik": 1234, "tickers": ["BK-A"]}
     path.write_text(json.dumps(data))
     target, = sec.finance_targets([row], tmp_path)
-    assert target == (*row[:4], ("13F-HR", "13F-HR/A", "D", "D/A"), ("Example Bank",))
+    assert target == (*row[:4], ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A"), ("Example Bank",))
     assert not list(sec.finance_targets([("sec_tech_filings", *row[1:])], tmp_path))
     assert not list(sec.finance_targets([(*row[:4], None)], tmp_path))
     for changes in ({"name": ""}, {"cik": 4567}, {"tickers": ["OTHER"]}, {"tickers": []}):
         path.write_text(json.dumps({**data, **changes}))
         assert not list(sec.finance_targets([row], tmp_path))
+
+
+@pytest.mark.parametrize("kind,flag,valid", [
+    ("8-K/A", "false", True), ("8-K", "/A", True), ("8-K", "true", False), ("10-Q/A", "true", False),
+])
+def test_current_report_amendment(kind, flag, valid):
+    doc = f"""<html xmlns:ix="http://www.xbrl.org/2013/inlineXBRL">
+        <ix:nonNumeric name="dei:EntityCentralIndexKey">0000012345</ix:nonNumeric>
+        <ix:nonNumeric name="dei:DocumentType">{kind}</ix:nonNumeric>
+        <ix:nonNumeric name="dei:AmendmentFlag">{flag}</ix:nonNumeric></html>"""
+    assert bool(sec.verify_document("0000012345", "8-K/A", ("Bank",), doc)) is valid
+    assert not sec.verify_document("0000012346", "8-K/A", ("Bank",), doc)

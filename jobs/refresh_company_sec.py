@@ -173,7 +173,22 @@ def issuer_key(name):
 
 
 def verify_document(cik, form, names, content):
-    if form in ("13F-HR", "13F-HR/A"):
+    if form == "8-K/A":
+        # The filing manifest and inline document type identify the form.
+        # A boolean AmendmentFlag alone is inconsistent across issuers.
+        root = ET.fromstring(content)
+        facts = {}
+        for node in root.iter("{http://www.xbrl.org/2013/inlineXBRL}nonNumeric"):
+            key = node.get("name")
+            if key in ("dei:EntityCentralIndexKey", "dei:DocumentType", "dei:AmendmentFlag"):
+                facts.setdefault(key, set()).add("".join(node.itertext()).strip())
+        if facts.get("dei:EntityCentralIndexKey") != {cik}:
+            return None
+        types = facts.get("dei:DocumentType")
+        if types == {form} or (types == {"8-K"} and facts.get("dei:AmendmentFlag") == {"/A"}):
+            return f"{names[0]} current report amendment (Form 8-K/A)"
+        return None
+    if form in ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A"):
         root = ET.fromstring(content)
         ns = {"": "http://www.sec.gov/edgar/thirteenffiler"}
         header = "headerData/filerInfo/"
@@ -186,7 +201,14 @@ def verify_document(cik, form, names, content):
                 or issuer_key(root.findtext(cover + "filingManager/name", "", ns)) != issuer_key(names[0])):
             return None
         day = dt.datetime.strptime(period, "%m-%d-%Y").date()
-        label = "holdings report amendment" if form.endswith("/A") else "holdings report"
+        if form.startswith("13F-NT"):
+            if root.findtext(cover + "reportType", "", ns) != "13F NOTICE":
+                return None
+            label = "Form 13F notice"
+        else:
+            label = "holdings report"
+        if form.endswith("/A"):
+            label += " amendment"
         return f"{names[0]} {label} for the quarter ended {day.isoformat()}"
     if form in ("4", "4/A"):
         root = ET.fromstring(content)
@@ -254,7 +276,7 @@ def finance_targets(rows, folder):
         name = data.get("name") or ""
         if (int(data["cik"]) == int(cik) and issuer_key(name)
                 and normalize(ticker) in {normalize(t) for t in data.get("tickers", [])}):
-            yield table, key, slug, cik, ("13F-HR", "13F-HR/A", "D", "D/A"), (name,)
+            yield table, key, slug, cik, ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A"), (name,)
 
 
 def supplemental(db, folder, write=False, cached=False):
