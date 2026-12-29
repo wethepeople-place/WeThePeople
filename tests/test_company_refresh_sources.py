@@ -11,6 +11,13 @@ from jobs import refresh_company_events as events
 from jobs.reclassify_publications import reclassify
 
 
+def test_history_rechecks_recent_days_and_skips_checkpointed_dates():
+    days = events.history_days(events.date(2026, 10, 2), {"2026-10-02", "2026-09-29"}, 2, 3)
+    assert list(map(str, days)) == [
+        "2026-10-02", "2026-10-01", "2026-09-30", "2026-09-28", "2026-09-27"]
+    assert events.history_days(events.date(2004, 1, 1), set(), 1, 2) == [events.date(2004, 1, 1)]
+
+
 def test_publication_move_is_scoped_and_replayable():
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE defense_enforcement_actions(id,company_id,dedupe_hash,case_url,case_title,penalty_amount)")
