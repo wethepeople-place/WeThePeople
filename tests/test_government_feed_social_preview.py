@@ -70,7 +70,8 @@ def test_system_update_permalink_serves_exact_event_and_social_metadata(client, 
         db_session.commit()
 
 
-def test_system_update_permalink_rejects_unpublished_or_invalid_events(client, db_session):
+def test_system_update_permalink_rejects_unpublished_or_invalid_events(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     event_id = f"enforcement:{'b' * 64}"
     row = publish_system_event(db_session, SystemEventDraft(
         event_key=event_id,
@@ -89,6 +90,8 @@ def test_system_update_permalink_rejects_unpublished_or_invalid_events(client, d
         encoded_id = quote(event_id, safe="")
         assert client.get(f"/feed/government/{encoded_id}").status_code == 404
         assert client.get(f"/feed/government/{encoded_id}/preview").status_code == 404
+        assert client.get(f"/feed/government/{encoded_id}/instagram.jpg").status_code == 404
+        assert client.get("/feed/government/not-a-valid-event/instagram.jpg").status_code == 404
         assert client.get("/feed/government/not-a-valid-event/preview").status_code == 404
     finally:
         db_session.query(SystemEvent).filter_by(event_key=event_id).delete()
@@ -102,7 +105,7 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert len(image.content) > 1_000
 
 
-def test_instagram_pilot_only_for_published_senate_317(client, db_session, monkeypatch):
+def test_instagram_preserves_published_senate_317_artwork(client, db_session, monkeypatch):
     monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
     key = "roll-call:119:2:senate:317"
     path = "/feed/government/" + quote(key, safe="") + "/instagram.jpg"
