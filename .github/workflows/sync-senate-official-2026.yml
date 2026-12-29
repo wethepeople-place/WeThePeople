@@ -1,4 +1,4 @@
-name: Sync official 2026 Senate votes
+name: Sync official current Senate votes
 
 on:
   schedule:
@@ -15,42 +15,14 @@ jobs:
     timeout-minutes: 45
     environment: production
     steps:
-      - name: Download official Senate roll-call XML
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download active Senate session
         shell: bash
         run: |
           set -euo pipefail
-          vote_dir="$RUNNER_TEMP/senate-votes"
-          menu_url="https://www.senate.gov/legislative/LIS/roll_call_lists/vote_menu_119_2.htm"
-          base_url="https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192"
-          user_agent="WeThePeople/1.0 (civic transparency; https://wethepeople.place)"
-          mkdir -p "$vote_dir"
-          curl --fail --silent --show-error --location \
-            --retry 5 --retry-all-errors --connect-timeout 20 --max-time 60 \
-            --user-agent "$user_agent" "$menu_url" -o "$vote_dir/menu.htm"
-          grep -oE 'vote_119_2_[0-9]{5}\.htm' "$vote_dir/menu.htm" \
-            | sort -u | sed 's/\.htm$/.xml/' > "$vote_dir/files.txt"
-          test -s "$vote_dir/files.txt"
-
-          actual="$(wc -l < "$vote_dir/files.txt" | tr -d ' ')"
-          max_vote="$(sed -E 's/.*_([0-9]{5})\.xml/\1/' "$vote_dir/files.txt" \
-            | sed 's/^0*//' | sort -n | tail -1)"
-          if [ "$actual" -ne "$max_vote" ]; then
-            echo "Official Senate index is incomplete: found $actual of $max_vote roll calls" >&2
-            exit 1
-          fi
-          if [ "$actual" -gt 1000 ]; then
-            echo "Refusing an unbounded Senate download: $actual votes exceeds the 1000-vote hard ceiling" >&2
-            exit 1
-          fi
-
-          while IFS= read -r file; do
-            curl --fail --silent --show-error --location \
-              --retry 5 --retry-all-errors --connect-timeout 20 --max-time 60 \
-              --user-agent "$user_agent" "$base_url/$file" -o "$vote_dir/$file"
-          done < "$vote_dir/files.txt"
-
-          downloaded="$(find "$vote_dir" -maxdepth 1 -name 'vote_119_2_*.xml' | wc -l | tr -d ' ')"
-          test "$downloaded" -eq "$actual"
+          python3 jobs/download_senate_session.py "$RUNNER_TEMP/senate-votes"
           tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/senate-votes.tgz" senate-votes
 
       - name: Set up SSH agent
@@ -100,21 +72,23 @@ jobs:
             exit "$code"
           }
           trap cleanup EXIT
+          tar -xzf /tmp/wtp-senate-votes.tgz -C "$temp_root"
+          read -r congress session < "$temp_root/senate-votes/term.txt"
+          [[ "$congress" =~ ^[0-9]+$ && "$session" =~ ^[12]$ ]]
 
           docker inspect "$api_container" >/dev/null
           exec 9>/opt/wethepeople/data/.legislative-activity-sync.lock
           flock -w 600 9
-          tar -xzf /tmp/wtp-senate-votes.tgz -C "$temp_root"
           docker exec "$api_container" rm -rf /tmp/senate-votes
           docker cp "$temp_root/senate-votes" "$api_container":/tmp/senate-votes
           docker exec "$api_container" python jobs/migrate_vote_session_uniqueness.py
           docker exec "$api_container" python jobs/import_senate_xml.py \
             --source-dir /tmp/senate-votes \
-            --congress 119 \
-            --session 2 \
+            --congress "$congress" \
+            --session "$session" \
             --max-votes 500 \
             --max-seconds 1200
-          docker exec "$api_container" python -c 'import json; from sqlalchemy import text; from models.database import SessionLocal; db=SessionLocal(); rows=[list(row) for row in db.execute(text("SELECT COUNT(*), COUNT(DISTINCT mv.vote_id), COUNT(mv.id), MIN(v.vote_date), MAX(v.vote_date) FROM votes v LEFT JOIN member_votes mv ON mv.vote_id=v.id WHERE v.congress=119 AND v.chamber=\047senate\047 AND v.vote_session=2")).all()]; print(json.dumps({"senate_2026":rows},default=str)); db.close()'
+          docker exec "$api_container" python -c 'import json,sys; congress,session=map(int,sys.argv[1:]); from sqlalchemy import text; from models.database import SessionLocal; db=SessionLocal(); rows=[list(row) for row in db.execute(text(f"SELECT COUNT(*), COUNT(DISTINCT mv.vote_id), COUNT(mv.id), MIN(v.vote_date), MAX(v.vote_date) FROM votes v LEFT JOIN member_votes mv ON mv.vote_id=v.id WHERE v.congress={congress} AND v.chamber=\047senate\047 AND v.vote_session={session}")).all()]; print(json.dumps({"senate_current":rows},default=str)); db.close()' "$congress" "$session"
           curl --fail --silent --show-error http://127.0.0.1:8006/health >/dev/null
           REMOTE
 

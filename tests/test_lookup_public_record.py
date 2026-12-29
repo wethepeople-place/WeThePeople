@@ -11,6 +11,7 @@ from routers import lookup
 
 
 def test_latest_vote_includes_related_bill_title(monkeypatch):
+    monkeypatch.setattr(lookup, "_current_congress_number", lambda: 119)
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -78,6 +79,7 @@ def test_connected_record_reuses_contact_office_panel():
 
 
 def test_authoritative_district_rejects_stale_state_house_members(monkeypatch):
+    monkeypatch.setattr(lookup, "_current_congress_number", lambda: 119)
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -160,6 +162,7 @@ def test_authoritative_district_rejects_stale_state_house_members(monkeypatch):
 
 
 def test_verified_fast_path_skips_slow_public_record_joins(monkeypatch):
+    monkeypatch.setattr(lookup, "_current_congress_number", lambda: 119)
     members = [
         SimpleNamespace(
             person_id="maria_elvira_salazar", bioguide_id="S000168",

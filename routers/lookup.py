@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Optional, Dict, Any, List, Tuple
 
 from cachetools import TTLCache
+from utils.congress_term import current_congress
 
 from fastapi import APIRouter, HTTPException, Depends, Request, Response
 from pydantic import BaseModel, Field, field_validator
@@ -104,13 +105,13 @@ _lookup_response_cache: TTLCache = TTLCache(maxsize=500, ttl=600)
 _lookup_response_lock = threading.Lock()
 
 
-def _get_cached_lookup_response(zip_code: str) -> Optional[Dict[str, Any]]:
+def _get_cached_lookup_response(zip_code: tuple[int, str]) -> Optional[Dict[str, Any]]:
     with _lookup_response_lock:
         cached = _lookup_response_cache.get(zip_code)
     return deepcopy(cached) if cached is not None else None
 
 
-def _cache_lookup_response(zip_code: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+def _cache_lookup_response(zip_code: tuple[int, str], payload: Dict[str, Any]) -> Dict[str, Any]:
     with _lookup_response_lock:
         _lookup_response_cache[zip_code] = deepcopy(payload)
     return payload
@@ -188,8 +189,9 @@ def _cached_district_lookup(zip_code: str) -> Optional[list]:
     Returns list of {"name", "party", "state", "district"} or None on failure.
     Caches results for 1 hour.
     """
+    key = (_current_congress_number(), zip_code)
     with _district_lock:
-        cached = _district_cache.get(zip_code)
+        cached = _district_cache.get(key)
     if cached is not None:
         return cached
 
@@ -202,7 +204,7 @@ def _cached_district_lookup(zip_code: str) -> Optional[list]:
         data = resp.json()
         results = data.get("results", [])
         with _district_lock:
-            _district_cache[zip_code] = results
+            _district_cache[key] = results
         return results
     except Exception as e:
         log.warning("whoismyrepresentative.com lookup failed for %s: %s", zip_code, e)
@@ -211,8 +213,9 @@ def _cached_district_lookup(zip_code: str) -> Optional[list]:
 
 def _official_house_districts(zip_code: str) -> list[tuple[str, int]]:
     """Resolve a ZIP through the official House service without guessing."""
+    key = (_current_congress_number(), zip_code)
     with _official_lookup_lock:
-        cached = _official_district_cache.get(zip_code)
+        cached = _official_district_cache.get(key)
     if cached is not None:
         return cached
     try:
@@ -226,10 +229,60 @@ def _official_house_districts(zip_code: str) -> list[tuple[str, int]]:
             for state, district in re.findall(r'["\']([A-Z]{2})(\d{2})["\']', match.group(1))
         })
         with _official_lookup_lock:
-            _official_district_cache[zip_code] = districts
+            _official_district_cache[key] = districts
         return districts
     except Exception as exc:
         log.warning("Official House ZIP lookup failed for %s: %s", zip_code, exc)
+        return []
+
+
+_TIGER = "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb"
+_LEGISLATIVE = f"{_TIGER}/Legislative/MapServer"
+
+
+def _term_districts(zip_code: str, state: str, congress: int):
+    """Intersect ZCTA interiors with an explicitly named congressional layer."""
+    fips = _STATE_FIPS.get(state.upper())
+    if not fips or not re.fullmatch(r"[0-9]{5}", zip_code):
+        return []
+    key = (congress, state, zip_code)
+    with _official_lookup_lock:
+        cached = _official_district_cache.get(key)
+    if cached is not None:
+        return cached
+    try:
+        def query(method, url, **kwargs):
+            response = method(url, timeout=10, **kwargs)
+            response.raise_for_status()
+            data = response.json()
+            if "error" in data or data.get("exceededTransferLimit"):
+                raise ValueError("Incomplete Census response")
+            return data
+
+        layers = query(requests.get, _LEGISLATIVE, params={"f": "json"})["layers"]
+        layer = next(x["id"] for x in layers if re.fullmatch(
+            rf"{congress}(st|nd|rd|th) Congressional Districts", x["name"]))
+        zones = query(requests.get, f"{_TIGER}/PUMA_TAD_TAZ_UGA_ZCTA/MapServer/1/query", params={
+            "where": f"GEOID='{zip_code}'", "outSR": 4326, "outFields": "GEOID", "f": "json",
+        })["features"]
+        if len(zones) != 1 or zones[0]["attributes"]["GEOID"] != zip_code:
+            return []
+        geometry = dict(zones[0]["geometry"], spatialReference={"wkid": 4326})
+        # Exclude districts that only touch a ZIP boundary.
+        features = query(requests.post, f"{_LEGISLATIVE}/{layer}/query", data={
+            "geometry": json.dumps(geometry), "geometryType": "esriGeometryPolygon", "inSR": 4326,
+            "spatialRel": "esriSpatialRelRelation", "relationParam": "T********",
+            "returnGeometry": "false", "outFields": "GEOID", "f": "json",
+        })["features"]
+        codes = {x["attributes"]["GEOID"] for x in features}
+        if not codes or any(not re.fullmatch(fips + r"[0-9]{2}", code) for code in codes):
+            return []
+        districts = sorted((state.upper(), int(code[2:])) for code in codes)
+        with _official_lookup_lock:
+            _official_district_cache[key] = districts
+        return districts
+    except (requests.RequestException, KeyError, ValueError, TypeError, StopIteration):
+        log.warning("Unable to resolve Census geography for Congress %s", congress)
         return []
 
 
@@ -265,6 +318,12 @@ def _census_house_districts(zip_code: str, state: str) -> list[tuple[str, int]]:
 
 def _resolve_house_districts(zip_code: str, state: str) -> tuple[list[tuple[str, int]], dict[str, str]]:
     """Resolve House districts through two authoritative, independent sources."""
+    congress = _current_congress_number()
+    if congress != 119:
+        return _term_districts(zip_code, state, congress), {
+            "publisher": f"U.S. Census Bureau (Congress {congress}, ZIP approximation)",
+            "url": _LEGISLATIVE,
+        }
     # Run both lookups together. Some production networks cannot reach the
     # House ZIP service, and a sequential fallback made users wait through
     # both upstream timeouts before Congress.gov could resolve the member.
@@ -294,8 +353,7 @@ def _resolve_house_districts(zip_code: str, state: str) -> tuple[list[tuple[str,
 
 
 def _current_congress_number(today: date | None = None) -> int:
-    year = (today or date.today()).year
-    return 119 + max(0, (year - 2025) // 2)
+    return current_congress(today)
 
 
 def _house_clerk_members(state: str, districts: set[int]) -> list[dict[str, Any]]:
@@ -310,6 +368,9 @@ def _house_clerk_members(state: str, districts: set[int]) -> list[dict[str, Any]
         log.warning("House Clerk member roster lookup failed for %s: %s", state, exc)
         return []
 
+    declared = root.findtext("title-info/congress-num")
+    if (declared or "").strip() != str(_current_congress_number()):
+        return []
     output = []
     targets = {f"{state.upper()}{district:02d}" for district in districts}
     for member in root.findall(".//member"):
@@ -380,7 +441,7 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
     # API's district-specific current-member endpoint instead.
     try:
         with ThreadPoolExecutor(max_workers=max(1, len(districts) + 1)) as executor:
-            senators_future = executor.submit(fetch_members, f"/member/{state}")
+            senators_future = executor.submit(fetch_members, f"/member/congress/{congress}/{state}")
             house_futures = {
                 district: executor.submit(
                     fetch_members,
@@ -433,6 +494,11 @@ def _live_congress_members(state: str, districts: set[int]) -> list[dict[str, An
             append_member(item, chamber="senate", district=None)
 
     for district, item in house_items:
+        terms = item.get("terms", {}).get("item", [])
+        if terms and terms[-1].get("chamber") == "Senate":
+            continue
+        if any(m["chamber"] == "house" and m["district"] == district for m in output):
+            continue
         append_member(item, chamber="house", district=district)
 
     with _official_lookup_lock:
@@ -634,16 +700,50 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
     if len(cleaned) < 5:
         raise HTTPException(status_code=400, detail="Invalid zip code - must be 5 digits")
 
-    cached_response = _get_cached_lookup_response(cleaned)
+    congress = _current_congress_number()
+    cache_key = (congress, cleaned)
+    cached_response = _get_cached_lookup_response(cache_key)
     if cached_response is not None:
         return cached_response
 
     # Verified overrides are the fastest path and avoid external lookups. They
     # identify the canonical local House record directly by person_id.
-    override = _zip_overrides.get(cleaned)
+    override = _zip_overrides.get(cleaned) if congress == 119 else None
     state = override.get("state") if override else _zip_to_state(cleaned)
     if not state:
         raise HTTPException(status_code=404, detail=f"No state mapping found for zip code {cleaned}")
+
+    if congress != 119:
+        # Never infer a new delegation from the outgoing local active flags.
+        pairs, source = _resolve_house_districts(cleaned, state)
+        districts = {district for st, district in pairs if st == state}
+        unique = len(districts) == 1
+        live = _live_congress_members(state, districts if unique else set())
+        representatives = [m for m in live if m["chamber"] == "senate" or
+                           (unique and m.get("district") in districts)]
+        # Attach profiles only to confirmed members, never by name or old district.
+        ids = {m["bioguide_id"] for m in representatives if m.get("bioguide_id")}
+        if ids:
+            profiles = dict(db.query(TrackedMember.bioguide_id, TrackedMember.person_id)
+                            .filter(TrackedMember.bioguide_id.in_(ids)).all())
+            representatives = [
+                dict(m, person_id=profiles[m["bioguide_id"]], profile_available=True)
+                if m.get("bioguide_id") in profiles else m for m in representatives
+            ]
+        if congress != _current_congress_number():
+            raise HTTPException(status_code=503, detail="Congress changed during lookup. Retry.")
+        payload = {
+            "zip_code": cleaned, "state": state, "districts": sorted(districts),
+            "district_ambiguous": len(districts) > 1,
+            "district_resolution_required": not any(m["chamber"] == "house" for m in representatives),
+            "representative_count": len(representatives), "representatives": representatives,
+            "source": {"districts": source, "members": {"publisher": "Congress.gov",
+                       "url": f"{_CONGRESS_API_URL}/member/congress/{congress}/{state}"}},
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+        }
+        if len(representatives) >= 2 and districts and not payload["district_resolution_required"]:
+            return _cache_lookup_response(cache_key, payload)
+        return payload
 
     # �� 1. Find all active members for this state ��
     all_state_members = (
@@ -734,7 +834,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
             _basic_representative(member, district=district)
             for member in members
         ]
-        return _cache_lookup_response(cleaned, {
+        return _cache_lookup_response(cache_key, {
             "zip_code": cleaned,
             "state": state,
             "districts": [district],
@@ -768,7 +868,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
             if str(member.get("chamber") or "").lower() == "senate"
         ]
         if safe_live_members:
-            return _cache_lookup_response(cleaned, {
+            return _cache_lookup_response(cache_key, {
                 "zip_code": cleaned,
                 "state": state,
                 "districts": sorted(resolved_districts),
@@ -782,7 +882,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
                 },
                 "generated_at": datetime.now(timezone.utc).isoformat(),
             })
-        return _cache_lookup_response(cleaned, {
+        return _cache_lookup_response(cache_key, {
             "zip_code": cleaned,
             "state": state,
             "representatives": [],
@@ -1093,7 +1193,7 @@ def zip_lookup(zip_code: str, db: Session = Depends(get_db)):
         }
         representatives.append(rep)
 
-    return _cache_lookup_response(cleaned, {
+    return _cache_lookup_response(cache_key, {
         "zip_code": cleaned,
         "state": state,
         "districts": sorted(resolved_districts),

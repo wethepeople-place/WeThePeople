@@ -41,6 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from models.database import SessionLocal, TrackedMember, Vote, MemberVote, PipelineRun
+from utils.congress_term import current_congress, vote_sessions
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -53,13 +54,6 @@ REQUEST_TIMEOUT = 30  # seconds
 MAX_RETRIES = 3
 
 
-def current_congress(moment: datetime | None = None) -> int:
-    """Return the Congress in session, including the January 1-2 boundary."""
-    moment = moment or datetime.now(timezone.utc)
-    year = moment.year
-    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
-        year -= 1
-    return ((year - 1789) // 2) + 1
 
 HEADERS = {
     "User-Agent": "WeThePeople/1.0 (civic transparency; https://wethepeople.place; wethepeopleforus@gmail.com)",
@@ -733,7 +727,7 @@ def main() -> int:
     logger.info("=" * 60)
 
     try:
-        sessions = [args.session] if args.session else [1, 2]
+        sessions = vote_sessions(congress, args.session)
         totals = {"total": 0, "inserted": 0, "updated": 0, "skipped": 0, "failed": 0}
         per_session: dict[str, dict[str, int]] = {}
         for session in sessions:

@@ -1,4 +1,10 @@
+import pytest
 from routers import lookup
+
+
+@pytest.fixture(autouse=True)
+def term_119(monkeypatch):
+    monkeypatch.setattr(lookup, "_current_congress_number", lambda: 119)
 
 
 class Member:
@@ -47,7 +53,7 @@ def test_resolver_falls_back_to_census_and_reports_source(monkeypatch):
 def test_house_clerk_roster_resolves_bioguide(monkeypatch):
     class Response:
         content = b"""<?xml version="1.0"?>
-        <MemberData><members><member><statedistrict>MD07</statedistrict>
+        <MemberData><title-info><congress-num>119</congress-num></title-info><members><member><statedistrict>MD07</statedistrict>
         <member-info><namelist>Mfume, Kweisi</namelist><bioguideID>M000687</bioguideID>
         <official-name>Kweisi Mfume</official-name><party>D</party></member-info>
         </member></members></MemberData>"""
@@ -86,7 +92,7 @@ def test_live_congress_members_returns_senators_and_resolved_house_member(monkey
     def get(url, **kwargs):
         assert kwargs["params"]["api_key"] == "test-key"
         assert "headers" not in kwargs
-        if url.endswith("/member/MD"):
+        if url.endswith("/member/congress/119/MD"):
             return Response([
                 member("V000128", "Van Hollen, Chris", "Senate"),
                 member("A000382", "Alsobrooks, Angela D.", "Senate"),
