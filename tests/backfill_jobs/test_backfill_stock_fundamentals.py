@@ -295,3 +295,11 @@ def test_stock_retry_does_not_hide_schema_error(monkeypatch):
     monkeypatch.setattr(job.time, "sleep", lambda _: pytest.fail("unexpected retry"))
     with pytest.raises(sqlite3.OperationalError, match="no such table"):
         job._store_with_retry(db, "company", "example", "XYZ", {})
+
+
+def test_metadata_only_responses_are_not_market_snapshots():
+    assert not job._has_market_data(None)
+    assert not job._has_market_data({"description": "Old issuer", "market_cap": None})
+    assert not job._has_market_data({"_current_price": 10, "snapshot_date": "2026-12-29"})
+    assert job._has_market_data({"dividend_yield": 0})
+    assert job._has_market_data({"week_52_high": 20})

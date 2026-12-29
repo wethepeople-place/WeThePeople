@@ -302,6 +302,16 @@ def _remove_reliance_collision_snapshot(conn: sqlite3.Connection) -> int:
         return max(result.rowcount, 0)
 
 
+def _has_market_data(fields: dict | None) -> bool:
+    """Do not let provider metadata alone supersede a valid snapshot."""
+    return bool(fields) and any(fields.get(key) is not None for key in (
+        "market_cap", "pe_ratio", "forward_pe", "peg_ratio", "price_to_book",
+        "eps", "revenue_ttm", "profit_margin", "operating_margin", "return_on_equity",
+        "dividend_yield", "dividend_per_share", "week_52_high", "week_52_low",
+        "day_50_moving_avg", "day_200_moving_avg",
+    ))
+
+
 def _store_with_retry(conn, entity_type, entity_id, ticker, fields):
     """Retry just the write transaction, without fetching the quote twice."""
     for attempt in range(4):
@@ -353,9 +363,9 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
             continue
 
         fields = client_fetch(ticker)
-        if not fields:
+        if not _has_market_data(fields):
             failed += 1
-            log.info("? %s (%s): no data from Yahoo", ticker, name)
+            log.info("? %s (%s): no usable snapshot from market providers", ticker, name)
             continue
 
         _store_with_retry(conn, entity_type, entity_id, ticker, fields)
