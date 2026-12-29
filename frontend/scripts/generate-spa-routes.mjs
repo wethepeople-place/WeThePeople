@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadEnv } from 'vite'
 import ts from 'typescript'
+import { instagramGallery, instagramRedirects } from './instagram-gallery.mjs'
 
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
 const NOINDEX_ROBOTS = 'noindex,nofollow'
@@ -225,7 +226,9 @@ if (site === identities.politicsgram) {
   if (pagePaths.length === 0 || [...validatedPages.keys()].some((route) => !pagePaths.includes(route))) {
     throw new Error('Missing expected React routes for PoliticsGram delivery')
   }
+  await writeFile(path.join(distRoot, 'instagram.html'), instagramGallery(site, escapeHtml), 'utf8')
   config.rewrites = [
+    { source: '/instagram', destination: '/instagram.html' },
     { source: '/api', destination: '/api-access.html' },
     { source: '/share/government/:eventId/image.png', destination: '/api/politicsgram-government-share?eventId=:eventId&format=image' },
     { source: '/share/government/:eventId', destination: '/api/politicsgram-government-share?eventId=:eventId&format=preview' },
@@ -249,6 +252,7 @@ if (site === identities.politicsgram) {
   config.headers.push({ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] })
   config.redirects = [
     ...(config.redirects ?? []),
+    ...instagramRedirects(),
     { source: '/issues/government-reform', destination: '/issues/government-corruption', permanent: true },
   ]
   config.functions = { 'api/politicsgram-page-status.js': { includeFiles: '{404.html,spa.html}' } }
