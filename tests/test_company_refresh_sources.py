@@ -7,6 +7,35 @@ from jobs import refresh_company_cms as cms
 from jobs import refresh_company_lobbying as lda
 from jobs import refresh_company_trials as trials
 from jobs import refresh_company_recalls as recalls
+from jobs import refresh_company_events as events
+
+
+def test_payment_scheduler_rotates_and_resumes(monkeypatch):
+    monkeypatch.setattr(cms, "GENERAL_PAYMENT_DATASETS", {2025: "dataset"})
+    monkeypatch.setattr(cms, "fetch", lambda dataset, profile, offset: offset)
+    state = {}
+    seen = []
+    pairs = [(str(i), str(i)) for i in range(4)]
+    for _, _, profile, cursor, future in cms.scheduled_pages(pairs, state, 6, float("inf")):
+        seen.append((profile, future.result()))
+        cursor.update(offset=future.result() + 500, visited=len(seen), done=profile=="1")
+    assert seen == [("0", 0), ("1", 0), ("2", 0), ("3", 0), ("0", 500), ("2", 500)]
+
+
+def test_suspect_product_attribution():
+    suspect = {"drugcharacterization": "1", "medicinalproduct": "Product",
+               "openfda": {"manufacturer_name": ["Firm"]}}
+    drugs = [{"drugcharacterization": "2", "medicinalproduct": "Other"}, suspect]
+    report = {"patient": {"drug": drugs}, "safetyreportid": "42",
+              "receivedate": "20260930", "serious": "1"}
+    row = events.candidate(report, "Firm")
+    assert row["drug_name"] == "Product" and "patient" not in row["raw_json"]
+    assert events.candidate(report, "Other Firm") is None
+    drugs.append(suspect)
+    assert events.candidate(report, "Firm") is None
+    drugs.pop()
+    suspect["openfda"]["manufacturer_name"].append("Other Firm")
+    assert events.candidate(report, "Firm") is None
 
 
 def test_split_award_request(monkeypatch):
