@@ -9,6 +9,25 @@ from jobs.refresh_company_ratings import variants
 from jobs.refresh_company_vehicles import parse
 
 
+def test_fuel_download_retries_only_maintenance(monkeypatch):
+    import pytest
+    import requests
+    from jobs import refresh_company_fuel as fuel
+
+    response = requests.Response()
+    monkeypatch.setattr(fuel.requests, "get", lambda *a, **kw: response)
+    response.status_code = 503
+    with pytest.raises(SystemExit) as err:
+        fuel.download()
+    assert err.value.code == 75
+    response.status_code = 404
+    with pytest.raises(requests.HTTPError):
+        fuel.download()
+    response.status_code = 200
+    response._content = b"archive"
+    assert fuel.download() == b"archive"
+
+
 def test_edgar_checks_identity_and_duplicates(tmp_path, monkeypatch):
     db = sqlite3.connect(":memory:")
     db.execute("""create table sec_filings(institution_id,accession_number unique,form_type,

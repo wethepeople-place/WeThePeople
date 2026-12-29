@@ -29,14 +29,21 @@ def vehicle(row):
             row["fuelType"], row["VClass"], number("ghgScore"), _compute_hash(row["id"]))
 
 
+def download():
+    response = requests.get("https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip", timeout=90)
+    if response.status_code == 503:
+        print("FuelEconomy.gov unavailable (HTTP 503). Existing records preserved.")
+        raise SystemExit(75)
+    response.raise_for_status()
+    return response.content
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("database")
     parser.add_argument("--apply", action="store_true", required=True)
     args = parser.parse_args()
-    response = requests.get("https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip", timeout=90)
-    response.raise_for_status()
-    with zipfile.ZipFile(io.BytesIO(response.content)) as archive, archive.open("vehicles.csv") as f:
+    with zipfile.ZipFile(io.BytesIO(download())) as archive, archive.open("vehicles.csv") as f:
         rows = [v for r in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")) if (v := vehicle(r))]
     if not rows:
         raise RuntimeError("No matching fuel economy records")
