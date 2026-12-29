@@ -37,10 +37,16 @@ import {
   type DefenseNewsItem,
 } from '../api/defense';
 
-type TabKey = 'contracts' | 'lobbying' | 'enforcement' | 'donations' | 'filings' | 'news';
+import NammoSubsidiaryAwards, { hasNammoAwards, subsidiaryCount } from './NammoSubsidiaryAwards';
+
+type TabKey = 'subsidiaries' | 'contracts' | 'lobbying' | 'enforcement' | 'donations' | 'filings' | 'news';
 
 export default function DefenseCompanyProfilePage() {
   const { companyId } = useParams<{ companyId: string }>();
+  return <DefenseProfile key={companyId} companyId={companyId} />;
+}
+
+function DefenseProfile({ companyId }: { companyId?: string }) {
   const config = SECTOR_MAP.defense;
   const accent = config.accent;
 
@@ -154,6 +160,7 @@ export default function DefenseCompanyProfilePage() {
     return () => { cancelled = true; };
   }, [activeTab, companyId, contractsLoaded, lobbyingLoaded, enforcementLoaded, filingsLoaded, donationsLoaded]);
 
+  const subsidiaries = hasNammoAwards(companyId, detail?.display_name);
   const tabs = [
     {
       key: 'contracts',
@@ -161,7 +168,13 @@ export default function DefenseCompanyProfilePage() {
       icon: Landmark,
       count: contractTotal,
       render: () => (
-        <ProfileSection title="Government Contracts" icon={Landmark} count={contractTotal} accent={accent}>
+        <ProfileSection title={subsidiaries ? 'Direct government contracts' : 'Government Contracts'} icon={Landmark} count={contractTotal} accent={accent}>
+          {subsidiaries && (
+            <button type="button" onClick={() => setActiveTab('subsidiaries')}
+              style={{ color: accent, marginBottom: 18, textAlign: 'left', cursor: 'pointer' }}>
+              View {subsidiaryCount} contracts awarded to subsidiaries &rarr;
+            </button>
+          )}
           {contractSummary && (
             <ProfileSummaryGrid accent={accent} items={[
               { label: 'Total Value', value: fmtDollar(contractSummary.total_amount) },
@@ -169,7 +182,7 @@ export default function DefenseCompanyProfilePage() {
             ]} />
           )}
           <ProfileRecordList
-            empty="No contracts found"
+            empty={subsidiaries ? 'No direct contracts found for Nammo AS.' : 'No contracts found'}
             records={contracts.map((ct) => (
               <ProfileRecordCard
                 key={ct.id}
@@ -187,6 +200,13 @@ export default function DefenseCompanyProfilePage() {
         </ProfileSection>
       ),
     },
+    ...(subsidiaries ? [{
+      key: 'subsidiaries',
+      label: 'Subsidiaries',
+      icon: Landmark,
+      count: subsidiaryCount,
+      render: () => <NammoSubsidiaryAwards accent={accent} />,
+    }] : []),
     {
       key: 'lobbying',
       label: 'Lobbying',
