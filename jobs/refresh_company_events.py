@@ -7,7 +7,7 @@ import json
 import sqlite3
 import time
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import requests
 
@@ -73,14 +73,31 @@ def query(search, limit, skip=0):
     return response.json()
 
 
+def history_days(latest, completed, recent, limit):
+    """Recheck the newest days and pick up missing days across release boundaries."""
+    days = [latest - timedelta(days=i) for i in range(recent)]
+    day = latest - timedelta(days=recent)
+    while limit > 0 and day >= date(2004, 1, 1):
+        if day.isoformat() not in completed:
+            days.append(day)
+            limit -= 1
+        day -= timedelta(days=1)
+    return days
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("database")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--days", type=int, default=3)
+    parser.add_argument("--history-days", type=int, default=3)
     parser.add_argument("--company", action="append", choices=FIRMS)
     args = parser.parse_args()
     db = sqlite3.connect(args.database, timeout=30)
+    if args.apply:
+        db.execute("""CREATE TABLE IF NOT EXISTS fda_report_days (
+            company_id TEXT, manufacturer TEXT, day TEXT, reports INTEGER NOT NULL,
+            PRIMARY KEY(company_id, manufacturer, day))""")
     names = dict(db.execute("SELECT company_id,display_name FROM tracked_companies WHERE is_active=1"))
     errors = 0
     for company, display_name in FIRMS.items():
@@ -91,15 +108,20 @@ def main():
         firm = REPORTING_LABELS.get(company, display_name)
         search = f'patient.drug.openfda.manufacturer_name.exact:"{firm}"'
         latest = query(search, 1)["results"][0]["receivedate"]
-        for offset in range(args.days):
-            day = datetime.strptime(latest, "%Y%m%d").date() - timedelta(days=offset)
+        completed = set()
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fda_report_days'").fetchone():
+            completed = {r[0] for r in db.execute(
+                "SELECT day FROM fda_report_days WHERE company_id=? AND manufacturer=?", (company, firm))}
+        for day in history_days(datetime.strptime(latest, "%Y%m%d").date(), completed,
+                                args.days, args.history_days):
             try:
                 window = f"{search} AND receivedate:[{day:%Y%m%d} TO {day:%Y%m%d}]"
                 result = query(window, 100)
             except requests.HTTPError as exc:
                 if exc.response.status_code == 404 and exc.response.json().get("error", {}).get("code") == "NOT_FOUND":
-                    continue
-                raise
+                    result = {"meta": {"results": {"total": 0}}, "results": []}
+                else:
+                    raise
             total = result["meta"]["results"]["total"]
             reports = result["results"]
             for skip in range(100, min(total, 2000), 100):
@@ -113,6 +135,10 @@ def main():
                 raise ValueError("Date filter ignored")
             with db:
                 counts = Counter(save(db, company, row, args.apply) for row in rows)
+                if args.apply:
+                    db.execute("""INSERT INTO fda_report_days VALUES(?,?,?,?)
+                        ON CONFLICT(company_id,manufacturer,day) DO UPDATE SET reports=excluded.reports""",
+                               (company, firm, str(day), total))
             print(company, day, dict(counts))
     return int(bool(errors))
 

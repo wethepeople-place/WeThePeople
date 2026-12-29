@@ -2,7 +2,7 @@
 Description=PoliticsGram recent FDA report metadata
 
 [Timer]
-OnCalendar=Sun *-*-* 04:05:00 UTC
+OnCalendar=*-*-* 04:05:00 UTC
 RandomizedDelaySec=180
 Persistent=true
 Unit=wtp-company@events.service
