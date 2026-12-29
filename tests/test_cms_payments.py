@@ -34,6 +34,7 @@ def test_profile_map_contains_verified_affiliates_and_excludes_false_matches():
     assert cms.CMS_COMPANY_PROFILE_IDS["biogen"] == ("100000000193",)
     assert cms.CMS_COMPANY_PROFILE_IDS["endo-pharma"] == ("100001411985",)
     assert "zoetis" not in cms.CMS_COMPANY_PROFILE_IDS
+    assert cms.CMS_COMPANY_PROFILE_IDS["merck"] == ("100000000053",)
 
 
 def test_fetch_payments_queries_each_requested_year_by_profile_id(monkeypatch):

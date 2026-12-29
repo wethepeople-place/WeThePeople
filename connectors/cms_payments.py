@@ -57,7 +57,9 @@ CMS_COMPANY_PROFILE_IDS: Dict[str, tuple[str, ...]] = {
     "pfizer": ("100000000286", "100000000323", "100000000167"),
     "johnson-johnson": ("100000000329", "100000000325", "100000005595", "100000005397", "100000005609", "100000196772"),
     "abbvie": ("100000000204", "100000136439"),
-    "merck": ("100000000053", "100000511815", "100000511813"),
+    # Merck & Co. (MRK) reports through Merck Sharp & Dohme. Merck KGaA
+    # and its Spanish affiliate Merck S.L.U. belong to a separate group.
+    "merck": ("100000000053",),
     "eli-lilly": ("100000000088", "100000000331"),
     "bristol-myers-squibb": ("100000005517",),
     "roche": ("100000000089", "100000000226", "100000005419", "100000136405", "100000005427"),
