@@ -426,6 +426,13 @@ def get_entity_detail(
         .scalar() or 0
     )
 
+    # Keep sector-specific directory counts available on the profile too.
+    for model, field in config.list_count_models:
+        if field not in result:
+            result[field] = db.query(func.count(model.id)).filter(
+                getattr(model, config.entity_id_field) == entity_id
+            ).scalar() or 0
+
     # Stock data
     latest_stock = (
         db.query(StockFundamentals)
