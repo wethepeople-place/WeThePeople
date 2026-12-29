@@ -1,4 +1,4 @@
-"""Read only confirmed Postiz publications and atomically extend public galleries."""
+"""Read only confirmed Postiz and Buffer publications and atomically extend public galleries."""
 import json
 import os
 import re
@@ -70,7 +70,7 @@ def save(path, data):
     temp.replace(path)
 
 
-def preview(folder, platform, event, code):
+def preview(folder, platform, event, code, photo=None):
     base = FEED + quote(event, safe="")
     row = json.loads(get(base))
     if row["id"] != event:
@@ -79,7 +79,10 @@ def preview(folder, platform, event, code):
     if not isinstance(title, str) or not title.strip():
         raise ValueError("Missing title")
     ig = platform == "instagram"
-    source = BytesIO(get(base + "/instagram.jpg")) if ig else folder.parent / "pg-tiktok" / "cards" / (quote(event, safe="") + ".jpg")
+    if ig:
+        source = BytesIO(get(base + "/instagram.jpg"))
+    else:
+        source = photo or folder.parent / "pg-tiktok" / "cards" / (quote(event, safe="") + ".jpg")
     height = 1350 if ig else 1920
     with Image.open(source) as image:
         if image.format != "JPEG" or image.size != (1080, height):
@@ -96,11 +99,19 @@ def sync(folder, platform, binding, posts):
     rows = json.loads(path.read_bytes()) if path.exists() else []
     known = {r["code"] for r in rows}
     failures = 0
-    for event, code, url, date in confirmed(platform, binding, posts):
+    incoming = [(e, c, u, d, None) for e, c, u, d in confirmed(platform, binding, posts)]
+    if platform == "tiktok":
+        receipts = folder.parent / "pg-buffer-gallery" / "confirmed.json"
+        if receipts.is_file():
+            for code, row in json.loads(receipts.read_bytes()).items():
+                match = re.fullmatch(PATTERNS["tiktok"], row["url"], re.ASCII)
+                if match and match[2] == code:
+                    incoming.append((row["event"], code, row["url"], row["date"], receipts.parent / (code + ".jpg")))
+    for event, code, url, date, photo in incoming:
         if code in known:
             continue
         try:
-            title = preview(folder, platform, event, code)
+            title = preview(folder, platform, event, code, photo)
         except (OSError, ValueError, KeyError) as exc:
             print(platform, "preview deferred", type(exc).__name__)
             failures += 1
@@ -122,7 +133,12 @@ def main():
         key = (Path(os.environ["CREDENTIALS_DIRECTORY"]) / "postiz").read_text().strip()
         now = datetime.now(timezone.utc)
         query = urlencode({"startDate": (now - timedelta(days=30)).isoformat(timespec="milliseconds").replace("+00:00", "Z"), "endDate": now.isoformat(timespec="milliseconds").replace("+00:00", "Z")})
-        posts = json.loads(get(POSTS + "?" + query, key))["posts"]
+        try:
+            posts = json.loads(get(POSTS + "?" + query, key))["posts"]
+        except (OSError, ValueError, KeyError):
+            # Buffer receipts can still reach the gallery during a Postiz outage.
+            sync(folder, "tiktok", bindings["tiktok"], [])
+            raise
     if sum(sync(folder, p, bindings[p], posts) for p in PATTERNS):
         raise SystemExit(1)
 
