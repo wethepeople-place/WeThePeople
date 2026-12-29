@@ -1,0 +1,11 @@
+[Unit]
+Description=PoliticsGram cms refresh
+
+[Timer]
+OnCalendar=*-*-* *:08:00 UTC
+RandomizedDelaySec=180
+Persistent=true
+Unit=wtp-company@cms.service
+
+[Install]
+WantedBy=timers.target

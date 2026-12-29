@@ -1,0 +1,62 @@
+import sqlite3
+
+import pytest
+
+from jobs import refresh_company_awards as awards
+from jobs import refresh_company_cms as cms
+from jobs import refresh_company_lobbying as lda
+from jobs import refresh_company_trials as trials
+
+
+def test_cms_stops_on_wrong_id_or_repeated_page():
+    item = {cms.FIELD: "42", "record_id": "23", "date_of_payment": "01/01/2025",
+            "total_amount_of_payment_usdollars": "2"}
+    data = {"count": 1, "results": [item]}
+    rows, total, last = cms.validate(data, "42", 0, 0)
+    assert (total, last) == (1, 23)
+    for profile, previous in [("43", 0), ("42", 23)]:
+        with pytest.raises(ValueError):
+            cms.validate(data, profile, 0, previous)
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE cms_payments(company_id,record_id UNIQUE,payment_date,amount,
+               payment_nature,physician_name,physician_specialty,state,dedupe_hash)""")
+    assert cms.persist(db, "a", rows) == 1
+    assert cms.persist(db, "a", rows) == 0
+    with pytest.raises(ValueError):
+        cms.persist(db, "b", [dict(rows[0], record_id="24"), rows[0]])
+    assert db.execute("SELECT count(*) FROM cms_payments").fetchone()[0] == 1
+
+
+def test_registry_status_and_owner():
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE clinical_trials(company_id,nct_id UNIQUE,title,overall_status,phase,
+                start_date,conditions,interventions,enrollment,dedupe_hash)""")
+    study = {"protocolSection": {
+        "identificationModule": {"nctId": "NCT12345678", "briefTitle": "Title"},
+        "sponsorCollaboratorsModule": {"leadSponsor": {"name": "Alpha"}},
+        "statusModule": {"startDateStruct": {"date": "2025-03"}},
+    }}
+    assert trials.refresh(db, "a", "Al", study, True) == "other_lead"
+    assert trials.refresh(db, "a", "Alpha", study, True) == "new"
+    assert trials.refresh(db, "b", "Alpha", study, True) == "ownership_review"
+    study["protocolSection"]["statusModule"]["overallStatus"] = "COMPLETED"
+    assert trials.refresh(db, "a", "Alpha", study, True) == "updated"
+    assert trials.refresh(db, "a", "Alpha", study, True) == "unchanged"
+    assert db.execute("SELECT start_date FROM clinical_trials").fetchone() == (None,)
+
+
+def test_disclosure_filters():
+    assert lda.key("A & B Inc.") == lda.key("A and B, Inc")
+    assert lda.save(None, {"alpha": {1, 2}}, {"client": {"name": "Alpha"}}, True) == "unmatched"
+    assert awards.save(None, {"ALPHA GROUP": 1}, {"Recipient Name": "Alpha Group Services"}, True) == "unmatched"
+
+
+def test_award_replay():
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE government_contracts(company_id,award_id,award_amount,awarding_agency,
+                description,start_date,end_date,contract_type,dedupe_hash UNIQUE)""")
+    index = {"ALPHA GROUP": ("government_contracts", "alpha", "Alpha Group")}
+    item = {"Award ID": "ABC", "Recipient Name": "Alpha Group Inc", "Award Amount": 100,
+            "Awarding Agency": "Agency", "Start Date": "2026-12-01"}
+    assert awards.save(db, index, item, True) == "new"
+    assert awards.save(db, index, item, True) == "existing"
