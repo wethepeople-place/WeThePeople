@@ -933,7 +933,7 @@ export default function WatchVideoPage() {
         setAgendaLoaded(true); return;
       }
       if (billCatalogExhausted) return;
-      const response = await authedFetch(`${getApiBaseUrl()}/politics/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
+      const response = await authedFetch(`${getApiBaseUrl()}/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
       if (!response.ok) throw new Error('Legislation is temporarily unavailable.');
       const page = await response.json() as { total: number; bills?: Array<{ bill_id: string; title?: string | null; latest_action_text?: string | null; latest_action_date?: string | null }> };
       if (generation !== continuationGeneration.current) return;

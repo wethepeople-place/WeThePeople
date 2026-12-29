@@ -71,7 +71,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       if (url.endsWith('/discussions/778')) return Promise.resolve({ ok: true, json: async () => ({ ...post, id: 778, video_link: { provider: 'tiktok', provider_video_id: '7717984928373165333', canonical_url: 'https://www.tiktok.com/@al_pachinohimselff/photo/7717984928373165333' } }) });
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
@@ -141,7 +141,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       requests.push(url);
       if (url.includes(`/feed/government/${encodeURIComponent(eventId)}`)) return Promise.resolve({ ok: true, json: async () => officialEvent });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ items: [], videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -165,7 +165,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
 
@@ -267,7 +267,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       }
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [ownedPost] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     });
@@ -309,7 +309,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ caption: longCaption })], next_cursor: null, has_more: false }) });
     }));
@@ -335,7 +335,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
 
@@ -356,7 +356,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       requests.push(url);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, author: { id: 3, display_name: 'ilusha42' } }] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ creator_label: 'ilusha42' })], next_cursor: null, has_more: false }) });
     }));
@@ -380,7 +380,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const path = String(input);
       if (path.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ ...post, body: url }] }) });
       if (path.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (path.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (path.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -395,7 +395,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
 
@@ -413,7 +413,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ summary_points: [], summary_status: 'pending' })], next_cursor: null, has_more: false }) });
     }));
 
@@ -428,7 +428,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ summary_points: [], summary_status: 'unavailable', viewer_is_author: true, delivery: { ...makeVideo().delivery, provider: 'tiktok' } })], next_cursor: null, has_more: false }) });
     }));
 
@@ -444,7 +444,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
 
@@ -533,7 +533,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({
         videos: [makeVideo({
           caption: 'Facebook reel about Hemp & Cannabis',
@@ -590,7 +590,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({
         videos: [makeVideo({
           caption: 'Facebook video about Health Care Reform',
@@ -638,7 +638,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo(), facebook], next_cursor: null, has_more: false }) });
     }));
 
@@ -651,6 +651,19 @@ describe('WatchVideoPage civic feed redesign', () => {
     const previewSrc = preview?.getAttribute('src') || '';
     expect(previewSrc).toContain('autoplay=false');
     expect(previewSrc).not.toContain('autoplay=true');
+  });
+
+  it('loads legislation from the public bills endpoint after exhausting feed and agenda items', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+      const url = new URL(String(input), window.location.origin);
+      const isBills = url.pathname === '/api/bills' && url.search === '?limit=10&offset=0';
+      return { ok: true, json: async () => isBills
+        ? { total: 1, bills: [{ bill_id: 'hr2041-119', title: 'Housing assistance bill' }] }
+        : { items: [], videos: [], has_more: false } };
+    }));
+    render(<MemoryRouter><WatchVideoPage /></MemoryRouter>);
+    expect(await screen.findByText('Housing assistance bill')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Act on HR2041-119' }).getAttribute('href')).toBe('/politics/bill/hr2041-119');
   });
 
   it('continues an empty feed with real agenda material as a compact card', async () => {
@@ -673,7 +686,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ bills: [] })], next_cursor: null, has_more: false }) });
     }));
     render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
@@ -687,7 +700,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo(), makeVideo({ video_id: 'reviewed-housing', content_origin: 'reviewed' })], next_cursor: null, has_more: false }) });
     }));
     const { container } = render(<MemoryRouter initialEntries={['/videos']}><Routes><Route path="/videos" element={<WatchVideoPage />} /><Route path="/videos/:videoId" element={<WatchVideoPage />} /></Routes></MemoryRouter>);
@@ -706,7 +719,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [{ slug: 'immigration', title: 'Immigration' }] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) return Promise.resolve({ ok: true, json: async () => ({ items: [], next_offset: null, has_more: false }) });
       if (url.includes('/videos?') && url.includes('issue_slug=immigration')) return new Promise((resolve) => { resolveImmigrationVideos = resolve; });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
@@ -741,7 +754,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ items: [post] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: null, has_more: false }) });
     }));
     let visibleCard: 'post' | 'video' = 'post';
@@ -787,7 +800,7 @@ describe('WatchVideoPage civic feed redesign', () => {
         return Promise.resolve({ ok: true, json: async () => ({ total: 8, items: thirdPage ? [{ ...post, id: 9, body: 'Third page community post.', created_at: '2026-12-04T00:00:00Z' }] : secondPage ? [{ ...post, id: 8, body: 'Second page community post.' }] : [post] }) });
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('cursor=next-page')) return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo({ video_id: 'community-43', published_at: '2026-12-01T00:00:00Z', delivery: { ...makeVideo().delivery, provider_video_id: 'next-video' } })], next_cursor: null, has_more: false }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: 'next-page', has_more: true }) });
     });
@@ -874,7 +887,7 @@ describe('WatchVideoPage civic feed redesign', () => {
         return new Promise((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [makeVideo()], next_cursor: 'hung-page', has_more: true }) });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -902,7 +915,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, id: 688, body: tiktokUrl }] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -946,7 +959,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       }) });
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [tiktokPost] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -976,7 +989,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [photoPost] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -999,7 +1012,7 @@ describe('WatchVideoPage civic feed redesign', () => {
       const url = String(input);
       if (url.includes('/discussions')) return Promise.resolve({ ok: true, json: async () => ({ total: 1, items: [{ ...post, id: 689, body: youtubeUrl }] }) });
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       return Promise.resolve({ ok: true, json: async () => ({ videos: [], next_cursor: null, has_more: false }) });
     }));
 
@@ -1035,7 +1048,7 @@ describe('WatchVideoPage civic feed redesign', () => {
         return Promise.resolve({ ok: true, json: async () => ({ total: 2, items: offset > 0 ? [unseenPost] : [post] }) });
       }
       if (url.includes('/issues')) return Promise.resolve({ ok: true, json: async () => ({ items: [] }) });
-      if (url.includes('/politics/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
+      if (url.includes('/bills')) return Promise.resolve({ ok: true, json: async () => ({ total: 0, bills: [] }) });
       if (url.includes('/feed/government')) {
         const offset = Number(new URL(url, 'https://wethepeople.place').searchParams.get('offset') || '0');
         return Promise.resolve({ ok: true, json: async () => ({ items: offset ? [unseenOfficial] : [seenOfficial], next_offset: offset ? null : 1, has_more: !offset }) });
