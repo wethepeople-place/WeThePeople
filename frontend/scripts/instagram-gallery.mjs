@@ -34,12 +34,23 @@ export function instagramRedirects() {
       destination: '/instagram',
       permanent: false,
     },
-    ...instagramPosts.map(post => ({
-      source: '/instagram/' + post.slug,
-      destination: destination(post),
-      permanent: false,
-    })),
   ]
+}
+
+// Vercel parses colons in redirect destinations as path parameters, even when
+// encoded. Resolve only our published slugs and never take a URL from a visitor.
+export function instagramLinkHandler() {
+  const links = instagramPosts.map(post => [post.slug, destination(post)])
+  return `const links = new Map(${JSON.stringify(links)})
+module.exports = function instagramLink(req, res) {
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow')
+  res.setHeader('Cache-Control', 'no-store')
+  const url = links.get(req.query.slug)
+  if (!url) return res.status(404).end()
+  res.setHeader('Location', url)
+  return res.status(302).end()
+}
+`
 }
 
 export function instagramGallery(site, escapeHtml) {
