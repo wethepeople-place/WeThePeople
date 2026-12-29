@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from hashlib import sha256
 from urllib.parse import quote
 import pytest
 
@@ -99,6 +100,32 @@ def test_default_social_image_uses_current_generated_branding(client):
     assert image.status_code == 200
     assert image.headers["content-type"] in {"image/png", "image/svg+xml"}
     assert len(image.content) > 1_000
+
+
+def test_instagram_pilot_only_for_published_senate_317(client, db_session, monkeypatch):
+    monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "PoliticsGram")
+    key = "roll-call:119:2:senate:317"
+    path = "/feed/government/" + quote(key, safe="") + "/instagram.jpg"
+    assert client.get(path).status_code == 404
+    publish_system_event(db_session, SystemEventDraft(
+        event_key=key, event_type="roll_call_vote", source_type="roll_call_vote",
+        source_record_id="119:2:senate:317", source_label="Official roll call",
+        source_url="https://www.senate.gov/", occurred_at=datetime(2026, 12, 18, tzinfo=timezone.utc),
+        payload=dict(vote_chamber="senate", vote_roll_number=317, bill_display="H.R. 11270"),
+    ))
+    db_session.commit()
+    try:
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response.headers["content-type"] == "image/jpeg"
+        assert response.headers["x-robots-tag"] == "noindex, nofollow"
+        assert sha256(response.content).hexdigest() == "70fb0720fe7e08cab48a29970edb26b28e0f030a78dcb195ae8245a842338381"
+        assert client.get(path.replace("317", "316")).status_code == 404
+        monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert client.get(path).status_code == 404
+    finally:
+        db_session.query(SystemEvent).filter_by(event_key=key).delete()
+        db_session.commit()
 
 
 def test_roll_call_share_card(client, db_session, monkeypatch):

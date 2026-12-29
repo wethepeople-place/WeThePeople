@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import os
+from pathlib import Path
 import re
 import textwrap
 from typing import Any, Literal
@@ -2961,6 +2962,22 @@ def get_government_feed_event(
     """Return one published update for stable permalinks and focused views."""
     row = _published_event_or_404(db, event_id)
     return _hydrate_published_events(db, [row], user)[0]
+
+
+@router.get("/{event_id}/instagram.jpg", include_in_schema=False)
+def get_instagram_farm_bill_pilot(event_id: str, db: Session = Depends(get_db)):
+    """Serve only the approved portrait while the Senate vote remains public."""
+    if PUBLIC_APP_NAME != "PoliticsGram" or event_id != "roll-call:119:2:senate:317":
+        raise HTTPException(status_code=404, detail="Card not found")
+    row = _published_event_or_404(db, event_id)
+    if row.event_type != "roll_call_vote":
+        raise HTTPException(status_code=404, detail="Card not found")
+    image = Path(__file__).with_name("share_assets") / "senate-317.jpg"
+    return Response(image.read_bytes(), media_type="image/jpeg", headers={
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/{event_id}/image.png", include_in_schema=False)
