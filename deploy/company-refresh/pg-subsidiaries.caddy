@@ -1,0 +1,8 @@
+handle /subsidiary-awards/nammo.json {
+    root * /var/lib/pg-subsidiaries
+    rewrite * /nammo.json
+    header Access-Control-Allow-Origin "https://politicsgram.com"
+    header Cache-Control "public, max-age=300"
+    header X-Content-Type-Options "nosniff"
+    file_server
+}

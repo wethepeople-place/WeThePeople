@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import NammoSubsidiaryAwards, { hasNammoAwards, subsidiaryCount } from '../pages/NammoSubsidiaryAwards';
+import baseline from '../pages/nammoSubsidiaryAwards.json';
+import NammoSubsidiaryAwards, { hasNammoAwards, subsidiaryCount, validateSnapshot } from '../pages/NammoSubsidiaryAwards';
 
 describe('Nammo subsidiary awards', () => {
   it('requires the reviewed directory identity', () => {
@@ -18,4 +19,15 @@ describe('Nammo subsidiary awards', () => {
     expect(new Set(links).size).toBe(37);
     expect(links.every(url => url.startsWith('https://www.usaspending.gov/award/CONT_AWD_'))).toBe(true);
   });
+});
+
+it('accepts a new award but rejects a partial or duplicate feed', () => {
+  const next = structuredClone(baseline);
+  const group = next.groups[0];
+  group.awards.push({ ...group.awards[0], id: 'CONT_AWD_ADDED' });
+  expect(validateSnapshot(next)).toBe(true);
+  group.awards.push(group.awards[0]);
+  expect(validateSnapshot(next)).toBe(false);
+  group.awards.splice(0, 2);
+  expect(validateSnapshot(next)).toBe(false);
 });
