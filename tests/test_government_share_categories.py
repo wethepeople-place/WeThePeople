@@ -195,3 +195,19 @@ def test_x_cards_keep_source_qualifications():
         _, detail = _copy(dict(record, agency=agency), kind)
         assert expected in detail and len(detail) < 120
     assert _copy(record, "product_recall") == (record["title"], record["detail"])
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("8512019549!TURBINE FUEL,AVIATION", "Aviation turbine fuel"),
+    ("8512019549! Other supplies", "Other supplies"),
+    ("1234567890!123", "1234567890!123"),
+    ("2026 equipment repairs", "2026 equipment repairs"),
+])
+def test_contract_purpose_preserves_original_record(raw, expected):
+    record = dict(award_id="SPE60226FC69A", agency="Department of Defense", description=raw)
+    payload = dict(event_type="government_contract_award", influence_entity_name="Phillips 66",
+                   influence_amount=18423132, influence_records=[record])
+    card = feed._instagram_copy(payload)
+    assert card["purpose"] == expected
+    assert card["award"] == record["award_id"]
+    assert record["description"] == raw

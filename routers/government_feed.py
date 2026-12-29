@@ -1615,6 +1615,11 @@ def _contract_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     award = str(record.get("award_id") or "")
     agency = record.get("agency") or payload.get("influence_agency") or "See award record"
     purpose = record.get("description") or record.get("contract_type") or "See award record"
+    # Some DoD commodity descriptions begin with a procurement identifier.
+    # Keep the original record intact and remove only an unambiguous prefix.
+    purpose = re.sub(r"^[0-9]{10}!\s*(?=[A-Za-z])", "", str(purpose).strip())
+    if re.fullmatch(r"TURBINE FUEL,\s*AVIATION", purpose, re.IGNORECASE):
+        purpose = "Aviation turbine fuel"
     title = f"Federal contract for {recipient}"
     if award == "N5523626F8064" and recipient == "Austal USA LLC" and "USS OAKLAND" in purpose.upper():
         title = "Austal USA to repair USS Oakland"
