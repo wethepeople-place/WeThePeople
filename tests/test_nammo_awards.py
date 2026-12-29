@@ -47,3 +47,25 @@ def test_incomplete_data_preserves_prior_release(tmp_path):
     with pytest.raises(ValueError):
         job.publish(base, current, baseline)
     assert json.loads(current.read_text()) == larger
+
+
+@pytest.mark.parametrize("slug", ["kratos", "parsons"])
+def test_recipient_with_multiple_reported_parents(monkeypatch, slug):
+    name, parents, recipients, start = job.COHORTS[slug]
+    uei = next(iter(recipients))
+    row, detail = example()
+    row.update({"Recipient UEI": uei, "Recipient Name": recipients[uei]})
+    owner = detail["recipient"]
+    owner.update(recipient_name=recipients[uei], recipient_uei=uei)
+    def get(session, path, **kw):
+        if not kw:
+            return detail
+        assert kw["json"]["filters"]["time_period"][0]["start_date"] == start
+        return dict(results=[row], page_metadata={"hasNext": False})
+    monkeypatch.setattr(job, "request", get)
+    assert not job.refresh(None, "2026-12-29", slug)["groups"][0]["awards"]
+    owner.update(parent_recipient_name=name, parent_recipient_uei=next(iter(parents)))
+    assert len(job.refresh(None, "2026-12-29", slug)["groups"][0]["awards"]) == 1
+    owner["parent_recipient_uei"] = "unknown"
+    with pytest.raises(ValueError):
+        job.refresh(None, "2026-12-29", slug)

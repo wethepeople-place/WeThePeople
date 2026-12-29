@@ -37,7 +37,7 @@ import {
   type DefenseNewsItem,
 } from '../api/defense';
 
-import NammoSubsidiaryAwards, { hasNammoAwards, useSubsidiaryAwards } from './NammoSubsidiaryAwards';
+import SubsidiaryAwards, { awardProfile, useSubsidiaryAwards } from './SubsidiaryAwards';
 
 type TabKey = 'subsidiaries' | 'contracts' | 'lobbying' | 'enforcement' | 'donations' | 'filings' | 'news';
 
@@ -160,9 +160,9 @@ function DefenseProfile({ companyId }: { companyId?: string }) {
     return () => { cancelled = true; };
   }, [activeTab, companyId, contractsLoaded, lobbyingLoaded, enforcementLoaded, filingsLoaded, donationsLoaded]);
 
-  const subsidiaries = hasNammoAwards(companyId, detail?.display_name);
+  const subsidiaries = awardProfile(companyId, detail?.display_name);
   const awardData = useSubsidiaryAwards(subsidiaries);
-  const subsidiaryCount = awardData.groups.reduce((total, g) => total + g.awards.length, 0);
+  const subsidiaryCount = awardData?.groups.reduce((total, g) => total + g.awards.length, 0) ?? 0;
   const tabs = [
     {
       key: 'contracts',
@@ -184,7 +184,7 @@ function DefenseProfile({ companyId }: { companyId?: string }) {
             ]} />
           )}
           <ProfileRecordList
-            empty={subsidiaries ? 'No direct contracts found for Nammo AS.' : 'No contracts found'}
+            empty={subsidiaries ? 'No direct contracts found for ' + subsidiaries.name + '.' : 'No contracts found'}
             records={contracts.map((ct) => (
               <ProfileRecordCard
                 key={ct.id}
@@ -202,12 +202,12 @@ function DefenseProfile({ companyId }: { companyId?: string }) {
         </ProfileSection>
       ),
     },
-    ...(subsidiaries ? [{
+    ...(subsidiaries && awardData ? [{
       key: 'subsidiaries',
       label: 'Subsidiaries',
       icon: Landmark,
       count: subsidiaryCount,
-      render: () => <NammoSubsidiaryAwards accent={accent} data={awardData} />,
+      render: () => <SubsidiaryAwards accent={accent} profile={subsidiaries} data={awardData} />,
     }] : []),
     {
       key: 'lobbying',

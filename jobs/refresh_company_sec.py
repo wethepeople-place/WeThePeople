@@ -276,9 +276,7 @@ def issuer_targets(rows, folder):
         name = data.get("name") or ""
         if (int(data["cik"]) == int(cik) and issuer_key(name)
                 and normalize(ticker) in {normalize(t) for t in data.get("tickers", [])}):
-            forms = ("8-K/A",)
-            if table == "sec_filings":
-                forms = ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A")
+            forms = ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A")
             yield table, key, slug, cik, forms, (name,)
 
 

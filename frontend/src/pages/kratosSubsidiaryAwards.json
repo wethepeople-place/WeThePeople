@@ -1,0 +1,157 @@
+{
+  "reviewed": "2026-12-29",
+  "groups": [
+    {
+      "name": "KRATOS MICROWAVE, INC.",
+      "uei": "PL89EHJU9KE4",
+      "awards": [
+        {
+          "id": "CONT_AWD_FA248726CB002_9700_-NONE-_-NONE-",
+          "number": "FA248726CB002",
+          "date": "2026-09-26",
+          "agency": "Department of Defense",
+          "amount": 2684865.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0016426PW037_9700_-NONE-_-NONE-",
+          "number": "N0016426PW037",
+          "date": "2026-09-23",
+          "agency": "Department of Defense",
+          "amount": 130436.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0016426PL051_9700_-NONE-_-NONE-",
+          "number": "N0016426PL051",
+          "date": "2026-09-21",
+          "agency": "Department of Defense",
+          "amount": 154102.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0010426PJB95_9700_-NONE-_-NONE-",
+          "number": "N0010426PJB95",
+          "date": "2026-08-07",
+          "agency": "Department of Defense",
+          "amount": 15644.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_SPRMM126PMC26_9700_-NONE-_-NONE-",
+          "number": "SPRMM126PMC26",
+          "date": "2026-06-10",
+          "agency": "Department of Defense",
+          "amount": 39172.98,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_SPRMM126PKB64_9700_-NONE-_-NONE-",
+          "number": "SPRMM126PKB64",
+          "date": "2026-06-04",
+          "agency": "Department of Defense",
+          "amount": 10992.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0010426PJB55_9700_-NONE-_-NONE-",
+          "number": "N0010426PJB55",
+          "date": "2026-05-08",
+          "agency": "Department of Defense",
+          "amount": 18216.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0016424PW076_9700_-NONE-_-NONE-",
+          "number": "N0016424PW076",
+          "date": "2024-08-01",
+          "agency": "Department of Defense",
+          "amount": 192655.0,
+          "parentUei": "V1Q4EJF67641"
+        }
+      ]
+    },
+    {
+      "name": "KRATOS MICROWAVE, INC.",
+      "uei": "K6U1KDXWBP11",
+      "awards": [
+        {
+          "id": "CONT_AWD_N6893626P5398_9700_-NONE-_-NONE-",
+          "number": "N6893626P5398",
+          "date": "2026-09-16",
+          "agency": "Department of Defense",
+          "amount": 269907.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N6893626P5437_9700_-NONE-_-NONE-",
+          "number": "N6893626P5437",
+          "date": "2026-09-14",
+          "agency": "Department of Defense",
+          "amount": 269970.0,
+          "parentUei": "V1Q4EJF67641"
+        }
+      ]
+    },
+    {
+      "name": "KRATOS S1, INC.",
+      "uei": "EL87FVGWGUL3",
+      "awards": [
+        {
+          "id": "CONT_AWD_N6893626P5184_9700_-NONE-_-NONE-",
+          "number": "N6893626P5184",
+          "date": "2026-05-07",
+          "agency": "Department of Defense",
+          "amount": 56846.2,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_N0017326P1509_9700_-NONE-_-NONE-",
+          "number": "N0017326P1509",
+          "date": "2026-04-16",
+          "agency": "Department of Defense",
+          "amount": 11141.4,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_FA255326CB005_9700_-NONE-_-NONE-",
+          "number": "FA255326CB005",
+          "date": "2026-03-20",
+          "agency": "Department of Defense",
+          "amount": 821982.19,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_FA255026P0004_9700_-NONE-_-NONE-",
+          "number": "FA255026P0004",
+          "date": "2026-03-06",
+          "agency": "Department of Defense",
+          "amount": 60417.0,
+          "parentUei": "V1Q4EJF67641"
+        },
+        {
+          "id": "CONT_AWD_FA461025C0001_9700_-NONE-_-NONE-",
+          "number": "FA461025C0001",
+          "date": "2024-12-01",
+          "agency": "Department of Defense",
+          "amount": 17743659.0,
+          "parentUei": "V1Q4EJF67641"
+        }
+      ]
+    },
+    {
+      "name": "KRATOS SPACE & MISSILE DEFENSE SYSTEMS, INC.",
+      "uei": "M7X3M2FNEPM7",
+      "awards": [
+        {
+          "id": "CONT_AWD_N6339426C4002_9700_-NONE-_-NONE-",
+          "number": "N6339426C4002",
+          "date": "2026-03-23",
+          "agency": "Department of Defense",
+          "amount": 4202881.0,
+          "parentUei": "V1Q4EJF67641"
+        }
+      ]
+    }
+  ]
+}

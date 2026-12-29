@@ -1,6 +1,7 @@
-handle /subsidiary-awards/nammo.json {
+@subsidiaries path /subsidiary-awards/nammo.json /subsidiary-awards/kratos.json /subsidiary-awards/parsons.json
+handle @subsidiaries {
     root * /var/lib/pg-subsidiaries
-    rewrite * /nammo.json
+    uri strip_prefix /subsidiary-awards
     header Access-Control-Allow-Origin "https://politicsgram.com"
     header Cache-Control "public, max-age=300"
     header X-Content-Type-Options "nosniff"

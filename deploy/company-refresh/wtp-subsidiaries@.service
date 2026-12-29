@@ -1,0 +1,17 @@
+[Unit]
+Description=Verify %i subsidiary contracts against USAspending
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wtp
+Group=wtp
+StateDirectory=pg-subsidiaries
+StateDirectoryMode=0755
+ExecStart=/srv/wethepeople/venv/bin/python -B /usr/local/lib/politicsgram-company/refresh_nammo_awards.py /var/lib/pg-subsidiaries/%i.json /usr/local/lib/politicsgram-company/%iSubsidiaryAwards.json --company %i
+TimeoutStartSec=30min
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
