@@ -6,6 +6,27 @@ from jobs import refresh_company_awards as awards
 from jobs import refresh_company_cms as cms
 from jobs import refresh_company_lobbying as lda
 from jobs import refresh_company_trials as trials
+from jobs import refresh_company_recalls as recalls
+
+
+def test_split_award_request(monkeypatch):
+    def fetch(names, since, today):
+        if len(names) > 1:
+            raise awards.requests.Timeout()
+        yield names[0]
+    monkeypatch.setattr(awards, "awards", fetch)
+    assert awards.fetch_batch(["one", "two"], None, None) == ["one", "two"]
+
+
+def test_recall_identity_and_replay():
+    db = sqlite3.connect(":memory:")
+    db.execute("""CREATE TABLE fda_recalls(company_id,recall_number,classification,recall_initiation_date,
+                product_description,reason_for_recall,status,raw_json,dedupe_hash UNIQUE)""")
+    raw = {"recalling_firm": "Example, Inc.", "recall_number": "D-0000", "product_description": "test",
+           "recall_initiation_date": "20261031", "reason_for_recall": "test"}
+    assert recalls.save(db, {"example": "a"}, "drug", raw, True) == "unmatched"
+    assert recalls.save(db, {"exampleinc": "a"}, "drug", raw, True) == "new"
+    assert recalls.save(db, {"exampleinc": "a"}, "drug", raw, True) == "existing"
 
 
 def test_cms_stops_on_wrong_id_or_repeated_page():

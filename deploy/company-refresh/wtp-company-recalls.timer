@@ -1,0 +1,11 @@
+[Unit]
+Description=PoliticsGram FDA recall refresh
+
+[Timer]
+OnCalendar=*-*-* 04:18:00 UTC
+RandomizedDelaySec=180
+Persistent=true
+Unit=wtp-company@recalls.service
+
+[Install]
+WantedBy=timers.target

@@ -49,6 +49,16 @@ def awards(names, since, today):
     raise RuntimeError("Incomplete award window")
 
 
+def fetch_batch(names, since, today):
+    try:
+        return list(awards(names, since, today))
+    except (requests.Timeout, RuntimeError):
+        if len(names) == 1:
+            raise
+        mid = len(names) // 2
+        return fetch_batch(names[:mid], since, today) + fetch_batch(names[mid:], since, today)
+
+
 def save(db, index, item, apply):
     target = index.get(_normalize_name(item.get("Recipient Name")))
     if not target:
@@ -87,7 +97,7 @@ def main():
     for i in range(0, len(keys), 8):
         batch = {k: index[k] for k in keys[i:i+8]}
         try:
-            items = list(awards([v[2] for v in batch.values()], today - timedelta(days=args.days), today))
+            items = fetch_batch([v[2] for v in batch.values()], today - timedelta(days=args.days), today)
             with db:
                 totals.update(save(db, batch, item, args.apply) for item in items)
         except (requests.RequestException, RuntimeError) as error:
