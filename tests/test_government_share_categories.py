@@ -93,6 +93,15 @@ def test_category_preview_matches_artwork(client, db_session, key, kind, fields,
     try:
         path = "/feed/government/" + quote(key, safe="")
         preview = client.get(path + "/preview").text
+        photo = client.get(path + "/tiktok.jpg")
+        assert photo.status_code == 200
+        assert photo.headers["content-type"] == "image/jpeg"
+        assert photo.headers["x-robots-tag"] == "noindex, nofollow"
+        assert photo.headers["cache-control"] == "no-store"
+        assert len(photo.content) < 20_000_000
+        with Image.open(BytesIO(photo.content)) as image:
+            assert image.size == (1080, 1920) and image.format == "JPEG"
+            image.load()
         landscape = client.get(path + "/x.png")
         assert landscape.status_code == 200
         assert landscape.headers["content-type"] == "image/png"
@@ -131,6 +140,10 @@ def test_every_type_renders_a_portrait_with_sparse_data(kind):
     data = dict(event_type=kind, headline="Public update " + "W" * 400,
                 summary="A long statement. " * 30, source_label="House & Senate")
     card = feed._instagram_copy(data)
+    with Image.open(BytesIO(feed.render_tiktok(card, data))) as photo:
+        assert photo.size == (1080, 1920) and photo.format == "JPEG"
+        assert photo.getpixel((500, 1890))[0] < 40
+        assert photo.getpixel((1000, 870))[0] > 240
     with Image.open(BytesIO(feed.render_landscape(card, data))) as landscape:
         assert landscape.size == (1600, 900)
         landscape.load()
@@ -148,6 +161,7 @@ def test_vote_portrait_keeps_present_and_zero_votes():
     card = feed._instagram_copy(vote)
     assert [n for _, n, _ in card["counts"]] == [400, 0, 30, 5]
     assert card["filing"] == "Roll call 338"
+    assert feed.render_tiktok(card, vote).startswith(b"\xff\xd8")
     from services.x_cards import _seats
     assert all(len(_seats(n)) == n for n in range(1, 536))
     assert feed.render_landscape(card, vote).startswith(b"\x89PNG")
