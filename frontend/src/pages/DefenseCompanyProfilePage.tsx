@@ -37,7 +37,7 @@ import {
   type DefenseNewsItem,
 } from '../api/defense';
 
-import NammoSubsidiaryAwards, { hasNammoAwards, subsidiaryCount } from './NammoSubsidiaryAwards';
+import NammoSubsidiaryAwards, { hasNammoAwards, useSubsidiaryAwards } from './NammoSubsidiaryAwards';
 
 type TabKey = 'subsidiaries' | 'contracts' | 'lobbying' | 'enforcement' | 'donations' | 'filings' | 'news';
 
@@ -161,6 +161,8 @@ function DefenseProfile({ companyId }: { companyId?: string }) {
   }, [activeTab, companyId, contractsLoaded, lobbyingLoaded, enforcementLoaded, filingsLoaded, donationsLoaded]);
 
   const subsidiaries = hasNammoAwards(companyId, detail?.display_name);
+  const awardData = useSubsidiaryAwards(subsidiaries);
+  const subsidiaryCount = awardData.groups.reduce((total, g) => total + g.awards.length, 0);
   const tabs = [
     {
       key: 'contracts',
@@ -205,7 +207,7 @@ function DefenseProfile({ companyId }: { companyId?: string }) {
       label: 'Subsidiaries',
       icon: Landmark,
       count: subsidiaryCount,
-      render: () => <NammoSubsidiaryAwards accent={accent} />,
+      render: () => <NammoSubsidiaryAwards accent={accent} data={awardData} />,
     }] : []),
     {
       key: 'lobbying',

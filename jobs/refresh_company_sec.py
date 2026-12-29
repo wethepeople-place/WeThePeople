@@ -264,10 +264,10 @@ def document_url(cik, item):
     return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{primary}"
 
 
-def finance_targets(rows, folder):
+def issuer_targets(rows, folder):
     """Require a current directory symbol and matching EDGAR issuer before XML checks."""
     for table, key, slug, cik, ticker in rows:
-        if table != "sec_filings" or not normalize(ticker):
+        if not normalize(ticker):
             continue
         path = folder / f"{cik}.json"
         if not path.exists() or time.time() - path.stat().st_mtime > 7200:
@@ -276,14 +276,17 @@ def finance_targets(rows, folder):
         name = data.get("name") or ""
         if (int(data["cik"]) == int(cik) and issuer_key(name)
                 and normalize(ticker) in {normalize(t) for t in data.get("tickers", [])}):
-            yield table, key, slug, cik, ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A"), (name,)
+            forms = ("8-K/A",)
+            if table == "sec_filings":
+                forms = ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A")
+            yield table, key, slug, cik, forms, (name,)
 
 
 def supplemental(db, folder, write=False, cached=False):
     """Verify additional documents before opening a short write transaction."""
     targets = list(program_targets(db))
     rows = list(entities(db))
-    targets.extend(finance_targets(rows, folder))
+    targets.extend(issuer_targets(rows, folder))
     targets.extend((t, k, slug, cik, ("25-NSE",), ()) for t, k, slug, cik, _ in rows)
     today = dt.date.today()
     total = failed = 0
