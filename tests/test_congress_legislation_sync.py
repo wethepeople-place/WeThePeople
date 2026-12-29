@@ -123,7 +123,8 @@ def test_classifies_committee_and_bicameral_passage():
 def test_congress_rollover_uses_january_third(monkeypatch):
     monkeypatch.delenv("WTP_CURRENT_CONGRESS", raising=False)
     assert congress_for_date(datetime(2027, 1, 2, 23, 59, tzinfo=timezone.utc)) == 119
-    assert congress_for_date(datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc)) == 120
+    assert congress_for_date(datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc)) == 119
+    assert congress_for_date(datetime(2027, 1, 3, 17, tzinfo=timezone.utc)) == 120
     assert configured_congress(datetime(2028, 6, 1, tzinfo=timezone.utc)) == 120
 
 

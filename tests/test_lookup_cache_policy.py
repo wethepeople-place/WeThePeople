@@ -25,6 +25,7 @@ def test_representative_lookups_are_never_publicly_cached():
         assert response.headers["pragma"] == "no-cache"
 
 def test_complete_lookup_payload_is_cached_on_the_server(monkeypatch):
+    monkeypatch.setattr(lookup_router, "_current_congress_number", lambda: 119)
     class EmptyQuery:
         def filter(self, *args):
             return self

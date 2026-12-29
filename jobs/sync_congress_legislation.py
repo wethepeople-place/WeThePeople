@@ -23,12 +23,14 @@ from typing import Any, Iterable
 
 import requests
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from models.database import Base, Bill, BillAction, MemberBillGroundTruth, PipelineRun
+from utils.congress_term import current_congress, outgoing_congress
 from utils.normalization import compute_action_dedupe_hash, extract_chamber_from_action, extract_committee_from_action
 
 API_ROOT = "https://api.congress.gov/v3"
@@ -62,17 +64,7 @@ def utcnow() -> datetime:
 
 
 def congress_for_date(moment: datetime | None = None) -> int:
-    """Return the Congress in session for a UTC date.
-
-    A new Congress begins on January 3 of each odd-numbered year.  The
-    January 1-2 boundary matters during rollover: those two days still belong
-    to the outgoing Congress.
-    """
-    moment = moment or utcnow()
-    year = moment.year
-    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
-        year -= 1
-    return ((year - 1789) // 2) + 1
+    return current_congress(moment)
 
 
 def configured_congress(moment: datetime | None = None) -> int:
@@ -354,6 +346,21 @@ def sync_bill(db, client: CongressClient, index_item: dict[str, Any], *, refresh
     return "created" if existing is None else "updated"
 
 
+def commit_bill(db, client, item, refresh_all):
+    """Retry a rolled-back transaction, including stale SQLite read snapshots."""
+    for attempt in range(3):
+        try:
+            outcome = sync_bill(db, client, item, refresh_all=refresh_all)
+            db.commit()
+            return outcome
+        except OperationalError as exc:
+            db.rollback()
+            if attempt == 2 or "database is locked" not in str(exc.orig).lower():
+                raise
+            client.check_budget()
+            time.sleep(0.5 * (2 ** attempt))
+
+
 def run(
     db_url: str,
     client: CongressClient,
@@ -368,7 +375,7 @@ def run(
         raise ValueError(f"max_detail_bills must be between 1 and {HARD_MAX_DETAIL_BILLS}")
     if not 1 <= max_seconds <= HARD_MAX_SECONDS:
         raise ValueError(f"max_seconds must be between 1 and {HARD_MAX_SECONDS}")
-    engine = create_engine(db_url)
+    engine = create_engine(db_url, connect_args={"timeout": 30} if db_url.startswith("sqlite") else {})
     Base.metadata.create_all(bind=engine)
     Session = sessionmaker(bind=engine)
     run_id = f"congress-legislation-{uuid.uuid4()}"
@@ -409,9 +416,8 @@ def run(
                                 f"bill detail budget {max_detail_bills} exhausted"
                             )
                         counts["detail_attempted"] += 1
-                    outcome = sync_bill(db, client, item, refresh_all=refresh_all)
+                    outcome = commit_bill(db, client, item, refresh_all)
                     counts[outcome] += 1
-                    db.commit()
                 except SyncCheckpoint:
                     db.rollback()
                     raise
@@ -493,23 +499,36 @@ def main() -> int:
         return 3
     if not args.db_url:
         raise SystemExit("--db-url or WTP_DB_URL is required")
-    congress = args.congress if args.congress is not None else configured_congress()
+    now = utcnow()
+    congress = args.congress if args.congress is not None else configured_congress(now)
+    outgoing = None if args.congress is not None or os.getenv("WTP_CURRENT_CONGRESS", "").strip() else outgoing_congress(now)
+    reserve = min(400, args.max_requests // 6) if outgoing else 0
+    seconds = min(240, args.max_seconds // 6) if outgoing else 0
+    if not reserve or not seconds:
+        reserve = seconds = 0
     key = os.getenv("API_KEY_CONGRESS") or os.getenv("CONGRESS_API_KEY") or ""
     report = run(
         args.db_url,
-        CongressClient(key, max_requests=args.max_requests),
+        CongressClient(key, max_requests=args.max_requests - reserve),
         congress=congress,
         refresh_all=args.refresh_all,
         max_bills=args.max_bills,
         max_detail_bills=args.max_detail_bills,
-        max_seconds=args.max_seconds,
+        max_seconds=args.max_seconds - seconds,
     )
+    if reserve:
+        # Scan the outgoing index too. Its update dates drive idempotent detail refreshes.
+        report["outgoing"] = run(
+            args.db_url, CongressClient(key, max_requests=reserve), congress=outgoing,
+            max_bills=args.max_bills, max_detail_bills=min(40, args.max_detail_bills),
+            max_seconds=seconds,
+        )
     report_dir = Path(os.getenv("WTP_SYNC_REPORT_DIR") or ROOT / "runtime_data" / "sync_reports")
     report_dir.mkdir(parents=True, exist_ok=True)
     report_path = report_dir / f"congress-legislation-{utcnow().strftime('%Y%m%dT%H%M%SZ')}.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({**report, "report": str(report_path)}))
-    return 0 if report["status"] in {"success", "checkpoint"} else 1
+    return 0 if all(r["status"] in {"success", "checkpoint"} for r in (report, report.get("outgoing", report))) else 1
 
 
 if __name__ == "__main__":
