@@ -126,7 +126,7 @@ def test_issuer_targets_require_current_identity(tmp_path):
     target, = sec.issuer_targets([row], tmp_path)
     assert target == (*row[:4], ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A"), ("Example Bank",))
     tech, = sec.issuer_targets([("sec_tech_filings", "company_id", *row[2:])], tmp_path)
-    assert tech[4] == ("8-K/A",)
+    assert tech[4] == target[4]
     assert not list(sec.issuer_targets([(*row[:4], None)], tmp_path))
     for changes in ({"name": ""}, {"cik": 4567}, {"tickers": ["OTHER"]}, {"tickers": []}):
         path.write_text(json.dumps({**data, **changes}))
