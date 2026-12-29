@@ -1,4 +1,8 @@
-// Only add posts after publication is confirmed. Keep the newest first.
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+
+// After publication, run instagram-thumbnails.py with the post ID and original JPEG.
+// Add the confirmed post here, newest first.
 export const instagramPosts = [
   {
     slug: 'create-ai',
@@ -53,18 +57,35 @@ module.exports = function instagramLink(req, res) {
 `
 }
 
-export function instagramGallery(site, escapeHtml) {
-  const cards = instagramPosts.map(post => `
+// The assets directory is immutable on Vercel. A changed image needs a new URL.
+export function instagramThumbnails(post) {
+  return [400, 600, 800].map(width => {
+    const filename = post.post + '-' + width
+    const data = readFileSync(new URL('./instagram-thumbnails/' + filename + '.webp', import.meta.url))
+    const hash = createHash('sha256').update(data).digest('hex').slice(0, 16)
+    return { width, data, url: '/assets/ig-' + filename + '-' + hash + '.webp' }
+  })
+}
+
+export function instagramGallery(site, escapeHtml, emitAsset) {
+  const cards = instagramPosts.map((post, index) => {
+    const images = instagramThumbnails(post)
+    for (const image of images) emitAsset(image.url, image.data)
+    const srcset = images.map(image => image.url + ' ' + image.width + 'w').join(', ')
+    return `
     <article>
       <a class="card" href="${destination(post)}">
-        <img width="1080" height="1350" src="${site.apiOrigin}/feed/government/${encodeURIComponent(post.event)}/instagram.jpg" alt="${escapeHtml(post.alt)}">
+        <img width="400" height="500" src="${images[0].url}" srcset="${srcset}"
+          sizes="(max-width: 359px) calc(100vw - 32px), (max-width: 600px) calc(50vw - 23px), (max-width: 820px) calc(50vw - 36px), 374px"
+          ${index < 2 ? 'fetchpriority="high"' : 'loading="lazy"'} alt="${escapeHtml(post.alt)}">
         <div class="caption">
           <h2>${escapeHtml(post.title)}</h2>
           <span>${escapeHtml(post.action)} <b aria-hidden="true">→</b></span>
         </div>
       </a>
       <a class="original" href="https://www.instagram.com/p/${post.post}/" aria-label="View ${escapeHtml(post.title)} on Instagram">Original post ↗</a>
-    </article>`).join('')
+    </article>`
+  }).join('')
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -73,7 +94,6 @@ export function instagramGallery(site, escapeHtml) {
 <meta name="robots" content="noindex,nofollow">
 <title>From Instagram | PoliticsGram</title>
 <link rel="icon" href="${site.icon}">
-<link rel="preconnect" href="${site.apiOrigin}">
 <style>
 *{box-sizing:border-box}
 body{margin:0;border-top:6px solid #dfb33f;color:#171f2c;background:#faf8f2;font:16px/1.45 system-ui,sans-serif}

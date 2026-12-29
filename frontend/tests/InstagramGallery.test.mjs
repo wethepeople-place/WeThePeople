@@ -20,7 +20,10 @@ it('rejects unknown destinations', () => {
 })
 
 it('pairs each published Instagram image and short link with the same focused update', () => {
-  const page = new DOMParser().parseFromString(instagramGallery(identities.politicsgram, String), 'text/html')
+  const assets = new Map()
+  const html = instagramGallery(identities.politicsgram, String, (url, data) => assets.set(url, data))
+  const page = new DOMParser().parseFromString(html, 'text/html')
+  expect(html).not.toContain('api.politicsgram.com')
   expect(page.querySelector('meta[name="robots"]').content).toBe('noindex,nofollow')
   expect(page.querySelectorAll('article')).toHaveLength(instagramPosts.length)
   expect(new Set(instagramPosts.map(item => item.slug)).size).toBe(instagramPosts.length)
@@ -28,7 +31,17 @@ it('pairs each published Instagram image and short link with the same focused up
     const article = page.querySelector(`a[href="https://www.instagram.com/p/${post.post}/"]`).closest('article')
     const target = '/?system=' + encodeURIComponent(post.event)
     expect(article.querySelector('.card').getAttribute('href')).toBe(target)
-    expect(article.querySelector('img').src).toBe('https://api.politicsgram.com/feed/government/' + encodeURIComponent(post.event) + '/instagram.jpg')
+    const image = article.querySelector('img')
+    const sources = image.srcset.split(', ')
+    expect(sources.map(s => s.split(' ')[1])).toEqual(['400w', '600w', '800w'])
+    expect(image.getAttribute('src')).toBe(sources[0].split(' ')[0])
+    for (const source of sources) {
+      const [url, width] = source.split(' ')
+      expect(url).toMatch(new RegExp('^/assets/ig-' + post.post + '-' + parseInt(width) + '-[a-f0-9]{16}[.]webp$'))
+      const data = assets.get(url)
+      expect(data.toString('ascii', 8, 12)).toBe('WEBP')
+      expect(data.length).toBeLessThan(120000)
+    }
     expect(resolveSlug(post.slug)).toMatchObject({ code: 302, Location: target })
   }
 })
