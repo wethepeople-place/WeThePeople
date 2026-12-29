@@ -113,3 +113,17 @@ def test_special_form_identity():
 def test_unsafe_or_unavailable_primary_document(primary):
     with pytest.raises(ValueError):
         sec.document_url("0000001234", {"filing_url": primary, "accession_number": "0000123456-26-000001"})
+
+
+def test_finance_targets_require_current_identity(tmp_path):
+    row = ("sec_filings", "institution_id", "bank", "0000001234", "BK.A")
+    path = tmp_path / "0000001234.json"
+    data = {"name": "Example Bank", "cik": 1234, "tickers": ["BK-A"]}
+    path.write_text(json.dumps(data))
+    target, = sec.finance_targets([row], tmp_path)
+    assert target == (*row[:4], ("13F-HR", "13F-HR/A", "D", "D/A"), ("Example Bank",))
+    assert not list(sec.finance_targets([("sec_tech_filings", *row[1:])], tmp_path))
+    assert not list(sec.finance_targets([(*row[:4], None)], tmp_path))
+    for changes in ({"name": ""}, {"cik": 4567}, {"tickers": ["OTHER"]}, {"tickers": []}):
+        path.write_text(json.dumps({**data, **changes}))
+        assert not list(sec.finance_targets([row], tmp_path))
