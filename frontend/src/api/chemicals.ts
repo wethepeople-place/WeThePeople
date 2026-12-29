@@ -51,6 +51,7 @@ export interface ChemicalCompanyDetail {
   total_contract_value: number;
   total_penalties: number;
   latest_stock: {
+    native_quote?: { amount: number; currency: 'INR' | 'KRW'; symbol: string; exchange: string; as_of: string; source: string } | null;
     snapshot_date: string | null;
     market_cap: number | null;
     pe_ratio: number | null;
