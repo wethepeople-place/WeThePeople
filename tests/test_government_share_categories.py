@@ -93,6 +93,15 @@ def test_category_preview_matches_artwork(client, db_session, key, kind, fields,
     try:
         path = "/feed/government/" + quote(key, safe="")
         preview = client.get(path + "/preview").text
+        landscape = client.get(path + "/x.png")
+        assert landscape.status_code == 200
+        assert landscape.headers["content-type"] == "image/png"
+        assert landscape.headers["x-robots-tag"] == "noindex, nofollow"
+        assert landscape.headers["cache-control"] == "no-store"
+        assert len(landscape.content) < 5_000_000
+        with Image.open(BytesIO(landscape.content)) as image:
+            assert image.size == (1600, 900) and image.format == "PNG"
+            image.load()
         portrait = client.get(path + "/instagram.jpg")
         assert portrait.status_code == 200
         assert portrait.headers["content-type"] == "image/jpeg"
@@ -122,6 +131,9 @@ def test_every_type_renders_a_portrait_with_sparse_data(kind):
     data = dict(event_type=kind, headline="Public update " + "W" * 400,
                 summary="A long statement. " * 30, source_label="House & Senate")
     card = feed._instagram_copy(data)
+    with Image.open(BytesIO(feed.render_landscape(card, data))) as landscape:
+        assert landscape.size == (1600, 900)
+        landscape.load()
     content = feed.render_portrait(card, data)
     with Image.open(BytesIO(content)) as image:
         assert (image.format, image.size, image.mode) == ("JPEG", (1080, 1350), "RGB")
@@ -136,6 +148,9 @@ def test_vote_portrait_keeps_present_and_zero_votes():
     card = feed._instagram_copy(vote)
     assert [n for _, n, _ in card["counts"]] == [400, 0, 30, 5]
     assert card["filing"] == "Roll call 338"
+    from services.x_cards import _seats
+    assert all(len(_seats(n)) == n for n in range(1, 536))
+    assert feed.render_landscape(card, vote).startswith(b"\x89PNG")
     assert feed.render_portrait(card, vote).startswith(b"\xff\xd8")
     vote.pop("vote_nay_count")
     assert "counts" not in feed._instagram_copy(vote)
@@ -153,3 +168,15 @@ def test_portrait_contract_and_enforcement_labels():
         dict(title="Proposed consent order", agency="FTC", penalty_amount=25000)])
     assert _facts(feed._instagram_copy(proposal)) == [("$25,000", "Proposed amount"),
                                                       ("Proposed order", "Status")]
+
+
+def test_x_cards_keep_source_qualifications():
+    from services.x_cards import _copy
+    record = dict(title="Filing", detail="Long description " * 60)
+    for kind, agency, expected in [
+        ("major_insider_trade", "SEC Form 4 filing", "improper trading"),
+        ("health_safety_alert", "openFDA adverse event reports", "cannot establish"),
+    ]:
+        _, detail = _copy(dict(record, agency=agency), kind)
+        assert expected in detail and len(detail) < 120
+    assert _copy(record, "product_recall") == (record["title"], record["detail"])
