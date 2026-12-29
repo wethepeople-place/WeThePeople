@@ -8,7 +8,7 @@ Status: Required before creator outreach, store submission, or `politicsgram.com
 
 Build and verify the product on the existing domain first. Rehearse the final stack on a candidate U.S. origin, prove it beats production, then move the domain last. A domain change is not a performance strategy.
 
-The leading origin candidate is a **Hetzner Cloud Dedicated AMD instance in Ashburn, Virginia**, with PostgreSQL in the same location and private network. This is a candidate, not a purchase authorization. The current internal capacity record places production in Helsinki on 2 vCPU and 4 GB RAM; that remains the control until fresh measurements prove otherwise.
+The leading origin candidate is a **Hetzner Cloud Dedicated AMD instance in Ashburn, Virginia**, with PostgreSQL in the same location and private network. This is a candidate, not a purchase authorization. The earlier capacity record placed production in Helsinki. Confirm the active API origin, provider, region, and machine size in the current deployment inventory before labeling the control. Import-worker placement alone does not identify which server serves API traffic.
 
 Do not select Render, DigitalOcean, AWS, or another provider from marketing claims. A challenger replaces the Ashburn candidate only if the same build, data snapshot, cache policy, and load profile produce lower U.S. p95/p99 latency with acceptable reliability, rollback, and cost.
 
@@ -65,7 +65,7 @@ The manual `.github/workflows/launch-performance-gate.yml` workflow now runs the
 - the measured `SELECT 1` database round-trip exposed by `/health`;
 - monthly cost plus deployment and rollback notes.
 
-Run the control and candidate from the same U.S. runner against the same commit. Download both `launch-gate-report.json` artifacts and apply the deterministic decision rule:
+Run the control and candidate from the same verified U.S. probe location with the same benchmark revision. Enter the full API commit from each deployment record. The workflow checks the API's `/health` version before and after every run, retains only the version, and stores the benchmark Git SHA separately. Missing, unknown, or mismatched health versions fail the gate. Compare only equivalent deployments, cache policies and data snapshots. Download both `launch-gate-report.json` artifacts and apply the deterministic decision rule:
 
 ```bash
 python scripts/performance/launch_gate_report.py compare \
@@ -86,7 +86,7 @@ Prepared the repeatable measurement machinery only. No candidate server or datab
 3. Benchmark and choose the U.S. origin.
 4. Rehearse database migration, rollback, observability, backups, and domain configuration.
 5. Lower DNS TTL, freeze risky schema work, take the final backup, migrate, smoke test, and only then point `politicsgram.com`.
-6. Keep `wethepeople.place` redirects and rollback available until error rate, latency, uploads, auth, and messaging are stable.
+6. Keep `the legacy public domain` redirects and rollback available until error rate, latency, uploads, auth, and messaging are stable.
 
 ## Approval boundaries
 

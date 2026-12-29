@@ -4,6 +4,7 @@ from scripts.performance.launch_gate_report import (
     TREND_METRICS,
     build_report,
     compare_reports,
+    observed_release,
     validate_report,
 )
 
@@ -29,7 +30,11 @@ def _summary(*, feed_p95=400.0, feed_p99=900.0, database_p95=20.0, failure_rate=
     return {"metrics": metrics}
 
 
-def _report(kind, summary, *, commit_sha="same-commit"):
+DEPLOYED = "a" * 40
+BENCHMARK = "b" * 40
+
+
+def _report(kind, summary, *, commit_sha=DEPLOYED, benchmark_sha=BENCHMARK):
     return build_report(
         [summary, summary, summary],
         exit_codes=[0, 0, 0],
@@ -37,6 +42,8 @@ def _report(kind, summary, *, commit_sha="same-commit"):
         kind=kind,
         base_url=f"https://{kind}.example.com",
         commit_sha=commit_sha,
+        benchmark_commit_sha=benchmark_sha,
+        release_observations=[commit_sha[:7]] * 6,
         monthly_cost_usd=40.0,
         deployment_notes="Immutable image deployed through the release workflow.",
         rollback_notes="Previous image and database snapshot remain available.",
@@ -61,7 +68,9 @@ def test_failed_k6_run_fails_validation():
         label="candidate",
         kind="candidate",
         base_url="https://candidate.example.com",
-        commit_sha="same-commit",
+        commit_sha=DEPLOYED,
+        benchmark_commit_sha=BENCHMARK,
+        release_observations=[DEPLOYED[:7]] * 6,
         monthly_cost_usd=50.0,
         deployment_notes="Deployment rehearsal recorded.",
         rollback_notes="Rollback rehearsal recorded.",
@@ -90,7 +99,7 @@ def test_candidate_fails_when_commit_differs_or_p99_regresses():
     candidate = _report(
         "candidate",
         _summary(feed_p95=300.0, feed_p99=950.0),
-        commit_sha="different-commit",
+        commit_sha="c" * 40,
     )
 
     comparison = compare_reports(control, candidate)
@@ -98,3 +107,39 @@ def test_candidate_fails_when_commit_differs_or_p99_regresses():
     assert comparison["decision"] == "fail"
     assert comparison["checks"]["same_commit"] is False
     assert comparison["checks"]["feed_p99_not_worse"] is False
+
+
+def test_release_probe_accepts_current_short_health_version():
+    assert observed_release({"version": DEPLOYED[:7], "unrelated": "ignored"}, DEPLOYED) == DEPLOYED[:7]
+
+
+def test_comparison_rejects_unverified_or_changed_api_release():
+    control = _report("control", _summary())
+    for versions in ([], [DEPLOYED[:7]] * 5 + ["unknown"], [DEPLOYED[:7]] * 5 + ["ccccccc"]):
+        candidate = _report("candidate", _summary(feed_p95=300.0, feed_p99=850.0))
+        candidate["metadata"]["release_observations"] = versions
+        comparison = compare_reports(control, candidate)
+        assert comparison["decision"] == "fail"
+        assert comparison["checks"]["same_commit"] is True
+        assert comparison["checks"]["candidate_evidence_valid"] is False
+
+
+def test_comparison_rejects_different_benchmark_checkout():
+    control = _report("control", _summary())
+    candidate = _report(
+        "candidate", _summary(feed_p95=300.0, feed_p99=850.0), benchmark_sha="d" * 40
+    )
+    comparison = compare_reports(control, candidate)
+    assert comparison["decision"] == "fail"
+    assert comparison["checks"]["same_benchmark_commit"] is False
+
+
+def test_comparison_rejects_legacy_reports_and_invalid_cost():
+    control = _report("control", _summary())
+    candidate = _report("candidate", _summary(feed_p95=300.0, feed_p99=850.0))
+    control["schema_version"] = 1
+    candidate["metadata"]["monthly_cost_usd"] = float("nan")
+    comparison = compare_reports(control, candidate)
+    assert comparison["decision"] == "fail"
+    assert comparison["checks"]["control_evidence_valid"] is False
+    assert comparison["checks"]["candidate_evidence_valid"] is False

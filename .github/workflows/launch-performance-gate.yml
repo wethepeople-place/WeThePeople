@@ -11,6 +11,10 @@ on:
         description: Stable evidence label, for example helsinki-control or ashburn-candidate
         required: true
         type: string
+      deployed_commit_sha:
+        description: Full deployed API commit SHA from the deployment record
+        required: true
+        type: string
       target_kind:
         description: Whether this run is the current control or a candidate
         required: true
@@ -54,18 +58,24 @@ jobs:
           BASE_URL: ${{ inputs.base_url }}
           CONFIRMATION: ${{ inputs.confirmation }}
           MONTHLY_COST_USD: ${{ inputs.monthly_cost_usd }}
+          DEPLOYED_COMMIT_SHA: ${{ inputs.deployed_commit_sha }}
         run: |
           set -euo pipefail
           test "$CONFIRMATION" = "RUN-POLITICSGRAM-LAUNCH-GATE"
-          case "$BASE_URL" in
-            https://*) ;;
-            *) echo "base_url must use HTTPS" >&2; exit 1 ;;
-          esac
-          python - "$MONTHLY_COST_USD" <<'PY'
+          python - "$BASE_URL" "$DEPLOYED_COMMIT_SHA" "$MONTHLY_COST_USD" <<'PY'
+          import math
+          import re
           import sys
-          cost = float(sys.argv[1])
-          if cost < 0:
-              raise SystemExit("monthly_cost_usd must be zero or greater")
+          from urllib.parse import urlsplit
+          origin, commit, monthly_cost = sys.argv[1:]
+          url = urlsplit(origin)
+          if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.path not in ("", "/") or "?" in origin or "#" in origin or any(c.isspace() for c in origin):
+              raise SystemExit("base_url must be an HTTPS origin without credentials or a path")
+          if not re.fullmatch(r"[0-9a-f]{40}", commit):
+              raise SystemExit("deployed_commit_sha must be a full lower-case Git SHA")
+          cost = float(monthly_cost)
+          if not math.isfinite(cost) or cost < 0:
+              raise SystemExit("monthly_cost_usd must be finite and zero or greater")
           PY
 
       - name: Prepare evidence directory
@@ -77,10 +87,19 @@ jobs:
       - name: Run three strict read-only launch gates
         env:
           BASE_URL: ${{ inputs.base_url }}
+          DEPLOYED_COMMIT_SHA: ${{ inputs.deployed_commit_sha }}
         run: |
           set -euo pipefail
+          record_release() {
+            curl --disable --proto '=https' --max-time 15 --fail --silent --show-error \
+              --header 'Accept: application/json' --header 'Cache-Control: no-cache' \
+              "${BASE_URL%/}/health" |
+              python scripts/performance/launch_gate_report.py record-release \
+                --expected-commit-sha "$DEPLOYED_COMMIT_SHA" --output "$1"
+          }
           exit_codes=()
           for run in 1 2 3; do
+            record_release "perf-results/release-before-$run.json"
             set +e
             docker run --rm \
               --user "$(id -u):$(id -g)" \
@@ -93,6 +112,7 @@ jobs:
               tests/load/launch-gate.js 2>&1 | tee "perf-results/launch-gate-$run.log"
             exit_codes+=("${PIPESTATUS[0]}")
             set -e
+            record_release "perf-results/release-after-$run.json"
           done
           python - "${exit_codes[@]}" <<'PY'
           import json
@@ -112,13 +132,18 @@ jobs:
           MONTHLY_COST_USD: ${{ inputs.monthly_cost_usd }}
           DEPLOYMENT_NOTES: ${{ inputs.deployment_notes }}
           ROLLBACK_NOTES: ${{ inputs.rollback_notes }}
+          DEPLOYED_COMMIT_SHA: ${{ inputs.deployed_commit_sha }}
         run: |
           python scripts/performance/launch_gate_report.py aggregate \
             --exit-codes perf-results/exit-codes.json \
             --label "$TARGET_LABEL" \
             --kind "$TARGET_KIND" \
             --base-url "$BASE_URL" \
-            --commit-sha "$GITHUB_SHA" \
+            --commit-sha "$DEPLOYED_COMMIT_SHA" \
+            --benchmark-commit-sha "$GITHUB_SHA" \
+            --release-observations perf-results/release-before-1.json perf-results/release-after-1.json \
+              perf-results/release-before-2.json perf-results/release-after-2.json \
+              perf-results/release-before-3.json perf-results/release-after-3.json \
             --monthly-cost-usd "$MONTHLY_COST_USD" \
             --deployment-notes "$DEPLOYMENT_NOTES" \
             --rollback-notes "$ROLLBACK_NOTES" \

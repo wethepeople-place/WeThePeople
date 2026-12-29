@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import re
 import statistics
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
@@ -22,6 +25,8 @@ TREND_METRICS = (
 REQUIRED_RUNS = 3
 MAX_DATABASE_P95_MS = 50.0
 MIN_FEED_P95_IMPROVEMENT_PERCENT = 20.0
+FULL_COMMIT = re.compile(r'[0-9a-f]{40}')
+HEALTH_VERSION = re.compile(r'[0-9a-f]{7,40}')
 
 
 def _load_json(path: str | Path) -> dict[str, Any]:
@@ -90,6 +95,23 @@ def _median(values: Iterable[float | None]) -> float | None:
     return round(statistics.median(present), 6) if present else None
 
 
+def _valid_commit(value: object) -> bool:
+    return isinstance(value, str) and FULL_COMMIT.fullmatch(value) is not None
+
+
+def observed_release(health: object, expected_commit: str) -> str:
+    """Extract only a health version that matches the deployment record."""
+    version = health.get("version") if isinstance(health, dict) else None
+    if (
+        not _valid_commit(expected_commit)
+        or not isinstance(version, str)
+        or not HEALTH_VERSION.fullmatch(version)
+        or not expected_commit.startswith(version)
+    ):
+        raise ValueError("health version is missing or does not match the expected deployed commit")
+    return version
+
+
 def build_report(
     summaries: list[dict[str, Any]],
     *,
@@ -98,6 +120,8 @@ def build_report(
     kind: str,
     base_url: str,
     commit_sha: str,
+    benchmark_commit_sha: str,
+    release_observations: list[str],
     monthly_cost_usd: float,
     deployment_notes: str,
     rollback_notes: str,
@@ -122,12 +146,14 @@ def build_report(
         for name in TREND_METRICS
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "metadata": {
             "label": label,
             "kind": kind,
             "base_url": base_url.rstrip("/"),
             "commit_sha": commit_sha,
+            "benchmark_commit_sha": benchmark_commit_sha,
+            "release_observations": release_observations,
             "generated_at": generated_at,
             "monthly_cost_usd": monthly_cost_usd,
             "deployment_notes": deployment_notes,
@@ -168,8 +194,23 @@ def validate_report(report: dict[str, Any]) -> list[str]:
     for field in ("label", "kind", "base_url", "commit_sha", "deployment_notes", "rollback_notes"):
         if not metadata.get(field):
             errors.append(f"metadata.{field} is required")
-    if not isinstance(metadata.get("monthly_cost_usd"), (int, float)):
-        errors.append("metadata.monthly_cost_usd is required")
+    cost = metadata.get("monthly_cost_usd")
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+        errors.append("metadata.monthly_cost_usd must be finite and nonnegative")
+    commit = metadata.get("commit_sha")
+    versions = metadata.get("release_observations")
+    if report.get("schema_version") != 2 or not _valid_commit(commit):
+        errors.append("a verified full deployed commit is required")
+    if not _valid_commit(metadata.get("benchmark_commit_sha")):
+        errors.append("a full benchmark commit is required")
+    if not isinstance(versions, list) or len(versions) != REQUIRED_RUNS * 2:
+        errors.append("a health version before and after each run is required")
+    else:
+        try:
+            for version in versions:
+                observed_release({"version": version}, commit)
+        except ValueError as exc:
+            errors.append(str(exc))
     return errors
 
 
@@ -192,6 +233,8 @@ def compare_reports(control: dict[str, Any], candidate: dict[str, Any]) -> dict[
     if not isinstance(control_failure, (int, float)) or not isinstance(candidate_failure, (int, float)):
         raise ValueError("missing failure-rate evidence")
 
+    control_metadata = control.get("metadata", {})
+    candidate_metadata = candidate.get("metadata", {})
     improvement = 0.0 if control_p95 <= 0 else ((control_p95 - candidate_p95) / control_p95) * 100
     checks = {
         "control_all_runs_passed": bool(control["aggregate"].get("all_runs_passed")),
@@ -200,8 +243,13 @@ def compare_reports(control: dict[str, Any], candidate: dict[str, Any]) -> dict[
         "feed_p99_not_worse": candidate_p99 <= control_p99,
         "error_rate_not_worse": float(candidate_failure) <= float(control_failure),
         "database_p95_within_50_ms": candidate_db_p95 <= MAX_DATABASE_P95_MS,
-        "same_commit": control.get("metadata", {}).get("commit_sha")
-        == candidate.get("metadata", {}).get("commit_sha"),
+        "same_commit": control_metadata.get("commit_sha") == candidate_metadata.get("commit_sha"),
+        "same_benchmark_commit": control_metadata.get("benchmark_commit_sha")
+        == candidate_metadata.get("benchmark_commit_sha"),
+        "control_evidence_valid": not validate_report(control),
+        "candidate_evidence_valid": not validate_report(candidate),
+        "correct_target_roles": control_metadata.get("kind") == "control"
+        and candidate_metadata.get("kind") == "candidate",
     }
     return {
         "schema_version": 1,
@@ -237,11 +285,17 @@ def _parser() -> argparse.ArgumentParser:
     aggregate.add_argument("--kind", choices=("control", "candidate"), required=True)
     aggregate.add_argument("--base-url", required=True)
     aggregate.add_argument("--commit-sha", required=True)
+    aggregate.add_argument("--benchmark-commit-sha", required=True)
+    aggregate.add_argument("--release-observations", nargs=REQUIRED_RUNS * 2, required=True)
     aggregate.add_argument("--monthly-cost-usd", required=True, type=float)
     aggregate.add_argument("--deployment-notes", required=True)
     aggregate.add_argument("--rollback-notes", required=True)
     aggregate.add_argument("--generated-at")
     aggregate.add_argument("--output", required=True)
+
+    release = subparsers.add_parser("record-release")
+    release.add_argument("--expected-commit-sha", required=True)
+    release.add_argument("--output", required=True)
 
     validate = subparsers.add_parser("validate")
     validate.add_argument("report")
@@ -255,6 +309,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     args = _parser().parse_args()
+    if args.command == "record-release":
+        try:
+            version = observed_release(json.load(sys.stdin), args.expected_commit_sha)
+        except ValueError:
+            print("FAIL: health response does not verify the deployed commit", file=sys.stderr)
+            return 1
+        _write_json(args.output, {"version": version})
+        return 0
     if args.command == "aggregate":
         exit_codes_payload = _load_json(args.exit_codes)
         exit_codes = exit_codes_payload.get("exit_codes", exit_codes_payload)
@@ -266,6 +328,8 @@ def main() -> int:
             kind=args.kind,
             base_url=args.base_url,
             commit_sha=args.commit_sha,
+            benchmark_commit_sha=args.benchmark_commit_sha,
+            release_observations=[_load_json(path)["version"] for path in args.release_observations],
             monthly_cost_usd=args.monthly_cost_usd,
             deployment_notes=args.deployment_notes,
             rollback_notes=args.rollback_notes,
