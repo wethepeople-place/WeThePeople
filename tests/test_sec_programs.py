@@ -1,0 +1,65 @@
+import datetime as dt
+import json
+import sqlite3
+
+import pytest
+
+from jobs import refresh_company_sec as sec
+
+
+def test_program_without_ticker_and_deduplication(tmp_path, monkeypatch):
+    db = sqlite3.connect(":memory:")
+    db.executescript("""
+        create table tracked_chemical_companies(company_id,display_name,is_active);
+        insert into tracked_chemical_companies values('arkema','Arkema SA',1);
+        create table sec_chemical_filings(company_id, accession_number unique, form_type,
+          filing_date, primary_doc_url, filing_url, description, dedupe_hash);
+    """)
+    monkeypatch.setattr(sec, "PROGRAMS", {"arkema": sec.PROGRAMS["arkema"]})
+    monkeypatch.setattr(sec, "entities", lambda _: [])
+    cik = "0001361053"
+    accession = "0000123456-26-000001"
+    item = {"cik": cik, "name": "ARKEMA", "tickers": [], "filings": {"recent": {
+        "accessionNumber": [accession], "form": ["F-6"], "primaryDocument": ["cover.htm"],
+        "filingDate": [dt.date.today().isoformat()]}}}
+    path = tmp_path / (cik + ".json")
+    path.write_text(json.dumps(item))
+    assert sec.supplemental(db, tmp_path, cached=True) == 0
+    doc = tmp_path / f"verified-{cik}-{accession}.txt"
+    doc.write_text("Depositary shares ARKEMA INC (Exact name of issuer)")
+    assert sec.supplemental(db, tmp_path, cached=True) == 0
+    doc.write_text("Depositary shares <b>ARKEMA</b> (Exact name of issuer)")
+    path.write_text(json.dumps({**item, "name": "Arkema Inc"}))
+    assert sec.supplemental(db, tmp_path, cached=True) == 0
+    path.write_text(json.dumps(item))
+    assert sec.supplemental(db, tmp_path, cached=True) == 1
+    assert sec.supplemental(db, tmp_path, write=True, cached=True) == 1
+    assert sec.supplemental(db, tmp_path, write=True, cached=True) == 0
+    assert db.execute("select company_id from sec_chemical_filings").fetchall() == [("arkema",)]
+    db.execute("update tracked_chemical_companies set display_name='Other'")
+    assert not list(sec.program_targets(db))
+
+
+def test_notice_issuer_and_security_class():
+    doc = """<notificationOfRemoval><issuer><cik>1234</cik></issuer>
+      <exchange><entityName>Exchange</entityName></exchange>
+      <descriptionClassSecurity>Class A Common Stock</descriptionClassSecurity>
+      </notificationOfRemoval>"""
+    assert sec.verify_document("0000001234", "25-NSE", (), doc)
+    assert not sec.verify_document("0000001235", "25-NSE", (), doc)
+    assert not sec.verify_document("0000001234", "25-NSE", (), doc.replace("Common Stock", "Purchase Rights"))
+
+
+def test_special_form_identity():
+    xml = "<edgarSubmission><primaryIssuer><cik>861966</cik><entityName>SOLVAY SA /FI</entityName></primaryIssuer></edgarSubmission>"
+    assert sec.verify_document("0000861966", "D/A", ("Solvay SA",), xml)
+    assert not sec.verify_document("0000861966", "D", ("Other",), xml)
+    names = ("TD Bank US Holding Company",)
+    assert sec.verify_document("0002046616", "40-APP", names, "Joint application by TD Bank US Holding Company")
+    assert not sec.verify_document("0002046616", "40-APP", names, "TD Bank N.A.")
+
+
+@pytest.mark.parametrize("primary", ["", "file.paper", "file.htm?arg", ".."])
+def test_unsafe_or_unavailable_primary_document(primary):
+    with pytest.raises(ValueError):
+        sec.document_url("0000001234", {"filing_url": primary, "accession_number": "0000123456-26-000001"})

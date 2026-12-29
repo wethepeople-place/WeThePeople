@@ -1,11 +1,13 @@
 """Incremental EDGAR import for the InterServer SQLite database."""
 import argparse
 import datetime as dt
+import html
 import json
 import pathlib
 import re
 import sqlite3
 import time
+import xml.etree.ElementTree as ET
 
 import requests
 
@@ -112,6 +114,155 @@ def refresh(db, folder, write=False):
     return total
 
 
+# Reviewed SEC programs can have their own CIK and no traded symbol.
+# Pin both sides of the relationship. Never copy a program CIK to the directory.
+DEPOSITARY = ("F-6", "F-6EF", "F-6 POS", "F-6/A")
+PROGRAMS = {
+    # slug: (directory name, SEC CIKs, accepted issuer spellings)
+    "air-liquide": ("Air Liquide S.A.", ("0001161167", "0001557334"), ("L Air Liquide SA",)),
+    "arkema": ("Arkema SA", ("0001361053",), ("Arkema",)),
+    "brenntag": ("Brenntag SE", ("0001533945",), ("Brenntag AG",)),
+    "chemtura": ("Lanxess AG", ("0001311307",), ()),
+    "clariant": ("Clariant AG", ("0001366235",), ()),
+    "covestro": ("Covestro AG", ("0001661339",), ()),
+    "evonik": ("Evonik Industries AG", ("0001634157",), ("Evonik Industries",)),
+    "henkel": ("Henkel AG & Co. KGaA", ("0001753702",), ()),
+    "nippon-paint": ("Nippon Paint Holdings Co., Ltd.", ("0001926289",), ()),
+    "nufarm": ("Nufarm Limited", ("0001655964",), ("Nufarm Ltd",)),
+    "roche": ("Roche Holding AG", ("0000889131",), ("Roche Holding Ltd", "Roche Holding Limited")),
+    "shin-etsu": ("Shin-Etsu Chemical Co., Ltd.", ("0001442651",), ()),
+    "siemens-healthineers": ("Siemens Healthineers AG", ("0001738519",), ()),
+    "sika": ("Sika AG", ("0001575851",), ()),
+    "solvay": ("Solvay SA", ("0000861966",), ()),
+    "td-bank": ("TD Bank US Holding Company", ("0002046616",), ("TD Bank US Holding Co",)),
+    "wacker-chemie": ("Wacker Chemie AG", ("0001453648",), ()),
+}
+
+
+def program_targets(db):
+    for slug, (name, ciks, aliases) in PROGRAMS.items():
+        tracked, dest, key, forms = (
+            "tracked_chemical_companies", "sec_chemical_filings", "company_id", DEPOSITARY)
+        if slug in ("roche", "siemens-healthineers"):
+            tracked, dest = "tracked_companies", "sec_health_filings"
+        elif slug == "td-bank":
+            tracked, dest, key, forms = "tracked_institutions", "sec_filings", "institution_id", ("40-APP",)
+        elif slug == "solvay":
+            forms = ("D", "D/A")
+        row = db.execute(f"select display_name from {tracked} where {key}=? and is_active=1", (slug,)).fetchone()
+        if row and row[0] == name:
+            for cik in ciks:
+                yield dest, key, slug, cik, forms, (name, *aliases)
+        else:
+            print("review program identity", slug)
+
+
+def issuer_key(name):
+    return normalize(re.sub(r"\s*/\s*(ADR|FI)$", "", name, flags=re.I).replace("&", " and "))
+
+
+def verify_document(cik, form, names, content):
+    if form == "25-NSE" or form in ("D", "D/A"):
+        root = ET.fromstring(content)
+        if form == "25-NSE":
+            security = root.findtext("descriptionClassSecurity") or ""
+            exchange = root.findtext("exchange/entityName")
+            if (root.tag == "notificationOfRemoval" and exchange
+                    and root.findtext("issuer/cik", "").zfill(10) == cik
+                    and re.search(r"\b(common (stock|shares|units)|ordinary shares|subordinate voting shares)\b", security, re.I)):
+                return f"Exchange removal notice filed by {exchange} for {security}"
+        elif (root.findtext("primaryIssuer/cik", "").zfill(10) == cik
+              and issuer_key(root.findtext("primaryIssuer/entityName", "")) == issuer_key(names[0])):
+            return f"{form} exempt offering notice for {names[0]}"
+        return None
+    cover = " ".join(html.unescape(re.sub(r"<[^>]*>", " ", content)).split())[:1400]
+    if form == "40-APP":
+        if normalize(names[0]) in normalize(cover):
+            return f"Investment Company Act application naming {names[0]}"
+    elif form in DEPOSITARY and "DEPOSITARY" in normalize(cover):
+        # Require the issuer label to follow the name, not just a mention elsewhere.
+        before_label = re.split(r"\(\s*exact name of issuer", cover, flags=re.I)
+        if len(before_label) > 1 and any(normalize(before_label[0]).endswith(normalize(n)) for n in names):
+            return f"{form} depositary share filing for {names[0]}"
+    return None
+
+
+def document_url(cik, item):
+    primary = (item["filing_url"] or "").rsplit("/", 1)[-1]
+    if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*\.(?:xml|html?|txt)", primary, re.I):
+        raise ValueError("missing or invalid primary document")
+    acc = item["accession_number"].replace("-", "")
+    return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{primary}"
+
+
+def supplemental(db, folder, write=False, cached=False):
+    """Verify additional documents before opening a short write transaction."""
+    targets = list(program_targets(db))
+    targets.extend((t, k, slug, cik, ("25-NSE",), ()) for t, k, slug, cik, _ in entities(db))
+    today = dt.date.today()
+    total = failed = 0
+    for table, key, slug, cik, forms, names in targets:
+        path = folder / f"{cik}.json"
+        if not path.exists() or time.time() - path.stat().st_mtime > 7200:
+            continue
+        data = json.loads(path.read_text())
+        if int(data["cik"]) != int(cik) or (names and issuer_key(data["name"]) not in {issuer_key(n) for n in names}):
+            print("review source identity", slug, cik)
+            continue
+        items = extract_filings(data, form_types=forms, limit=1000)
+        for item in items:
+            acc, form = item["accession_number"], item["form_type"]
+            if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", acc):
+                continue
+            day = dt.date.fromisoformat(item["filing_date"])
+            if not today - dt.timedelta(days=120) <= day <= today:
+                continue
+            if db.execute(f"select 1 from {table} where accession_number=?", (acc,)).fetchone():
+                continue
+            try:
+                url = document_url(cik, item)
+                doc = folder / f"verified-{cik}-{acc}.txt"
+                if not doc.exists():
+                    if cached:
+                        print("document not cached", slug, acc)
+                        continue
+                    time.sleep(.25)
+                    response = requests.get(url, headers=HEADERS, timeout=20)
+                    if response.status_code in (403, 429):
+                        raise RuntimeError(f"SEC requested stop {response.status_code}")
+                    response.raise_for_status()
+                    content = response.text
+                else:
+                    content = doc.read_text(encoding="utf-8")
+                desc = verify_document(cik, form, names, content)
+                if not desc:
+                    print("review document", slug, acc)
+                    continue
+                if not doc.exists():
+                    tmp = doc.with_suffix(".tmp")
+                    tmp.write_text(content, encoding="utf-8")
+                    tmp.replace(doc)
+            except (ET.ParseError, ValueError, requests.RequestException) as exc:
+                print("document failed", slug, acc, type(exc).__name__)
+                failed += 1
+                continue
+            if write:
+                with db:
+                    cursor = db.execute(
+                        f"insert into {table} ({key},accession_number,form_type,filing_date,"
+                        "primary_doc_url,filing_url,description,dedupe_hash) values(?,?,?,?,?,?,?,?) "
+                        "on conflict(accession_number) do nothing",
+                        (slug, acc, form, day.isoformat(), url, url.rsplit("/", 1)[0] + "/", desc, item["dedupe_hash"]))
+                    total += cursor.rowcount
+            else:
+                print("verified candidate", slug, form, acc)
+                total += 1
+    print("supplemental", "inserted" if write else "candidates", total, "failed", failed)
+    if failed:
+        raise RuntimeError("Incomplete SEC document verification")
+    return total
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("database")
@@ -123,7 +274,9 @@ if __name__ == "__main__":
     conn = sqlite3.connect(f"file:{args.database}?mode={mode}", uri=True, timeout=15)
     conn.execute("pragma foreign_keys=on")
     args.cache.mkdir(exist_ok=True)
-    failures = 0 if args.cached else download(conn, args.cache)
+    extra = [target[3] for target in program_targets(conn)]
+    failures = 0 if args.cached else download(conn, args.cache, extra)
     refresh(conn, args.cache, args.apply)
+    supplemental(conn, args.cache, args.apply, args.cached)
     if failures:
         print("unavailable CIKs", failures)
