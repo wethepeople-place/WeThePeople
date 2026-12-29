@@ -9,6 +9,17 @@ from jobs import refresh_company_trials as trials
 from jobs import refresh_company_recalls as recalls
 from jobs import refresh_company_events as events
 from jobs.reclassify_publications import reclassify
+from jobs.review_general_matches import unrelated
+
+
+def test_attorney_general_only_requires_complete_document():
+    text = "Federal Register 2026-1111 Assistant Attorney General. Billing Code"
+    assert unrelated(text, "2026-1111", "general-dynamics")
+    assert not unrelated(text, "2026-1112", "general-dynamics")
+    assert not unrelated(text, "2026-1111", "other")
+    assert not unrelated(text.replace("Billing Code", ""), "2026-1111", "general-atomics")
+    for name in ("General Dynamics", "GA", "GDIT", "General Atomics", "General Motors"):
+        assert not unrelated(text + " " + name, "2026-1111", "general-dynamics")
 
 
 def test_history_rechecks_recent_days_and_skips_checkpointed_dates():

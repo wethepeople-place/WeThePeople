@@ -256,11 +256,7 @@ def sync_company_enforcement(session, company: TrackedTransportationCompany) -> 
     stripped = _strip_legal_suffixes(company.display_name)
     if stripped != company.display_name:
         search_names.add(stripped)
-    # For multi-word names, also try the core brand (e.g., "Delta" from "Delta Air Lines")
-    # But only if it's distinctive enough (>4 chars)
-    words = stripped.split()
-    if len(words) >= 2 and len(words[0]) > 4:
-        search_names.add(words[0])
+    # A first word such as "General" also matches unrelated Attorney General notices.
 
     # Get relevant agencies for this company's sub-sector
     sector_type = getattr(company, "sector_type", None) or ""
