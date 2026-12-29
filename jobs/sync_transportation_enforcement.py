@@ -26,6 +26,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from jobs.reclassify_publications import general_publication
 from models.database import Base
 from models.transportation_models import TrackedTransportationCompany, TransportationEnforcement
 from sqlalchemy import create_engine, event as sa_event
@@ -202,6 +203,8 @@ def fetch_enforcement_from_fr(company_name: str, agency_slugs: list = None, limi
                 continue
 
             title = doc.get("title", "")
+            if general_publication(title):
+                continue
             abstract = doc.get("abstract", "") or ""
             # Determine source label from agencies in the result
             agencies = doc.get("agencies", [])

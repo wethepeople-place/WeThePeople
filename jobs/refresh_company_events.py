@@ -18,6 +18,17 @@ FIRMS = {
     "eli-lilly": "Eli Lilly and Company",
     "biogen": "Biogen Inc.",
     "biomarin": "BioMarin Pharmaceutical Inc.",
+    "novartis": "Novartis AG",
+    "astrazeneca": "AstraZeneca PLC",
+    "sanofi": "Sanofi S.A.",
+    "organon": "Organon & Co.",
+}
+
+REPORTING_LABELS = {
+    "novartis": "Novartis Pharmaceuticals Corporation",
+    "astrazeneca": "AstraZeneca Pharmaceuticals LP",
+    "sanofi": "Sanofi-Aventis U.S. LLC",
+    "organon": "Organon LLC",
 }
 
 
@@ -67,13 +78,17 @@ def main():
     parser.add_argument("database")
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--days", type=int, default=3)
+    parser.add_argument("--company", action="append", choices=FIRMS)
     args = parser.parse_args()
     db = sqlite3.connect(args.database, timeout=30)
     names = dict(db.execute("SELECT company_id,display_name FROM tracked_companies WHERE is_active=1"))
     errors = 0
-    for company, firm in FIRMS.items():
-        if names.get(company) != firm:
+    for company, display_name in FIRMS.items():
+        if args.company and company not in args.company:
+            continue
+        if names.get(company) != display_name:
             raise ValueError("Company mapping changed")
+        firm = REPORTING_LABELS.get(company, display_name)
         search = f'patient.drug.openfda.manufacturer_name.exact:"{firm}"'
         latest = query(search, 1)["results"][0]["receivedate"]
         for offset in range(args.days):

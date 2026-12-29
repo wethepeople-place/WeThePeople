@@ -8,6 +8,27 @@ from jobs import refresh_company_lobbying as lda
 from jobs import refresh_company_trials as trials
 from jobs import refresh_company_recalls as recalls
 from jobs import refresh_company_events as events
+from jobs.reclassify_publications import reclassify
+
+
+def test_publication_move_is_scoped_and_replayable():
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE defense_enforcement_actions(id,company_id,dedupe_hash,case_url,case_title,penalty_amount)")
+    db.execute("CREATE TABLE system_events(source_record_id,source_url,source_type,publish_state,suppression_reason)")
+    title = "Privacy Act of 1974; System of Records"
+    url = "https://www.federalregister.gov/documents/2024/01/01/example"
+    db.executemany("INSERT INTO defense_enforcement_actions VALUES (?,?,?,?,?,?)", [
+        (1, "a", "first", url, title, None), (2, "b", "second", url, title, 250),
+        (3, "c", "third", url, "Notice of settlement", None)])
+    for key in ("first", "second"):
+        db.execute("INSERT INTO system_events VALUES (?,?,'official_enforcement_action','published',NULL)", (key, url))
+    with db:
+        assert reclassify(db, "defense", False) == (1, 1)
+        assert reclassify(db, "defense", True) == (1, 1)
+        assert reclassify(db, "defense", True) == (0, 0)
+    assert db.execute("SELECT id FROM defense_general_publications").fetchall() == [(1,)]
+    assert db.execute("SELECT id FROM defense_enforcement_actions ORDER BY id").fetchall() == [(2,), (3,)]
+    assert db.execute("SELECT source_record_id FROM system_events WHERE publish_state='published'").fetchall() == [("second",)]
 
 
 def test_payment_scheduler_rotates_and_resumes(monkeypatch):
