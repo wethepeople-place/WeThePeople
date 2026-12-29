@@ -101,6 +101,7 @@ def test_category_preview_matches_artwork(client, db_session, key, kind, fields,
         assert len(photo.content) < 20_000_000
         with Image.open(BytesIO(photo.content)) as image:
             assert image.size == (1080, 1920) and image.format == "JPEG"
+            assert image.info["comment"] == ("politicsgram:" + key).encode()
             image.load()
         landscape = client.get(path + "/x.png")
         assert landscape.status_code == 200

@@ -1,0 +1,18 @@
+[Unit]
+Description=Read PoliticsGram TikTok publications from Buffer
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+StateDirectory=pg-buffer-gallery
+StateDirectoryMode=0700
+LoadCredential=buffer:/etc/pg-buffer/key
+EnvironmentFile=/etc/pg-buffer/gallery
+ExecStart=/srv/wethepeople/venv/bin/python -I -B /opt/pg-postiz/pg_buffer_gallery.py
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+TimeoutStartSec=240

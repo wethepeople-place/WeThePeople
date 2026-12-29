@@ -1,0 +1,9 @@
+[Unit]
+Description=Poll Buffer ten minutes after each hour
+
+[Timer]
+OnCalendar=*-*-* *:10:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

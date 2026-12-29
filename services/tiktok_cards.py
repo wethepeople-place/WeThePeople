@@ -94,5 +94,8 @@ def render_tiktok(card, payload):
            33, color=SLATE, lines=2, minimum=25)
     _landscape(draw)
     output = BytesIO()
-    image.save(output, "JPEG", quality=94, subsampling=0)
+    # Buffer stores uploads on its CDN. Carry the public record ID with the
+    # image so the gallery can verify its bytes even when the URL changes.
+    marker = ("politicsgram:" + payload["id"]).encode() if payload.get("id") else b""
+    image.save(output, "JPEG", quality=94, subsampling=0, comment=marker)
     return output.getvalue()
