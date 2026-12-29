@@ -68,7 +68,10 @@ export default function SubsidiaryAwards({ accent, data, profile }: { accent: st
       {data.groups.map(({ name, uei, awards }) => (
         <details key={uei} style={{ borderTop: '1px solid var(--color-border)', padding: '14px 0' }}>
           <summary style={{ cursor: 'pointer', lineHeight: 1.6, fontWeight: 600, overflowWrap: 'anywhere' }}>
-            {name} {data.groups.filter(g => g.name === name).length > 1 && <small> · {uei} </small>} <span style={{ color: accent }}>({awards.length})</span>
+            {name} <span style={{ color: accent }}>({awards.length})</span>
+            {data.groups.filter(g => g.name === name).length > 1 && (
+              <small style={{ display: 'block', fontWeight: 400, color: 'var(--color-text-2)' }}>Recipient UEI {uei}</small>
+            )}
           </summary>
           <div style={{ display: 'grid', gap: 10, marginTop: 12, gridTemplateColumns: 'minmax(0, 1fr)' }}>
             {awards.map(award => (

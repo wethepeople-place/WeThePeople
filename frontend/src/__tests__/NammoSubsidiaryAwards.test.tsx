@@ -41,4 +41,8 @@ it.each([
   const { container } = render(<SubsidiaryAwards profile={profile} data={profile.snapshot} accent="#abcdef" />);
   expect(container.querySelectorAll('a')).toHaveLength(count);
   expect(container.textContent).toContain(name);
+  if (id === 'kratos') {
+    const labels = Array.from(container.querySelectorAll('summary small'), el => el.textContent);
+    expect(labels).toEqual(['Recipient UEI PL89EHJU9KE4', 'Recipient UEI K6U1KDXWBP11']);
+  }
 });
