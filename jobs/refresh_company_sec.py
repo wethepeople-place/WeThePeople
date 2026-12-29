@@ -126,6 +126,7 @@ PROGRAMS = {
     "clariant": ("Clariant AG", ("0001366235",), ()),
     "covestro": ("Covestro AG", ("0001661339",), ()),
     "evonik": ("Evonik Industries AG", ("0001634157",), ("Evonik Industries",)),
+    "fidelity": ("Fidelity Investments (FMR LLC)", ("0000315066",), ("FMR LLC",)),
     "henkel": ("Henkel AG & Co. KGaA", ("0001753702",), ()),
     "nippon-paint": ("Nippon Paint Holdings Co., Ltd.", ("0001926289",), ()),
     "nufarm": ("Nufarm Limited", ("0001655964",), ("Nufarm Ltd",)),
@@ -145,6 +146,16 @@ def program_targets(db):
             "tracked_chemical_companies", "sec_chemical_filings", "company_id", DEPOSITARY)
         if slug in ("roche", "siemens-healthineers"):
             tracked, dest = "tracked_companies", "sec_health_filings"
+        elif slug == "fidelity":
+            row = db.execute(
+                "select display_name, sec_cik from tracked_institutions "
+                "where institution_id=? and is_active=1", (slug,)).fetchone()
+            if row and row[0] == name and str(row[1]).zfill(10) == ciks[0]:
+                forms = ("13F-HR", "13F-HR/A", "D", "D/A", "4", "4/A")
+                yield "sec_filings", "institution_id", slug, ciks[0], forms, aliases
+            else:
+                print("review program identity", slug)
+            continue
         elif slug == "td-bank":
             tracked, dest, key, forms = "tracked_institutions", "sec_filings", "institution_id", ("40-APP",)
         elif slug == "solvay":
@@ -162,6 +173,31 @@ def issuer_key(name):
 
 
 def verify_document(cik, form, names, content):
+    if form in ("13F-HR", "13F-HR/A"):
+        root = ET.fromstring(content)
+        ns = {"": "http://www.sec.gov/edgar/thirteenffiler"}
+        header = "headerData/filerInfo/"
+        cover = "formData/coverPage/"
+        period = root.findtext(cover + "reportCalendarOrQuarter", "", ns)
+        if (root.tag != "{" + ns[""] + "}edgarSubmission"
+                or root.findtext("headerData/submissionType", "", ns) != form
+                or root.findtext(header + "filer/credentials/cik", "", ns).zfill(10) != cik
+                or root.findtext(header + "periodOfReport", "", ns) != period
+                or issuer_key(root.findtext(cover + "filingManager/name", "", ns)) != issuer_key(names[0])):
+            return None
+        day = dt.datetime.strptime(period, "%m-%d-%Y").date()
+        label = "holdings report amendment" if form.endswith("/A") else "holdings report"
+        return f"{names[0]} {label} for the quarter ended {day.isoformat()}"
+    if form in ("4", "4/A"):
+        root = ET.fromstring(content)
+        issuer = root.findtext("issuer/issuerName", "").strip()
+        if root.tag != "ownershipDocument" or root.findtext("documentType") != form or not issuer:
+            return None
+        for owner in root.findall("reportingOwner/reportingOwnerId"):
+            if (owner.findtext("rptOwnerCik", "").zfill(10) == cik
+                    and issuer_key(owner.findtext("rptOwnerName", "")) == issuer_key(names[0])):
+                return f"{names[0]} ownership disclosure for {issuer}"
+        return None
     if form == "25-NSE" or form in ("D", "D/A"):
         root = ET.fromstring(content)
         if form == "25-NSE":
@@ -171,7 +207,8 @@ def verify_document(cik, form, names, content):
                     and root.findtext("issuer/cik", "").zfill(10) == cik
                     and is_equity_class(security)):
                 return f"Exchange removal notice filed by {exchange} for {security}"
-        elif (root.findtext("primaryIssuer/cik", "").zfill(10) == cik
+        elif (root.findtext("submissionType", form) == form
+              and root.findtext("primaryIssuer/cik", "").zfill(10) == cik
               and issuer_key(root.findtext("primaryIssuer/entityName", "")) == issuer_key(names[0])):
             return f"{form} exempt offering notice for {names[0]}"
         return None

@@ -7,6 +7,45 @@ import pytest
 from jobs import refresh_company_sec as sec
 
 
+def test_fmr_directory_pin(monkeypatch):
+    db = sqlite3.connect(":memory:")
+    db.executescript("""
+        create table tracked_institutions(institution_id,display_name,sec_cik,is_active);
+        insert into tracked_institutions values('fidelity','Fidelity Investments (FMR LLC)',315066,1);
+    """)
+    monkeypatch.setattr(sec, "PROGRAMS", {"fidelity": sec.PROGRAMS["fidelity"]})
+    target, = sec.program_targets(db)
+    assert target[3] == "0000315066" and target[-1] == ("FMR LLC",)
+    db.execute("update tracked_institutions set sec_cik=42")
+    assert not list(sec.program_targets(db))
+
+
+def test_fmr_amendment_period_and_primary_manager():
+    xml = """<edgarSubmission xmlns="http://www.sec.gov/edgar/thirteenffiler">
+      <headerData><submissionType>13F-HR/A</submissionType><filerInfo>
+      <filer><credentials><cik>315066</cik></credentials></filer>
+      <periodOfReport>03-31-2022</periodOfReport></filerInfo></headerData>
+      <formData><coverPage><reportCalendarOrQuarter>03-31-2022</reportCalendarOrQuarter>
+      <filingManager><name>FMR LLC</name></filingManager></coverPage>
+      <otherManager><name>FMR LLC</name></otherManager></formData></edgarSubmission>"""
+    args = ("0000315066", "13F-HR/A", ("FMR LLC",))
+    assert "amendment for the quarter ended 2022-03-31" in sec.verify_document(*args, xml)
+    for value in ("315066", "03-31-2022", "FMR LLC", "13F-HR/A"):
+        assert not sec.verify_document(*args, xml.replace(value, "other", 1))
+
+
+def test_ownership_requires_same_reporting_owner():
+    xml = """<ownershipDocument><documentType>4</documentType>
+      <issuer><issuerName>Example</issuerName></issuer>
+      <reportingOwner><reportingOwnerId><rptOwnerCik>315066</rptOwnerCik>
+      <rptOwnerName>FMR LLC</rptOwnerName></reportingOwnerId></reportingOwner>
+      </ownershipDocument>"""
+    args = ("0000315066", "4", ("FMR LLC",))
+    assert sec.verify_document(*args, xml) == "FMR LLC ownership disclosure for Example"
+    assert not sec.verify_document(*args, xml.replace("FMR LLC", "Other"))
+    assert not sec.verify_document(*args, xml.replace("315066", "1"))
+
+
 def test_program_without_ticker_and_deduplication(tmp_path, monkeypatch):
     db = sqlite3.connect(":memory:")
     db.executescript("""
