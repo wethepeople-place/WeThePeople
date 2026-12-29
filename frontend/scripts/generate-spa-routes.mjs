@@ -226,7 +226,12 @@ if (site === identities.politicsgram) {
   if (pagePaths.length === 0 || [...validatedPages.keys()].some((route) => !pagePaths.includes(route))) {
     throw new Error('Missing expected React routes for PoliticsGram delivery')
   }
-  await writeFile(path.join(distRoot, 'instagram.html'), instagramGallery(site, escapeHtml), 'utf8')
+  const previews = []
+  const gallery = instagramGallery(site, escapeHtml, (url, data) => {
+    previews.push(writeFile(path.join(distRoot, url), data))
+  })
+  await Promise.all(previews)
+  await writeFile(path.join(distRoot, 'instagram.html'), gallery, 'utf8')
   config.rewrites = [
     { source: '/instagram', destination: '/instagram.html' },
     { source: '/instagram/:slug', destination: '/api/instagram-link?slug=:slug' },
