@@ -102,7 +102,7 @@ def render_landscape(card, payload):
         stamp = ""
     period = stamp if vote else card.get("period") or stamp
     ref = card.get("filing") if vote else source
-    credit = "   Â·   ".join(dict.fromkeys(str(v) for v in (period, ref) if v))
+    credit = "   \u00b7   ".join(dict.fromkeys(str(v) for v in (period, ref) if v))
     _block(draw, credit, (70, 680, width, 72), 31, face=BOLD, color=SLATE, lines=2)
     if vote:
         _vote(draw, card["counts"])
