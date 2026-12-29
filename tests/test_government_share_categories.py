@@ -1,9 +1,11 @@
 from datetime import datetime, timezone
+from io import BytesIO
 from typing import get_args
 from urllib.parse import quote
 from xml.etree import ElementTree
 
 import pytest
+from PIL import Image
 
 from models.social_models import SystemEvent
 from routers import government_feed as feed
@@ -91,6 +93,14 @@ def test_category_preview_matches_artwork(client, db_session, key, kind, fields,
     try:
         path = "/feed/government/" + quote(key, safe="")
         preview = client.get(path + "/preview").text
+        portrait = client.get(path + "/instagram.jpg")
+        assert portrait.status_code == 200
+        assert portrait.headers["content-type"] == "image/jpeg"
+        assert portrait.headers["x-robots-tag"] == "noindex, nofollow"
+        assert portrait.headers["cache-control"] == "no-store"
+        with Image.open(BytesIO(portrait.content)) as image:
+            assert image.format == "JPEG" and image.size == (1080, 1350)
+            image.load()
         svg = client.get(path + "/image.png").text
         ElementTree.fromstring(svg)
         assert expected in preview and expected in svg
@@ -106,3 +116,40 @@ def test_category_preview_matches_artwork(client, db_session, key, kind, fields,
     finally:
         db_session.query(SystemEvent).filter_by(event_key=key).delete()
         db_session.commit()
+
+@pytest.mark.parametrize("kind", get_args(feed.GovernmentFeedEvent.model_fields["event_type"].annotation))
+def test_every_type_renders_a_portrait_with_sparse_data(kind):
+    data = dict(event_type=kind, headline="Public update " + "W" * 400,
+                summary="A long statement. " * 30, source_label="House & Senate")
+    card = feed._instagram_copy(data)
+    content = feed.render_portrait(card, data)
+    with Image.open(BytesIO(content)) as image:
+        assert (image.format, image.size, image.mode) == ("JPEG", (1080, 1350), "RGB")
+        assert image.getpixel((50, 1300))[0] < 40
+        assert image.getpixel((50, 8))[0] > 200
+
+
+def test_vote_portrait_keeps_present_and_zero_votes():
+    vote = dict(event_type="roll_call_vote", vote_chamber="house", vote_roll_number=338,
+                vote_yea_count=400, vote_nay_count=0, vote_not_voting_count=30,
+                vote_present_count=5, vote_question="On the amendment")
+    card = feed._instagram_copy(vote)
+    assert [n for _, n, _ in card["counts"]] == [400, 0, 30, 5]
+    assert card["filing"] == "Roll call 338"
+    assert feed.render_portrait(card, vote).startswith(b"\xff\xd8")
+    vote.pop("vote_nay_count")
+    assert "counts" not in feed._instagram_copy(vote)
+
+
+def test_portrait_contract_and_enforcement_labels():
+    from services.instagram_cards import _facts
+
+    contract = dict(event_type="government_contract_award", influence_entity_name="Builder",
+                    influence_amount=5000, influence_records=[dict(description="Bridge repairs")])
+    card = feed._instagram_copy(contract)
+    assert _facts(card)[0] == ("$5,000", "Contract value")
+    assert card["purpose"] == "Bridge repairs"
+    proposal = dict(event_type="enforcement_action", influence_records=[
+        dict(title="Proposed consent order", agency="FTC", penalty_amount=25000)])
+    assert _facts(feed._instagram_copy(proposal)) == [("$25,000", "Proposed amount"),
+                                                      ("Proposed order", "Status")]

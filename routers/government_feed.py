@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 import re
 import textwrap
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 from urllib.parse import quote, urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -45,6 +45,7 @@ from services.government_system_events import (
     classify_bill_action,
 )
 from services.government_share_cards import snapshot_card
+from services.instagram_cards import render_portrait
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
@@ -1453,7 +1454,7 @@ def _house_vote_card(payload: dict[str, Any]) -> _HouseVoteCard | None:
     return None
 
 
-def _roll_call_share_svg(payload: dict[str, Any]) -> str:
+def _roll_call_copy(payload: dict[str, Any]) -> dict[str, Any] | None:
     chamber = str(payload.get("vote_chamber") or "Congress").capitalize()
     bill = payload.get("bill_display") or ""
     result = payload.get("vote_result") or "Roll call"
@@ -1468,7 +1469,7 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
               if isinstance(n, int) and 0 <= n <= 535 and (label != "Present" or n)]
     total = sum(n for _, n, _ in counts)
     if len(counts) < 2 or counts[0][0] != "Yea" or counts[1][0] != "Nay" or not 0 < total <= 535:
-        return _legislation_share_svg(payload)
+        return None
 
     tally = f"{counts[0][1]}–{counts[1][1]}"
     title = f"{chamber} · {result} · {tally}"
@@ -1495,6 +1496,18 @@ def _roll_call_share_svg(payload: dict[str, Any]) -> str:
         issue, bill, title = card.issue, card.bill, card.title
         title_limit = len(title)
         heading, detail = card.heading, card.detail
+    return dict(title=title, issue=issue, bill=bill, chamber=chamber, counts=counts,
+                title_limit=title_limit, heading=heading, detail=detail)
+
+
+def _roll_call_share_svg(payload: dict[str, Any]) -> str:
+    vote = _roll_call_copy(payload)
+    if not vote:
+        return _legislation_share_svg(payload)
+    title, issue, bill = vote["title"], vote["issue"], vote["bill"]
+    chamber, counts = vote["chamber"], vote["counts"]
+    title_limit, heading, detail = vote["title_limit"], vote["heading"], vote["detail"]
+    total = sum(n for _, n, _ in counts)
     source = f"Source: U.S. {chamber}"
     if payload.get("vote_roll_number"):
         source += f" · Roll call {payload['vote_roll_number']}"
@@ -2185,112 +2198,71 @@ def _snapshot_share_copy(payload: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
+_SHARE_WRITERS = {
+    "petition_launched": _petition_launch_copy,
+    **dict.fromkeys(_PROMISE_EVENTS, _promise_share_copy),
+    **dict.fromkeys(("forecast_opened", "forecast_movement"), _forecast_share_copy),
+    "health_safety_alert": _fda_report_copy,
+    "anomaly_detected": _trade_timing_share_copy,
+    "emissions_report": _emissions_share_copy,
+    "fara_registration_batch": _fara_share_copy,
+    "product_recall": _recall_share_copy,
+    "donation_batch": _donation_share_copy,
+    "state_bill_update": _state_bill_share_copy,
+    "major_insider_trade": _insider_share_copy,
+    "major_court_event": _court_share_copy,
+    "sec_filing_batch": _sec_share_copy,
+    "congressional_trade_batch": _trade_share_copy,
+    "enforcement_action": _enforcement_share_copy,
+    "lobbying_filing": _lobbying_share_copy,
+    "government_contract_award": _contract_share_copy,
+    "bill_committee": _committee_referral_share_copy,
+    "bill_introduced": _introduction_share_copy,
+    **dict.fromkeys(_PASSAGE_EVENTS, _passage_share_copy),
+    "bill_sent_to_president": _presentation_share_copy,
+    "bill_enacted": _enactment_share_copy,
+    "member_sponsored": _sponsorship_share_copy,
+}
+
+
+def _share_card_copy(payload: dict[str, Any]) -> dict[str, str] | None:
+    """Both formats use the same editorial overrides and snapshot safeguards."""
+    if payload.get("id") == _BOFA_COMPLAINT_EVENT:
+        return _BOFA_COMPLAINT_CARD
+    if payload.get("id") == _KIM_COMMITTEE_EVENT:
+        return _KIM_TIMELINE
+    writer = _SHARE_WRITERS.get(payload.get("event_type"))
+    if writer and (copy := writer(payload)):
+        return copy
+    if payload.get("event_type") not in {"bill_vetoed", "member_vote"} and _share_is_legislation(payload):
+        return None
+    return snapshot_card(payload)
+
+
+def _instagram_copy(payload: dict[str, Any]) -> dict[str, Any]:
+    if payload["event_type"] == "roll_call_vote" and (vote := _roll_call_copy(payload)):
+        chamber = vote["chamber"]
+        roll = payload.get("vote_roll_number")
+        return dict(vote, issue=f"{chamber} vote", period=vote["bill"],
+                    agency=f"U.S. {chamber}" if chamber in {"Senate", "House"} else "U.S. Congress",
+                    filing=f"Roll call {roll}" if roll else "", footer="Explore the vote")
+    if copy := _share_card_copy(payload):
+        return copy
+    return dict(issue=payload.get("label") or "Legislation", title=payload["bill_title"],
+                amount=payload["bill_display"], first_label="Bill",
+                second=payload.get("bill_current_status") or "See record", second_label="Current status",
+                heading="Latest action", detail=_share_legislation_action(payload),
+                agency=payload.get("source_label") or "Congress.gov", footer="Read the bill")
+
+
 def _system_event_share_svg(payload: dict[str, Any]) -> str:
     """Build an event-specific data poster that stays legible in social previews."""
-    if PUBLIC_APP_NAME == "PoliticsGram" and (snapshot := _snapshot_share_copy(payload)):
-        return _financial_share_svg(snapshot)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "petition_launched":
-        copy = _petition_launch_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in _PROMISE_EVENTS:
-        copy = _promise_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in {"forecast_opened", "forecast_movement"}:
-        copy = _forecast_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _BOFA_COMPLAINT_EVENT:
-        return _financial_share_svg(_BOFA_COMPLAINT_CARD)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "health_safety_alert":
-        copy = _fda_report_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("id") == _KIM_COMMITTEE_EVENT:
-        return _financial_share_svg(_KIM_TIMELINE)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "anomaly_detected":
-        copy = _trade_timing_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "emissions_report":
-        copy = _emissions_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "fara_registration_batch":
-        copy = _fara_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "product_recall":
-        copy = _recall_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "donation_batch":
-        copy = _donation_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "state_bill_update":
-        copy = _state_bill_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_insider_trade":
-        copy = _insider_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "major_court_event":
-        copy = _court_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "sec_filing_batch":
-        copy = _sec_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "congressional_trade_batch":
-        copy = _trade_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "enforcement_action":
-        copy = _enforcement_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "lobbying_filing":
-        copy = _lobbying_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "government_contract_award":
-        copy = _contract_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "roll_call_vote":
-        return _roll_call_share_svg(payload)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_committee":
-        copy = _committee_referral_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_introduced":
-        copy = _introduction_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") in _PASSAGE_EVENTS:
-        copy = _passage_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_sent_to_president":
-        copy = _presentation_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "bill_enacted":
-        copy = _enactment_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and payload.get("event_type") == "member_sponsored":
-        copy = _sponsorship_share_copy(payload)
-        if copy:
-            return _financial_share_svg(copy)
-    if PUBLIC_APP_NAME == "PoliticsGram" and _share_is_legislation(payload):
-        return _legislation_share_svg(payload)
     if PUBLIC_APP_NAME == "PoliticsGram":
-        return _financial_share_svg(snapshot_card(payload))
+        if payload.get("event_type") == "roll_call_vote":
+            return _roll_call_share_svg(payload)
+        if copy := _share_card_copy(payload):
+            return _financial_share_svg(copy)
+        return _legislation_share_svg(payload)
     content = _share_poster_content(payload)
     accent = content["accent"]
     entity = escape(textwrap.shorten(content["entity"], width=54, placeholder="…"))
@@ -2964,25 +2936,7 @@ def get_government_feed_event(
     return _hydrate_published_events(db, [row], user)[0]
 
 
-@router.get("/{event_id}/instagram.jpg", include_in_schema=False)
-def get_instagram_farm_bill_pilot(event_id: str, db: Session = Depends(get_db)):
-    """Serve only the approved portrait while the Senate vote remains public."""
-    if PUBLIC_APP_NAME != "PoliticsGram" or event_id != "roll-call:119:2:senate:317":
-        raise HTTPException(status_code=404, detail="Card not found")
-    row = _published_event_or_404(db, event_id)
-    if row.event_type != "roll_call_vote":
-        raise HTTPException(status_code=404, detail="Card not found")
-    image = Path(__file__).with_name("share_assets") / "senate-317.jpg"
-    return Response(image.read_bytes(), media_type="image/jpeg", headers={
-        "Cache-Control": "no-store",
-        "X-Robots-Tag": "noindex, nofollow",
-        "X-Content-Type-Options": "nosniff",
-    })
-
-
-@router.get("/{event_id}/image.png", include_in_schema=False)
-def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)):
-    row = _published_event_or_404(db, event_id)
+def _share_image_payload(db: Session, row: SystemEvent) -> dict[str, Any]:
     is_roll_call = PUBLIC_APP_NAME == "PoliticsGram" and row.event_type == "roll_call_vote"
     payload = _hydrate_published_events(db, [row], None)[0] if is_roll_call else _system_event_payload(row)
     if row.bill_id and not is_roll_call:
@@ -2993,6 +2947,33 @@ def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)
             current_status, _ = bill_lifecycle_context(bill.status_bucket, bill.bill_type)
             payload["bill_current_status"] = current_status
             payload["bill_latest_action"] = bill.latest_action_text or payload.get("summary")
+    return payload
+
+
+@router.get("/{event_id}/instagram.jpg", include_in_schema=False)
+def get_government_feed_instagram_image(event_id: str, db: Session = Depends(get_db)):
+    """Render a public feed portrait on demand. This endpoint never publishes."""
+    if PUBLIC_APP_NAME != "PoliticsGram":
+        raise HTTPException(status_code=404, detail="Card not found")
+    row = _published_event_or_404(db, event_id)
+    if row.event_type not in get_args(GovernmentFeedEvent.model_fields["event_type"].annotation):
+        raise HTTPException(status_code=404, detail="Card not found")
+    if event_id == "roll-call:119:2:senate:317" and row.event_type == "roll_call_vote":
+        content = (Path(__file__).with_name("share_assets") / "senate-317.jpg").read_bytes()
+    else:
+        payload = _share_image_payload(db, row)
+        content = render_portrait(_instagram_copy(payload), payload)
+    return Response(content, media_type="image/jpeg", headers={
+        "Cache-Control": "no-store",
+        "X-Robots-Tag": "noindex, nofollow",
+        "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/{event_id}/image.png", include_in_schema=False)
+def get_government_feed_share_image(event_id: str, db: Session = Depends(get_db)):
+    row = _published_event_or_404(db, event_id)
+    payload = _share_image_payload(db, row)
     content, media_type = _svg_to_png(_system_event_share_svg(payload))
     return Response(content=content, media_type=media_type, headers={
         "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
