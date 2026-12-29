@@ -84,3 +84,22 @@ it('routes TikTok visitors to the published photo and the same vote as the print
   expect(resolveSlug('create-ai', tiktokPosts).code).toBe(404)
   expect(resolveSlug('317').code).toBe(404)
 })
+
+it.each(['Instagram', 'TikTok'])('adds only valid %s publications ahead of pilots', async platform => {
+  const ig = platform === 'Instagram'
+  const posts = ig ? instagramPosts : tiktokPosts
+  const assets = new Map()
+  const html = socialGallery(identities.politicsgram, String, (url, data) => assets.set(url, data), platform, posts)
+  const page = new DOMParser().parseFromString(html, 'text/html')
+  const script = assets.get(page.querySelector('script').getAttribute('src')).toString()
+  const code = ig ? 'New_Post' : '1234567890123456789'
+  const url = ig ? 'https://www.instagram.com/p/' + code + '/' : 'https://www.tiktok.com/@politicsgram/photo/' + code
+  const row = { event: 'vote:123', code, url, title: '<b>new</b>' }
+  const json = async () => [{ ...row, event: 'other', url: 'https://example.org' }, row, row]
+  await runInNewContext(script, { document: page, fetch: async () => ({ ok: true, json }) })
+  expect(page.querySelectorAll('article')).toHaveLength(posts.length + 1)
+  expect(page.querySelector('h2').textContent).toBe(row.title)
+  expect(page.querySelector('.card').getAttribute('href')).toBe('/?system=vote%3A123')
+  expect(page.querySelector('.original').href).toBe(url)
+  expect(page.querySelector('img').src).toContain(code + '-' + (ig ? 400 : 360) + '.webp')
+})
