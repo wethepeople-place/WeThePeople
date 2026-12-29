@@ -50,3 +50,57 @@ def test_fuel_negative_sentinels():
     row = vehicle(dict(make="Ford", model="Test", year="2025", id="111", fuelType="Gasoline",
                        VClass="Car", co2TailpipeGpm="-1", comb08="33"))
     assert row[7:9] == (33, None)
+
+
+def test_rating_model_with_embedded_slash():
+    name = "TUNDRA HYBRID W/ ISODYNAMIC PERFORMANCE SEAT"
+    paths = []
+
+    def fetch(path):
+        paths.append(path)
+        if path.endswith("TOYOTA"):
+            return [{"Make": "TOYOTA", "ModelYear": 2026, "Model": name}]
+        if "/model/" in path:
+            return [{"VehicleId": 21672}, {"VehicleId": 21673}]
+        return [{"OverallRating": "5"}]
+
+    assert len(list(variants(fetch, 2026, "TOYOTA", name))) == 2
+    assert paths[1].endswith("TUNDRA%20HYBRID%20W/%20ISODYNAMIC%20PERFORMANCE%20SEAT")
+
+
+def test_issuer_evidence_is_limited_to_sec_links():
+    from jobs.reconcile_company_issuers import archive_cik
+    assert archive_cik("https://www.sec.gov/Archives/edgar/data/1234/ABC/") == "0000001234"
+    assert archive_cik("https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=12400&type=10-Q") == "0000012400"
+    assert archive_cik("https://another.example/Archives/edgar/data/1234/") is None
+
+
+def test_reversible_company_correction(tmp_path):
+    from jobs.reconcile_company_issuers import plan, apply
+    db = sqlite3.connect(":memory:")
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+        create table tracked_tech_companies(company_id,display_name,sec_cik);
+        create table sec_tech_filings(id integer primary key, company_id,accession_number unique,
+            form_type,filing_date,primary_doc_url,filing_url,description,dedupe_hash);
+        create table system_events(id integer primary key,publish_state,event_type,payload_json,
+            source_url,suppression_reason,updated_at);
+        insert into tracked_tech_companies values('abc','ABC','0000000001');
+        insert into sec_tech_filings values(10,'abc','0000000001-22-000001','8-K','2022-02-02',
+            null,'https://www.sec.gov/Archives/edgar/data/1/a/',null,'a');
+        insert into sec_tech_filings values(11,'abc','0000000003-22-000002','8-K','2022-03-02',
+            null,'https://www.sec.gov/Archives/edgar/data/3/b/',null,'b');
+    """)
+    old = dict(db.execute("select * from sec_tech_filings where id=10").fetchone())
+    for cik in (1, 2):
+        data = {"cik": cik, "name": str(cik), "filings": {"recent": {
+            "accessionNumber": ["0000000002-22-000001"], "form": ["8-K"],
+            "filingDate": ["2022-05-01"]}}}
+        (tmp_path / f"{cik:010}.json").write_text(json.dumps(data))
+    manifest = [["tech","abc","0000000001","0000000002","0000000001","ABC"]]
+    for _ in range(2):
+        with db:
+            apply(db, list(plan(db, tmp_path, manifest)))
+    assert db.execute("select count(*) from sec_tech_filings").fetchone()[0] == 2
+    assert db.execute("select count(*) from company_issuer_archive").fetchone()[0] == 1
+    assert json.loads(db.execute("select original_row from company_issuer_archive").fetchone()[0]) == old
