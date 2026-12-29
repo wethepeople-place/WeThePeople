@@ -33,6 +33,7 @@ interface ProfileDetail {
 }
 
 interface ProfileStock {
+  native_quote?: { amount: number; currency: 'INR' | 'KRW'; symbol: string; as_of: string; source: string } | null;
   market_cap?: number | null;
   pe_ratio?: number | null;
   profit_margin?: number | null;
@@ -614,6 +615,14 @@ function Sidebar({
             Market Data
           </p>
           <div className="sector-profile-market-grid" style={{ display: 'grid', gap: '8px' }}>
+            {stock.native_quote && (
+              <>
+                <StockRow label={stock.native_quote.symbol} value={new Intl.NumberFormat('en-US', {
+                  style: 'currency', currency: stock.native_quote.currency, currencyDisplay: 'code',
+                }).format(stock.native_quote.amount)} />
+                <StockRow label={stock.native_quote.source} value={stock.native_quote.as_of.slice(0, 10)} />
+              </>
+            )}
             {stock.market_cap != null && (
               <StockRow label="Market Cap" value={fmtDollar(stock.market_cap)} />
             )}

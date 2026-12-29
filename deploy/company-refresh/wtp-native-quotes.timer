@@ -1,0 +1,9 @@
+[Unit]
+Description=Update local exchange quotes after market close
+
+[Timer]
+OnCalendar=Mon..Fri *-*-* 11:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

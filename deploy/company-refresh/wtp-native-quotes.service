@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh verified international equity quotes
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=wtp
+ExecStart=/srv/wethepeople/venv/bin/python -B /usr/local/lib/politicsgram-company/native_quotes.py /srv/wethepeople/data/wethepeople-production.db --apply
+TimeoutStartSec=120
