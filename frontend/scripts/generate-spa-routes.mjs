@@ -229,7 +229,10 @@ if (site === identities.politicsgram) {
     throw new Error('Missing expected React routes for PoliticsGram delivery')
   }
   const previews = []
+  const emitted = new Set()
   const emitPreview = (url, data) => {
+    if (emitted.has(url)) return
+    emitted.add(url)
     previews.push(writeFile(path.join(distRoot, url), data))
   }
   const gallery = socialGallery(site, escapeHtml, emitPreview, 'Instagram', instagramPosts)

@@ -36,6 +36,9 @@ export function socialGallery(site, escapeHtml, emitAsset, platform, posts) {
   const tiktok = platform === 'TikTok'
   const profile = tiktok ? 'https://www.tiktok.com/@politicsgram' : 'https://www.instagram.com/politicsgramapp/'
   const original = id => tiktok ? profile + '/photo/' + id : 'https://www.instagram.com/p/' + id + '/'
+  const feed = readFileSync(new URL('./' + 'gallery-feed.js', import.meta.url))
+  const script = '/assets/gallery-' + createHash('sha256').update(feed).digest('hex').slice(0, 16) + '.js'
+  emitAsset(script, feed)
   const cards = posts.map((post, index) => {
     const images = thumbnails(post, tiktok)
     for (const image of images) emitAsset(image.url, image.data)
@@ -130,9 +133,10 @@ ${tiktok ? `
     <h1>From ${platform}</h1>
     <p>Tap the card you saw to open the full update.</p>
   </div>
-  <div class="grid">${cards}
+  <div class="grid" data-platform="${platform.toLowerCase()}">${cards}
   </div>
 </main>
+<script defer src="${script}"></script>
 </body>
 </html>`
 }
