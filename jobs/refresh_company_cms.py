@@ -3,6 +3,7 @@ import argparse
 import json
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -60,11 +61,37 @@ def persist(db, company, rows):
     return db.total_changes - before
 
 
+def scheduled_pages(pairs, state, limit, deadline):
+    """Fetch up to three independent profiles at once. Only the caller writes."""
+    failed = set()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for year, dataset in sorted(GENERAL_PAYMENT_DATASETS.items(), reverse=True):
+            while limit > 0 and time.monotonic() < deadline:
+                pending = [(c, p) for c, p in pairs if p not in failed
+                           and not state.get(dataset + p, {}).get("done")]
+                if not pending:
+                    break
+                pending.sort(key=lambda pair: state.get(dataset + pair[1], {}).get("visited", 0))
+                batch = []
+                for company, profile in pending[:min(3, limit)]:
+                    cursor = state.setdefault(dataset + profile, {})
+                    task = pool.submit(fetch, dataset, profile, cursor.get("offset", 0))
+                    batch.append((company, profile, cursor, task))
+                for company, profile, cursor, task in batch:
+                    before = cursor.get("offset", 0)
+                    yield year, company, profile, cursor, task
+                    limit -= 1
+                    if not cursor.get("done") and cursor.get("offset", 0) == before:
+                        failed.add(profile)
+            if failed or limit <= 0 or time.monotonic() >= deadline:
+                break
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("database", type=Path)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--pages", type=int, default=60)
+    parser.add_argument("--pages", type=int, default=300)
     args = parser.parse_args()
     db = sqlite3.connect(args.database, timeout=30)
     path = args.database.parent / "company-sync" / "cms-progress.json"
@@ -75,16 +102,15 @@ def main():
         raise ValueError("Duplicate CMS mapping")
     deadline = time.monotonic() + 2300
     errors = inserted = pages = 0
-    for year, dataset in sorted(GENERAL_PAYMENT_DATASETS.items(), reverse=True):
-        for company, profile in sorted(pairs, key=lambda pair: state.get(dataset + pair[1], {}).get("visited", 0)):
-            key = dataset + profile
-            cursor = state.setdefault(key, {})
-            if cursor.get("done"):
-                continue
+    from contextlib import closing
+    with closing(scheduled_pages(pairs, state, args.pages, deadline)) as batch:
+        for year, company, profile, cursor, task in batch:
             offset = cursor.get("offset", 0)
             try:
-                data = fetch(dataset, profile, offset)
+                data = task.result()
                 rows, total, last = validate(data, profile, offset, cursor.get("last", 0))
+                if any(r["payment_date"][:4] != str(year) for r in rows):
+                    raise ValueError("Payment outside requested year")
                 n = persist(db, company, rows) if args.apply else 0
                 inserted += n
                 offset += len(rows)
@@ -101,8 +127,6 @@ def main():
             pages += 1
             if pages >= args.pages or time.monotonic() >= deadline or errors >= 4:
                 break
-        if any(not state.get(dataset + p, {}).get("done") for c, p in pairs) or pages >= args.pages:
-            break
     print("pages", pages, "inserted", inserted, "errors", errors)
     return int(bool(errors))
 
