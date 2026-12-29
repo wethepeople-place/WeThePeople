@@ -302,8 +302,23 @@ def _remove_reliance_collision_snapshot(conn: sqlite3.Connection) -> int:
         return max(result.rowcount, 0)
 
 
+def _store_with_retry(conn, entity_type, entity_id, ticker, fields):
+    """Retry just the write transaction, without fetching the quote twice."""
+    for attempt in range(4):
+        try:
+            with conn:
+                _insert_snapshot(conn, entity_type, entity_id, ticker, fields)
+            return
+        except sqlite3.OperationalError as error:
+            code = getattr(error, "sqlite_errorcode", 0) & 0xff
+            if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) or attempt == 3:
+                raise
+            log.warning("Stock write busy for %s/%s, retry %s", entity_type, entity_id, attempt + 1)
+            time.sleep(2 ** attempt)
+
+
 def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str | None) -> int:
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, timeout=15)
     conn.execute("PRAGMA journal_mode=WAL;")
 
     if dry_run:
@@ -343,8 +358,7 @@ def _run_targets(db_path: Path, limit: int, dry_run: bool, restrict_table: str |
             log.info("? %s (%s): no data from Yahoo", ticker, name)
             continue
 
-        _insert_snapshot(conn, entity_type, entity_id, ticker, fields)
-        conn.commit()
+        _store_with_retry(conn, entity_type, entity_id, ticker, fields)
         written += 1
         price = fields.get("_current_price")
         log.info("+ %s (%s): $%s, mcap=%s",
