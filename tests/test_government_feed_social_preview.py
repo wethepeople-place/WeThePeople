@@ -123,11 +123,15 @@ def test_instagram_preserves_published_senate_317_artwork(client, db_session, mo
         assert response.headers["content-type"] == "image/jpeg"
         assert response.headers["x-robots-tag"] == "noindex, nofollow"
         assert sha256(response.content).hexdigest() == "70fb0720fe7e08cab48a29970edb26b28e0f030a78dcb195ae8245a842338381"
+        tiktok = path.replace("instagram.jpg", "tiktok.jpg")
+        assert sha256(client.get(tiktok).content).hexdigest() == "152038188d24db69f0fd60d0b1708cc1687e5561a8b5723e99a4785d6bd7886c"
+        assert client.get(tiktok.replace("317", "316")).status_code == 404
         x_path = path.replace("instagram.jpg", "x.png")
         assert sha256(client.get(x_path).content).hexdigest() == "7e8d6366454ad426b93e862ff845d09abc99a9e7bde881770c9c0915d79d58e1"
         assert client.get(x_path.replace("317", "316")).status_code == 404
         assert client.get(path.replace("317", "316")).status_code == 404
         monkeypatch.setattr("routers.government_feed.PUBLIC_APP_NAME", "WeThePeople")
+        assert client.get(tiktok).status_code == 404
         assert client.get(x_path).status_code == 404
         assert client.get(path).status_code == 404
     finally:

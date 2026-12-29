@@ -47,6 +47,7 @@ from services.government_system_events import (
 from services.government_share_cards import snapshot_card
 from services.instagram_cards import render_portrait
 from services.x_cards import render_landscape
+from services.tiktok_cards import render_tiktok
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.system_events import EVENT_DRIVEN_SOURCE_TYPES
@@ -2954,29 +2955,39 @@ def _share_image_payload(db: Session, row: SystemEvent) -> dict[str, Any]:
 @router.get("/{event_id}/instagram.jpg", include_in_schema=False)
 def get_government_feed_instagram_image(event_id: str, db: Session = Depends(get_db)):
     """Render a public feed portrait on demand. This endpoint never publishes."""
-    return _native_card(event_id, db, landscape=False)
+    return _native_card(event_id, db, "instagram")
 
 
 @router.get("/{event_id}/x.png", include_in_schema=False)
 def get_government_feed_x_image(event_id: str, db: Session = Depends(get_db)):
     """Return the native X attachment without publishing or changing link previews."""
-    return _native_card(event_id, db, landscape=True)
+    return _native_card(event_id, db, "x")
 
 
-def _native_card(event_id: str, db: Session, *, landscape: bool):
+@router.get("/{event_id}/tiktok.jpg", include_in_schema=False)
+def get_government_feed_tiktok_image(event_id: str, db: Session = Depends(get_db)):
+    """Return a public photo attachment. No publication or scheduling side effects."""
+    return _native_card(event_id, db, "tiktok")
+
+
+def _native_card(event_id: str, db: Session, platform: Literal["instagram", "x", "tiktok"]):
     if PUBLIC_APP_NAME != "PoliticsGram":
         raise HTTPException(status_code=404, detail="Card not found")
     row = _published_event_or_404(db, event_id)
     if row.event_type not in get_args(GovernmentFeedEvent.model_fields["event_type"].annotation):
         raise HTTPException(status_code=404, detail="Card not found")
     if event_id == "roll-call:119:2:senate:317" and row.event_type == "roll_call_vote":
-        asset = "roll-call-317-x.png" if landscape else "senate-317.jpg"
+        asset = {
+            "instagram": "senate-317.jpg",
+            "x": "roll-call-317-x.png",
+            "tiktok": "roll-call-317-tiktok.jpg",
+        }[platform]
         content = (Path(__file__).with_name("share_assets") / asset).read_bytes()
     else:
         payload = _share_image_payload(db, row)
-        render = render_landscape if landscape else render_portrait
+        render = {"instagram": render_portrait, "x": render_landscape, "tiktok": render_tiktok}[platform]
         content = render(_instagram_copy(payload), payload)
-    media_type = "image/png" if landscape else "image/jpeg"
+    media_type = "image/png" if platform == "x" else "image/jpeg"
     return Response(content, media_type=media_type, headers={
         "Cache-Control": "no-store",
         "X-Robots-Tag": "noindex, nofollow",
