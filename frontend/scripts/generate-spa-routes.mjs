@@ -265,7 +265,39 @@ if (site === identities.politicsgram) {
   config.headers = config.headers.map((rule) => rule.source === '/((?!api/|assets/|watch/).*)'
     ? { ...rule, source: '/((?!api/|assets/|watch/|share/government/).*)' }
     : rule)
-  config.headers.push({ source: '/(.*)', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] })
+  // Only the canonical production host may be indexed.
+  const excluded = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }]
+  config.headers.push({
+    source: '/(.*)',
+    missing: [{ type: 'host', value: 'politicsgram.com' }],
+    headers: excluded,
+  })
+  const excludedPaths = [
+    '/account/:path*',
+    '/admin/:path*',
+    '/messages/:path*',
+    '/login/:path*',
+    '/signup/:path*',
+    '/saved/:path*',
+    '/search/:path*',
+    '/forgot-password/:path*',
+    '/reset-password/:path*',
+    '/act/moderation/:path*',
+    '/forecasts/moderation/:path*',
+    '/act/petitions/new/:path*',
+    '/civic/verify/:path*',
+    '/auth/:path*',
+    '/settings/:path*',
+    '/assets/:path*',
+    '/watch',
+    '/watch/',
+    '/api/((?!docs/?$).*)',
+    '/spa.html',
+    '/404.html'
+  ]
+  for (const source of excludedPaths) {
+    config.headers.push({ source, headers: excluded })
+  }
   config.redirects = [
     ...(config.redirects ?? []),
     ...instagramRedirects(),
