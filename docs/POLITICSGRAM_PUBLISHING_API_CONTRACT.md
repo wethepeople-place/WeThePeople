@@ -52,7 +52,7 @@ X-WTP-API-KEY: <creator key>
 Only these scopes are permitted for a publishing integration:
 
 - `creator:upload` — create, import, list, inspect, refresh, and cancel owned assets;
-- `creator:publish` — submit an owned ready asset to moderation.
+- `creator:publish` — edit an owned ready draft and submit it to moderation.
 
 Never issue an `admin` key to Postiz or another creator tool. The current private adapter remains
 creator-bound; it does not impersonate unrelated accounts.
@@ -66,6 +66,17 @@ Short-lived Cloudflare TUS capability URLs are returned only when needed and are
 Remote import URLs are forwarded directly to Cloudflare; only the source hostname and a SHA-256
 fingerprint are retained. Query tokens and full URLs must never enter logs, idempotency response
 bodies, audit details, or webhook payloads.
+
+## Ready-draft edits
+
+`PATCH /v1/creator/videos/uploads/{upload_id}` accepts a new caption, a timezone-aware future
+publication time, or both. Pass `"scheduled_for": null` to clear a schedule. The caller needs
+`creator:publish` and must own the ready draft. Edits are rate-limited separately from import and
+upload authorization. Submission and cancellation close editing.
+
+Keep the returned upload ID for status checks and edits. After changing saved metadata, replaying
+the original create request can return `409` because the existing draft now has different metadata.
+Recover through the status and draft routes rather than authorizing a replacement upload.
 
 ## What is preserved from PR #705
 

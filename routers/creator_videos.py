@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -44,6 +44,7 @@ MAX_UPLOAD_BYTES = 2_147_483_648
 MAX_DURATION_SECONDS = 180
 MAX_ACTIVE_UPLOADS = 2
 UPLOADS_PER_MINUTE = 3
+DRAFT_EDITS_PER_MINUTE = 20
 ALLOWED_MIME_TYPES = {"video/mp4", "video/quicktime"}
 CLIENT_UPLOAD_ID = re.compile(r"^[A-Za-z0-9._:-]{8,64}$")
 
@@ -179,6 +180,19 @@ class CreatorVideoImportCreate(BaseModel):
         if value is not None and value.tzinfo is None:
             raise ValueError("Scheduled publication time must include a timezone")
         return value
+
+class CreatorVideoDraftEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    caption: str = Field(default="", max_length=5000)
+    scheduled_for: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def require_field(self):
+        if not self.model_fields_set:
+            raise ValueError("Provide a caption or scheduled publication time")
+        return self
+
 
 class CreatorVideoUploadItem(BaseModel):
     id: str
@@ -370,12 +384,18 @@ def _serialize(
     }
 
 
-def _rate_limit(request: Request, user: User, db: Session) -> None:
+def _rate_limit(
+    request: Request,
+    user: User,
+    db: Session,
+    *,
+    draft_edit: bool = False,
+) -> None:
     host = request.client.host if request.client else "unknown"
     allowed, _, reset_at = check_rate_limit(
         ip=f"user:{user.id}:ip:{host}",
-        endpoint="creator-videos:authorize",
-        max_requests=UPLOADS_PER_MINUTE,
+        endpoint="creator-videos:edit-draft" if draft_edit else "creator-videos:authorize",
+        max_requests=DRAFT_EDITS_PER_MINUTE if draft_edit else UPLOADS_PER_MINUTE,
         window_seconds=60,
         db=db,
     )
@@ -383,7 +403,7 @@ def _rate_limit(request: Request, user: User, db: Session) -> None:
         retry_after = max(1, int(reset_at - datetime.now(timezone.utc).timestamp()))
         raise HTTPException(
             status_code=429,
-            detail="Too many upload attempts",
+            detail="Too many draft edits" if draft_edit else "Too many upload attempts",
             headers={"Retry-After": str(retry_after)},
         )
 
@@ -624,6 +644,48 @@ def get_upload(
     db: Session = Depends(get_db),
 ):
     return _serialize(_owned(upload_id, user, db))
+
+
+@router.patch("/uploads/{upload_id}", response_model=CreatorVideoUploadItem)
+def edit_upload_draft(
+    upload_id: str,
+    body: CreatorVideoDraftEdit,
+    request: Request,
+    user: User = Depends(require_scope("creator:publish")),
+    db: Session = Depends(get_db),
+):
+    _require_enabled()
+    _require_verified_creator(user)
+    row = _owned(upload_id, user, db)
+    _rate_limit(request, user, db, draft_edit=True)
+    if row.upload_status != "ready" or row.publication_status != "draft":
+        raise HTTPException(status_code=409, detail="Only ready videos that are still drafts can be edited")
+
+    changes = {}
+    if "caption" in body.model_fields_set:
+        caption = _requested_caption(body.caption.strip())
+        if caption != row.caption:
+            changes[CreatorVideoUpload.caption] = caption
+    if "scheduled_for" in body.model_fields_set:
+        scheduled_for = _normalized_schedule(body.scheduled_for)
+        if scheduled_for != _normalized_schedule(row.scheduled_for):
+            if scheduled_for is not None and scheduled_for <= datetime.now(timezone.utc):
+                raise HTTPException(status_code=422, detail="Scheduled publication time must be in the future")
+            changes[CreatorVideoUpload.scheduled_for] = scheduled_for
+
+    if changes:
+        # Match the editable state in the write too, so a racing submit or
+        # cancellation cannot turn a metadata update into an edit after review.
+        edited = (
+            db.query(CreatorVideoUpload)
+            .filter_by(id=upload_id, user_id=user.id, upload_status="ready", publication_status="draft")
+            .update(changes, synchronize_session=False)
+        )
+        if not edited:
+            raise HTTPException(status_code=409, detail="Only ready videos that are still drafts can be edited")
+        db.commit()
+        db.refresh(row)
+    return _serialize(row)
 
 
 @router.post("/uploads/{upload_id}/refresh", response_model=CreatorVideoUploadItem)
