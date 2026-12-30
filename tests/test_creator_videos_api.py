@@ -293,8 +293,9 @@ def test_creator_draft_edit_validates_fields_and_has_its_own_rate_limit(monkeypa
     limited = client.patch(path, json={"caption": "Change"})
     assert limited.status_code == 429
     assert int(limited.headers["retry-after"]) > 0
-    other = client.post("/creator/videos/uploads", json=request_body(client_upload_id="separate-bucket-1"))
-    assert other.status_code == 201
+    authorization_replay = client.post("/creator/videos/uploads", json=request_body())
+    assert authorization_replay.status_code == 201
+    assert authorization_replay.json()["id"] == created["id"]
 
 
 def test_provider_duration_limit_is_enforced_and_asset_is_deleted(monkeypatch):
