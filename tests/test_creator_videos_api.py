@@ -194,6 +194,7 @@ def test_processing_submission_and_cancellation_are_separate_gates(monkeypatch):
     cancelled = client.delete(f"/creator/videos/uploads/{created['id']}")
     assert cancelled.status_code == 204
     assert fake.deleted == ["cf-video-1"]
+    assert client.post(f"/creator/videos/uploads/{created['id']}/submit").status_code == 409
 
 
 def test_submission_and_admin_retry_leave_review_for_isolated_worker(monkeypatch):
@@ -223,6 +224,36 @@ def test_submission_and_admin_retry_leave_review_for_isolated_worker(monkeypatch
         row = session.get(CreatorVideoUpload, created["id"])
         assert row.moderation_status == "pending"
         assert row.moderation_reason == "Waiting for automated safety review."
+
+
+def test_submission_retry_keeps_an_active_moderation_claim(monkeypatch):
+    _, client, Session, _, alice_id, bob_id, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post("/creator/videos/uploads", json=request_body()).json()
+    path = f"/creator/videos/uploads/{created['id']}"
+    assert client.post(f"{path}/refresh").status_code == 200
+    assert client.post(f"{path}/submit").json()["moderation_status"] == "pending"
+
+    with Session() as session:
+        row = session.get(CreatorVideoUpload, created["id"])
+        row.moderation_status = "reviewing"
+        row.moderation_reason = "Worker claim must be kept"
+        session.commit()
+        claimed_at = row.updated_at
+
+    replay = client.post(f"{path}/submit")
+    assert replay.status_code == 200
+    assert replay.json()["publication_status"] == "pending_review"
+    assert replay.json()["moderation_status"] == "reviewing"
+    assert "Worker claim must be kept" not in replay.text
+
+    as_user(bob_id)
+    assert client.post(f"{path}/submit").status_code == 404
+    with Session() as session:
+        row = session.get(CreatorVideoUpload, created["id"])
+        assert row.moderation_status == "reviewing"
+        assert row.moderation_reason == "Worker claim must be kept"
+        assert row.updated_at == claimed_at
 
 
 def test_provider_duration_limit_is_enforced_and_asset_is_deleted(monkeypatch):
@@ -541,6 +572,12 @@ def test_approved_future_video_waits_for_scheduler(monkeypatch):
     assert approved.json()["publication_status"] == "scheduled"
     assert approved.json()["discussion_post_id"] is None
 
+    as_user(alice_id)
+    replay = client.post(f"/creator/videos/uploads/{created['id']}/submit")
+    assert replay.status_code == 200
+    assert replay.json()["publication_status"] == "scheduled"
+    assert replay.json()["moderation_status"] == "approved"
+
     with Session() as session:
         assert publish_due_creator_videos(
             session, observed_at=scheduled_for + timedelta(seconds=1)
@@ -548,6 +585,14 @@ def test_approved_future_video_waits_for_scheduler(monkeypatch):
         stored = session.get(CreatorVideoUpload, created["id"])
         assert stored.publication_status == "published"
         assert stored.discussion_post_id is not None
+        post_id = stored.discussion_post_id
+
+    replay = client.post(f"/creator/videos/uploads/{created['id']}/submit")
+    assert replay.status_code == 200
+    assert replay.json()["publication_status"] == "published"
+    assert replay.json()["moderation_status"] == "approved"
+    with Session() as session:
+        assert session.get(CreatorVideoUpload, created["id"]).discussion_post_id == post_id
 
 
 def test_standalone_discussion_migration_registers_creator_video_mapper():

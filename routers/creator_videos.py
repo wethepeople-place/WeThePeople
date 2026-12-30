@@ -216,8 +216,8 @@ class CreatorVideoUploadList(BaseModel):
 
 class SubmissionResponse(BaseModel):
     id: str
-    publication_status: Literal["pending_review"]
-    moderation_status: Literal["pending"]
+    publication_status: Literal["pending_review", "scheduled", "published"]
+    moderation_status: Literal["pending", "reviewing", "approved"]
     message: str
 
 
@@ -661,20 +661,48 @@ def submit_upload(
     _require_enabled()
     _require_verified_creator(user)
     row = _owned(upload_id, user, db)
-    if row.upload_status != "ready":
-        raise HTTPException(status_code=409, detail="Wait for video processing to finish before submitting")
-    if row.publication_status not in {"draft", "pending_review"}:
-        raise HTTPException(status_code=409, detail="This video can no longer be submitted")
-    row.publication_status = "pending_review"
-    row.moderation_status = "pending"
-    row.moderation_reason = "Waiting for automated safety review."
-    db.commit()
-    return {
-        "id": row.id,
-        "publication_status": "pending_review",
-        "moderation_status": "pending",
-        "message": "Video is pending automated safety review",
+    if row.upload_status == "ready" and row.publication_status == "draft":
+        # Claim the transition atomically. A replay that raced another submit
+        # must not rewrite a review that the worker has already claimed.
+        transitioned = (
+            db.query(CreatorVideoUpload)
+            .filter_by(id=upload_id, user_id=user.id, upload_status="ready", publication_status="draft")
+            .update(
+                {
+                    CreatorVideoUpload.publication_status: "pending_review",
+                    CreatorVideoUpload.moderation_status: "pending",
+                    CreatorVideoUpload.moderation_reason: "Waiting for automated safety review.",
+                },
+                synchronize_session=False,
+            )
+        )
+        if transitioned:
+            db.commit()
+            return {
+                "id": upload_id,
+                "publication_status": "pending_review",
+                "moderation_status": "pending",
+                "message": "Video is pending automated safety review",
+            }
+        db.refresh(row)
+
+    messages = {
+        ("pending_review", "pending"): "Video is pending automated safety review",
+        ("pending_review", "reviewing"): "Video safety review is already running",
+        ("scheduled", "approved"): "Video is scheduled for publication",
+        ("published", "approved"): "Video is already published",
     }
+    message = messages.get((row.publication_status, row.moderation_status))
+    if row.upload_status == "ready" and message:
+        return {
+            "id": upload_id,
+            "publication_status": row.publication_status,
+            "moderation_status": row.moderation_status,
+            "message": message,
+        }
+    if row.publication_status == "draft":
+        raise HTTPException(status_code=409, detail="Wait for video processing to finish before submitting")
+    raise HTTPException(status_code=409, detail="This video can no longer be submitted")
 
 
 @router.get("/admin/review-queue", response_model=ReviewQueue)

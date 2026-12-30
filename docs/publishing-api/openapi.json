@@ -524,7 +524,8 @@
     "/uploads/{upload_id}/submit": {
       "post": {
         "operationId": "submitCreatorUpload",
-        "summary": "Move a ready video into private automated safety review",
+        "summary": "Submit a ready video for private automated safety review",
+        "description": "The first submission moves a ready draft into review. Retries for the same upload return its current accepted state without restarting moderation.",
         "security": [
           {
             "CreatorApiKey": []
@@ -1000,10 +1001,10 @@
             "format": "uuid"
           },
           "publication_status": {
-            "const": "pending_review"
+            "enum": ["pending_review", "scheduled", "published"]
           },
           "moderation_status": {
-            "const": "pending"
+            "enum": ["pending", "reviewing", "approved"]
           },
           "message": {
             "type": "string"
