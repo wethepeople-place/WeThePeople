@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -55,8 +55,19 @@ function mimeTypeFor(file: File): 'video/mp4' | 'video/quicktime' | null {
 }
 
 export default function CreatorVideoUploadScreen() {
-  const navigation = useNavigation<any>();
   const { isAuthenticated, user } = useAuth();
+  const ownerId = isAuthenticated && user ? user.id : null;
+  return <CreatorVideoUploadForOwner key={ownerId === null ? 'signed-out' : ownerId} ownerId={ownerId} />;
+}
+
+function CreatorVideoUploadForOwner({ ownerId }: { ownerId: number | null }) {
+  const navigation = useNavigation<any>();
+  const lifetime = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => controller.abort();
+  }, []);
   const [issues, setIssues] = useState<CreatorIssue[]>([]);
   const [issuesLoading, setIssuesLoading] = useState(true);
   const [file, setFile] = useState<File | null>(null);
@@ -85,18 +96,18 @@ export default function CreatorVideoUploadScreen() {
 
   useEffect(() => {
     let active = true;
-    if (!user?.id) {
+    if (!ownerId) {
       setRestoringDraft(false);
       return () => { active = false; };
     }
     setRestoringDraft(true);
-    loadCreatorUploadDraft(user.id)
+    loadCreatorUploadDraft(ownerId)
       .then(async (draft) => {
         if (!active || !draft) return;
         const restoredFile = new File(draft.file_uri);
         if (!restoredFile.exists || restoredFile.size !== draft.size_bytes) {
           await deleteCreatorUploadDraftFile(draft.file_uri);
-          await clearCreatorUploadDraft(user.id);
+          await clearCreatorUploadDraft(ownerId);
           if (active) setError('The saved local video is no longer available. Choose it again.');
           return;
         }
@@ -122,12 +133,12 @@ export default function CreatorVideoUploadScreen() {
         if (active) setRestoringDraft(false);
       });
     return () => { active = false; };
-  }, [user?.id]);
+  }, [ownerId]);
 
   useEffect(() => {
-    if (!user?.id || restoringDraft || !file || complete) return undefined;
+    if (!ownerId || restoringDraft || !file || complete) return undefined;
     const timer = setTimeout(() => {
-      saveCreatorUploadDraft(user.id, {
+      saveCreatorUploadDraft(ownerId, {
         client_upload_id: clientUploadId,
         upload_id: session?.id || null,
         upload_url: session?.uploadUrl || null,
@@ -158,7 +169,7 @@ export default function CreatorVideoUploadScreen() {
     session?.id,
     session?.uploadUrl,
     stage,
-    user?.id,
+    ownerId,
   ]);
 
   const canSubmit = useMemo(
@@ -167,11 +178,13 @@ export default function CreatorVideoUploadScreen() {
   );
 
   const chooseVideo = async () => {
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || file) return;
     setError('');
     try {
       const selected = await File.pickFileAsync(undefined, 'video/*');
       const pickedFile = Array.isArray(selected) ? selected[0] : selected;
-      if (!pickedFile) return;
+      if (!pickedFile || signal.aborted) return;
       // SDK 54's native picker returns the base native file reference. Wrap
       // its URI in the Blob-compatible File class used by expo/fetch/TUS.
       const nextFile = new File(pickedFile.uri);
@@ -185,9 +198,13 @@ export default function CreatorVideoUploadScreen() {
       } catch {
         throw new Error('PoliticsGram could not save a retry copy. Free device storage or choose a smaller video.');
       }
-      if (file) await deleteCreatorUploadDraftFile(file.uri);
+      if (signal.aborted) {
+        await deleteCreatorUploadDraftFile(durableFile.uri);
+        return;
+      }
       setFile(durableFile);
       setMimeType(nextMime);
+      setRightsConfirmed(false);
       setClientUploadId(nextClientUploadId);
       setSession(null);
       setProgress(0);
@@ -195,6 +212,7 @@ export default function CreatorVideoUploadScreen() {
       setComplete(false);
       setDraftRestored(false);
     } catch (pickError: any) {
+      if (signal.aborted) return;
       const message = String(pickError?.message || '');
       if (/cancel/i.test(message)) return;
       setError(message || 'The video could not be selected.');
@@ -202,7 +220,8 @@ export default function CreatorVideoUploadScreen() {
   };
 
   const upload = async () => {
-    if (!file || !mimeType || !canSubmit) return;
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || !file || !mimeType || !canSubmit) return;
     setSubmitting(true);
     setError('');
     try {
@@ -212,7 +231,8 @@ export default function CreatorVideoUploadScreen() {
 
       if (activeSession) {
         setStage('Restoring secure upload');
-        currentStatus = await refreshCreatorVideoUpload(activeSession.id);
+        currentStatus = await refreshCreatorVideoUpload(activeSession.id, signal);
+        if (signal.aborted) return;
         setProgress(currentStatus.processing_progress || progress);
         if (currentStatus.upload_status === 'failed') {
           throw new Error(`PoliticsGram could not process this video${currentStatus.failure_code ? ` (${currentStatus.failure_code})` : ''}.`);
@@ -246,7 +266,8 @@ export default function CreatorVideoUploadScreen() {
           caption: caption.trim(),
           issue_slug: issueSlug,
           rights_confirmed: rightsConfirmed,
-        });
+        }, signal);
+        if (signal.aborted) return;
         if (!authorization.upload_url) throw new Error('The upload session expired. Tap retry to request a new session.');
         activeSession = {
           id: authorization.id,
@@ -260,7 +281,8 @@ export default function CreatorVideoUploadScreen() {
       if (uploadRequired) {
         if (!activeSession.uploadUrl) throw new Error('The secure upload session could not be restored.');
         setStage('Uploading directly to video delivery');
-        await uploadVideoWithTus(activeSession.uploadUrl, file, setProgress);
+        await uploadVideoWithTus(activeSession.uploadUrl, file, setProgress, signal);
+        if (signal.aborted) return;
         currentStatus = null;
       }
 
@@ -269,12 +291,15 @@ export default function CreatorVideoUploadScreen() {
         currentStatus = await waitForCreatorVideoProcessing(
           activeSession.id,
           (status) => setProgress(status.processing_progress),
+          signal,
         );
+        if (signal.aborted) return;
       }
 
       if (currentStatus.publication_status === 'draft') {
         setStage('Submitting for moderation');
-        await submitCreatorVideoUpload(activeSession.id);
+        await submitCreatorVideoUpload(activeSession.id, signal);
+        if (signal.aborted) return;
       } else if (
         currentStatus.publication_status === 'cancelled'
         || currentStatus.publication_status === 'rejected'
@@ -286,28 +311,30 @@ export default function CreatorVideoUploadScreen() {
       setStage('Submitted for review');
       setComplete(true);
       setDraftRestored(false);
-      if (user?.id) {
+      if (ownerId) {
         try {
-          await clearCreatorUploadDraft(user.id);
+          await clearCreatorUploadDraft(ownerId);
           await deleteCreatorUploadDraftFile(file.uri);
         } catch (cleanupError) {
           console.warn('[CreatorVideoUpload] local cleanup failed:', cleanupError);
         }
       }
     } catch (uploadError: any) {
-      setError(uploadError?.message || 'The upload could not continue. Tap retry to resume.');
+      if (!signal.aborted) setError(uploadError?.message || 'The upload could not continue. Tap retry to resume.');
     } finally {
-      setSubmitting(false);
+      if (!signal.aborted) setSubmitting(false);
     }
   };
 
   const discardSavedUpload = async () => {
-    if (!file || !user?.id || submitting) return;
+    const signal = lifetime.current?.signal;
+    if (!signal || signal.aborted || !file || ownerId === null || submitting) return;
     setSubmitting(true);
     setError('');
     try {
-      if (session?.id) await cancelCreatorVideoUpload(session.id);
-      await clearCreatorUploadDraft(user.id);
+      if (session?.id) await cancelCreatorVideoUpload(session.id, signal);
+      if (signal.aborted) return;
+      await clearCreatorUploadDraft(ownerId);
       await deleteCreatorUploadDraftFile(file.uri);
       setFile(null);
       setMimeType(null);
@@ -321,9 +348,9 @@ export default function CreatorVideoUploadScreen() {
       setComplete(false);
       setDraftRestored(false);
     } catch {
-      setError('PoliticsGram could not cancel the saved upload. Check your connection and try again.');
+      if (!signal.aborted) setError('PoliticsGram could not cancel the saved upload. Check your connection and try again.');
     } finally {
-      setSubmitting(false);
+      if (!signal.aborted) setSubmitting(false);
     }
   };
 
@@ -331,7 +358,7 @@ export default function CreatorVideoUploadScreen() {
     return <View style={styles.center}><Ionicons name="lock-closed-outline" size={32} color={UI_COLORS.ACCENT} /><Text style={styles.title}>Creator uploads are not enabled yet</Text><Text style={styles.muted}>This release keeps native uploads behind the launch safety gate.</Text></View>;
   }
 
-  if (!isAuthenticated) {
+  if (ownerId === null) {
     return <View style={styles.center}><Ionicons name="person-circle-outline" size={40} color={UI_COLORS.ACCENT} /><Text style={styles.title}>Sign in to upload</Text><Text style={styles.muted}>Creator videos are connected to your PoliticsGram account.</Text><Pressable style={styles.primaryButton} onPress={() => navigation.navigate('Login')}><Text style={styles.primaryButtonText}>Sign in</Text></Pressable></View>;
   }
 
@@ -350,7 +377,7 @@ export default function CreatorVideoUploadScreen() {
     </View>
 
     <Text style={styles.label}>Video</Text>
-    <Pressable style={styles.fileButton} onPress={chooseVideo} disabled={submitting}>
+    <Pressable style={styles.fileButton} onPress={chooseVideo} disabled={submitting || Boolean(file)}>
       <Ionicons name="videocam-outline" size={22} color={UI_COLORS.ACCENT} />
       <View style={styles.fileCopy}><Text style={styles.fileTitle}>{file ? file.name : 'Choose MP4 or MOV'}</Text>{file && <Text style={styles.muted}>{formatBytes(file.size)}</Text>}</View>
       <Ionicons name="chevron-forward" size={20} color={UI_COLORS.TEXT_MUTED} />

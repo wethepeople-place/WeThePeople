@@ -109,6 +109,16 @@ resumes without restarting completed chunks. A production device acceptance run 
 backgrounding, force-quit, network loss, capability expiry, low-storage failure, submit, and discard
 on both platforms before store submission.
 
+## Mobile draft account isolation
+
+The iOS and Android composer resets its in-memory draft when the signed-in account changes.
+Leaving the composer aborts its API requests, processing checks, and direct TUS transfer. The
+saved draft stays with its original account and can resume from the confirmed Cloudflare offset.
+Selecting a file requires a fresh rights confirmation.
+
+Local transport checks use Node 24 and mocked requests. Run
+`node --test mobile/tests/creator-upload-cancellation.test.mjs` from the repository root.
+
 ## Production activation checklist
 
 - Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.
