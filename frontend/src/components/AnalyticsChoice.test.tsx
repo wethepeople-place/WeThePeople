@@ -33,6 +33,13 @@ it('loads once after consent and sends only broad sections on route changes', as
   const events = () => (Reflect.get(window, 'dataLayer') ?? []) as IArguments[]
   const views = () => events().filter(e => e[1] === 'page_view').map(e => e[2].page_location)
   await waitFor(() => expect(views()).toEqual(['https://politicsgram.com/']))
+  const start = events().findIndex(e => e[0] === 'js')
+  const early = events().slice(0, start)
+  expect(start).toBeGreaterThan(0)
+  expect(early.find(e => e[0] === 'set')?.[1]).toMatchObject({
+    send_page_view: false, page_title: 'Feed', page_location: 'https://politicsgram.com/',
+  })
+  expect(early.find(e => e[0] === 'config')?.[2].send_page_view).toBe(false)
   fireEvent.click(screen.getByText('Next'))
   await waitFor(() => expect(views()).toEqual(['https://politicsgram.com/', 'https://politicsgram.com/politics']))
   expect(document.querySelectorAll('#pg-ga')).toHaveLength(1)

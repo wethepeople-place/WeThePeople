@@ -5,7 +5,7 @@ const id = 'G-K7NRHTG2FQ'
 const key = 'pg.analytics.v1'
 const disabled = 'ga-disable-G-K7NRHTG2FQ'
 const host = window as Window & { dataLayer?: unknown[]; [disabled]?: boolean }
-const sections = new Set(['politics','issues','government','jobs','courts','discuss','watch','search','elections','proposals','sectors','about','privacy','terms','health','finance','energy','defense','tech'])
+const sections = new Set(['politics','issues','government','jobs','courts','discuss','watch','search','elections','proposals','agenda','act','promises','forecasts','influence','sectors','about','privacy','terms','health','finance','energy','defense','tech'])
 
 function choice() {
   try {
@@ -43,9 +43,13 @@ function measure(path: string) {
   if (!document.getElementById('pg-ga')) {
     tag('consent', 'default', { analytics_storage: 'granted', ad_storage: 'denied',
       ad_user_data: 'denied', ad_personalization: 'denied' })
+    // The Google container also configures this destination on gtm.js.
+    // Set defaults and configure it before that trigger to avoid a raw automatic view.
+    const defaults = { ...page, send_page_view: false, allow_google_signals: false,
+      allow_ad_personalization_signals: false, cookie_expires: 60 * 60 * 24 * 90 }
+    tag('set', defaults)
+    tag('config', id, defaults)
     tag('js', new Date())
-    tag('config', id, { ...page, send_page_view: false, allow_google_signals: false,
-      allow_ad_personalization_signals: false, cookie_expires: 60 * 60 * 24 * 90 })
     const script = document.createElement('script')
     script.id = 'pg-ga'
     script.async = true
@@ -53,6 +57,7 @@ function measure(path: string) {
     script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id
     document.head.append(script)
   }
+  tag('set', page)
   tag('event', 'page_view', page)
 }
 
@@ -106,7 +111,7 @@ export default function AnalyticsChoice() {
   if (!active || (privacy ? !opened : value !== null)) return null
   return (
     <aside aria-label="Analytics preferences" className="fixed bottom-24 left-4 right-4 z-[100] max-w-sm rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-900 shadow-xl sm:bottom-5 sm:left-auto sm:right-5">
-      <strong>Optional analytics{value && (value === 'yes' ? ' Â· On' : ' Â· Off')}</strong>
+      <strong>Optional analytics{value && (value === 'yes' ? ' (on)' : ' (off)')}</strong>
       <p className="my-2">May we use Google Analytics cookies to count visitors and see which sections people use? You can change your choice in our <a className="underline" href="/privacy#cookies">privacy policy</a>.</p>
       {failed && <p role="alert">Your browser blocked saving this choice.</p>}
       <div className="flex gap-2">
