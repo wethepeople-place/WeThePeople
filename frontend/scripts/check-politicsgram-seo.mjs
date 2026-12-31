@@ -25,11 +25,25 @@ test('only non-production hosts receive the blanket indexing block', () => {
   }])
   const expected = [
     ...restricted.map(path => '/' + path + '/:path*'),
-    '/watch', '/watch/', '/api/((?!docs/?$).*)', '/spa.html', '/404.html',
+    '/watch', '/watch/', '/api/((?!docs/?$).*)', '/spa.html', '/dynamic.html', '/404.html',
   ]
   const scoped = rules.filter(rule => rule.source !== '/(.*)')
   assert.deepEqual(scoped.map(rule => rule.source).sort(), expected.sort())
   for (const rule of scoped) assert.deepEqual(rule, { source: rule.source, headers: block })
+})
+
+test('dynamic pages start indexable without claiming the homepage URL', () => {
+  const { rewrites } = JSON.parse(read('vercel.json'))
+  const bill = rewrites.find(rule => rule.source === '/politics/bill/:bill_id')
+  assert.equal(bill?.destination, '/dynamic.html')
+  for (const { source, destination } of rewrites) {
+    if (source.includes(':')) assert.notEqual(destination, '/index.html', source)
+  }
+  const html = read(bill.destination.slice(1))
+  assert.doesNotMatch(html, /<link\b[^>]*\bcanonical\b|<meta\b[^>]*og:url/i)
+  assert.match(html, /<meta name="robots" content="index,follow/)
+  assert.match(html, /<script type="module"[^>]+src="\/assets\//)
+  assert.match(read('spa.html'), /<meta name="robots" content="noindex,nofollow"/)
 })
 
 test('sitemap pages are public, self-canonical and indexable', () => {

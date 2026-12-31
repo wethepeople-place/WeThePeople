@@ -193,13 +193,11 @@ for (const item of uniqueRoutes.values()) {
   await writeRoute(item.pathname, withMetadata(indexHtml, item))
 }
 
-// GitHub Pages uses 404.html as its SPA fallback. It must not claim the
-// homepage as the canonical URL for an otherwise valid dynamic route. The
-// client-side SeoRouteMetadata component adds the exact route canonical after
-// React loads.
+// A shared shell cannot identify a specific page. SeoRouteMetadata sets
+// both URLs from the normalized pathname once React loads.
 const fallbackHtml = indexHtml
   .replace(/\s*<link rel="canonical" href="[^"]*" \/>/, '')
-  .replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${ORIGIN}/" />`)
+  .replace(/\s*<meta property="og:url" content="[^"]*" \/>/, '')
 if (site === identities.politicsgram) {
   const appSource = await readFile(path.join(frontendRoot, 'src', 'App.tsx'), 'utf8')
   const app = ts.createSourceFile('App.tsx', appSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -260,7 +258,10 @@ if (site === identities.politicsgram) {
         : rewrite.destination.replace(identities.wethepeople.apiOrigin, site.apiOrigin),
     })),
     ...pagePaths.filter((route) => !['*', '/', '/api', '/api/docs', '/watch/:videoId'].includes(route))
-      .map((source) => ({ source, destination: validatedPages.get(source) ?? '/index.html' })),
+      .map((source) => ({
+        source,
+        destination: validatedPages.get(source) ?? (source.includes(':') ? '/dynamic.html' : '/index.html'),
+      })),
   ]
   config.headers = config.headers.map((rule) => rule.source === '/((?!api/|assets/|watch/).*)'
     ? { ...rule, source: '/((?!api/|assets/|watch/|share/government/).*)' }
@@ -293,6 +294,7 @@ if (site === identities.politicsgram) {
     '/watch/',
     '/api/((?!docs/?$).*)',
     '/spa.html',
+    '/dynamic.html',
     '/404.html'
   ]
   for (const source of excludedPaths) {
@@ -313,6 +315,9 @@ if (site === identities.politicsgram) {
   await copyFile(path.join(frontendRoot, 'scripts', 'page-status.cjs'), path.join(distRoot, 'api', 'politicsgram-page-status.js'))
   await copyFile(path.join(frontendRoot, 'scripts', 'government-share.cjs'), path.join(distRoot, 'api', 'politicsgram-government-share.js'))
   await writeFile(path.join(distRoot, 'vercel.json'), JSON.stringify(config, null, 2), 'utf8')
+  // Only direct requests to the shell get the noindex header. Public routes
+  // need indexable HTML, unlike the separate page-status fallback below.
+  await writeFile(path.join(distRoot, 'dynamic.html'), fallbackHtml, 'utf8')
   await writeFile(path.join(distRoot, 'spa.html'), fallbackHtml.replace(INDEX_ROBOTS, NOINDEX_ROBOTS), 'utf8')
   await writeFile(path.join(distRoot, '404.html'), `<!doctype html>
 <html lang="en">

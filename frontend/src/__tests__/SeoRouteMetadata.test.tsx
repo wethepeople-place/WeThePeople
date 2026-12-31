@@ -1,5 +1,5 @@
-import { cleanup, render } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import SeoRouteMetadata from '../components/SeoRouteMetadata';
@@ -17,6 +17,26 @@ function renderAt(pathname: string) {
 }
 
 describe('SeoRouteMetadata', () => {
+  it('adds a single clean bill URL on load and updates it on navigation', () => {
+    vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
+    render(
+      <MemoryRouter initialEntries={['/politics/bill/hr1-119/?source=feed#summary']}>
+        <SeoRouteMetadata />
+        <Link to="/politics/bill/hr1158-119?source=search">Next bill</Link>
+      </MemoryRouter>,
+    );
+    function check(id: string) {
+      const url = 'https://politicsgram.com/politics/bill/' + id
+      const links = document.head.querySelectorAll('link[rel="canonical"]');
+      expect(links).toHaveLength(1);
+      expect(links[0].getAttribute('href')).toBe(url);
+      expect(document.head.querySelector('meta[property="og:url"]')?.getAttribute('content')).toBe(url);
+    }
+    check('hr1-119');
+    fireEvent.click(screen.getByText('Next bill'));
+    check('hr1158-119');
+  });
+
   it('uses the PoliticsGram brand and origin for client-side navigation', () => {
     vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
     renderAt('/issues/hemp-cannabis?source=feed');
