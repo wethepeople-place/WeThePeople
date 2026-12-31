@@ -4,7 +4,9 @@ import type { PersonActivityEntry, PersonVoteEntry } from './types';
 
 const BASE = getApiBaseUrl();
 
-async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache; signal?: AbortSignal }): Promise<T> {
+class RequestTimeoutError extends Error {}
+
+async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache; timeoutMs?: number; signal?: AbortSignal }): Promise<T> {
   // BASE can be a relative path like "/api" (prod, same-origin) or an absolute
   // URL like "https://api.wethepeople.place" (local dev with VITE_API_BASE_URL).
   // `new URL("/api/...")` without a base throws "Invalid URL" - that's the
@@ -22,7 +24,7 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
   options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
-  const timeoutId = globalThis.setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), options?.timeoutMs ?? 30_000);
   try {
     const token = getAccessToken();
     const res = await fetch(url.toString(), {
@@ -44,7 +46,8 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
     return res.json();
   } catch (reason) {
     if ((reason as { name?: string })?.name === 'AbortError') {
-      throw new Error(options?.signal?.aborted ? 'The request was cancelled.' : 'The request timed out. Please try again.');
+      if (options?.signal?.aborted) throw new Error('The request was cancelled.');
+      throw new RequestTimeoutError('The request timed out. Please try again.');
     }
     throw reason;
   } finally {
@@ -970,8 +973,16 @@ export type PetitionIdeaAnalysis = {
   source: 'ai' | 'fallback';
 };
 
-export function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }) {
-  return apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>('/act/petitions', { params: params || {} });
+export async function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }, signal?: AbortSignal) {
+  const search = (timeoutMs: number) => apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>(
+    '/act/petitions', { params: params || {}, signal, timeoutMs },
+  );
+  try {
+    return await search(10_000);
+  } catch (error) {
+    if (!(error instanceof RequestTimeoutError) || signal?.aborted) throw error;
+    return search(20_000);
+  }
 }
 
 export function fetchPetition(petitionId: number) {
