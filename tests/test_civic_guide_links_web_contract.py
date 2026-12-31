@@ -1,4 +1,4 @@
-"""Web contract for Civic Guide related WeThePeople links."""
+"""Web contract for Civic Guide related PoliticsGram links."""
 
 from pathlib import Path
 
@@ -10,7 +10,7 @@ def test_civic_guide_renders_related_internal_links():
     component = (ROOT / "frontend/src/components/ChatAgent.tsx").read_text(encoding="utf-8")
     api = (ROOT / "frontend/src/api/guide.ts").read_text(encoding="utf-8")
 
-    assert "Related on WeThePeople" in component
+    assert "Related on PoliticsGram" in component
     assert "links: response.links" in component
     assert "handleAction({ type: \"navigate\", path: link.path" in component
     assert "export interface GuideLink" in api

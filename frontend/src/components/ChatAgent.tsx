@@ -520,7 +520,7 @@ export default function CivicGuide() {
                         )}
                         {relatedLinksForMessage(msg).length > 0 && (
                           <div className="mt-3 border-t border-white/[0.07] pt-2">
-                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on WeThePeople</span>
+                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on PoliticsGram</span>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {relatedLinksForMessage(msg).map((link) => (
                                 <button
