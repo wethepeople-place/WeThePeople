@@ -34,7 +34,7 @@ it('continues from a citizen solution into discussion, evidence, legal context, 
   render(<MemoryRouter initialEntries={['/issues/housing-rent/solutions/42']}><Routes><Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} /></Routes></MemoryRouter>);
 
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Expand housing supply near transit' })).toBeTruthy());
-  expect(screen.getByRole('link', { name: 'Open citizen discussion' }).getAttribute('href')).toBe('/discuss/7');
+  expect(screen.getByRole('link', { name: 'Open community post' }).getAttribute('href')).toBe('/?post=7');
   expect(screen.getByRole('link', { name: 'Return to official evidence' }).getAttribute('href')).toBe('/issues/housing-rent');
   expect(screen.getByRole('link', { name: 'Government activity' }).getAttribute('href')).toBe('/government');
   expect(screen.getByRole('link', { name: 'Related court proceedings' }).getAttribute('href')).toBe('/courts?issue=housing-rent');

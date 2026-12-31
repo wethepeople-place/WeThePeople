@@ -1,3 +1,4 @@
+import LegacyDiscussionRedirect from "./components/LegacyDiscussionRedirect";
 import React, { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useParams } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
@@ -40,8 +41,6 @@ const JobsPage = React.lazy(() => import("./pages/JobsPage"));
 const SolutionsPage = React.lazy(() => import("./pages/SolutionsPage"));
 const SolutionDetailPage = React.lazy(() => import("./pages/SolutionDetailPage"));
 const DiscussionsPage = React.lazy(() => import("./pages/DiscussionsPage"));
-const DiscussionDetailPage = React.lazy(() => import("./pages/DiscussionDetailPage"));
-const DiscussionReplyPage = React.lazy(() => import("./pages/DiscussionReplyPage"));
 const WatchVideoPage = React.lazy(() => import("./pages/WatchVideoPage"));
 const SavedVideosPage = React.lazy(() => import("./pages/SavedVideosPage"));
 const GovernmentPage = React.lazy(() => import("./pages/GovernmentPage"));
@@ -257,10 +256,10 @@ const App: React.FC = () => (
           <Route path="/jobs" element={<><PoliticsSectorHeader /><JobsPage /></>} />
           <Route path="/issues/:slug/solutions" element={<SolutionsPage />} />
           <Route path="/issues/:slug/solutions/:solutionId" element={<SolutionDetailPage />} />
-          <Route path="/discuss" element={<DiscussionsPage />} />
+          <Route path="/discuss" element={<LegacyDiscussionRedirect />} />
           <Route path="/proposals" element={<DiscussionsPage />} />
-          <Route path="/discuss/:postId" element={<DiscussionDetailPage />} />
-          <Route path="/discuss/:postId/reply" element={<DiscussionReplyPage />} />
+          <Route path="/discuss/:postId" element={<LegacyDiscussionRedirect />} />
+          <Route path="/discuss/:postId/reply" element={<LegacyDiscussionRedirect reply />} />
           <Route path="/watch" element={<LegacyFeedRedirect />} />
           <Route path="/watch/:videoId" element={<><PoliticsSectorHeader flushBottom feedSidebarMode /><WatchVideoPage /></>} />
           <Route path="/videos" element={<LegacyFeedRedirect />} />

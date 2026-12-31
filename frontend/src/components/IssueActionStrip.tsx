@@ -12,7 +12,7 @@ export default function IssueActionStrip({ issueSlug, evidenceCount, billCount, 
   const actions = [
     { label: evidenceCount === undefined ? 'Evidence' : `${evidenceCount} evidence series`, to: `/issues/${issueSlug}#evidence` },
     { label: billCount === undefined ? 'Bills' : `${billCount} official bills`, to: `/issues/${issueSlug}#legislation` },
-    { label: 'Discussions', to: `/discuss?issue=${encodeURIComponent(issueSlug)}` },
+    { label: 'Posts', to: `/?issue=${encodeURIComponent(issueSlug)}` },
     { label: 'Proposals', to: `/proposals?issue=${encodeURIComponent(issueSlug)}` },
     { label: 'Government', to: `/government?issue=${encodeURIComponent(issueSlug)}` },
     { label: 'Representatives', to: `/politics/find-rep?issue=${encodeURIComponent(issueSlug)}` },
