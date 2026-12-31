@@ -537,7 +537,7 @@ export default function WatchVideoPage() {
   const [retryKey, setRetryKey] = useState(0);
   const [feedRevision, setFeedRevision] = useState(0);
   const [commentsVideoId, setCommentsVideoId] = useState(() => new URLSearchParams(location.search).get('comments') === '1' ? (videoId || '') : '');
-  const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
+  const [commentsPostId, setCommentsPostId] = useState<number | null>(() => searchParams.get('comments') === '1' ? requestedPostId : null);
   const [commentsGovernmentId, setCommentsGovernmentId] = useState('');
   const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
   const [composerAction, setComposerAction] = useState<ComposerAction>('');

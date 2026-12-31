@@ -27,12 +27,13 @@ const GROUPS: Array<{ types: SearchEntityType[]; label: string; icon: LucideIcon
   { types: ['company'], label: 'Companies', icon: Building2 },
   { types: ['issue'], label: 'Issues', icon: Landmark },
   { types: ['video'], label: 'Videos', icon: Video },
-  { types: ['discussion'], label: 'Discussions', icon: MessageSquare },
+  { types: ['discussion'], label: 'Posts', icon: MessageSquare },
   { types: ['solution'], label: 'Solutions', icon: Lightbulb },
   { types: ['story'], label: 'Stories', icon: BookOpen },
 ];
 
 function resultTypeLabel(type: SearchEntityType) {
+  if (type === 'discussion') return 'Post';
   return type === 'state_legislator' ? 'State legislator' : type.replace('_', ' ');
 }
 

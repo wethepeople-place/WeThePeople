@@ -11,7 +11,7 @@ describe('IssueActionStrip', () => {
     expect(screen.getByRole('navigation', { name: 'Issue actions' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Evidence' }).getAttribute('href')).toBe('/issues/housing-rent#evidence');
     expect(screen.getByRole('link', { name: 'Bills' }).getAttribute('href')).toBe('/issues/housing-rent#legislation');
-    expect(screen.getByRole('link', { name: 'Discussions' }).getAttribute('href')).toBe('/discuss?issue=housing-rent');
+    expect(screen.getByRole('link', { name: 'Posts' }).getAttribute('href')).toBe('/?issue=housing-rent');
     expect(screen.getByRole('link', { name: 'Proposals' }).getAttribute('href')).toBe('/proposals?issue=housing-rent');
     expect(screen.queryByRole('link', { name: 'Solutions' })).toBeNull();
     expect(screen.getByRole('link', { name: 'Government' }).getAttribute('href')).toBe('/government?issue=housing-rent');

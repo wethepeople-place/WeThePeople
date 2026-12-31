@@ -15,6 +15,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { getSiteIdentity } from '../siteIdentity';
 import { fastSearch, type FastSearchResult, type SearchEntityType } from '../api/search';
 
 type FilterKey = 'all' | 'people' | 'bill' | 'promise' | 'company' | 'issue' | 'video' | 'discussion' | 'solution' | 'story' | 'jobs';
@@ -27,7 +28,7 @@ const FILTERS: Array<{ key: FilterKey; label: string; types?: SearchEntityType[]
   { key: 'company', label: 'Companies', types: ['company'] },
   { key: 'issue', label: 'Issues', types: ['issue'] },
   { key: 'video', label: 'Videos', types: ['video'] },
-  { key: 'discussion', label: 'Discussions', types: ['discussion'] },
+  { key: 'discussion', label: 'Posts', types: ['discussion'] },
   { key: 'solution', label: 'Solutions', types: ['solution'] },
   { key: 'story', label: 'Stories', types: ['story'] },
   { key: 'jobs', label: 'Jobs' },
@@ -42,7 +43,7 @@ const TYPE_META: Record<SearchEntityType, { label: string; icon: LucideIcon; col
   issue: { label: 'Issue', icon: Landmark, color: '#4fdbc8' },
   promise: { label: 'Promise', icon: BookOpen, color: '#f6c177' },
   video: { label: 'Video', icon: Video, color: '#ff8a80' },
-  discussion: { label: 'Discussion', icon: MessageSquare, color: '#8bd5ca' },
+  discussion: { label: 'Post', icon: MessageSquare, color: '#8bd5ca' },
   solution: { label: 'Solution', icon: Lightbulb, color: '#a6da95' },
 };
 
@@ -68,6 +69,7 @@ function ResultCard({ result }: { result: FastSearchResult }) {
 }
 
 export default function SearchPage() {
+  const searchLabel = `Search ${getSiteIdentity().name}`;
   const [searchParams, setSearchParams] = useSearchParams();
   const urlQuery = searchParams.get('q') || '';
   const requestedFilter = searchParams.get('type') as FilterKey | null;
@@ -118,11 +120,11 @@ export default function SearchPage() {
     <section className="border-b border-white/10 bg-[radial-gradient(circle_at_25%_0%,rgba(197,160,40,.13),transparent_35%)] px-4 py-10 sm:px-6 sm:py-14">
       <div className="mx-auto max-w-5xl">
         <p className="text-xs font-bold uppercase tracking-[.18em] text-[#d8b84a]">Find anything</p>
-        <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-5xl">Search WeThePeople</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#a9b0bf] sm:text-base">People, legislation, promises, companies, issues, civic discussions, videos, solutions, stories, and federal jobs—one search.</p>
+        <h1 className="mt-2 text-3xl font-black tracking-tight sm:text-5xl">{searchLabel}</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-6 text-[#a9b0bf] sm:text-base">People, legislation, promises, companies, issues, community posts, videos, solutions, stories, and federal jobs—one search.</p>
         <form onSubmit={submit} className="mt-7 flex overflow-hidden rounded-xl border border-white/15 bg-[#0b111b] shadow-xl focus-within:border-[#c5a028]/70">
           <Search className="ml-4 mt-3.5 h-5 w-5 shrink-0 text-[#d8b84a]" aria-hidden="true" />
-          <input value={input} onChange={(event) => setInput(event.target.value)} type="search" aria-label="Search WeThePeople" placeholder="Try a politician, bill, issue, or company..." className="min-h-12 min-w-0 flex-1 bg-transparent px-3 text-base outline-none placeholder:text-[#687080]" autoFocus />
+          <input value={input} onChange={(event) => setInput(event.target.value)} type="search" aria-label={searchLabel} placeholder="Try a politician, bill, issue, or company..." className="min-h-12 min-w-0 flex-1 bg-transparent px-3 text-base outline-none placeholder:text-[#687080]" autoFocus />
           <button className="m-1.5 rounded-lg bg-[#c5a028] px-4 text-sm font-bold text-[#07090c] hover:bg-[#d8b84a] sm:px-6">Search</button>
         </form>
       </div>
