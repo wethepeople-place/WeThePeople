@@ -25,6 +25,7 @@ const CivicGuide = React.lazy(() => import("./components/ChatAgent"));
 const GlobalSearch = React.lazy(() => import("./components/GlobalSearch"));
 import EcosystemNav from "./components/EcosystemNav";
 import CivicJourneyNav from "./components/CivicJourneyNav";
+import AnalyticsChoice from "./components/AnalyticsChoice";
 import RouteScrollManager from "./components/RouteScrollManager";
 import SeoRouteMetadata from "./components/SeoRouteMetadata";
 import { PoliticsSectorHeader } from "./components/SectorHeader";
@@ -239,6 +240,7 @@ const App: React.FC = () => (
       <AppChrome />
       <SeoRouteMetadata />
       <RouteScrollManager />
+      <AnalyticsChoice />
       <div id="page-content" tabIndex={-1} className="scroll-mt-[var(--wtp-sticky-header-offset)]">
       <PoliticsDesktopShell>
       <Suspense fallback={
