@@ -7,6 +7,7 @@ NAV = (ROOT / "frontend" / "src" / "components" / "CivicJourneyNav.tsx").read_te
 TOP_NAV = (ROOT / "frontend" / "src" / "components" / "SectorHeader.tsx").read_text(encoding="utf-8")
 PANEL = (ROOT / "frontend" / "src" / "components" / "RepresentativeActPanel.tsx").read_text(encoding="utf-8")
 HUB = (ROOT / "frontend" / "src" / "pages" / "ActHubPage.tsx").read_text(encoding="utf-8")
+PETITIONS = (ROOT / "frontend" / "src" / "components" / "CommunityPetitions.tsx").read_text(encoding="utf-8")
 ISSUE_ACTIONS = (ROOT / "frontend" / "src" / "components" / "IssueActionStrip.tsx").read_text(encoding="utf-8")
 DISCUSSION = (ROOT / "frontend" / "src" / "pages" / "DiscussionDetailPage.tsx").read_text(encoding="utf-8")
 ROUTES = (ROOT / "frontend" / "scripts" / "generate-spa-routes.mjs").read_text(encoding="utf-8")
@@ -43,12 +44,16 @@ def test_act_hub_exposes_truthful_voting_and_representative_tools():
         "Find officials",
         "Plan my vote",
         "nothing is sent without your say",
+        "<CommunityPetitions />",
+    ):
+        assert anchor in HUB
+    for anchor in (
         "Community petitions",
         "Create petition",
         "Find an existing petition",
         "Name one clear action.",
     ):
-        assert anchor in HUB
+        assert anchor in PETITIONS
     assert 'src="/elections?embed=1"' in HUB
     assert 'src="/politics/find-rep?embed=1&local=1"' in HUB
     assert HUB.index('href="#act-option-reps"') < HUB.index('href="#act-option-vote"')
