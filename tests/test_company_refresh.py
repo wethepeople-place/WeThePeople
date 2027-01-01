@@ -9,7 +9,7 @@ from jobs.refresh_company_ratings import variants
 from jobs.refresh_company_vehicles import parse
 
 
-def test_fuel_download_retries_only_maintenance(monkeypatch):
+def test_fuel_download_retries_temporary_failures(monkeypatch):
     import pytest
     import requests
     from jobs import refresh_company_fuel as fuel
@@ -26,6 +26,30 @@ def test_fuel_download_retries_only_maintenance(monkeypatch):
     response.status_code = 200
     response._content = b"archive"
     assert fuel.download() == b"archive"
+    for error in (requests.ConnectionError, requests.Timeout):
+        def unavailable(*args, **kwargs):
+            raise error()
+        monkeypatch.setattr(fuel.requests, "get", unavailable)
+        with pytest.raises(SystemExit) as err:
+            fuel.download()
+        assert err.value.code == 75
+
+
+def test_fuel_ornl_fallback(monkeypatch):
+    import requests
+    from jobs import refresh_company_fuel as fuel
+
+    def get(url, timeout):
+        if url.startswith("https://www.fueleconomy.gov/"):
+            raise requests.ConnectionError()
+        assert url == "https://mpg3.dmz.ornl.gov/feg/epadata/vehicles.csv.zip"
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b"mirror"
+        return response
+
+    monkeypatch.setattr(fuel.requests, "get", get)
+    assert fuel.download() == b"mirror"
 
 
 def test_edgar_checks_identity_and_duplicates(tmp_path, monkeypatch):

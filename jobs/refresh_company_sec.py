@@ -264,6 +264,56 @@ def document_url(cik, item):
     return f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{primary}"
 
 
+INDEX_FORMS = {
+    "8-A12B": "Registration of securities under Section 12(b)",
+    "S-8": "Securities registration for employee benefit plans",
+    "6-K/A": "Foreign issuer report amendment",
+    "10-Q/A": "Quarterly report amendment",
+    "10-K/A": "Annual report amendment",
+}
+
+
+def indexed_link(cik, item, raw):
+    """A co-filer's primary document may live under the lead filer's CIK."""
+    acc = item["accession_number"]
+    plain = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", raw)).split())
+    required = (f"Form {item['form_type']} ", f"SEC Accession No. {acc} ",
+                f"Filing Date {item['filing_date']} ", f"(Filer) CIK : {cik} ")
+    if not all(part in plain for part in required):
+        raise ValueError("SEC index metadata mismatch")
+    # Submission metadata can name a fee exhibit. Trust the typed first row.
+    paths = []
+    for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", raw, re.I | re.S):
+        cells = re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.I | re.S)
+        if len(cells) != 5 or cells[0].strip() != "1" or cells[3].strip() != item["form_type"]:
+            continue
+        paths.extend(re.findall(
+            r'href="(?:/ix\?doc=)?(/Archives/edgar/data/\d+/' + acc.replace("-", "")
+            + r'/[A-Za-z0-9_-][A-Za-z0-9._-]*\.html?)"', cells[2], re.I))
+    if len(paths) != 1:
+        raise ValueError("missing or ambiguous primary document")
+    return "https://www.sec.gov" + paths.pop()
+
+
+def verify_index(cik, item):
+    acc = item["accession_number"]
+    index = document_url(cik, item).rsplit("/", 1)[0] + "/" + acc + "-index.html"
+    time.sleep(.25)
+    with requests.get(index, headers=HEADERS, timeout=20) as response:
+        if response.status_code in (403, 429):
+            raise RuntimeError(f"SEC requested stop {response.status_code}")
+        response.raise_for_status()
+        url = indexed_link(cik, item, response.text)
+    time.sleep(.25)
+    with requests.get(url, headers=HEADERS, timeout=20, stream=True) as response:
+        if response.status_code in (403, 429):
+            raise RuntimeError(f"SEC requested stop {response.status_code}")
+        response.raise_for_status()
+        if response.url != url or b"html" not in next(response.iter_content(4096), b"").lower():
+            raise ValueError("unexpected primary document")
+    return url, index
+
+
 def issuer_targets(rows, folder):
     """Require a current directory symbol and matching EDGAR issuer before XML checks."""
     for table, key, slug, cik, ticker in rows:
@@ -276,7 +326,7 @@ def issuer_targets(rows, folder):
         name = data.get("name") or ""
         if (int(data["cik"]) == int(cik) and issuer_key(name)
                 and normalize(ticker) in {normalize(t) for t in data.get("tickers", [])}):
-            forms = ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A")
+            forms = ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A", *INDEX_FORMS)
             yield table, key, slug, cik, forms, (name,)
 
 
@@ -307,28 +357,36 @@ def supplemental(db, folder, write=False, cached=False):
             if db.execute(f"select 1 from {table} where accession_number=?", (acc,)).fetchone():
                 continue
             try:
-                url = document_url(cik, item)
-                doc = folder / f"verified-{cik}-{acc}.txt"
-                if not doc.exists():
+                if form in INDEX_FORMS:
                     if cached:
-                        print("document not cached", slug, acc)
+                        print("index requires live verification", slug, acc)
                         continue
-                    time.sleep(.25)
-                    response = requests.get(url, headers=HEADERS, timeout=20)
-                    if response.status_code in (403, 429):
-                        raise RuntimeError(f"SEC requested stop {response.status_code}")
-                    response.raise_for_status()
-                    content = response.text
+                    url, filing_url = verify_index(cik, item)
+                    desc = f"{INDEX_FORMS[form]} (Form {form})"
                 else:
-                    content = doc.read_text(encoding="utf-8")
-                desc = verify_document(cik, form, names, content)
-                if not desc:
-                    print("review document", slug, acc)
-                    continue
-                if not doc.exists():
-                    tmp = doc.with_suffix(".tmp")
-                    tmp.write_text(content, encoding="utf-8")
-                    tmp.replace(doc)
+                    url = document_url(cik, item)
+                    doc = folder / f"verified-{cik}-{acc}.txt"
+                    if not doc.exists():
+                        if cached:
+                            print("document not cached", slug, acc)
+                            continue
+                        time.sleep(.25)
+                        response = requests.get(url, headers=HEADERS, timeout=20)
+                        if response.status_code in (403, 429):
+                            raise RuntimeError(f"SEC requested stop {response.status_code}")
+                        response.raise_for_status()
+                        content = response.text
+                    else:
+                        content = doc.read_text(encoding="utf-8")
+                    desc = verify_document(cik, form, names, content)
+                    if not desc:
+                        print("review document", slug, acc)
+                        continue
+                    if not doc.exists():
+                        tmp = doc.with_suffix(".tmp")
+                        tmp.write_text(content, encoding="utf-8")
+                        tmp.replace(doc)
+                    filing_url = url.rsplit("/", 1)[0] + "/"
             except (ET.ParseError, ValueError, requests.RequestException) as exc:
                 print("document failed", slug, acc, type(exc).__name__)
                 failed += 1
@@ -339,7 +397,7 @@ def supplemental(db, folder, write=False, cached=False):
                         f"insert into {table} ({key},accession_number,form_type,filing_date,"
                         "primary_doc_url,filing_url,description,dedupe_hash) values(?,?,?,?,?,?,?,?) "
                         "on conflict(accession_number) do nothing",
-                        (slug, acc, form, day.isoformat(), url, url.rsplit("/", 1)[0] + "/", desc, item["dedupe_hash"]))
+                        (slug, acc, form, day.isoformat(), url, filing_url, desc, item["dedupe_hash"]))
                     total += cursor.rowcount
             else:
                 print("verified candidate", slug, form, acc)

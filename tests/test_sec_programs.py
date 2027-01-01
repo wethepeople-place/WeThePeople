@@ -124,7 +124,7 @@ def test_issuer_targets_require_current_identity(tmp_path):
     data = {"name": "Example Bank", "cik": 1234, "tickers": ["BK-A"]}
     path.write_text(json.dumps(data))
     target, = sec.issuer_targets([row], tmp_path)
-    assert target == (*row[:4], ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A"), ("Example Bank",))
+    assert target == (*row[:4], ("13F-HR", "13F-HR/A", "13F-NT", "13F-NT/A", "8-K/A", "D", "D/A", *sec.INDEX_FORMS), ("Example Bank",))
     tech, = sec.issuer_targets([("sec_tech_filings", "company_id", *row[2:])], tmp_path)
     assert tech[4] == target[4]
     assert not list(sec.issuer_targets([(*row[:4], None)], tmp_path))
@@ -143,3 +143,22 @@ def test_current_report_amendment(kind, flag, valid):
         <ix:nonNumeric name="dei:AmendmentFlag">{flag}</ix:nonNumeric></html>"""
     assert bool(sec.verify_document("0000012345", "8-K/A", ("Bank",), doc)) is valid
     assert not sec.verify_document("0000012346", "8-K/A", ("Bank",), doc)
+
+def test_joint_filing_index():
+    import pytest
+    item = dict(form_type="S-8", accession_number="0000001234-26-000001",
+                filing_url="https://www.sec.gov/test.htm", filing_date="2026-12-10")
+    path = "/Archives/edgar/data/1234/000000123426000001/test.htm"
+    raw = ('Form S-8 - SEC Accession No. 0000001234-26-000001 Filing Date 2026-12-10 '
+           '(Filer) CIK : 0000005678 <tr><td>1</td><td>Report</td>'
+           f'<td><a href="/ix?doc={path}">test.htm</a></td><td>S-8</td><td>123</td></tr>')
+    assert sec.indexed_link("0000005678", item, raw) == "https://www.sec.gov" + path
+    exhibit = raw.replace("<td>1", "<td>2").replace("test.htm", "fee.htm")
+    assert sec.indexed_link("0000005678", dict(item, filing_url="fee.htm"), raw + exhibit).endswith(path)
+    with pytest.raises(ValueError):
+        sec.indexed_link("0000005678", item, exhibit)
+    for field in ("S-8", "0000005678", "2026-12-10", "0000001234-26-000001", path):
+        with pytest.raises(ValueError):
+            sec.indexed_link("0000005678", item, raw.replace(field, "other"))
+    with pytest.raises(ValueError):
+        sec.indexed_link("0000005678", item, raw + raw.replace("/1234/", "/9999/"))
