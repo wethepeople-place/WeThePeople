@@ -587,11 +587,13 @@ export function getCachedVideoComments(videoId: string) {
 export function invalidatePublicDiscussion(postId: number) {
   const marker = `:detail:${postId}:`;
   for (const key of discussionDetailCache.keys()) if (key.includes(marker)) discussionDetailCache.delete(key);
+  for (const key of discussionDetailRequests.keys()) if (key.includes(marker)) discussionDetailRequests.delete(key);
 }
 
 export function invalidateVideoComments(videoId: string) {
   const marker = `:video:${videoId}:`;
   for (const key of videoCommentsCache.keys()) if (key.includes(marker)) videoCommentsCache.delete(key);
+  for (const key of videoCommentsRequests.keys()) if (key.includes(marker)) videoCommentsRequests.delete(key);
 }
 
 export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number, cursor?: string | null) {
@@ -624,7 +626,7 @@ export function fetchPublicDiscussion(postId: number, preview = false, force = f
   const pending = discussionDetailRequests.get(key);
   if (pending) return pending;
   if (!force) {
-    const cached = preview ? getCachedPublicDiscussion(postId) : freshCacheValue(discussionDetailCache.get(key));
+    const cached = freshCacheValue(discussionDetailCache.get(key));
     if (cached) return Promise.resolve(cached);
   }
   const request = apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, {
@@ -632,10 +634,18 @@ export function fetchPublicDiscussion(postId: number, preview = false, force = f
     ...(preview ? { params: { reply_limit: 3, reply_order: 'recent' } } : {}),
   }).then((value) => {
     const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    if (discussionDetailRequests.get(key) !== request) return value;
     discussionDetailCache.set(key, entry);
-    if (!preview) discussionDetailCache.set(detailCacheKey(postId, true), entry);
+    // The full thread is oldest first. Only a complete page can supply the newest replies.
+    if (!preview && value.replies.length === value.reply_total) {
+      discussionDetailCache.set(detailCacheKey(postId, true), {
+        ...entry, value: { ...value, replies: value.replies.slice(-3).reverse() },
+      });
+    }
     return value;
-  }).finally(() => discussionDetailRequests.delete(key));
+  }).finally(() => {
+    if (discussionDetailRequests.get(key) === request) discussionDetailRequests.delete(key);
+  });
   discussionDetailRequests.set(key, request);
   return request;
 }
@@ -803,10 +813,13 @@ export function fetchVideoComments(videoId: string, preview = false, force = fal
     ...(preview ? { params: { limit: 3 } } : {}),
   }).then((value) => {
     const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    if (videoCommentsRequests.get(key) !== request) return value;
     videoCommentsCache.set(key, entry);
     if (!preview) videoCommentsCache.set(videoCommentsCacheKey(videoId, true), entry);
     return value;
-  }).finally(() => videoCommentsRequests.delete(key));
+  }).finally(() => {
+    if (videoCommentsRequests.get(key) === request) videoCommentsRequests.delete(key);
+  });
   videoCommentsRequests.set(key, request);
   return request;
 }

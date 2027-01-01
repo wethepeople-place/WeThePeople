@@ -29,6 +29,7 @@ type Props = {
   videoCaption: string;
   open: boolean;
   onClose: () => void;
+  onCommentPosted?: () => void;
   embedded?: boolean;
   fullScreenOnMobile?: boolean;
 };
@@ -204,7 +205,7 @@ function ReplyThread({ post, videoId, onReplyCreated, onReplyCountChange, refres
   </article>;
 }
 
-export default function VideoCommentsPanel({ videoId, videoCaption, open, onClose, embedded = false, fullScreenOnMobile = false }: Props) {
+export default function VideoCommentsPanel({ videoId, videoCaption, open, onClose, onCommentPosted, embedded = false, fullScreenOnMobile = false }: Props) {
   const { isAuthenticated } = useAuth();
   const [items, setItems] = useState<PublicDiscussionPost[]>([]);
   const [loading, setLoading] = useState(false);
@@ -295,7 +296,7 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
     event.preventDefault(); setSubmitting(true); setError('');
     try {
       await createVideoComment(videoId, body, image ? { file: image, altText: imageAlt } : undefined);
-      invalidateVideoComments(videoId);
+      onCommentPosted?.();
       setBody('');
       chooseImage(); setImageAlt('');
       setThreadRevision((value) => value + 1);
@@ -314,7 +315,13 @@ export default function VideoCommentsPanel({ videoId, videoCaption, open, onClos
         {loading && <p className="p-6 text-slate-400">Loading comments.</p>}
         {error && <p role="alert" className="m-5 rounded-2xl border border-rose-400/30 bg-rose-400/10 p-4 text-rose-200">{error}</p>}
         {!loading && !error && items.length === 0 && <div className="grid min-h-64 place-content-center px-8 text-center"><MessageCircle className="mx-auto h-9 w-9 text-slate-500" /><h3 className="mt-4 text-lg font-semibold">No comments yet</h3><p className="mt-2 text-sm leading-6 text-slate-400">Be the first to respond.</p></div>}
-        {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} refreshRevision={threadRevision} autoExpand={Boolean(communityPostId)} initialDetail={communityDetail?.id === post.id ? communityDetail : null} onReplyCreated={(next) => { setThreadRevision((value) => value + 1); if (communityPostId) applyCommunityDetail(next); else void load(false); }} onReplyCountChange={syncReplyCount} />)}
+        {!loading && items.map((post) => <ReplyThread key={post.id} post={post} videoId={videoId} refreshRevision={threadRevision} autoExpand={Boolean(communityPostId)} initialDetail={communityDetail?.id === post.id ? communityDetail : null} onReplyCreated={(next) => {
+          invalidateVideoComments(videoId);
+          onCommentPosted?.();
+          setThreadRevision((value) => value + 1);
+          if (communityPostId) applyCommunityDetail(next);
+          else void load(false);
+        }} onReplyCountChange={syncReplyCount} />)}
       </div>
       <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] p-3 pb-[max(.75rem,env(safe-area-inset-bottom))] md:pb-3">
         {imagePreview && <div className="mb-3 flex items-start gap-3"><img src={imagePreview} alt="Selected comment attachment" className="max-h-28 max-w-36 rounded-xl object-cover" /><div className="flex-1"><input value={imageAlt} onChange={(event) => setImageAlt(event.target.value)} maxLength={500} placeholder="Describe the image (optional)" className="min-h-10 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white" /><button type="button" onClick={() => chooseImage()} className="mt-1 text-xs font-bold text-rose-300 underline">Remove image</button></div></div>}

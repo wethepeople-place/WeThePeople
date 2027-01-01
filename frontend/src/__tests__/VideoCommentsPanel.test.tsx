@@ -1,8 +1,11 @@
+import { useState } from 'react';
+import FeedCommentPreview from '../components/FeedCommentPreview';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import {
+  fetchPublicDiscussion,
   invalidatePublicDiscussion,
   invalidateVideoComments,
 } from '../api/civic';
@@ -38,6 +41,7 @@ afterEach(() => {
 
 it('loads a community video in one request and keeps a posted comment in the open panel', async () => {
   const onClose = vi.fn();
+  const onCommentPosted = vi.fn();
   let posted = false;
   const item = post(42);
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -72,7 +76,7 @@ it('loads a community video in one request and keeps a posted comment in the ope
     throw new Error(`Unexpected request: ${url}`);
   }));
 
-  const { container } = render(<MemoryRouter><VideoCommentsPanel videoId="community-42" videoCaption="Housing video" open onClose={onClose} /></MemoryRouter>);
+  const { container } = render(<MemoryRouter><VideoCommentsPanel videoId="community-42" videoCaption="Housing video" open onClose={onClose} onCommentPosted={onCommentPosted} /></MemoryRouter>);
 
   expect(container.firstElementChild?.className).toContain('z-[90]');
   const comment = await screen.findByRole('textbox', { name: 'Add a comment' });
@@ -87,6 +91,7 @@ it('loads a community video in one request and keeps a posted comment in the ope
   fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
 
   expect(await screen.findByText('A useful reply.')).toBeTruthy();
+  expect(onCommentPosted).toHaveBeenCalledOnce();
   expect(onClose).not.toHaveBeenCalled();
   const dialog = screen.getByRole('dialog', { name: 'Comments for Housing video' });
   await waitFor(() => expect(dialog.textContent).toContain('Comments 1'));
@@ -179,4 +184,49 @@ it('uses the full mobile viewport when requested', async () => {
   expect(dialog.className).toContain('rounded-none');
   expect(dialog.className).not.toContain('h-[86vh]');
   expect(screen.getByRole('button', { name: 'Close comments' })).toBeTruthy();
+});
+
+it('shows the first video comment in the feed after closing the panel without reloading', async () => {
+  const videoId = 'reviewed-44';
+  let posted = false;
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('/discussions/videos/reviewed-44')) throw new Error(String(input));
+    if (init?.method === 'POST') {
+      posted = true;
+      return { ok: true, json: async () => ({ id: 44, moderation_status: 'published' }) };
+    }
+    return { ok: true, json: async () => ({ total: posted ? 1 : 0, items: posted ? [post(44, 'New comment')] : [] }) };
+  }));
+
+  function Feed() {
+    const [count, setCount] = useState(0);
+    const [open, setOpen] = useState(true);
+    return <>
+      <FeedCommentPreview kind="video" id={videoId} count={count} onComments={() => setOpen(true)} />
+      {open && <VideoCommentsPanel videoId={videoId} videoCaption="Housing" open onClose={() => setOpen(false)}
+        onCommentPosted={() => setCount((current) => current + 1)} />}
+    </>;
+  }
+
+  render(<MemoryRouter><Feed /></MemoryRouter>);
+  await screen.findByText('No comments yet');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Add a comment' }), { target: { value: 'New comment' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Post comment' }));
+  await screen.findByRole('button', { name: /Resident New comment/ });
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.getByText('New comment')).toBeTruthy();
+});
+
+it('previews the newest three community replies without changing the open thread order', async () => {
+  const replies = [1, 2, 3, 4].map((id) => ({ id, body: 'Reply ' + id }));
+  vi.stubGlobal('fetch', vi.fn(async () => ({
+    ok: true, json: async () => ({ ...post(42), reply_total: 4, replies }),
+  })));
+
+  const thread = await fetchPublicDiscussion(42);
+  const preview = await fetchPublicDiscussion(42, true);
+  expect(preview.replies.map((reply) => reply.id)).toEqual([4, 3, 2]);
+  expect(thread.replies.map((reply) => reply.id)).toEqual([1, 2, 3, 4]);
+  expect(fetch).toHaveBeenCalledOnce();
 });
