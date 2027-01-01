@@ -1582,7 +1582,9 @@ def test_link_description_with_cover_and_missing_metadata(monkeypatch):
     monkeypatch.setattr(service, "get_secret", lambda _: "mock")
     monkeypatch.setattr(service, "check_budget", lambda _: (True, 5))
     monkeypatch.setattr(service, "record_spend", lambda *args: None)
+    evidence = "Disney World ticket prices"
     def generate(url, **kwargs):
+        import json
         content = kwargs["json"]["messages"][1]["content"]
         assert content[1]["image_url"]["url"].startswith("data:image/webp;base64,")
         class Result:
@@ -1590,11 +1592,13 @@ def test_link_description_with_cover_and_missing_metadata(monkeypatch):
             def raise_for_status(self):
                 pass
             def json(self):
-                return {"choices": [{"message": {"content": '{"description":"The post compares ticket prices."}'}}]}
+                return {"choices": [{"message": {"content": json.dumps({"description": "The post compares ticket prices.", "evidence": evidence})}}]}
         return Result()
     monkeypatch.setattr(service.requests, "post", generate)
     link = ("tiktok", "1234567", "https://www.tiktok.com/@person/photo/1234567")
     assert service.describe_link(link, "", lambda: (b"image", "image/webp")) == "The post compares ticket prices."
+    evidence = ""
+    assert service.describe_link(link, "", lambda: (b"image", "image/webp")) is None
     assert service.describe_link(link, "") is None
 
 
