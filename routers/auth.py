@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -209,7 +210,9 @@ class RegisterRequest(BaseModel):
     alert_opt_in: bool = Field(True, description="Receive anomaly alert emails")
 
 
-class UsernameUpdateRequest(BaseModel):
+class ProfileUpdateRequest(BaseModel):
+    display_name: Optional[str] = Field(None, max_length=255)
+    zip_code: Optional[str] = Field(None, max_length=5)
     username: str = Field(..., min_length=3, max_length=31)
 
 
@@ -1284,8 +1287,9 @@ def get_my_activity(
 
 
 @router.post("/username")
-def update_username(
-    body: UsernameUpdateRequest,
+@router.post("/profile")
+def update_profile(
+    body: ProfileUpdateRequest,
     request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1302,6 +1306,12 @@ def update_username(
     if conflict:
         raise HTTPException(status_code=409, detail="Username is already taken")
 
+    if body.zip_code and not re.fullmatch(r"[0-9]{5}", body.zip_code):
+        raise HTTPException(status_code=422, detail="ZIP code must be exactly 5 digits.")
+    if body.display_name is not None:
+        user.display_name = body.display_name.strip() or None
+    if body.zip_code is not None:
+        user.zip_code = body.zip_code or None
     user.username = username
     try:
         db.commit()
@@ -1311,7 +1321,7 @@ def update_username(
     log_from_request(
         db,
         request,
-        action="username_updated",
+        action="profile_updated" if body.display_name is not None or body.zip_code is not None else "username_updated",
         user_id=user.id,
         resource="users",
         resource_id=str(user.id),
