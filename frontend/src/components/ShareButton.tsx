@@ -1,18 +1,43 @@
 import { useState, useEffect, useRef } from 'react';
 import { Share2, Check } from 'lucide-react';
+import { communityClipboardText, communityDescription } from '../utils/communityShare';
 
 interface ShareButtonProps {
   url: string;
   title: string;
   text?: string;
-  clipboardText?: string;
+  community?: boolean;
   rail?: boolean;
   quiet?: boolean;
   feedAction?: boolean;
   ariaLabel?: string;
 }
 
-export default function ShareButton({ url, title, text, clipboardText = url, rail = false, quiet = false, feedAction = false, ariaLabel }: ShareButtonProps) {
+async function copyText(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    const previous = document.activeElement;
+    const textarea = document.createElement('textarea');
+    textarea.value = value;
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    try {
+      textarea.select();
+      return Boolean(document.execCommand?.('copy'));
+    } catch {
+      return false;
+    } finally {
+      textarea.remove();
+      if (previous instanceof HTMLElement) previous.focus({ preventScroll: true });
+    }
+  }
+}
+
+export default function ShareButton({ url, title, text, community = false, rail = false, quiet = false, feedAction = false, ariaLabel }: ShareButtonProps) {
+  const clipboardText = community ? communityClipboardText(text || '', url) : url;
   const copiedLabel = clipboardText === url ? 'Link copied' : 'Description and link copied';
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -25,36 +50,22 @@ export default function ShareButton({ url, title, text, clipboardText = url, rai
   }, []);
 
   const handleShare = async () => {
-    // Use native share API on mobile if available
     if (navigator.share) {
+      // Windows hands the URL to Facebook, which leaves the message field empty.
+      // Finish copying before the share sheet takes focus.
+      const caption = community && /Windows/i.test(navigator.userAgent) ? communityDescription(text || '') : '';
+      if (caption) await copyText(caption);
       try {
         await navigator.share({ title, text: text || title, url });
         return;
       } catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') return;
+        if (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError') return;
       }
     }
 
     if (timerRef.current) clearTimeout(timerRef.current);
 
-    // Fallback: copy to clipboard
-    try {
-      await navigator.clipboard.writeText(clipboardText);
-      setCopied(true);
-      timerRef.current = setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Last resort: select-and-copy
-      const textarea = document.createElement('textarea');
-      textarea.value = clipboardText;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      try {
-        if (!document.execCommand?.('copy')) return;
-      } finally {
-        textarea.remove();
-      }
+    if (await copyText(clipboardText)) {
       setCopied(true);
       timerRef.current = setTimeout(() => setCopied(false), 2000);
     }
