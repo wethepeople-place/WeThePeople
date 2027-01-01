@@ -48,7 +48,8 @@ from routers.videos import _serialize as _serialize_video
 from routers.videos import cache_community_video_poster, _fetch_provider_poster, PROVIDER_LABELS
 from services.link_descriptions import describe_link
 from models.response_schemas import IssueSource
-from services.discussion_links import primary_url, url_key
+from services.reddit_preview import reddit_preview
+from services.discussion_links import primary_url, reddit_post, url_key
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.rate_limit_store import check_rate_limit
@@ -782,16 +783,19 @@ def _social_link(raw_url: str, *, resolve_shares: bool = True) -> tuple[str, str
 
 def _external_post_link(raw_url: str) -> tuple[str, str, str]:
     """Normalize post-only platforms without storing them as video records."""
+    reddit = reddit_post(raw_url.strip())
+    if reddit:
+        return reddit
     try:
         parsed = urlparse(raw_url.strip())
     except ValueError:
-        raise HTTPException(status_code=422, detail="Enter a valid X post link")
+        raise HTTPException(status_code=422, detail="Enter a valid X or Reddit post link")
     host = (parsed.hostname or "").lower().removeprefix("www.")
     parts = [part for part in parsed.path.split("/") if part]
     if parsed.scheme == "https" and host in {"x.com", "twitter.com", "mobile.twitter.com"}:
         if len(parts) == 3 and parts[1] == "status" and X_STATUS_ID.fullmatch(parts[2]):
             return "x", parts[2], f"https://x.com/{parts[0]}/status/{parts[2]}"
-    raise HTTPException(status_code=422, detail="Enter a direct X post link")
+    raise HTTPException(status_code=422, detail="Enter a direct X or Reddit post link")
 
 
 def _social_post_link(provider: str, canonical_url: str) -> bool:
@@ -1012,9 +1016,10 @@ def create_discussion(
             if description and len(description) + 1 + len(post_body) <= 10000:
                 post_body = f"{description}\n{post_body}"
     if link and (not post_body or post_body in (body.video_url, body.link_url, link[2])):
-        post_body = link_description(link, metadata) or ""
+        post_body = "" if link[0] == "reddit" else link_description(link, metadata) or ""
         if external_post and not post_body and issue_record and issue_slug != "uncategorized":
-            post_body = f"X post about {issue_record.title}."
+            label = "Reddit" if external_post[0] == "reddit" else "X"
+            post_body = f"{label} post about {issue_record.title}."
     if external_post:
         post_body = f"{post_body}\n{external_post[2]}".strip()
         if len(post_body) > 10000:
@@ -1541,6 +1546,20 @@ def create_video_comment(
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
+
+
+@router.get("/{post_id}/reddit-preview")
+def get_reddit_preview(post_id: int, user: Optional[User] = Depends(get_optional_user),
+                       db: Session = Depends(get_db)):
+    row = db.query(DiscussionPost.body, DiscussionPost.author_id).filter(
+        DiscussionPost.id == post_id, DiscussionPost.moderation_status == "published",
+    ).first()
+    if not row or row.author_id in _blocked_ids(user, db):
+        raise HTTPException(status_code=404, detail="Discussion not found")
+    url = (row.body or "").strip().rsplit(maxsplit=1)
+    # Do not keep a database connection checked out while waiting on Reddit.
+    db.close()
+    return reddit_preview(url[-1]) if url else None
 
 
 @router.get("/{post_id}", response_model=DiscussionDetailResponse)

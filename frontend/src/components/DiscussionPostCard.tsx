@@ -10,6 +10,7 @@ import {
   type PublicDiscussionPost,
 } from '../api/civic';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
+import RedditPostCard, { redditPostLink } from './RedditPostCard';
 import XPostEmbed from './XPostEmbed';
 import NativeCreatorVideo from './NativeCreatorVideo';
 import { useAuth } from '../contexts/AuthContext';
@@ -83,8 +84,9 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
   const loginUrl = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
   const created = useMemo(() => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(item.created_at)), [item.created_at]);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
-  const xPostUrl = xPostLink(item.body);
-  const displayBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
+  const redditUrl = redditPostLink(item.body);
+  const xPostUrl = redditUrl ? '' : xPostLink(item.body);
+  const displayBody = redditUrl ? item.body.replace(redditUrl, '').trim() : xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
   const authorProfileUrl = item.author.id && !item.author.is_demo
     ? item.author.id === user?.id ? '/account' : `/members/${item.author.id}`
     : null;
@@ -138,6 +140,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
       <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(displayBody, item.id)}</div>
       {item.video_link && (mode === 'proposal' || structuredPostLink(item)) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
       {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} />}
+      {redditUrl && <RedditPostCard url={redditUrl} postId={item.id} />}
       {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
       {mode === 'proposal' && item.attachments.length > 0 && <aside aria-label="Civic context" className="mt-4 flex flex-wrap gap-2">{item.attachments.map((attachment) => {

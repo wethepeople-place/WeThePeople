@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 
+import { isRedditHost } from '../components/RedditPostCard';
 import { createCitizenSolution, createDiscussion, fetchPublicDiscussions, suggestDiscussionIssue, type CommunityView, type PublicDiscussionPost } from '../api/civic';
 import DiscussionPostCard from '../components/DiscussionPostCard';
 import DiscussionVideoEmbed from '../components/DiscussionVideoEmbed';
@@ -13,7 +14,7 @@ type DiscussionSort = 'recent' | 'popular' | 'discussed';
 function isSupportedSocialLink(value: string) {
   try {
     const hostname = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
-    return hostname === 'youtu.be' || hostname === 'youtube.com' || hostname.endsWith('.youtube.com')
+    return isRedditHost(hostname) || hostname === 'youtu.be' || hostname === 'youtube.com' || hostname.endsWith('.youtube.com')
       || hostname === 'tiktok.com' || hostname.endsWith('.tiktok.com')
       || hostname === 'instagram.com' || hostname.endsWith('.instagram.com')
       || hostname === 'facebook.com' || hostname.endsWith('.facebook.com')
@@ -30,10 +31,11 @@ function supportedSocialLinkIn(value: string) {
   return isSupportedSocialLink(candidate) ? candidate : '';
 }
 
-function socialPostProvider(value: string): 'Facebook' | 'Instagram' | 'X' | '' {
+function socialPostProvider(value: string): 'Facebook' | 'Instagram' | 'Reddit' | 'X' | '' {
   try {
     const url = new URL(value);
     const hostname = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (isRedditHost(url.hostname)) return 'Reddit';
     const parts = url.pathname.split('/').filter(Boolean);
     if ((hostname === 'facebook.com' || hostname.endsWith('.facebook.com'))
       && (parts.includes('posts') || (parts[0] === 'share' && (parts.length === 2 || parts[1] === 'p')))) return 'Facebook';
@@ -77,6 +79,7 @@ export default function DiscussionsPage() {
   const [draft, setDraft] = useState<{ url: string; text: string } | null>(null);
   const socialCandidate = supportedSocialLinkIn(body);
   const postProvider = socialPostProvider(socialCandidate);
+  const externalPost = postProvider === 'X' || postProvider === 'Reddit';
   const { duplicate, handleConflict } = useDuplicateLink(isAuthenticated ? socialCandidate || body : '');
   const sortedItems = useMemo(() => [...items].sort((left, right) => {
     if (sort === 'popular') {
@@ -92,8 +95,8 @@ export default function DiscussionsPage() {
   useEffect(() => setPostKind(proposalsOnly ? 'proposal' : 'discussion'), [proposalsOnly]);
 
   useEffect(() => {
-    if (!socialCandidate || !isSupportedSocialLink(socialCandidate) || postProvider === 'X') {
-      setSuggestionState(postProvider === 'X' && !issue ? 'unmatched' : 'idle');
+    if (!socialCandidate || !isSupportedSocialLink(socialCandidate) || externalPost) {
+      setSuggestionState(externalPost && !issue ? 'unmatched' : 'idle');
       setSuggestedTitle('');
       if (!issue) setSelectedIssue('');
       return;
@@ -124,7 +127,7 @@ export default function DiscussionsPage() {
         });
     }, 500);
     return () => { active = false; window.clearTimeout(timeout); };
-  }, [issue, postProvider, socialCandidate]);
+  }, [issue, externalPost, socialCandidate]);
 
   useEffect(() => {
     let active = true;
@@ -159,12 +162,12 @@ export default function DiscussionsPage() {
       const socialLink = supportedSocialLinkIn(body);
       const note = socialLink ? body.replace(socialLink, '').trim() : body.trim();
       const postBody = note || (postKind === 'discussion' && draft?.url === socialLink ? draft.text.trim() : '');
-      const proposalBody = postProvider === 'X' ? [note, socialLink].filter(Boolean).join('\n') : postBody;
+      const proposalBody = externalPost ? [note, socialLink].filter(Boolean).join('\n') : postBody;
       if (postBody.length > 10000) throw new Error('Shorten your post before adding this link.');
       if (postKind === 'proposal' && !selectedIssue) throw new Error('Open an Agenda issue before proposing a solution.');
       const result = postKind === 'proposal'
-        ? await createCitizenSolution({ issue_slug: selectedIssue, title: (proposalBody.split(/\n|[.!?]\s/)[0] || 'Community proposal').slice(0, 100), summary: proposalBody.slice(0, 1000), body: proposalBody, ...(socialLink && postProvider !== 'X' ? { video_url: socialLink } : {}) })
-        : await createDiscussion({ body: postBody, ...(postProvider === 'X' ? { link_url: socialLink } : socialLink ? { video_url: socialLink } : {}), ...(selectedIssue ? { issue_slug: selectedIssue } : {}) });
+        ? await createCitizenSolution({ issue_slug: selectedIssue, title: (proposalBody.split(/\n|[.!?]\s/)[0] || 'Community proposal').slice(0, 100), summary: proposalBody.slice(0, 1000), body: proposalBody, ...(socialLink && !externalPost ? { video_url: socialLink } : {}) })
+        : await createDiscussion({ body: postBody, ...(externalPost ? { link_url: socialLink } : socialLink ? { video_url: socialLink } : {}), ...(selectedIssue ? { issue_slug: selectedIssue } : {}) });
       setBody(''); setDraft(null); setSelectedIssue(issue); setSuggestedTitle('');
       const published = !('moderation_status' in result) || result.moderation_status === 'published';
       setNotice(published ? (postKind === 'proposal' ? 'Proposal published.' : postProvider ? `${postProvider} post shared.` : socialLink ? 'Video shared in Videos.' : 'Discussion posted.') : `${'message' in result ? result.message : 'Submitted'}. It will appear here after review.`);

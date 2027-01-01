@@ -2,6 +2,7 @@ import { Check, ChevronDown, Image as ImageIcon, Link2, LoaderCircle, Search, Ty
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
+import { isRedditHost } from './RedditPostCard';
 import { createAgendaProposal, createDiscussion, createImageDiscussion, suggestDiscussionIssue } from '../api/civic';
 import {
   createCreatorVideoUpload,
@@ -28,10 +29,10 @@ const agendaDescription = (title: string, context: string) => {
   return `Community agenda topic: ${title.trim()}.`;
 };
 
-function isXLink(value: string) {
+function isExternalPost(value: string) {
   try {
     const host = new URL(value).hostname.toLowerCase();
-    return ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host);
+    return isRedditHost(host) || ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'mobile.twitter.com'].includes(host);
   } catch { return false; }
 }
 
@@ -158,7 +159,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const linkText = body || (draft?.url === draftUrl && !draftEdited ? draft.text : '');
   useEffect(() => {
     if (!open || !isAuthenticated || agendaFlow || mode !== 'video-link' || duplicate || submitting ||
-        body || draftEdited || !draftUrl.startsWith('https://') || isXLink(draftUrl)) return;
+        body || draftEdited || !draftUrl.startsWith('https://') || isExternalPost(draftUrl)) return;
     let active = true;
     const timer = window.setTimeout(async () => {
       try {
@@ -215,15 +216,15 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         return;
       }
       const postBody = agendaFlow ? proposedAgendaSummary : mode === 'video-link' ? linkText.trim() : body.trim();
-      const xPost = mode === 'video-link' && isXLink(videoUrl.trim());
+      const externalPost = mode === 'video-link' && isExternalPost(videoUrl.trim());
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
-        : await createDiscussion({ body: postBody, issue_slug: issueSlug, ...(mode === 'video-link' ? xPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
+        : await createDiscussion({ body: postBody, issue_slug: issueSlug, ...(mode === 'video-link' ? externalPost ? { link_url: videoUrl.trim() } : { video_url: videoUrl.trim() } : {}) });
       const proposal = issueSlug === 'uncategorized' && proposeNewAgenda
         ? await createAgendaProposal({ title: agendaTitle.trim(), summary: proposedAgendaSummary, source_post_id: result.id })
         : null;
       const publishedKind: PublishedPostKind = ('content_kind' in result ? result.content_kind : undefined)
-        || (mode === 'video-link' && !xPost ? 'video' : 'post');
+        || (mode === 'video-link' && !externalPost ? 'video' : 'post');
       resetAndClose();
       onPublished?.(result.id, publishedKind, proposal?.slug);
     } catch (reason) {
@@ -237,7 +238,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     { id: 'text', label: 'Text', icon: Type },
     { id: 'image', label: 'Image', icon: ImageIcon },
     ...(NATIVE_VIDEO_UPLOADS_ENABLED ? [{ id: 'video-upload' as const, label: 'Upload video', icon: Upload }] : []),
-    { id: 'video-link', label: 'Video link', icon: Link2 },
+    { id: 'video-link', label: 'Share link', icon: Link2 },
   ];
   // Mobile browsers zoom focused form controls whose computed text is smaller
   // than 16px. Keep controls at 16px on phones, then restore the compact
@@ -259,7 +260,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         {(mode === 'text' || mode === 'image' || mode === 'video-upload') && !agendaFlow && <label className="mt-5 block text-sm font-bold">Commentary {mode !== 'text' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={mode === 'video-upload' ? 5000 : 10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
-        {mode === 'video-link' && <label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => { setVideoUrl(event.target.value); setDraft(null); setDraftEdited(false); }} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label>}
+        {mode === 'video-link' && <label className="mt-5 block text-sm font-bold">Video link, X post or Reddit post<input required type="url" value={videoUrl} onChange={(event) => { setVideoUrl(event.target.value); setDraft(null); setDraftEdited(false); }} placeholder="YouTube, TikTok, Instagram, Facebook, X or Reddit" className={fieldClass} /></label>}
 
         {mode === 'image' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <label className="block text-sm font-bold">Attached image<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
@@ -344,7 +345,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           </div>}
         </div>}
 
-        {mode === 'video-link' && !agendaFlow && !body && <p className="mt-3 text-sm text-[var(--color-text-2)]" role="status">{linkText ? 'Suggested description. Review or edit before publishing.' : 'Leave blank for an automatic description when source details are available.'}</p>}
+        {mode === 'video-link' && !agendaFlow && !body && <p className="mt-3 text-sm text-[var(--color-text-2)]" role="status">{isExternalPost(draftUrl) ? 'This post will be shared as a link. Commentary is optional.' : linkText ? 'Suggested description. Review or edit before publishing.' : 'Leave blank for an automatic description when source details are available.'}</p>}
         {mode === 'video-link' && !agendaFlow && <label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={linkText} placeholder="Add your own description or use the suggestion." onChange={(event) => { setDraftEdited(true); setBody(event.target.value); }} className={`${fieldClass} resize-y`} /></label>}
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
