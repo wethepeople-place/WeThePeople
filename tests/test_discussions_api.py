@@ -1145,6 +1145,33 @@ def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media()
         assert post.video_link.canonical_url == "https://www.youtube.com/watch?v=maODCSHgPww"
 
 
+@pytest.mark.parametrize("avatar", ["", "https://pbs.twimg.com/profile_images/123/avatar.jpg"])
+def test_x_text_card_uses_full_source_and_matched_author(monkeypatch, avatar):
+    from routers import videos
+
+    markup = f"""<meta property="og:url" content="https://x.com/Example/status/123458">
+    <meta property="og:title" content="Sample &amp; Co (@Example)">
+    <meta property="og:description" content="First sentence. The complete ending.">
+    <meta property="og:image" content="{avatar}">"""
+    monkeypatch.setattr(videos, "download_media", lambda *a, **kw: (markup.encode(), "text/html"))
+    videos._x_cover.cache_clear()
+    original = videos._x_text_card
+    calls = []
+
+    def render(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(videos, "_x_text_card", render)
+    card = Image.open(BytesIO(videos._x_cover("123458")))
+    assert card.size == (1200, 630)
+    assert calls == [("Sample & Co", "Example", "First sentence. The complete ending.")]
+    videos._x_cover.cache_clear()
+    markup = markup.replace("@Example", "@SomebodyElse")
+    with pytest.raises(ValueError):
+        videos._x_cover("123458")
+
+
 @pytest.mark.parametrize("provider,kind", [("x", "media"), ("x", "amplify_video_thumb"), ("instagram", "p"), ("instagram", "reel")])
 def test_social_share_cover_preserves_portrait_and_checks_visibility(monkeypatch, provider, kind):
     from routers import videos
