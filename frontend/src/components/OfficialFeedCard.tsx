@@ -416,7 +416,7 @@ function PromiseDetails({ item }: { item: GovernmentFeedEvent }) {
   </section>;
 }
 
-function RecallDetails({ item }: { item: GovernmentFeedEvent }) {
+function RecallSummary({ item }: { item: GovernmentFeedEvent }) {
   if (item.event_type !== 'product_recall') return null;
   const facts = [
     { label: 'Agency', value: item.recall_agency },
@@ -434,10 +434,16 @@ function RecallDetails({ item }: { item: GovernmentFeedEvent }) {
       </div>)}
     </dl>}
     {item.recall_product && <p className="mt-3 text-sm leading-6 text-[#E2E8F0]"><span className="font-bold text-rose-200">Affected product:</span> {item.recall_product}</p>}
+  </section>;
+}
+
+function RecallDetails({ item }: { item: GovernmentFeedEvent }) {
+  if (item.event_type !== 'product_recall' || !(item.recall_reason || item.recall_consequence || item.recall_remedy)) return null;
+  return <div className="mt-3 rounded-lg border border-rose-400/30 bg-rose-400/[0.07] px-4 pb-4 pt-2 sm:px-5">
     {item.recall_reason && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-rose-200">What happened:</span> {item.recall_reason}</p>}
     {item.recall_consequence && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-rose-200">Risk:</span> {item.recall_consequence}</p>}
     {item.recall_remedy && <p className="mt-2 text-sm leading-6 text-[#DDE2F4]"><span className="font-bold text-emerald-200">Remedy:</span> {item.recall_remedy}</p>}
-  </section>;
+  </div>;
 }
 
 function SanctionDetails({ item }: { item: GovernmentFeedEvent }) {
@@ -722,7 +728,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <h2 className={`mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl ${detailsExpanded ? '' : 'line-clamp-3 sm:line-clamp-4'}`}>{item.headline}</h2>
       <ForecastDetails item={item} />
-      <RecallDetails item={item} />
+      <RecallSummary item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
       <OfficialSummaryPoints item={item} />
@@ -738,6 +744,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
       </button>
       <div id={`official-details-${item.id}`} hidden={!detailsExpanded}>
         {detailsExpanded && <>
+          <RecallDetails item={item} />
           <MoneyDetails item={item} />
           <InfluenceDetails item={item} />
           <PromiseDetails item={item} />

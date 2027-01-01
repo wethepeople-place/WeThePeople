@@ -365,8 +365,16 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('heading', { name: 'Official recall record' })).toBeTruthy();
     expect(screen.getByText('26V999000')).toBeTruthy();
     expect(screen.getByText('AIR BAGS')).toBeTruthy();
+    expect(screen.getByText(/2026 Example Roadster/, { selector: 'p' })).toBeTruthy();
+    expect(screen.queryByText('What happened:')).toBeNull();
+    expect(screen.queryByText('Risk:')).toBeNull();
+    expect(screen.queryByText('Remedy:')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
+    expect(screen.getByText(/The air bag may not deploy/)).toBeTruthy();
     expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
     expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View less' }));
+    expect(screen.queryByText('What happened:')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
     const companyLink = screen.getByRole('link', { name: 'View company record' });
     expect(companyLink.getAttribute('href')).toBe('/transportation/example-motors');
