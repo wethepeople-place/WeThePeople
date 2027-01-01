@@ -1124,6 +1124,75 @@ def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media()
         assert post.video_link.canonical_url == "https://www.youtube.com/watch?v=maODCSHgPww"
 
 
+@pytest.mark.parametrize("provider,kind", [("x", "media"), ("x", "amplify_video_thumb"), ("instagram", "p"), ("instagram", "reel")])
+def test_social_share_cover_preserves_portrait_and_checks_visibility(monkeypatch, provider, kind):
+    from routers import videos
+
+    videos._x_cover.cache_clear()
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as db:
+        post = DiscussionPost(author_label="Alice", body="My post", moderation_status="published")
+        if provider == "instagram":
+            post.video_link = DiscussionVideoLink(provider="instagram", provider_video_id="AbC_123",
+                canonical_url=f"https://www.instagram.com/{kind}/AbC_123/")
+            if kind == "reel":
+                post.attachments.append(DiscussionAttachment(attachment_type="issue", issue_slug="housing-rent"))
+            page = "https://www.instagram.com/p/AbC_123/embed/"
+            image = "https://scontent.cdninstagram.com/cover.jpg?a=1&b=2"
+            markup = '<img src="https://scontent.cdninstagram.com/avatar.jpg"><img class="EmbeddedMediaImage" src="https://scontent.cdninstagram.com/cover.jpg?a=1&amp;b=2">'
+        else:
+            post.body += "\nhttps://x.com/example/status/12345678"
+            page = "https://fxtwitter.com/i/status/12345678"
+            image = f"https://pbs.twimg.com/{kind}/123/photo.jpg"
+            markup = f'<meta property="og:url" content="https://x.com/example/status/12345678"><meta content="{image}" property="og:image">'
+        db.add(post)
+        db.commit()
+        path = f"/videos/community/{post.id}/share.jpg"
+        source = BytesIO()
+        Image.new("RGB", (300, 600), "red").save(source, format="JPEG")
+        calls = []
+
+        def download(url, **kwargs):
+            calls.append(url)
+            if url == page:
+                assert kwargs["max_redirects"] == 0
+                return markup.encode(), "text/html"
+            assert url == image
+            with pytest.raises(ValueError):
+                kwargs["validate_url"]("https://pbs.twimg.com.evil.test/media/photo.jpg")
+            return source.getvalue(), "image/jpeg"
+
+        monkeypatch.setattr(videos, "download_media", download)
+        response = client.get(path)
+        assert Image.open(BytesIO(response.content)).getpixel((600, 315))[0] > 240
+        assert client.get(path).content == response.content
+        assert calls == [page, image]
+        post.moderation_status = "hidden"
+        db.commit()
+        assert client.get(path).status_code == 404
+    videos._x_cover.cache_clear()
+
+
+@pytest.mark.parametrize("status,src", [
+    ("123456", "https://pbs.twimg.com/media/other.jpg"),
+    ("123457", "https://pbs.twimg.com/profile_images/user.jpg"),
+    ("123457", "http://pbs.twimg.com/media/photo.jpg"),
+    ("123457", ""),
+])
+def test_x_cover_rejects_unrelated_or_missing_media(monkeypatch, status, src):
+    from routers import videos
+
+    def download(url, **kwargs):
+        assert url == "https://fxtwitter.com/i/status/123457"
+        markup = f'<meta property="og:url" content="https://x.com/user/status/{status}"><meta property="og:image" content="{src}">'
+        return markup.encode(), "text/html"
+
+    monkeypatch.setattr(videos, "download_media", download)
+    with pytest.raises(ValueError):
+        videos._x_cover("123457")
+
+
 def test_public_share_card_uses_video_poster_or_caption_and_respects_moderation(monkeypatch):
     _, client, Session = _environment()
     _seed(Session)
