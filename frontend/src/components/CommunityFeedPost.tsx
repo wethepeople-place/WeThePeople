@@ -88,7 +88,8 @@ export default function CommunityFeedPost({
   const bill = item.attachments.find((attachment) => attachment.type === 'bill');
   const liked = item.viewer_reactions?.includes('like');
   const disliked = item.viewer_reactions?.includes('disagree');
-  const shareUrl = `${window.location.origin}/videos?post=${item.id}`;
+  const sharePath = import.meta.env.VITE_SITE_IDENTITY === 'politicsgram' ? `/discuss/${item.id}` : `/videos?post=${item.id}`;
+  const shareUrl = window.location.origin + sharePath;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
   const socialVideo = socialVideoFrom(item);
   const xPostUrl = xPostLink(item.body);

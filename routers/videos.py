@@ -9,6 +9,7 @@ import os
 import random
 import re
 import secrets
+import textwrap
 from io import BytesIO
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,7 +19,7 @@ from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, UnidentifiedImageError
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import SQLAlchemyError
 import requests
@@ -771,6 +772,19 @@ def _tiktok_thumbnail_url(raw_url: str) -> str:
 
 
 def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
+    # TikTok exposes carousel covers through the video embed for the same ID.
+    # Keep the original photo URL for navigation and as a second lookup.
+    parsed = urlparse(_validated_tiktok_page_url(raw_url))
+    if re.fullmatch(r"/@[^/]+/photo/[0-9]+/?", parsed.path):
+        embed = parsed._replace(path=parsed.path.replace("/photo/", "/video/"), query="", fragment="")
+        try:
+            return _download_tiktok_cover(embed.geturl())
+        except (requests.RequestException, ValueError):
+            pass
+    return _download_tiktok_cover(raw_url)
+
+
+def _download_tiktok_cover(raw_url: str) -> tuple[bytes, str]:
     return download_media(
         _tiktok_thumbnail_url(raw_url),
         validate_url=_validated_tiktok_image_url,
@@ -947,15 +961,18 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
-def _optimized_poster(content: bytes) -> tuple[bytes, str]:
-    """Create the small, fixed-ratio derivative that issue cards actually render."""
+def _optimized_poster(content: bytes, *, preserve_photo: bool = False) -> tuple[bytes, str]:
+    """Fit video posters to issue cards while keeping carousel photos uncropped."""
     try:
         with Image.open(BytesIO(content)) as source:
             if source.width * source.height > 16_000_000:
                 raise ValueError("Poster image has too many pixels")
             source.load()
             image = ImageOps.exif_transpose(source).convert("RGB")
-            image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
+            if preserve_photo:
+                image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            else:
+                image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
             output = BytesIO()
             image.save(output, format="WEBP", quality=78, method=6)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
@@ -975,7 +992,7 @@ def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]
         content, _ = _fetch_youtube_poster(video_link.provider_video_id)
     else:
         raise ValueError("Unsupported poster provider")
-    return _optimized_poster(content)
+    return _optimized_poster(content, preserve_photo=video_link.provider == "tiktok" and "/photo/" in video_link.canonical_url)
 
 
 def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
@@ -1078,6 +1095,74 @@ def get_community_video_poster(post_id: int, request: Request, db: Session = Dep
         db.rollback()
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
     return _poster_response(request, content, media_type)
+
+
+def _community_share_card(media: bytes | None, caption: str, author: str) -> Image.Image:
+    size = (1200, 630)
+    if media:
+        try:
+            with Image.open(BytesIO(media)) as source:
+                photo = source.convert("RGB")
+                card = ImageOps.fit(photo, size).filter(ImageFilter.GaussianBlur(28))
+                foreground = ImageOps.contain(photo, size, Image.Resampling.LANCZOS)
+                card.paste(foreground, ((1200 - foreground.width) // 2, (630 - foreground.height) // 2))
+                return card
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+
+    def font(size):
+        try:
+            return ImageFont.truetype("DejaVuSans-Bold.ttf", size)
+        except OSError:
+            return ImageFont.load_default(size=size)
+
+    card = Image.new("RGB", size, "#101522")
+    draw = ImageDraw.Draw(card)
+    draw.rectangle((0, 0, 1200, 10), fill="#e6b84c")
+    draw.text((64, 55), "PoliticsGram", font=font(36), fill="#e6b84c")
+    text = " ".join(caption.split())
+    lines = textwrap.wrap(text, width=32, max_lines=5, placeholder="…")
+    if len(lines) == 2:
+        for width in range((len(text) + 1) // 2, 33):
+            balanced = textwrap.wrap(text, width=width, break_long_words=False)
+            if len(balanced) == 2:
+                lines = balanced
+                break
+    headline = font(64 if len(lines) <= 3 else 52)
+    while headline.size > 24 and any(draw.textlength(line, font=headline) > 1072 for line in lines):
+        headline = font(headline.size - 2)
+    spacing = headline.size + 16
+    top = 312 - len(lines) * spacing // 2
+    for index, line in enumerate(lines):
+        draw.text((64, top + index * spacing), line, font=headline, fill="white")
+    draw.line((64, 506, 1136, 506), fill="#394257", width=2)
+    byline = " ".join(author.split())
+    draw.text((64, 532), byline[:32] + ("…" if len(byline) > 32 else ""), font=font(30), fill="#cbd5e1")
+    return card
+
+
+@router.api_route("/community/{post_id}/share.jpg", methods=["GET", "HEAD"], include_in_schema=False)
+def community_share_image(post_id: int, db: Session = Depends(get_db)):
+    post = db.query(DiscussionPost).options(
+        joinedload(DiscussionPost.image), joinedload(DiscussionPost.video_link),
+    ).filter_by(id=post_id, moderation_status="published").first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    media = post.image.image_data if post.image else None
+    caption, author = post.body, post.author_label
+    if not media and post.video_link:
+        row = _community_row(db, post_id)
+        link = post.video_link
+        if row:
+            caption = _community_caption(post, PROVIDER_LABELS[link.provider], row[3])
+        if row or (link.provider == "tiktok" and "/photo/" in link.canonical_url):
+            try:
+                media, _ = _cached_community_poster(db, link)
+            except (requests.RequestException, ValueError):
+                db.rollback()
+    output = BytesIO()
+    _community_share_card(media, caption, author).save(output, format="JPEG", quality=90)
+    return Response(output.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
 
 
 def _set_interaction(video_id: str, active: bool, model, request: Request, user: User, db: Session) -> dict:

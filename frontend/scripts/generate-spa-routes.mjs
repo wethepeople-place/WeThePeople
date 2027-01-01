@@ -220,6 +220,7 @@ if (site === identities.politicsgram) {
 
   const config = JSON.parse(await readFile(path.join(frontendRoot, 'vercel.json'), 'utf8'))
   const validatedPages = new Map([
+    ['/discuss/:postId', '/api/politicsgram-page-status?kind=community-post&slug=:postId'],
     ['/issues/:slug', '/api/politicsgram-page-status?kind=issue&slug=:slug'],
     ['/politics/people/:person_id', '/api/politicsgram-page-status?kind=person&slug=:person_id'],
   ])
@@ -246,7 +247,7 @@ if (site === identities.politicsgram) {
     { source: '/api', destination: '/api-access.html' },
     { source: '/share/government/:eventId/image.png', destination: '/api/politicsgram-government-share?eventId=:eventId&format=image' },
     { source: '/share/government/:eventId', destination: '/api/politicsgram-government-share?eventId=:eventId&format=preview' },
-    // Community videos use the feed app, while reviewed videos keep their share previews.
+    { source: '/share/community/:postId([1-9][0-9]*)/image.jpg', destination: site.apiOrigin + '/videos/community/:postId/share.jpg' },
     {
       source: '/watch/:videoId(community-[1-9][0-9]*)',
       destination: '/api/politicsgram-page-status?kind=community-video&slug=:videoId',
@@ -301,6 +302,13 @@ if (site === identities.politicsgram) {
     config.headers.push({ source, headers: excluded })
   }
   config.redirects = [
+    {
+      source: '/videos',
+      has: [{ type: 'query', key: 'post', value: '(?<postId>[1-9][0-9]*)' }],
+      missing: [{ type: 'query', key: 'comment' }, { type: 'query', key: 'comments' }],
+      destination: '/discuss/:postId',
+      permanent: false,
+    },
     ...(config.redirects ?? []),
     ...instagramRedirects(),
     { source: '/issues/government-reform', destination: '/issues/government-corruption', permanent: true },
