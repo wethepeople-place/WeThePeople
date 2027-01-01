@@ -57,6 +57,20 @@ def test_facebook_thumbnail_url_extracts_public_fbcdn_image(monkeypatch):
     }
 
 
+def test_mobile_reel_background_precedes_avatar(monkeypatch):
+    markup = r"""<img src="https://scontent.xx.fbcdn.net/v/t39.1/avatar.jpg">
+        <i style="background: url('https\3a //scontent.xx.fbcdn.net/v/t15.5256-10/frame.jpg?x\3d 1\26 y\3d 2') no-repeat center"></i>"""
+    monkeypatch.setattr(videos, "download_media", lambda *a, **kw: (markup.encode(), "text/html"))
+    assert videos._facebook_thumbnail_url("https://www.facebook.com/reel/1213168107812749") == (
+        "https://scontent.xx.fbcdn.net/v/t15.5256-10/frame.jpg?x=1&y=2"
+    )
+
+
+def test_background_rejects_untrusted_hosts_and_non_video_images():
+    assert videos._facebook_background_poster("background:url('https://fbcdn.net.example.org/v/t15.1/p.jpg')") is None
+    assert videos._facebook_background_poster("background:url('https://scontent.xx.fbcdn.net/v/t39.1/a.jpg')") is None
+
+
 def test_facebook_thumbnail_url_rejects_non_facebook_image_host(monkeypatch):
     page = FakeResponse(
         url="https://www.facebook.com/reel/1381393410775584",
