@@ -764,6 +764,7 @@ export async function createImageDiscussion(data: { file: File; body: string; is
 }
 
 export interface DiscussionLinkSuggestion {
+  description?: string | null;
   provider: 'youtube' | 'tiktok' | 'facebook' | 'instagram';
   canonical_url: string;
   suggested_issue: { slug: string; title: string; score: number } | null;
@@ -794,9 +795,9 @@ export async function uploadVideoSummaryFallback(postId: number, file: File) {
   return response.json() as Promise<{ status: 'queued' }>;
 }
 
-export function suggestDiscussionIssue(videoUrl: string) {
+export function suggestDiscussionIssue(videoUrl: string, describe = false) {
   return apiFetch<DiscussionLinkSuggestion>('/discussions/link-suggestion', {
-    method: 'POST', body: { video_url: videoUrl },
+    method: 'POST', body: { video_url: videoUrl, ...(describe ? { describe } : {}) },
   });
 }
 

@@ -40,6 +40,13 @@ from tests.test_housing_rent_loader import _fixture as housing_fixture
 from tests.test_watch_slice import _watch_fixture
 
 
+@pytest.fixture(autouse=True)
+def isolate_description_providers(monkeypatch):
+    # Redirect tests mock requests.get and must not contact external caption or AI endpoints.
+    monkeypatch.setattr("services.link_descriptions.fetch_social_metadata", lambda *_: "")
+    monkeypatch.setattr("services.link_descriptions.get_secret", lambda _: "")
+
+
 def _discuss_fixture():
     return {
         "threads": [{
@@ -1056,6 +1063,7 @@ def test_instagram_photo_post_is_a_discussion_link_card_not_a_video(monkeypatch)
 
 
 def test_x_status_link_is_normalized_and_published_as_a_discussion_card(monkeypatch):
+    monkeypatch.setattr("routers.discussions.link_description", lambda *args: None)
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -1421,7 +1429,8 @@ def test_link_suggestion_uses_provider_metadata_and_returns_ranked_reviewed_issu
     assert payload["confidence"] == "high"
 
 
-def test_link_post_allows_an_empty_take_and_uses_a_neutral_system_body():
+def test_blank_link_uses_selected_topic_if_description_is_unavailable(monkeypatch):
+    monkeypatch.setattr('routers.discussions.link_description', lambda *args: None)
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -1434,6 +1443,7 @@ def test_link_post_allows_an_empty_take_and_uses_a_neutral_system_body():
     with Session() as session:
         post = session.get(DiscussionPost, response.json()["id"])
         assert post.body == "Shared a Tiktok video."
+        assert client.get(f"/discussions/{post.id}").json()["body"] == "TikTok post about Housing & Rent."
         assert post.moderation_status == "published"
 
 
@@ -1545,3 +1555,77 @@ def test_duplicate_migration_preserves_history_and_catches_old_api_writes():
         assert db.execute(text("SELECT link_key FROM discussion_posts ORDER BY id")).scalars().all() == [
             "youtube:maODCSHgPww", None, "x:123456", None, "youtube:ssTeslcxXbY",
         ]
+
+def test_link_draft_and_immediate_publish_preserve_author_edits(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    calls = []
+    def draft(link, metadata):
+        calls.append(link)
+        return "The post compares Disney ticket prices in 1971 and 2026."
+    monkeypatch.setattr("routers.discussions.link_description", draft)
+    monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda *_: "")
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *_: None)
+    url = "https://www.tiktok.com/@didyouuknowhub/photo/7725494023103810837"
+    preview = client.post("/discussions/link-suggestion", json={"video_url": url, "describe": True})
+    assert preview.json()["description"].startswith("The post compares")
+    for link, text in [(url, ""), (url[:-1] + "8", "My own opinion.")]:
+        result = client.post("/discussions", json={"video_url": link, "body": text, "issue_slug": "housing-rent"})
+        assert result.status_code == 201
+        assert client.get("/discussions/" + str(result.json()["id"])).json()["body"] == (text or preview.json()["description"])
+    assert len(calls) == 2
+
+
+def test_link_description_with_cover_and_missing_metadata(monkeypatch):
+    from services import link_descriptions as service
+    monkeypatch.setattr(service, "get_secret", lambda _: "mock")
+    monkeypatch.setattr(service, "check_budget", lambda _: (True, 5))
+    monkeypatch.setattr(service, "record_spend", lambda *args: None)
+    def generate(url, **kwargs):
+        content = kwargs["json"]["messages"][1]["content"]
+        assert content[1]["image_url"]["url"].startswith("data:image/webp;base64,")
+        class Result:
+            status_code = 200
+            def raise_for_status(self):
+                pass
+            def json(self):
+                return {"choices": [{"message": {"content": '{"description":"The post compares ticket prices."}'}}]}
+        return Result()
+    monkeypatch.setattr(service.requests, "post", generate)
+    link = ("tiktok", "1234567", "https://www.tiktok.com/@person/photo/1234567")
+    assert service.describe_link(link, "", lambda: (b"image", "image/webp")) == "The post compares ticket prices."
+    assert service.describe_link(link, "") is None
+
+
+def test_source_caption_fallback_ignores_empty_or_unavailable_sources(monkeypatch):
+    from services import link_descriptions as service
+    monkeypatch.setattr(service, "get_secret", lambda _: "")
+    link = ("tiktok", "1234567", "https://www.tiktok.com/@person/photo/1234567")
+    assert service.describe_link(link, "Ticket prices over time #travel") == 'TikTok caption: "Ticket prices over time"'
+    assert service.describe_link(link, "Log in to view this content") is None
+    assert service.describe_link(link, "#fyp #viral") is None
+
+
+def test_description_backfill_only_updates_exact_published_placeholders():
+    from jobs.backfill_link_descriptions import apply
+    app, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        original = "Shared a Tiktok post."
+        url = "https://www.tiktok.com/@person/photo/1234567"
+        post = DiscussionPost(author_label="Alice", body=original, moderation_status="published")
+        post.video_link = DiscussionVideoLink(provider="tiktok", provider_video_id="1234567", canonical_url=url)
+        session.add(post)
+        session.commit()
+        row = dict(id=post.id, original=original, url=url, description="The post compares ticket prices.")
+        assert not apply(session, dict(row, url="https://example.com"))
+        post.body = "My own words"
+        session.commit()
+        assert not apply(session, row)
+        post.body = original
+        session.commit()
+        assert apply(session, row)
+        session.commit()
+        assert post.body == row["description"]
+        assert not apply(session, row)

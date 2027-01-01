@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
-import { checkDiscussionLink, createAgendaProposal, createDiscussion } from '../api/civic';
+import { suggestDiscussionIssue, checkDiscussionLink, createAgendaProposal, createDiscussion } from '../api/civic';
 import { fetchIssueAgenda } from '../api/issues';
 import PostComposerModal from '../components/PostComposerModal';
 
@@ -14,7 +14,7 @@ vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
     { slug: 'uncategorized', title: 'New / Uncategorized' },
   ],
 }) }));
-vi.mock('../api/civic', () => ({ checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }), createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
+vi.mock('../api/civic', () => ({ suggestDiscussionIssue: vi.fn(), checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }), createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 async function selectIssue(title = 'Immigration') {
   fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
   fireEvent.click(await screen.findByRole('option', { name: title }));
@@ -270,4 +270,15 @@ it('handles another publisher winning after the preview', async () => {
   fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: 'https://youtu.be/maODCSHgPww' } });
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   expect((await screen.findByRole('link', { name: 'View original post' })).getAttribute('href')).toBe('/?post=91');
+});
+
+it('offers an editable AI description without replacing a manual note', async () => {
+  vi.mocked(suggestDiscussionIssue).mockResolvedValue({ description: 'The post compares ticket prices.' } as Awaited<ReturnType<typeof suggestDiscussionIssue>>);
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  const input = screen.getByRole('textbox', { name: /Video link/ });
+  fireEvent.change(input, { target: { value: 'https://www.tiktok.com/@example/photo/7725494023103810837' } });
+  const note = await screen.findByDisplayValue('The post compares ticket prices.', {}, { timeout: 2500 });
+  fireEvent.change(note, { target: { value: 'I visited in 1999.' } });
+  fireEvent.change(input, { target: { value: 'https://www.tiktok.com/@example/photo/7725494023103810838' } });
+  expect(screen.getByDisplayValue('I visited in 1999.')).toBeTruthy();
 });
