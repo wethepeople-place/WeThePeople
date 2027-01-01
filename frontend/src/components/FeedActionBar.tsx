@@ -1,6 +1,7 @@
 import { Bookmark, MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react';
 
 import ShareButton from './ShareButton';
+import { communityClipboardText } from '../utils/communityShare';
 
 type Props = {
   contentType: 'video' | 'post' | 'official update';
@@ -50,7 +51,9 @@ export default function FeedActionBar({
     <button type="button" disabled={dislikeBusy} onClick={onDislike} aria-label={`${disliked ? 'Remove dislike from' : 'Dislike'} ${contentType}, ${dislikeCount} dislikes`} className={`${actionClass} ${disliked ? 'border-[#F87171] bg-[#7F1D1D]/20 text-[#FCA5A5]' : ''}`}><ThumbsDown className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${disliked ? 'fill-current' : ''}`} /><span className="hidden md:inline">Dislike</span><span>{dislikeCount}</span></button>
     <button type="button" onClick={onComments} aria-label={`Comments, ${commentCount}`} aria-pressed={commentCount > 0} className={`${actionClass} ${commentCount > 0 ? '!border-[#F5B800] !bg-[#F5B800] !text-[#080E1A] hover:!border-[#FFCA28] hover:!bg-[#FFCA28] hover:!text-[#080E1A]' : ''}`}><MessageCircle className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${commentCount > 0 ? 'fill-current' : ''}`} /><span className="hidden md:inline">Comments</span><span>{commentCount}</span></button>
     <button type="button" disabled={saveBusy} onClick={onSave} aria-label={saved ? `Remove ${contentType} from saved` : `Save ${contentType}`} className={`${actionClass} ${saved ? 'border-[var(--color-accent)] bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent-text)]' : ''}`}><Bookmark className={`h-5 w-5 shrink-0 md:h-4 md:w-4 ${saved ? 'fill-current' : ''}`} /><span className="hidden md:inline">{saved ? 'Saved' : 'Save'}</span></button>
-    <ShareButton feedAction ariaLabel={`Share this ${contentType}`} url={shareUrl} title={shareTitle} text={shareText} />
+    <ShareButton feedAction ariaLabel={`Share this ${contentType}`} url={shareUrl} title={shareTitle} text={shareText}
+      clipboardText={contentType === 'post' || (contentType === 'video' && shareUrl.includes('/watch/community-'))
+        ? communityClipboardText(shareText, shareUrl) : shareUrl} />
   </div>;
 }
 

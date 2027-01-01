@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import FeedActionBar from '../components/FeedActionBar';
 
@@ -11,6 +11,19 @@ const actions = {
 };
 
 describe('FeedActionBar', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(['post', 'video', 'official update'] as const)('copies the expected share text for a %s', async (contentType) => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const url = 'https://politicsgram.com/' + (contentType === 'video' ? 'watch/community-42' : contentType === 'post' ? 'discuss/42' : 'share/government/event');
+    render(<FeedActionBar contentType={contentType} likeCount={0} dislikeCount={0} commentCount={0} liked={false} disliked={false} saved={false} {...actions} shareUrl={url} shareTitle="Short" shareText="Full description" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Share this ' + contentType }));
+    const official = contentType === 'official update';
+    await screen.findByRole('button', { name: official ? 'Link copied' : 'Description and link copied' });
+    expect(writeText).toHaveBeenCalledWith(official ? url : 'Full description\n\n' + url);
+  });
+
   it('keeps every post action accessible in a symmetric row', () => {
     render(<FeedActionBar contentType="post" likeCount={4} dislikeCount={2} commentCount={3} liked={false} disliked={false} saved={false} {...actions} shareUrl="https://wethepeople.place/videos?post=7" shareTitle="Community post" shareText="Community post" />);
 

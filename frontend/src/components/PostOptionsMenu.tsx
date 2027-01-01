@@ -1,4 +1,4 @@
-import { Copy, Flag, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
+import { Copy, Flag, Link2, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
@@ -10,6 +10,7 @@ import {
 } from '../api/civic';
 import { useAuth } from '../contexts/AuthContext';
 import type { FeedTopic } from './FeedTopicPicker';
+import { communityClipboardText } from '../utils/communityShare';
 
 type Props = {
   postId: number;
@@ -39,6 +40,13 @@ export default function PostOptionsMenu({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const descriptionAndLink = communityClipboardText(body, shareUrl);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     if (!open) return;
@@ -54,9 +62,16 @@ export default function PostOptionsMenu({
     if (next === 'edit') { setDraft(body); setTopicSlug(currentTopic?.slug || ''); }
   };
 
-  const copyLink = async () => {
-    try { await navigator.clipboard.writeText(shareUrl); setNotice('Post link copied.'); setOpen(false); }
-    catch { setError('The post link could not be copied.'); }
+  const copyLink = async (includeDescription = false) => {
+    setError('');
+    setNotice('');
+    try {
+      await navigator.clipboard.writeText(includeDescription ? descriptionAndLink : shareUrl);
+      setNotice(includeDescription ? 'Description and link copied. Paste into your post.' : 'Post link copied.');
+      setOpen(false);
+    } catch {
+      setError('Could not copy. Check clipboard permissions and try again.');
+    }
   };
 
   const saveEdit = async () => {
@@ -104,13 +119,14 @@ export default function PostOptionsMenu({
   return <>
     <div ref={menu} className="relative">
       <button type="button" aria-label="Post options" aria-expanded={open} onClick={() => setOpen((value) => !value)} className="grid min-h-10 min-w-10 place-items-center rounded-lg text-[#94A3B8] outline-none hover:bg-[#242D3F] hover:text-[#F1F5F9] focus-visible:ring-2 focus-visible:ring-[#38BDF8]"><MoreHorizontal className="h-5 w-5" /></button>
-      {open && <div className="absolute right-0 top-11 z-30 min-w-44 overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] p-1 shadow-2xl">
-        <button type="button" onClick={() => void copyLink()} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-[#242D3F]"><Copy className="h-4 w-4" />Copy post link</button>
+      {notice && <p role="status" className="absolute right-0 top-11 z-30 w-60 rounded-xl bg-[#161C28] p-3 text-left text-sm text-white shadow-xl">{notice}</p>}
+      {open && <div className="absolute right-0 top-11 z-30 w-64 max-w-[80vw] overflow-hidden rounded-xl border border-[#263042] bg-[#161C28] p-1 text-[#F1F5F9] shadow-2xl">
+        {descriptionAndLink !== shareUrl && <button type="button" onClick={() => void copyLink(true)} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-[#242D3F]"><Copy className="h-4 w-4 shrink-0" />Copy description and link</button>}
+        <button type="button" onClick={() => void copyLink()} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-[#242D3F]"><Link2 className="h-4 w-4" />Copy post link</button>
+        {error && !panel && <p role="alert" className="px-3 py-2 text-sm text-red-300">{error}</p>}
         {isOwner ? <><button type="button" onClick={() => showPanel('edit')} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-[#242D3F]"><Pencil className="h-4 w-4" />Edit post</button><button type="button" onClick={() => showPanel('delete')} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm text-red-400 hover:bg-[#242D3F]"><Trash2 className="h-4 w-4" />Delete post</button></> : isAuthenticated ? <button type="button" onClick={() => showPanel('report')} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm hover:bg-[#242D3F]"><Flag className="h-4 w-4" />Report post</button> : <Link to={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`} className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm hover:bg-[#242D3F]"><Flag className="h-4 w-4" />Sign in to report</Link>}
       </div>}
     </div>
-    {notice && <p role="status" className="sr-only">{notice}</p>}
-    {error && !panel && <p role="alert" className="sr-only">{error}</p>}
     {modal}
   </>;
 }
