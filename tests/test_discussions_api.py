@@ -1062,6 +1062,27 @@ def test_instagram_photo_post_is_a_discussion_link_card_not_a_video(monkeypatch)
     assert videos == []
 
 
+@pytest.mark.parametrize("url", [
+    "https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy",
+    "https://www.reddit.com/r/redscarepod/s/3oYoCewi8H",
+])
+def test_reddit_share_without_video_or_commentary(monkeypatch, url):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *args: None)
+    created = client.post("/discussions", json={"link_url": url + "?utm_source=share"})
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == url
+    assert detail["video_link"] is None
+    monkeypatch.setattr("routers.discussions.reddit_preview", lambda source: {"title": "Example"} if source == url else None)
+    assert client.get(f"/discussions/{detail['id']}/reddit-preview").json() == {"title": "Example"}
+    assert client.post("/discussions/check-link", json={"video_url": url}).json()["duplicate"]
+    for invalid in ["https://reddit.com/r/news/", url.replace("reddit.com", "reddit.com.example.org")]:
+        assert client.post("/discussions", json={"link_url": invalid}).status_code == 422
+
+
 def test_x_status_link_is_normalized_and_published_as_a_discussion_card(monkeypatch):
     monkeypatch.setattr("routers.discussions.link_description", lambda *args: None)
     app, client, Session = _environment()
@@ -1548,6 +1569,7 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
 @pytest.mark.parametrize("field,first,second", [
     ("video_url", "https://youtu.be/maODCSHgPww", "https://www.youtube.com/watch?v=maODCSHgPww&utm_source=feed"),
     ("video_url", "https://www.facebook.com/share/r/1JZJM1kpfQ/", "https://www.facebook.com/watch/?v=1381393410775584"),
+    ("link_url", "https://old.reddit.com/r/news/comments/abc123/a_title/", "https://redd.it/abc123"),
     ("link_url", "https://twitter.com/author/status/123456789?s=20", "https://x.com/user/status/123456789"),
     ("body", "https://example.org/article?id=30&utm_campaign=x", "https://example.org/article?id=30&fbclid=test"),
 ])

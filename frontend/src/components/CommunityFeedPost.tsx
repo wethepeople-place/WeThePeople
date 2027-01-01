@@ -13,6 +13,7 @@ import PostOptionsMenu from './PostOptionsMenu';
 import UserFollowButton from './UserFollowButton';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
 import NativeCreatorVideo from './NativeCreatorVideo';
+import RedditPostCard, { redditPostLink } from './RedditPostCard';
 import XPostEmbed, { getXStatusId } from './XPostEmbed';
 import { actPetitionSearchPath } from '../lib/petitionSearch';
 
@@ -92,8 +93,9 @@ export default function CommunityFeedPost({
   const shareUrl = window.location.origin + sharePath;
   const imageUrl = item.image?.url.startsWith('/') ? `${getApiBaseUrl()}${item.image.url}` : item.image?.url;
   const socialVideo = socialVideoFrom(item);
-  const xPostUrl = xPostLink(item.body);
-  const visibleBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() : socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
+  const redditUrl = redditPostLink(item.body);
+  const xPostUrl = redditUrl ? '' : xPostLink(item.body);
+  const visibleBody = redditUrl ? item.body.replace(redditUrl, '').trim() : xPostUrl ? item.body.replace(xPostUrl, '').trim() : socialVideo && item.body.trim() === socialVideo.url ? '' : item.body;
   const socialPosterUrl = socialVideo ? `${getApiBaseUrl()}/videos/${socialVideo.posterPath}/poster?url=${encodeURIComponent(socialVideo.url)}` : '';
   const requireLogin = () => { window.location.assign(`/login?next=${encodeURIComponent('/videos')}`); };
   const authorProfileUrl = item.author.id && !item.author.is_demo
@@ -153,6 +155,7 @@ export default function CommunityFeedPost({
         </div>
 
         {visibleBody && <p className="mt-4 whitespace-pre-wrap text-[15px] leading-6 text-[var(--color-text-1)] sm:text-base">{visibleBody}</p>}
+        {redditUrl && <RedditPostCard url={redditUrl} postId={item.id} />}
         {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
         {socialVideo?.kind === 'post' && item.video_link?.provider === 'tiktok'

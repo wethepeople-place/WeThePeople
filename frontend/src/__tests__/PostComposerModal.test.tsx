@@ -102,12 +102,15 @@ it('retries loading topics without clearing the draft', async () => {
   expect(input).toHaveProperty('value', 'https://x.com/example/status/123456');
 });
 
-it('publishes an X status link as a civic post, including iPhone share parameters', async () => {
+it.each([
+  'https://www.reddit.com/r/redscarepod/s/3oYoCewi8H',
+  'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46',
+])('publishes %s as a civic post without a video', async (url) => {
   const onPublished = vi.fn();
   vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 688, moderation_status: 'published', message: 'Posted' });
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
-  const url = 'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46';
-  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link, X post or Reddit post/ }), { target: { value: url } });
   await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', link_url: url }));
@@ -119,7 +122,7 @@ it('uses the server classification for a TikTok short link that resolves to a ph
   vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 778, moderation_status: 'published', message: 'Posted', content_kind: 'post' });
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
   const url = 'https://www.tiktok.com/t/ZPFRAeKku/';
-  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link, X post or Reddit post/ }), { target: { value: url } });
   await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
