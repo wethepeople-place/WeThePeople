@@ -302,6 +302,13 @@ if (site === identities.politicsgram) {
     config.headers.push({ source, headers: excluded })
   }
   config.redirects = [
+    {
+      source: '/videos',
+      has: [{ type: 'query', key: 'post', value: '(?<postId>[1-9][0-9]*)' }],
+      missing: [{ type: 'query', key: 'comment' }, { type: 'query', key: 'comments' }],
+      destination: '/discuss/:postId',
+      permanent: false,
+    },
     ...(config.redirects ?? []),
     ...instagramRedirects(),
     { source: '/issues/government-reform', destination: '/issues/government-corruption', permanent: true },

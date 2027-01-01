@@ -662,6 +662,29 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
     assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
     assert client.get("/discussions", params={"content": "videos"}).json()["total"] == 0
 
+    source = BytesIO()
+    Image.new("RGB", (360, 640), "red").save(source, format="JPEG")
+    calls = []
+
+    def download(url, **kwargs):
+        calls.append(url)
+        if url == "https://www.tiktok.com/oembed":
+            assert kwargs["params"]["url"] == "https://www.tiktok.com/@al_pachinohimselff/video/7717984928373165333"
+            return b'{"thumbnail_url":"https://p16-sign.tiktokcdn.com/cover.jpg"}', "application/json"
+        assert url == "https://p16-sign.tiktokcdn.com/cover.jpg"
+        return source.getvalue(), "image/jpeg"
+
+    monkeypatch.setattr("routers.videos.download_media", download)
+    path = f"/videos/community/{detail['id']}/share.jpg"
+    preview = client.get(path)
+    assert Image.open(BytesIO(preview.content)).getpixel((600, 315))[0] > 240
+    assert client.get(path).content == preview.content
+    assert len(calls) == 2
+    with Session() as session:
+        link = session.get(DiscussionPost, detail["id"]).video_link
+        assert link.canonical_url == detail["video_link"]["canonical_url"]
+        assert Image.open(BytesIO(link.poster_data)).size == (360, 640)
+
 
 def test_tiktok_short_link_rejects_non_tiktok_redirect_before_following(monkeypatch):
     app, client, Session = _environment()

@@ -772,6 +772,19 @@ def _tiktok_thumbnail_url(raw_url: str) -> str:
 
 
 def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
+    # TikTok exposes carousel covers through the video embed for the same ID.
+    # Keep the original photo URL for navigation and as a second lookup.
+    parsed = urlparse(_validated_tiktok_page_url(raw_url))
+    if re.fullmatch(r"/@[^/]+/photo/[0-9]+/?", parsed.path):
+        embed = parsed._replace(path=parsed.path.replace("/photo/", "/video/"), query="", fragment="")
+        try:
+            return _download_tiktok_cover(embed.geturl())
+        except (requests.RequestException, ValueError):
+            pass
+    return _download_tiktok_cover(raw_url)
+
+
+def _download_tiktok_cover(raw_url: str) -> tuple[bytes, str]:
     return download_media(
         _tiktok_thumbnail_url(raw_url),
         validate_url=_validated_tiktok_image_url,
@@ -948,15 +961,18 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
-def _optimized_poster(content: bytes) -> tuple[bytes, str]:
-    """Create the small, fixed-ratio derivative that issue cards actually render."""
+def _optimized_poster(content: bytes, *, preserve_photo: bool = False) -> tuple[bytes, str]:
+    """Fit video posters to issue cards while keeping carousel photos uncropped."""
     try:
         with Image.open(BytesIO(content)) as source:
             if source.width * source.height > 16_000_000:
                 raise ValueError("Poster image has too many pixels")
             source.load()
             image = ImageOps.exif_transpose(source).convert("RGB")
-            image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
+            if preserve_photo:
+                image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            else:
+                image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
             output = BytesIO()
             image.save(output, format="WEBP", quality=78, method=6)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
@@ -976,7 +992,7 @@ def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]
         content, _ = _fetch_youtube_poster(video_link.provider_video_id)
     else:
         raise ValueError("Unsupported poster provider")
-    return _optimized_poster(content)
+    return _optimized_poster(content, preserve_photo=video_link.provider == "tiktok" and "/photo/" in video_link.canonical_url)
 
 
 def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
@@ -1136,10 +1152,12 @@ def community_share_image(post_id: int, db: Session = Depends(get_db)):
     caption, author = post.body, post.author_label
     if not media and post.video_link:
         row = _community_row(db, post_id)
+        link = post.video_link
         if row:
-            caption = _community_caption(post, PROVIDER_LABELS[row[1].provider], row[3])
+            caption = _community_caption(post, PROVIDER_LABELS[link.provider], row[3])
+        if row or (link.provider == "tiktok" and "/photo/" in link.canonical_url):
             try:
-                media, _ = _cached_community_poster(db, row[1])
+                media, _ = _cached_community_poster(db, link)
             except (requests.RequestException, ValueError):
                 db.rollback()
     output = BytesIO()
