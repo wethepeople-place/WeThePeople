@@ -34,12 +34,27 @@ import {
   loadCreatorUploadDraft,
   persistCreatorUploadDraftFile,
   saveCreatorUploadDraft,
+  type CreatorUploadDraft,
 } from '../storage/creatorUploadDraft';
 
 const MAX_VIDEO_BYTES = 2_147_483_648;
 const NATIVE_UPLOADS_ENABLED = Constants.expoConfig?.extra?.creatorVideoUploadsEnabled === true;
 
 type UploadSession = { id: string; uploadUrl: string; expiresAt: string | null };
+
+type DraftContents = Omit<CreatorUploadDraft, 'schema_version' | 'updated_at'>;
+type DraftMetadata = Omit<DraftContents, 'upload_id' | 'upload_url' | 'upload_expires_at' | 'progress' | 'stage'>;
+
+function draftSnapshot(metadata: DraftMetadata, session: UploadSession | null, progress: number, stage: string): DraftContents {
+  return {
+    ...metadata,
+    upload_id: session?.id || null,
+    upload_url: session?.uploadUrl || null,
+    upload_expires_at: session?.expiresAt || null,
+    progress,
+    stage,
+  };
+}
 
 function formatBytes(value: number): string {
   if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)} GB`;
@@ -63,6 +78,7 @@ export default function CreatorVideoUploadScreen() {
 function CreatorVideoUploadForOwner({ ownerId }: { ownerId: number | null }) {
   const navigation = useNavigation<any>();
   const lifetime = useRef<AbortController | null>(null);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useLayoutEffect(() => {
     const controller = new AbortController();
     lifetime.current = controller;
@@ -135,42 +151,34 @@ function CreatorVideoUploadForOwner({ ownerId }: { ownerId: number | null }) {
     return () => { active = false; };
   }, [ownerId]);
 
-  useEffect(() => {
-    if (!ownerId || restoringDraft || !file || complete) return undefined;
-    const timer = setTimeout(() => {
-      saveCreatorUploadDraft(ownerId, {
-        client_upload_id: clientUploadId,
-        upload_id: session?.id || null,
-        upload_url: session?.uploadUrl || null,
-        upload_expires_at: session?.expiresAt || null,
-        file_uri: file.uri,
-        file_name: file.name,
-        size_bytes: file.size,
-        mime_type: mimeType || 'video/mp4',
-        caption,
-        issue_slug: issueSlug,
-        rights_confirmed: rightsConfirmed,
-        progress,
-        stage,
-      }).catch(() => setError('This upload could not be saved for retry. Keep PoliticsGram open.'));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [
+  const draftMetadata = useMemo(() => file && mimeType ? {
+    client_upload_id: clientUploadId,
+    file_uri: file.uri,
+    file_name: file.name,
+    size_bytes: file.size,
+    mime_type: mimeType,
     caption,
-    clientUploadId,
-    complete,
-    file,
-    issueSlug,
-    mimeType,
-    progress,
-    restoringDraft,
-    rightsConfirmed,
-    session?.expiresAt,
-    session?.id,
-    session?.uploadUrl,
-    stage,
-    ownerId,
-  ]);
+    issue_slug: issueSlug,
+    rights_confirmed: rightsConfirmed,
+  } : null, [caption, clientUploadId, file, issueSlug, mimeType, rightsConfirmed]);
+
+  useEffect(() => {
+    if (ownerId === null || restoringDraft || !draftMetadata || complete || submitting) return;
+    const timer = setTimeout(() => {
+      saveCreatorUploadDraft(ownerId, draftSnapshot(draftMetadata, session, progress, stage))
+        .catch(() => setError('This upload could not be saved for retry. Keep PoliticsGram open.'));
+    }, 250);
+    draftTimer.current = timer;
+    return () => {
+      clearTimeout(timer);
+      if (draftTimer.current === timer) draftTimer.current = null;
+    };
+  }, [complete, draftMetadata, ownerId, progress, restoringDraft, session, stage, submitting]);
+
+  const stopAutosave = () => {
+    if (draftTimer.current !== null) clearTimeout(draftTimer.current);
+    draftTimer.current = null;
+  };
 
   const canSubmit = useMemo(
     () => Boolean(file && mimeType && issueSlug && rightsConfirmed && !submitting && !restoringDraft),
@@ -221,66 +229,60 @@ function CreatorVideoUploadForOwner({ ownerId }: { ownerId: number | null }) {
 
   const upload = async () => {
     const signal = lifetime.current?.signal;
-    if (!signal || signal.aborted || !file || !mimeType || !canSubmit) return;
+    if (!signal || signal.aborted || ownerId === null || !file || !draftMetadata || !canSubmit) return;
+    stopAutosave();
     setSubmitting(true);
     setError('');
     try {
-      let activeSession = session;
-      let currentStatus: CreatorVideoUpload | null = null;
-      let uploadRequired = true;
+      const preparation = session ? 'Restoring secure upload' : 'Preparing secure upload';
+      setStage(preparation);
+      const checkpoint = async (upload: UploadSession | null, nextStage: string, nextProgress: number) => {
+        try {
+          await saveCreatorUploadDraft(ownerId, draftSnapshot(draftMetadata, upload, nextProgress, nextStage));
+        } catch {
+          throw new Error('PoliticsGram could not save the upload for retry. Free device storage and try again.');
+        }
+      };
+      // Save the opaque request ID and local retry copy before authorization.
+      await checkpoint(session, preparation, progress);
+      if (signal.aborted) return;
 
-      if (activeSession) {
-        setStage('Restoring secure upload');
-        currentStatus = await refreshCreatorVideoUpload(activeSession.id, signal);
-        if (signal.aborted) return;
-        setProgress(currentStatus.processing_progress || progress);
-        if (currentStatus.upload_status === 'failed') {
-          throw new Error(`PoliticsGram could not process this video${currentStatus.failure_code ? ` (${currentStatus.failure_code})` : ''}.`);
-        }
-        if (currentStatus.upload_status === 'cancelled' || currentStatus.upload_status === 'deleted') {
-          throw new Error('This saved upload was cancelled. Discard it and choose the video again.');
-        }
-        if (currentStatus.upload_status === 'processing' || currentStatus.upload_status === 'ready') {
-          uploadRequired = false;
-        } else {
-          const resumeUrl = currentStatus.upload_url || activeSession.uploadUrl;
-          if (!resumeUrl) throw new Error('The upload session expired. Discard it and choose the video again.');
-          if (activeSession.expiresAt && Date.parse(activeSession.expiresAt) <= Date.now()) {
-            throw new Error('The secure upload session expired. Discard it and choose the video again.');
-          }
-          activeSession = {
-            id: currentStatus.id,
-            uploadUrl: resumeUrl,
-            expiresAt: currentStatus.upload_expires_at || activeSession.expiresAt,
-          };
-          setSession(activeSession);
-        }
-      }
-
-      if (!activeSession) {
-        setStage('Preparing secure upload');
-        const authorization = await createCreatorVideoUpload({
-          client_upload_id: clientUploadId,
-          size_bytes: file.size,
-          mime_type: mimeType,
-          caption: caption.trim(),
-          issue_slug: issueSlug,
-          rights_confirmed: rightsConfirmed,
+      let currentStatus: CreatorVideoUpload | null = session
+        ? await refreshCreatorVideoUpload(session.id, signal)
+        : await createCreatorVideoUpload({
+          client_upload_id: draftMetadata.client_upload_id,
+          size_bytes: draftMetadata.size_bytes,
+          mime_type: draftMetadata.mime_type,
+          caption: draftMetadata.caption.trim(),
+          issue_slug: draftMetadata.issue_slug,
+          rights_confirmed: draftMetadata.rights_confirmed,
         }, signal);
-        if (signal.aborted) return;
-        if (!authorization.upload_url) throw new Error('The upload session expired. Tap retry to request a new session.');
-        activeSession = {
-          id: authorization.id,
-          uploadUrl: authorization.upload_url,
-          expiresAt: authorization.upload_expires_at,
-        };
-        currentStatus = authorization;
-        setSession(activeSession);
+      if (signal.aborted) return;
+      const activeSession: UploadSession = {
+        id: currentStatus.id,
+        uploadUrl: currentStatus.upload_url || session?.uploadUrl || '',
+        expiresAt: currentStatus.upload_expires_at || session?.expiresAt || null,
+      };
+      const uploadRequired = !['processing', 'ready'].includes(currentStatus.upload_status);
+      const nextStage = uploadRequired ? 'Uploading directly to video delivery' : 'Processing video';
+
+      // Record the session before starting or resuming direct TUS requests.
+      setSession(activeSession);
+      await checkpoint(activeSession, nextStage, currentStatus.processing_progress);
+      if (signal.aborted) return;
+      setProgress(currentStatus.processing_progress);
+      if (currentStatus.upload_status === 'failed') {
+        throw new Error('PoliticsGram could not process this video. Discard it and choose the video again.');
+      }
+      if (currentStatus.upload_status === 'cancelled' || currentStatus.upload_status === 'deleted') {
+        throw new Error('This saved upload was cancelled. Discard it and choose the video again.');
       }
 
       if (uploadRequired) {
-        if (!activeSession.uploadUrl) throw new Error('The secure upload session could not be restored.');
-        setStage('Uploading directly to video delivery');
+        if (!activeSession.uploadUrl || (activeSession.expiresAt && Date.parse(activeSession.expiresAt) <= Date.now())) {
+          throw new Error('The secure upload session expired. Discard it and choose the video again.');
+        }
+        setStage(nextStage);
         await uploadVideoWithTus(activeSession.uploadUrl, file, setProgress, signal);
         if (signal.aborted) return;
         currentStatus = null;
@@ -329,6 +331,7 @@ function CreatorVideoUploadForOwner({ ownerId }: { ownerId: number | null }) {
   const discardSavedUpload = async () => {
     const signal = lifetime.current?.signal;
     if (!signal || signal.aborted || !file || ownerId === null || submitting) return;
+    stopAutosave();
     setSubmitting(true);
     setError('');
     try {

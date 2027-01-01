@@ -24,7 +24,7 @@ def test_upload_draft_survives_restart_without_api_video_proxy():
     # Resume re-checks private API state, then TUS HEAD/PATCH still goes
     # directly to the provider capability. The PoliticsGram API receives no
     # media body.
-    assert "refreshCreatorVideoUpload(activeSession.id, signal)" in screen
+    assert "refreshCreatorVideoUpload(session.id, signal)" in screen
     assert "uploadVideoWithTus(activeSession.uploadUrl, file" in screen
     assert "method: 'HEAD'" in tus_client
     assert "method: 'PATCH'" in tus_client
@@ -68,3 +68,14 @@ def test_mobile_draft_state_and_cancellation_follow_the_signed_in_owner():
     assert "requireActiveUpload(signal)" in client
     picked = screen.split("setFile(durableFile);", 1)[1].split("} catch (pickError", 1)[0]
     assert "setRightsConfirmed(false)" in picked
+
+
+def test_mobile_waits_for_local_checkpoints_before_authorizing_and_writing_bytes():
+    screen = SCREEN.read_text(encoding="utf-8")
+    upload = screen.split("  const upload = async () => {", 1)[1]
+    assert upload.index("stopAutosave();") < upload.index("await checkpoint(session, preparation, progress)")
+    assert upload.index("await checkpoint(session, preparation, progress)") < upload.index("await createCreatorVideoUpload(")
+    checkpoint = upload.index("await checkpoint(activeSession, nextStage, currentStatus.processing_progress)")
+    assert checkpoint < upload.index("await uploadVideoWithTus(")
+    assert "if (signal.aborted) return;" in upload[checkpoint:upload.index("await uploadVideoWithTus(")]
+    assert "Free device storage and try again." in upload

@@ -4,6 +4,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 const DRAFT_SCHEMA_VERSION = 1;
 const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const DRAFT_DIRECTORY = new Directory(Paths.document, 'creator-video-drafts');
+const draftOperations = new Map<number, Promise<unknown>>();
 
 export type CreatorUploadDraft = {
   schema_version: 1;
@@ -49,7 +50,22 @@ function validDraft(value: unknown): value is CreatorUploadDraft {
     && typeof draft.updated_at === 'string';
 }
 
-export async function loadCreatorUploadDraft(userId: number): Promise<CreatorUploadDraft | null> {
+function inDraftOrder<T>(userId: number, operation: () => Promise<T>): Promise<T> {
+  const previous = draftOperations.get(userId) || Promise.resolve();
+  const pending = previous.catch(() => undefined).then(operation);
+  draftOperations.set(userId, pending);
+  const forget = () => {
+    if (draftOperations.get(userId) === pending) draftOperations.delete(userId);
+  };
+  void pending.then(forget, forget);
+  return pending;
+}
+
+export function loadCreatorUploadDraft(userId: number): Promise<CreatorUploadDraft | null> {
+  return inDraftOrder(userId, () => readDraft(userId));
+}
+
+async function readDraft(userId: number): Promise<CreatorUploadDraft | null> {
   const raw = await AsyncStorage.getItem(storageKey(userId));
   if (!raw) return null;
   try {
@@ -81,11 +97,11 @@ export async function saveCreatorUploadDraft(
     progress: Math.max(0, Math.min(100, Math.round(draft.progress))),
     updated_at: new Date().toISOString(),
   };
-  await AsyncStorage.setItem(storageKey(userId), JSON.stringify(payload));
+  await inDraftOrder(userId, () => AsyncStorage.setItem(storageKey(userId), JSON.stringify(payload)));
 }
 
-export async function clearCreatorUploadDraft(userId: number): Promise<void> {
-  await AsyncStorage.removeItem(storageKey(userId));
+export function clearCreatorUploadDraft(userId: number): Promise<void> {
+  return inDraftOrder(userId, () => AsyncStorage.removeItem(storageKey(userId)));
 }
 
 export async function persistCreatorUploadDraftFile(

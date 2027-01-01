@@ -119,6 +119,14 @@ Selecting a file requires a fresh rights confirmation.
 Local transport checks use Node 24 and mocked requests. Run
 `node --test mobile/tests/creator-upload-cancellation.test.mjs` from the repository root.
 
+## Mobile transfer checkpoints
+
+The mobile composer waits for local draft storage before requesting authorization and again
+before sending video bytes to Cloudflare. The saved record includes the retry file, original
+request ID, and, once issued, the upload ID and short-lived transfer capability. Local reads,
+writes, and discard operations are ordered per account. The app rechecks the server and TUS
+offset after reopening. A failed checkpoint stops the transfer and shows a retry message.
+
 ## Production activation checklist
 
 - Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.
