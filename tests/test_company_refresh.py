@@ -147,3 +147,26 @@ def test_reversible_company_correction(tmp_path):
     assert db.execute("select count(*) from sec_tech_filings").fetchone()[0] == 2
     assert db.execute("select count(*) from company_issuer_archive").fetchone()[0] == 1
     assert json.loads(db.execute("select original_row from company_issuer_archive").fetchone()[0]) == old
+
+
+def test_smog_scores_and_replay():
+    import pytest
+    from jobs.refresh_company_fuel import smog_scores, update_smog
+
+    records = [dict(id=i, score=v, scoreAlt="10") for i, v in
+               [("1", "6.0"), ("1", "6"), ("2", "4"), ("2", "5"), ("3", "-1"), ("4", "8")]]
+    scores = smog_scores(records, {"1", "2", "3"})
+    assert scores == {"1": 6, "2": None}
+    for invalid in ("0", "11", "3.5", "nan", "-1"):
+        with pytest.raises(ValueError):
+            smog_scores([dict(id="1", score=invalid)], {"1"})
+    db = sqlite3.connect(":memory:")
+    db.execute("create table fuel_economy_vehicles(company_id,vehicle_id,dedupe_hash,smog_rating)")
+    rows = [("company", str(i), str(i)) for i in range(1, 5)]
+    db.executemany("insert into fuel_economy_vehicles values(?,?,?,7)", rows)
+    update_smog(db, rows, scores)
+    assert db.execute("select smog_rating from fuel_economy_vehicles order by vehicle_id").fetchall() == [
+        (6,), (None,), (7,), (7,)]
+    before = db.total_changes
+    update_smog(db, rows, scores)
+    assert db.total_changes == before
