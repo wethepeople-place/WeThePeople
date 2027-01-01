@@ -14,10 +14,13 @@ from io import BytesIO
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
+from threading import RLock
 from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
+from cachetools import TTLCache, cached
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, UnidentifiedImageError
 from sqlalchemy import and_, func, or_
@@ -983,7 +986,91 @@ def _optimized_poster(content: bytes, *, preserve_photo: bool = False) -> tuple[
     return optimized, "image/webp"
 
 
+class _SocialCover(HTMLParser):
+    """Read only post media, never the page logo or the author's avatar."""
+
+    def __init__(self):
+        super().__init__()
+        self.image = ""
+        self.canonical = ""
+        self.embedded = ""
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "meta" and fields.get("property") == "og:image" and not self.image:
+            self.image = fields.get("content") or ""
+        elif tag == "meta" and fields.get("property") == "og:url":
+            self.canonical = fields.get("content") or ""
+        elif tag == "img" and "EmbeddedMediaImage" in (fields.get("class") or "").split() and not self.embedded:
+            self.embedded = fields.get("src") or ""
+
+
+def _social_cover_page(url: str) -> _SocialCover:
+    # The only callers construct fixed hosts and paths from validated provider IDs.
+    data, _ = download_media(
+        url, validate_url=lambda value: value, max_redirects=0, max_bytes=POSTER_MAX_BYTES,
+        headers={"User-Agent": "PoliticsGramBot/1.0 (+https://politicsgram.com)"},
+        content_types=POSTER_HTML_TYPES,
+    )
+    page = _SocialCover()
+    page.feed(data.decode("utf-8", errors="replace"))
+    return page
+
+
+def _download_social_cover(url: str, provider: str) -> tuple[bytes, str]:
+    def validate(value):
+        parsed = urlparse(value)
+        host = parsed.hostname or ""
+        if parsed.scheme != "https" or parsed.netloc.lower() != host:
+            raise ValueError("Invalid cover URL")
+        if provider == "x" and host == "pbs.twimg.com" and parsed.path.startswith(
+            ("/media/", "/ext_tw_video_thumb/", "/amplify_video_thumb/", "/tweet_video_thumb/")
+        ):
+            return value
+        if provider == "instagram" and host.endswith((".cdninstagram.com", ".fbcdn.net")):
+            if not re.search(r"-19/|/profile_pic", parsed.path):
+                return value
+        raise ValueError("Unexpected social cover host or path")
+
+    data, _ = download_media(
+        validate(url), validate_url=validate, headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES, content_types=POSTER_IMAGE_TYPES,
+    )
+    return _optimized_poster(data, preserve_photo=True)
+
+
+def _instagram_cover(shortcode: str) -> tuple[bytes, str]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{5,64}", shortcode):
+        raise ValueError("Invalid Instagram shortcode")
+    base = f"https://www.instagram.com/p/{shortcode}/"
+    try:
+        page = _social_cover_page(base + "embed/")
+        return _download_social_cover(page.embedded or page.image, "instagram")
+    except (requests.RequestException, ValueError):
+        return _download_social_cover(_social_cover_page(base).image, "instagram")
+
+
+_X_STATUS = re.compile(
+    r"(?<!\S)https://(?:(?:www\.)?x\.com|(?:www\.|mobile\.)?twitter\.com)/[A-Za-z0-9_]+/status/([0-9]{5,30})(?=[/?#\s]|$)",
+    re.IGNORECASE,
+)
+
+
+# X links live in the discussion body, without a DiscussionVideoLink cache row.
+@cached(cache=TTLCache(maxsize=16_000_000, ttl=3600, getsizeof=len), lock=RLock())
+def _x_cover(status_id: str) -> bytes:
+    if not re.fullmatch(r"[0-9]{5,30}", status_id):
+        raise ValueError("Invalid X status ID")
+    page = _social_cover_page(f"https://fxtwitter.com/i/status/{status_id}")
+    identity = _X_STATUS.fullmatch(page.canonical)
+    if not identity or identity[1] != status_id:
+        raise ValueError("X status did not match")
+    return _download_social_cover(page.image, "x")[0]
+
+
 def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.provider == "instagram":
+        return _instagram_cover(video_link.provider_video_id)
     if video_link.provider == "tiktok":
         content, _ = _fetch_tiktok_poster(video_link.canonical_url)
     elif video_link.provider == "facebook":
@@ -1155,11 +1242,17 @@ def community_share_image(post_id: int, db: Session = Depends(get_db)):
         link = post.video_link
         if row:
             caption = _community_caption(post, PROVIDER_LABELS[link.provider], row[3])
-        if row or (link.provider == "tiktok" and "/photo/" in link.canonical_url):
+        if row or link.provider == "instagram" or (link.provider == "tiktok" and "/photo/" in link.canonical_url):
             try:
                 media, _ = _cached_community_poster(db, link)
             except (requests.RequestException, ValueError):
                 db.rollback()
+    elif not media and (status := _X_STATUS.search(post.body)):
+        try:
+            media = _x_cover(status[1])
+        except (requests.RequestException, ValueError):
+            pass  # Text-only or unavailable X post. Render the local caption.
+        caption = _X_STATUS.sub("", post.body, count=1).strip() or "Shared a post on X."
     output = BytesIO()
     _community_share_card(media, caption, author).save(output, format="JPEG", quality=90)
     return Response(output.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
