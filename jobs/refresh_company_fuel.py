@@ -30,16 +30,20 @@ def vehicle(row):
 
 
 def download():
-    try:
-        response = requests.get("https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip", timeout=90)
-    except (requests.ConnectionError, requests.Timeout) as exc:
-        print(f"FuelEconomy.gov unavailable ({type(exc).__name__}). Existing records preserved.")
-        raise SystemExit(75) from exc
-    if response.status_code == 503:
-        print("FuelEconomy.gov unavailable (HTTP 503). Existing records preserved.")
-        raise SystemExit(75)
-    response.raise_for_status()
-    return response.content
+    for host in ("www.fueleconomy.gov", "mpg3.dmz.ornl.gov"):
+        try:
+            response = requests.get(f"https://{host}/feg/epadata/vehicles.csv.zip", timeout=90)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            print(f"{host} unavailable ({type(exc).__name__})")
+            continue
+        if response.status_code in (502, 503, 504):
+            print(f"{host} unavailable (HTTP {response.status_code})")
+            continue
+        response.raise_for_status()
+        print("Vehicle data source", host)
+        return response.content
+    print("Vehicle data temporarily unavailable. Existing records preserved.")
+    raise SystemExit(75)
 
 
 if __name__ == "__main__":
@@ -49,8 +53,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with zipfile.ZipFile(io.BytesIO(download())) as archive, archive.open("vehicles.csv") as f:
         rows = [v for r in csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")) if (v := vehicle(r))]
-    if not rows:
-        raise RuntimeError("No matching fuel economy records")
+    if not rows or len({row[1] for row in rows}) != len(rows):
+        raise RuntimeError("Empty or duplicate vehicle data")
     db = sqlite3.connect(f"file:{args.database}?mode=rw", uri=True, timeout=15)
     db.execute("pragma foreign_keys=on")
     with db:

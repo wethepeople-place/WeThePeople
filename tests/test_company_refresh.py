@@ -35,6 +35,23 @@ def test_fuel_download_retries_temporary_failures(monkeypatch):
         assert err.value.code == 75
 
 
+def test_fuel_ornl_fallback(monkeypatch):
+    import requests
+    from jobs import refresh_company_fuel as fuel
+
+    def get(url, timeout):
+        if url.startswith("https://www.fueleconomy.gov/"):
+            raise requests.ConnectionError()
+        assert url == "https://mpg3.dmz.ornl.gov/feg/epadata/vehicles.csv.zip"
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b"mirror"
+        return response
+
+    monkeypatch.setattr(fuel.requests, "get", get)
+    assert fuel.download() == b"mirror"
+
+
 def test_edgar_checks_identity_and_duplicates(tmp_path, monkeypatch):
     db = sqlite3.connect(":memory:")
     db.execute("""create table sec_filings(institution_id,accession_number unique,form_type,
