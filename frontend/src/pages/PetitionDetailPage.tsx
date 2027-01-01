@@ -1,3 +1,4 @@
+import ShareButton from '../components/ShareButton';
 import { ExternalLink, Share2, Signature, UserPlus, Users } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -36,11 +37,6 @@ export default function PetitionDetailPage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Organizer request could not be sent.'); }
     finally { setBusy(''); }
   };
-  const share = async () => {
-    const data = { title: item?.title || 'Community petition', text: item?.summary || '', url: window.location.href };
-    if (navigator.share) await navigator.share(data).catch(() => undefined);
-    else { await navigator.clipboard.writeText(window.location.href); setNotice('Petition link copied.'); }
-  };
   const decideOrganizer = async (userId: number, status: 'active' | 'declined' | 'removed') => {
     if (!item) return;
     setBusy(`organizer-${userId}`); setError(''); setNotice('');
@@ -72,7 +68,7 @@ export default function PetitionDetailPage() {
         <dl className="mt-6 grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg)] p-4 sm:grid-cols-2"><div><dt className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-3)]">Petitioning</dt><dd className="mt-1 font-bold">{item.target_name}</dd></div><div><dt className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-3)]">Started by</dt><dd className="mt-1 font-bold">{item.organizer.display_name}</dd></div></dl>
         <div className="mt-6 h-3 overflow-hidden rounded-full bg-[var(--color-surface-2)]" aria-label={`${progress}% of signature goal`}><div className="h-full rounded-full bg-[var(--color-accent)]" style={{ width: `${progress}%` }} /></div>
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><span className="inline-flex items-center gap-2 text-lg font-black"><Signature className="h-5 w-5 text-[var(--color-accent-text)]" />{item.signature_count.toLocaleString()} signed</span><span className="text-[var(--color-text-2)]">Goal: {item.signature_goal.toLocaleString()}</span></div>
-        <div className="mt-6 grid gap-3 sm:grid-cols-3"><button disabled={busy === 'signature' || item.status !== 'open' || item.moderation_status !== 'published'} onClick={toggleSignature} className={`min-h-12 rounded-xl px-4 font-black disabled:opacity-50 ${item.viewer_signed ? 'border border-[var(--color-accent)] text-[var(--color-accent-text)]' : 'bg-[var(--color-accent)] text-black'}`}>{item.viewer_signed ? 'Withdraw signature' : item.moderation_status === 'pending' ? 'Signatures open after review' : 'Sign petition'}</button><button disabled={busy === 'organize' || item.moderation_status !== 'published' || item.viewer_organizer_status === 'pending' || item.viewer_can_manage} onClick={organize} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--color-border-hover)] font-bold disabled:opacity-50"><UserPlus className="h-4 w-4" />{item.viewer_organizer_status === 'pending' ? 'Organizer request pending' : item.viewer_can_manage ? 'You organize this' : 'Join organizers'}</button><button onClick={share} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--color-border-hover)] font-bold"><Share2 className="h-4 w-4" />Share</button></div>
+        <div className="mt-6 grid gap-3 sm:grid-cols-3"><button disabled={busy === 'signature' || item.status !== 'open' || item.moderation_status !== 'published'} onClick={toggleSignature} className={`min-h-12 rounded-xl px-4 font-black disabled:opacity-50 ${item.viewer_signed ? 'border border-[var(--color-accent)] text-[var(--color-accent-text)]' : 'bg-[var(--color-accent)] text-black'}`}>{item.viewer_signed ? 'Withdraw signature' : item.moderation_status === 'pending' ? 'Signatures open after review' : 'Sign petition'}</button><button disabled={busy === 'organize' || item.moderation_status !== 'published' || item.viewer_organizer_status === 'pending' || item.viewer_can_manage} onClick={organize} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--color-border-hover)] font-bold disabled:opacity-50"><UserPlus className="h-4 w-4" />{item.viewer_organizer_status === 'pending' ? 'Organizer request pending' : item.viewer_can_manage ? 'You organize this' : 'Join organizers'}</button><ShareButton url={window.location.href} title={item.title} text={item.summary || ""} ariaLabel="Share petition" buttonClass="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[var(--color-border-hover)] font-bold"><Share2 className="h-4 w-4" />Share</ShareButton></div>
         {notice && <p role="status" className="mt-4 rounded-lg bg-emerald-400/10 p-3 text-sm font-semibold text-emerald-200">{notice}</p>}
         {error && <p role="alert" className="mt-4 rounded-lg bg-red-400/10 p-3 text-sm text-red-200">{error}</p>}
         <p className="mt-5 text-xs leading-5 text-[var(--color-text-3)]">{item.signature_policy.notice} Signer identities are private by default.</p>
