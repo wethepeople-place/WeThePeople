@@ -329,13 +329,12 @@ export default function AccountPage() {
     }
   };
 
-  // Profile editor state. ZIP is now backend-persisted via
-  // /auth/preferences; display_name still goes through the existing
-  // user mutation flow elsewhere; email is read-only.
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
-  const [zipCode, setZipCode] = useState('');
+  const [savedZip, setSavedZip] = useState('');
+  const [editedZip, setZipCode] = useState<string | null>(null);
+  const zipCode = editedZip ?? savedZip;
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSavedAt, setProfileSavedAt] = useState<number | null>(null);
@@ -346,7 +345,42 @@ export default function AccountPage() {
       setUsername(user.username ?? '');
       setEmail(user.email);
     }
-  }, [user]);
+  }, [user?.id, user?.display_name, user?.email, user?.username]);
+
+  const [usernameCheck, setUsernameCheck] = useState<{
+    name: string; message: string; unavailable: boolean;
+  } | null>(null);
+  const validUsername = /^[a-z][a-z0-9_]{2,29}$/.test(username);
+  const checkingName = username !== user?.username && validUsername;
+  const check = checkingName && usernameCheck?.name === username ? usernameCheck : null;
+
+  useEffect(() => {
+    setUsernameCheck(null);
+    if (!checkingName) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await authedFetch(`${API_BASE}/auth/username-availability?username=${username}`, {
+          signal: controller.signal,
+        });
+        if (!result.ok) throw new Error();
+        const data = await result.json();
+        if (!controller.signal.aborted) setUsernameCheck({
+          name: username,
+          message: data.available ? 'Username is available.' : data.reason || 'Username is unavailable.',
+          unavailable: !data.available,
+        });
+      } catch {
+        if (!controller.signal.aborted) setUsernameCheck({
+          name: username, message: 'Availability will be checked when you save.', unavailable: false,
+        });
+      }
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [username, checkingName, authedFetch]);
 
   // Hydrate ZIP from /auth/preferences on tab mount so a user who
   // already saved their ZIP sees it pre-filled.
@@ -357,7 +391,7 @@ export default function AccountPage() {
       .then(async (r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (cancelled || !d) return;
-        if (typeof d.zip_code === 'string') setZipCode(d.zip_code);
+        if (typeof d.zip_code === 'string') setSavedZip(d.zip_code);
       })
       .catch(() => {
         /* hide-not-fail: zip stays blank on failure */
@@ -487,6 +521,7 @@ export default function AccountPage() {
       }
       const d = await r.json();
       if (typeof d?.home_state === 'string') setPersState(d.home_state);
+      setSavedZip(persZip.trim());
       setStoredProfileZip(persZip.trim());
       setPersSavedAt(Date.now());
     } catch (err) {
@@ -671,32 +706,20 @@ export default function AccountPage() {
   const saveProfile = async () => {
     setProfileError(null);
     const trimmed = zipCode.trim();
-    const normalizedUsername = username.trim().toLowerCase().replace(/^@/, '');
-    if (!/^[a-z][a-z0-9_]{2,29}$/.test(normalizedUsername)) {
+    if (!validUsername) {
       setProfileError('Username must be 3–30 characters, start with a letter, and use only letters, numbers, or underscores.');
       return;
     }
-    if (trimmed && !/^\d{5}$/.test(trimmed)) {
+    if (editedZip !== null && trimmed && !/^\d{5}$/.test(trimmed)) {
       setProfileError('ZIP code must be exactly 5 digits.');
       return;
     }
     setProfileSaving(true);
     try {
-      const usernameResponse = await authedFetch(`${API_BASE}/auth/username`, {
+      const response = await authedFetch(`${API_BASE}/auth/profile`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: normalizedUsername }),
-      });
-      if (!usernameResponse.ok) {
-        const detail = await usernameResponse.json().catch(() => null);
-        throw new Error(
-          (detail && (detail.detail || detail.message)) || `HTTP ${usernameResponse.status}`,
-        );
-      }
-      const response = await authedFetch(`${API_BASE}/auth/preferences`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ zip_code: trimmed }),
+        body: JSON.stringify({ username, display_name: displayName.trim(), zip_code: editedZip ?? undefined }),
       });
       if (!response.ok) {
         const detail = await response.json().catch(() => null);
@@ -704,8 +727,12 @@ export default function AccountPage() {
           (detail && (detail.detail || detail.message)) || `HTTP ${response.status}`,
         );
       }
-      setStoredProfileZip(trimmed);
-      setUsername(normalizedUsername);
+      if (editedZip !== null) {
+        setStoredProfileZip(trimmed);
+        setSavedZip(trimmed);
+        setZipCode(null);
+      }
+      setDisplayName(displayName.trim());
       await refresh();
       setProfileSavedAt(Date.now());
     } catch (err) {
@@ -888,15 +915,28 @@ export default function AccountPage() {
 
               <section className="account-profile__card account-profile__edit-card" id="account-profile-editor">
                 <h3>Profile details</h3>
-                <div className="account-profile__fields">
+                <div className="account-profile__fields" onChange={() => {
+                  setProfileError(null);
+                  setProfileSavedAt(null);
+                }}>
                   <div>
                     <label htmlFor="account-display-name">Display name</label>
-                    <input id="account-display-name" value={displayName} readOnly />
+                    <input
+                      id="account-display-name"
+                      value={displayName}
+                      onChange={(event) => setDisplayName(event.target.value)}
+                      maxLength={255}
+                      autoComplete="name"
+                      disabled={profileSaving}
+                    />
                   </div>
                   <div>
                     <label htmlFor="account-username">Username</label>
                     <input
                       id="account-username"
+                      disabled={profileSaving}
+                      aria-describedby="username-status"
+                      aria-invalid={check?.unavailable || false}
                       value={username}
                       onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/^@/, '').replace(/[^a-z0-9_]/g, '').slice(0, 30))}
                       placeholder="your_username"
@@ -904,6 +944,9 @@ export default function AccountPage() {
                       minLength={3}
                       maxLength={30}
                     />
+                    <small id="username-status" role="status" className={check?.unavailable ? 'account-profile__message is-error' : ''}>
+                      {checkingName ? check?.message || 'Checking availability…' : null}
+                    </small>
                     <small>Public and searchable. People use @username to message you.</small>
                   </div>
                   <div>
@@ -913,7 +956,7 @@ export default function AccountPage() {
                   <div>
                     <label htmlFor="account-zip">ZIP code</label>
                     <input
-                      id="account-zip"
+                      id="account-zip" disabled={profileSaving}
                       inputMode="numeric"
                       maxLength={5}
                       value={zipCode}
@@ -923,7 +966,7 @@ export default function AccountPage() {
                     <small>Used to find your representatives and local issues.</small>
                   </div>
                 </div>
-                <button type="button" className="account-profile__primary-action" disabled={profileSaving} onClick={saveProfile}>
+                <button type="button" className="account-profile__primary-action" disabled={profileSaving || check?.unavailable} onClick={saveProfile}>
                   {profileSaving ? 'Saving...' : 'Save changes'}
                 </button>
                 {profileError && <p className="account-profile__message is-error">{profileError}</p>}
