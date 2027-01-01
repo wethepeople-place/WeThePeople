@@ -29,10 +29,10 @@ def vehicle(row):
             row["fuelType"], row["VClass"], number("ghgScore"), _compute_hash(row["id"]))
 
 
-def download():
+def download(dataset="vehicles"):
     for host in ("www.fueleconomy.gov", "mpg3.dmz.ornl.gov"):
         try:
-            response = requests.get(f"https://{host}/feg/epadata/vehicles.csv.zip", timeout=90)
+            response = requests.get(f"https://{host}/feg/epadata/{dataset}.csv.zip", timeout=90)
         except (requests.ConnectionError, requests.Timeout) as exc:
             print(f"{host} unavailable ({type(exc).__name__})")
             continue
@@ -44,6 +44,33 @@ def download():
         return response.content
     print("Vehicle data temporarily unavailable. Existing records preserved.")
     raise SystemExit(75)
+
+
+def smog_scores(records, vehicle_ids):
+    """The API has one slot. Require agreement across sales areas for primary fuel."""
+    scores = {}
+    for row in records:
+        key = row["id"]
+        if key not in vehicle_ids:
+            continue
+        value = float(row["score"])
+        if value == -1:
+            continue
+        if not value.is_integer() or not 1 <= value <= 10:
+            raise ValueError("Invalid EPA smog rating")
+        scores.setdefault(key, set()).add(int(value))
+    if not scores:
+        raise ValueError("No matching EPA emissions records")
+    return {key: next(iter(values)) if len(values) == 1 else None
+            for key, values in scores.items()}
+
+
+def update_smog(db, rows, scores):
+    with db:
+        db.executemany("""update fuel_economy_vehicles set smog_rating=?
+            where dedupe_hash=? and vehicle_id=? and company_id=? and smog_rating is not ?""",
+            ((scores[row[1]], row[-1], row[1], row[0], scores[row[1]])
+             for row in rows if row[1] in scores))
 
 
 if __name__ == "__main__":
@@ -62,3 +89,11 @@ if __name__ == "__main__":
            mpg_city,mpg_highway,mpg_combined,co2_tailpipe,fuel_type,vehicle_class,ghg_score,dedupe_hash)
            values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(dedupe_hash) do nothing""", rows)
     print("fuel economy records inserted", db.total_changes)
+
+    with zipfile.ZipFile(io.BytesIO(download("emissions"))) as archive, archive.open("emissions.csv") as f:
+        scores = smog_scores(csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig")),
+                             {row[1] for row in rows})
+    before = db.total_changes
+    update_smog(db, rows, scores)
+    print("smog ratings changed", db.total_changes - before, "ambiguous",
+          sum(v is None for v in scores.values()), "missing", len(rows) - len(scores))
