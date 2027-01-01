@@ -1093,6 +1093,39 @@ def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media()
         assert post.video_link.canonical_url == "https://www.youtube.com/watch?v=maODCSHgPww"
 
 
+def test_public_share_card_uses_video_poster_or_caption_and_respects_moderation(monkeypatch):
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(author_label="Alice", body="Shared a Facebook video.", moderation_status="published")
+        post.attachments.append(DiscussionAttachment(attachment_type="issue", issue_slug="housing-rent"))
+        post.video_link = DiscussionVideoLink(
+            provider="facebook", provider_video_id="123456789", canonical_url="https://www.facebook.com/reel/123456789",
+        )
+        session.add(post)
+        session.commit()
+        path = f"/videos/community/{post.id}/share.jpg"
+
+        def unavailable(*args):
+            raise ValueError("Poster unavailable")
+
+        monkeypatch.setattr("routers.videos._fetch_provider_poster", unavailable)
+        response = client.get(path)
+        assert response.status_code == 200 and response.headers["content-type"] == "image/jpeg"
+        card = Image.open(BytesIO(response.content))
+        assert card.size == (1200, 630)
+        assert card.crop((64, 150, 1136, 490)).getextrema()[0][1] > 220
+
+        poster = BytesIO()
+        Image.new("RGB", (640, 360), "red").save(poster, format="WEBP")
+        monkeypatch.setattr("routers.videos._fetch_provider_poster", lambda link: (poster.getvalue(), "image/webp"))
+        assert Image.open(BytesIO(client.get(path).content)).getpixel((600, 315))[0] > 240
+        assert client.head(path).status_code == 200
+        post.moderation_status = "pending"
+        session.commit()
+        assert client.get(path).status_code == 404
+
+
 def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
@@ -1115,6 +1148,8 @@ def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     detail = client.get(f"/discussions/{post_id}").json()
     assert detail["body"] == payload["body"]
     assert detail["image"]["alt_text"] == payload["alt_text"]
+    preview = client.get(f"/videos/community/{post_id}/share.jpg")
+    assert Image.open(BytesIO(preview.content)).getpixel((600, 315)) == pytest.approx((220, 169, 31), abs=5)
     assert detail["image"]["width"] == 120
     assert detail["image"]["height"] == 80
     assert detail["image"]["url"].startswith("/discussions/images/")
