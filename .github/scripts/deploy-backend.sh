@@ -461,6 +461,7 @@ PY
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_discussion_comment_images
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_video_posters
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_facebook_share_video_links
+  docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_discussion_links
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.backfill_community_video_posters --limit 100 --workers 4
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_act_contact_actions
   docker run --rm --network "$migration_network" --volumes-from "$previous_api_container" --env-file "$env_file" "$image_tag" python -m jobs.migrate_community_agenda_topics
@@ -752,6 +753,9 @@ PY
   done
   test "$congress_sync_started" = "1"
   echo "activity_sync_congress_state=$congress_active_state"
+
+  # Catch posts written by the old API while the new container started.
+  docker exec "$api_container" python -m jobs.migrate_discussion_links
 
   # The new release is healthy and all post-cutover work passed.
   # Stop the drained predecessor only now, retaining it for a fast

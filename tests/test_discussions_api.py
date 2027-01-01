@@ -1406,3 +1406,84 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
 
 
 
+
+
+@pytest.mark.parametrize("field,first,second", [
+    ("video_url", "https://youtu.be/maODCSHgPww", "https://www.youtube.com/watch?v=maODCSHgPww&utm_source=feed"),
+    ("video_url", "https://www.facebook.com/share/r/1JZJM1kpfQ/", "https://www.facebook.com/watch/?v=1381393410775584"),
+    ("link_url", "https://twitter.com/author/status/123456789?s=20", "https://x.com/user/status/123456789"),
+    ("body", "https://example.org/article?id=30&utm_campaign=x", "https://example.org/article?id=30&fbclid=test"),
+])
+def test_duplicate_link_across_users(field, first, second, monkeypatch):
+    monkeypatch.setattr("routers.discussions.cache_community_video_poster", lambda *_: None)
+    monkeypatch.setattr("routers.discussions.summarize_discussion_video", lambda *_: None)
+    app, client, Session = _environment()
+    alice, bob = _seed(Session)
+    _as_user(app, Session, alice)
+    created = client.post("/discussions", json={field: first, "issue_slug": "housing-rent"})
+    assert created.status_code == 201
+    post_id = created.json()["id"]
+    _as_user(app, Session, bob)
+    preview = client.post("/discussions/check-link", json={"video_url": second})
+    assert preview.json() == {"duplicate": True, "post_id": post_id}
+    rejected = client.post("/discussions", json={field: second})
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"]["post_id"] == post_id
+    with Session() as db:
+        db.get(DiscussionPost, post_id).moderation_status = "hidden"
+        db.commit()
+    assert client.post("/discussions/check-link", json={"video_url": second}).json() == {
+        "duplicate": True, "post_id": None,
+    }
+
+
+def test_duplicate_after_two_clear_previews_is_caught_by_database(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi import HTTPException
+    from routers.discussions import _duplicate, _flush_discussion
+
+    engine = create_engine(f"sqlite:///{tmp_path.as_posix()}/race.sqlite")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    ready = Barrier(2)
+    key = "youtube:maODCSHgPww"
+
+    def publish(name):
+        with Session() as db:
+            assert _duplicate(db, key) is None
+            db.rollback()  # Preview and submission use separate transactions.
+            ready.wait(timeout=10)
+            post = DiscussionPost(author_label=name, body=name, link_key=key)
+            try:
+                _flush_discussion(db, post)
+                db.commit()
+                return 201, post.id
+            except HTTPException as conflict:
+                return conflict.status_code, conflict.detail["post_id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = sorted(pool.map(publish, ["One", "Two"]))
+    with Session() as db:
+        winner = db.query(DiscussionPost).one()
+        assert outcomes == [(201, winner.id), (409, winner.id)]
+    engine.dispose()
+
+
+def test_duplicate_migration_preserves_history_and_catches_old_api_writes():
+    from jobs.migrate_discussion_links import upgrade
+    with create_engine("sqlite://").begin() as db:
+        db.execute(text("CREATE TABLE discussion_posts (id INTEGER PRIMARY KEY, body TEXT, moderation_status TEXT)"))
+        db.execute(text("CREATE TABLE discussion_video_links (post_id INTEGER, provider TEXT, provider_video_id TEXT)"))
+        db.execute(text("""INSERT INTO discussion_posts VALUES
+            (1, 'video', 'published'), (2, 'same video', 'published'),
+            (3, 'https://x.com/author/status/123456', 'published'),
+            (4, 'https://example.org/a', 'removed')"""))
+        db.execute(text("INSERT INTO discussion_video_links VALUES (1, 'youtube', 'maODCSHgPww'), (2, 'youtube', 'maODCSHgPww')"))
+        upgrade(db)
+        db.execute(text("""INSERT INTO discussion_posts (id, body, moderation_status)
+                           VALUES (5, 'https://youtu.be/ssTeslcxXbY', 'published')"""))
+        upgrade(db)
+        assert db.execute(text("SELECT link_key FROM discussion_posts ORDER BY id")).scalars().all() == [
+            "youtube:maODCSHgPww", None, "x:123456", None, "youtube:ssTeslcxXbY",
+        ]

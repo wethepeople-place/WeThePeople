@@ -13,7 +13,7 @@ from models.civic_models import Proposal, SolutionRevision, SolutionVote
 from models.database import get_db
 from models.issue_models import Issue
 from models.social_models import DiscussionAttachment, DiscussionPost, DiscussionVideoLink
-from routers.discussions import _social_link
+from routers.discussions import _flush_discussion, _link_key, _social_link
 from routers.videos import cache_community_video_poster
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
@@ -162,7 +162,7 @@ def create_solution(body: SolutionCreate, request: Request, background_tasks: Ba
     # Every publication gets exactly one canonical discussion identity; media is optional.
     discussion = DiscussionPost(
         author_id=user.id, author_label=user.display_name or "Community member",
-        body=body.body, moderation_status="published",
+        body=body.body, moderation_status="published", link_key=_link_key(video_link, body.body),
     )
     if video_link:
         provider, provider_video_id, canonical_url = video_link
@@ -173,7 +173,7 @@ def create_solution(body: SolutionCreate, request: Request, background_tasks: Ba
         DiscussionAttachment(attachment_type="issue", issue_slug=row.issue_slug, label=db.get(Issue, row.issue_slug).title),
         DiscussionAttachment(attachment_type="solution", solution_id=row.id, label=row.title),
     ])
-    db.add(discussion)
+    _flush_discussion(db, discussion)
     db.add(SolutionRevision(solution_id=row.id, editor_user_id=user.id, revision_number=1, title=row.title,
                             summary=row.summary, body=row.body, change_note="Initial publication"))
     db.commit()

@@ -19,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    text,
 )
 from sqlalchemy.orm import deferred, relationship
 from sqlalchemy.sql import func
@@ -29,6 +30,9 @@ from models.database import Base
 class DiscussionPost(Base):
     __tablename__ = "discussion_posts"
     __table_args__ = (
+        Index("uq_discussion_active_link", "link_key", unique=True,
+              sqlite_where=text("moderation_status <> 'removed' AND link_key IS NOT NULL"),
+              postgresql_where=text("moderation_status <> 'removed' AND link_key IS NOT NULL")),
         CheckConstraint(
             "moderation_status IN ('published','pending','hidden','removed')",
             name="ck_discussion_post_moderation_status",
@@ -38,6 +42,7 @@ class DiscussionPost(Base):
 
     id = Column(Integer, primary_key=True)
     author_id = Column(Integer, ForeignKey("users.id", ondelete="RESTRICT"), nullable=True, index=True)
+    link_key = Column(String(128), nullable=True)
     author_label = Column(String(255), nullable=False)
     body = Column(Text, nullable=False)
     moderation_status = Column(String(20), nullable=False, server_default="published", index=True)

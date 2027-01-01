@@ -4,6 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 
 import DiscussionsPage from '../pages/DiscussionsPage';
 
+vi.mock('../api/civic', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../api/civic')>(),
+  checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }),
+}));
+
 let authenticated = false;
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: authenticated }) }));
 
