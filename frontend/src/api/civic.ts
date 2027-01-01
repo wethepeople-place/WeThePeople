@@ -40,6 +40,9 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
+      if (res.status === 409 && err.detail?.duplicate) {
+        throw Object.assign(new Error(err.detail.message), { duplicateLink: err.detail });
+      }
       throw new Error(err.detail || res.statusText);
     }
     if (res.status === 204) return undefined as T;
@@ -635,6 +638,14 @@ export function fetchPublicDiscussion(postId: number, preview = false, force = f
   }).finally(() => discussionDetailRequests.delete(key));
   discussionDetailRequests.set(key, request);
   return request;
+}
+
+export interface LinkCheck { duplicate: boolean; post_id: number | null }
+
+export function checkDiscussionLink(url: string, signal: AbortSignal) {
+  return apiFetch<LinkCheck>('/discussions/check-link', {
+    method: 'POST', body: { video_url: url }, signal,
+  });
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {

@@ -47,6 +47,7 @@ from routers.videos import _query as _video_query
 from routers.videos import _serialize as _serialize_video
 from routers.videos import cache_community_video_poster
 from models.response_schemas import IssueSource
+from services.discussion_links import primary_url, url_key
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.rate_limit_store import check_rate_limit
@@ -715,7 +716,7 @@ def _resolve_instagram_share_url(raw_url: str) -> tuple[str, str, str]:
     raise HTTPException(status_code=422, detail="Instagram share link redirected too many times")
 
 
-def _social_link(raw_url: str) -> tuple[str, str, str]:
+def _social_link(raw_url: str, *, resolve_shares: bool = True) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
     except ValueError:
@@ -738,7 +739,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
     elif host in TIKTOK_DIRECT_HOSTS | TIKTOK_SHORT_HOSTS:
         is_short_link = host in TIKTOK_SHORT_HOSTS or (len(parts) == 2 and parts[0] == "t")
-        if is_short_link:
+        if is_short_link and resolve_shares:
             resolved = urlparse(_resolve_tiktok_short_url(raw_url))
             if resolved.scheme != "https" or (resolved.hostname or "").lower() not in TIKTOK_DIRECT_HOSTS:
                 raise HTTPException(status_code=422, detail="TikTok share link did not resolve to a direct TikTok video")
@@ -758,7 +759,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
                 return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, 'posts', video_id])}"
         if len(parts) >= 2 and parts[0] == "share":
             share_id = parts[-1]
-            if FACEBOOK_ID.fullmatch(share_id) and len(parts) == 3 and parts[1] in {"r", "v"}:
+            if resolve_shares and FACEBOOK_ID.fullmatch(share_id) and len(parts) == 3 and parts[1] in {"r", "v"}:
                 return _resolve_facebook_video_share(raw_url)
             if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or (len(parts) == 3 and parts[1] == "p")):
                 return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
@@ -766,7 +767,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
         direct = _instagram_direct_post(parsed)
         if direct:
             return direct
-        if len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
+        if resolve_shares and len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
             return _resolve_instagram_share_url(raw_url)
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
 
@@ -872,6 +873,60 @@ def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_tex
     return ranked, confidence_for(matches), bool(metadata.strip())
 
 
+def _link_key(link: tuple[str, str, str] | None, body: str, *, resolve_shares: bool = True) -> str | None:
+    if link:
+        return f"{link[0]}:{link[1]}"
+    url = primary_url(body)
+    if not url:
+        return None
+    try:
+        provider, media_id, _ = _social_link(url, resolve_shares=resolve_shares)
+    except HTTPException:
+        return url_key(url)
+    return f"{provider}:{media_id}"
+
+
+def _duplicate(db: Session, key: str | None, exclude_id: int | None = None):
+    if not key:
+        return None
+    query = db.query(DiscussionPost.id, DiscussionPost.moderation_status).filter(
+        DiscussionPost.link_key == key, DiscussionPost.moderation_status != "removed",
+    )
+    if exclude_id is not None:
+        query = query.filter(DiscussionPost.id != exclude_id)
+    row = query.first()
+    if row is None:
+        return None
+    return {"duplicate": True, "post_id": row.id if row.moderation_status == "published" else None}
+
+
+def _reject_duplicate(db: Session, key: str | None, exclude_id: int | None = None):
+    conflict = _duplicate(db, key, exclude_id)
+    if conflict:
+        raise HTTPException(status_code=409, detail={
+            **conflict, "message": "This link has already been posted.",
+        })
+
+
+def _flush_discussion(db: Session, post: DiscussionPost):
+    key, post_id = post.link_key, post.id
+    db.add(post)
+    try:
+        db.flush()
+    except IntegrityError:
+        # Another publisher may have won since the browser checked.
+        db.rollback()
+        _reject_duplicate(db, key, post_id)
+        raise
+
+
+@router.post("/check-link")
+def check_link(body: LinkSuggestionRequest, request: Request,
+               user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _rate_limit(request, user, "discussions:check-link", 60, db)
+    return _duplicate(db, _link_key(None, body.video_url)) or {"duplicate": False, "post_id": None}
+
+
 @router.post("/link-suggestion", response_model=LinkSuggestionResponse)
 def suggest_discussion_issue(
     body: LinkSuggestionRequest,
@@ -907,6 +962,8 @@ def create_discussion(
         raise HTTPException(status_code=422, detail="Share one social link at a time")
     if not video_link and not external_post and not body.body:
         raise HTTPException(status_code=422, detail="Add a thought or paste a supported social link")
+    key = _link_key(video_link or external_post, body.body)
+    _reject_duplicate(db, key)
     issue_slug = body.issue_slug
     is_link_card = bool(video_link and _social_post_link(video_link[0], video_link[2]))
     if video_link and not issue_slug:
@@ -930,6 +987,7 @@ def create_discussion(
         author_id=user.id,
         author_label=user.display_name or "Community member",
         body=post_body or default_share_body,
+        link_key=key,
         moderation_status="published",
     )
     if video_link:
@@ -944,8 +1002,7 @@ def create_discussion(
         post.attachments.append(DiscussionAttachment(
             attachment_type="issue", issue_slug=issue_slug, label=issue_record.title
         ))
-    db.add(post)
-    db.flush()
+    _flush_discussion(db, post)
     if video_link and not is_link_card:
         db.add(DiscussionVideoSummary(post_id=post.id, points=[], status="pending"))
     db.commit()
@@ -1041,6 +1098,7 @@ def create_image_discussion(
         author_id=user.id,
         author_label=user.display_name or "Community member",
         body=clean_body or "Shared an image.",
+        link_key=_link_key(None, clean_body),
         moderation_status="published",
     )
     post.attachments.append(DiscussionAttachment(
@@ -1055,7 +1113,7 @@ def create_image_discussion(
         height=height,
         alt_text=clean_alt or None,
     )
-    db.add(post)
+    _flush_discussion(db, post)
     db.commit()
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
@@ -1583,6 +1641,11 @@ def update_discussion(
 ):
     _rate_limit(request, user, "discussions:update", POST_LIMIT, db)
     post = _owned_post(post_id, user, db)
+    if not post.video_link:
+        key = _link_key(None, body.body)
+        _reject_duplicate(db, key, post.id)
+        post.link_key = key
+        _flush_discussion(db, post)
     post.body = body.body
     # Edited content must not remain public on the strength of an earlier review.
     # Keep it pending until the moderation task explicitly allows the new text.

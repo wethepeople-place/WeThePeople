@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
-import { createAgendaProposal, createDiscussion } from '../api/civic';
+import { checkDiscussionLink, createAgendaProposal, createDiscussion } from '../api/civic';
 import { fetchIssueAgenda } from '../api/issues';
 import PostComposerModal from '../components/PostComposerModal';
 
@@ -14,7 +14,7 @@ vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
     { slug: 'uncategorized', title: 'New / Uncategorized' },
   ],
 }) }));
-vi.mock('../api/civic', () => ({ createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
+vi.mock('../api/civic', () => ({ checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }), createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 async function selectIssue(title = 'Immigration') {
   fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
   fireEvent.click(await screen.findByRole('option', { name: title }));
@@ -249,3 +249,25 @@ it('opens a focused agenda form and submits the proposal without the general pos
 });
 
 
+
+it('blocks a known link, links to its post, and allows a replacement', async () => {
+  vi.mocked(checkDiscussionLink).mockResolvedValueOnce({ duplicate: true, post_id: 42 });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  await selectIssue();
+  const input = screen.getByRole('textbox', { name: /Video link/ });
+  fireEvent.change(input, { target: { value: 'https://youtu.be/maODCSHgPww' } });
+  expect((await screen.findByRole('link', { name: 'View original post' })).getAttribute('href')).toBe('/?post=42');
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(input, { target: { value: 'https://youtu.be/ssTeslcxXbY' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('handles another publisher winning after the preview', async () => {
+  vi.mocked(createDiscussion).mockRejectedValueOnce({ duplicateLink: { duplicate: true, post_id: 91 } });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  await selectIssue();
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: 'https://youtu.be/maODCSHgPww' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  expect((await screen.findByRole('link', { name: 'View original post' })).getAttribute('href')).toBe('/?post=91');
+});

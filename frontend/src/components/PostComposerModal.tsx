@@ -12,6 +12,7 @@ import {
   waitForCreatorVideoProcessing,
 } from '../api/creatorVideos';
 import { fetchIssueAgenda, type AgendaTopic } from '../api/issues';
+import { DuplicateLink, useDuplicateLink } from './DuplicateLink';
 import { useAuth } from '../contexts/AuthContext';
 
 export type ComposerAction = 'photo' | 'video' | 'link' | 'agenda' | '';
@@ -148,15 +149,18 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
     setIssuePickerOpen(false);
     setIssueSearch('');
   };
+  const { duplicate, handleConflict } = useDuplicateLink(
+    !open || !isAuthenticated || mode === 'video-upload' ? '' : mode === 'video-link' ? videoUrl : body,
+  );
   const canPublish = useMemo(() => {
-    if (!issueSlug || submitting) return false;
+    if (duplicate || !issueSlug || submitting) return false;
     if (agendaFlow) return agendaTitle.trim().length >= 3;
     if (issueSlug === 'uncategorized' && proposeNewAgenda && agendaTitle.trim().length < 3) return false;
     if (mode === 'text') return Boolean(body.trim());
     if (mode === 'video-link') return Boolean(videoUrl.trim());
     if (mode === 'video-upload') return Boolean(videoFile && rightsConfirmed);
     return Boolean(image);
-  }, [agendaFlow, agendaTitle, body, image, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
+  }, [duplicate, agendaFlow, agendaTitle, body, image, issueSlug, mode, proposeNewAgenda, rightsConfirmed, submitting, videoFile, videoUrl]);
 
   const publish = async (event: FormEvent) => {
     event.preventDefault();
@@ -206,7 +210,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
       resetAndClose();
       onPublished?.(result.id, publishedKind, proposal?.slug);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'The post could not be published.');
+      if (!handleConflict(reason)) setError(reason instanceof Error ? reason.message : 'The post could not be published.');
       setSubmitting(false);
     }
   };
@@ -246,6 +250,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           <label className="mt-4 block text-sm font-bold">Image description (Alt text)<input maxLength={500} value={altText} onChange={(event) => setAltText(event.target.value)} placeholder="Describe the image for people using screen readers" className={fieldClass} /></label>
         </div>}
 
+        <DuplicateLink match={duplicate} />
         {mode === 'video-upload' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <label className="block text-sm font-bold">Video file<input required type="file" accept="video/mp4,video/quicktime,.mp4,.mov" onChange={(event) => chooseVideo(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
           {videoPreview && <video src={videoPreview} controls preload="metadata" className="mt-4 max-h-80 w-full rounded-lg bg-black object-contain" />}

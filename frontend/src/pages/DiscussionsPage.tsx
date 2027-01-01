@@ -4,6 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { createCitizenSolution, createDiscussion, fetchPublicDiscussions, suggestDiscussionIssue, type CommunityView, type PublicDiscussionPost } from '../api/civic';
 import DiscussionPostCard from '../components/DiscussionPostCard';
 import DiscussionVideoEmbed from '../components/DiscussionVideoEmbed';
+import { DuplicateLink, useDuplicateLink } from '../components/DuplicateLink';
 import { useAuth } from '../contexts/AuthContext';
 
 const PAGE_SIZE = 20;
@@ -75,6 +76,7 @@ export default function DiscussionsPage() {
   const hasDemoItems = items.some((item) => item.author?.is_demo);
   const socialCandidate = supportedSocialLinkIn(body);
   const postProvider = socialPostProvider(socialCandidate);
+  const { duplicate, handleConflict } = useDuplicateLink(isAuthenticated ? socialCandidate || body : '');
   const sortedItems = useMemo(() => [...items].sort((left, right) => {
     if (sort === 'popular') {
       const leftScore = (left.reactions?.like || 0) + (left.reactions?.insightful || 0);
@@ -147,7 +149,9 @@ export default function DiscussionsPage() {
   };
 
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setError(''); setNotice(''); setSubmitting(true);
+    event.preventDefault();
+    if (duplicate) return;
+    setError(''); setNotice(''); setSubmitting(true);
     try {
       const socialLink = supportedSocialLinkIn(body);
       const note = socialLink ? body.replace(socialLink, '').trim() : body.trim();
@@ -169,7 +173,7 @@ export default function DiscussionsPage() {
         setNextCursor(refreshed.next_cursor);
         setHasMore(refreshed.has_more);
       }
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Unable to submit post.'); }
+    } catch (reason) { if (!handleConflict(reason)) setError(reason instanceof Error ? reason.message : 'Unable to submit post.'); }
     finally { setSubmitting(false); }
   };
 
@@ -185,8 +189,9 @@ export default function DiscussionsPage() {
         <div className="min-w-0">
           <section ref={composer} id="composer" className="scroll-mt-20 rounded-2xl border border-border bg-surface p-3" aria-label="Create a civic post">
             {isAuthenticated ? <form className="space-y-3" onSubmit={submit}>
-              <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap"><div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 font-bold text-accent-text">You</div><label className="sr-only" htmlFor="discussion-composer">Create a post</label><textarea id="discussion-composer" className="min-h-12 min-w-0 flex-1 resize-y rounded-2xl border-0 bg-bg px-5 py-3 text-base leading-6 text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" minLength={postKind === 'proposal' ? 20 : undefined} maxLength={10000} rows={postKind === 'proposal' ? 4 : 1} placeholder={postKind === 'proposal' ? 'Describe your proposed solution…' : 'Write something or paste a link…'} value={body} onChange={(event) => setBody(event.target.value)} /><button disabled={submitting || !body.trim() || (postKind === 'proposal' && body.trim().length < 20)} className="ml-auto min-h-12 rounded-full bg-accent px-6 py-3 font-bold text-white disabled:opacity-40">{submitting ? 'Publishing…' : postKind === 'proposal' ? 'Publish proposal' : 'Post'}</button></div>
+              <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap"><div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 font-bold text-accent-text">You</div><label className="sr-only" htmlFor="discussion-composer">Create a post</label><textarea id="discussion-composer" className="min-h-12 min-w-0 flex-1 resize-y rounded-2xl border-0 bg-bg px-5 py-3 text-base leading-6 text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" minLength={postKind === 'proposal' ? 20 : undefined} maxLength={10000} rows={postKind === 'proposal' ? 4 : 1} placeholder={postKind === 'proposal' ? 'Describe your proposed solution…' : 'Write something or paste a link…'} value={body} onChange={(event) => setBody(event.target.value)} /><button disabled={!!duplicate || submitting || !body.trim() || (postKind === 'proposal' && body.trim().length < 20)} className="ml-auto min-h-12 rounded-full bg-accent px-6 py-3 font-bold text-white disabled:opacity-40">{submitting ? 'Publishing…' : postKind === 'proposal' ? 'Publish proposal' : 'Post'}</button></div>
               {postKind === 'proposal' && <p className="text-sm text-text-2">Published as a structured proposal with one Community conversation and Support/Oppose voting.</p>}
+              <DuplicateLink match={duplicate} />
               {!proposalsOnly && socialCandidate && <p className="text-sm text-text-2">{postProvider ? `${postProvider} posts are published here as link cards.` : 'Video links are published to Videos, not the Discussions feed.'}</p>}
               {socialCandidate && isSupportedSocialLink(socialCandidate) && !issue && <div aria-live="polite" className="rounded-xl border border-border bg-bg p-4">
                 {suggestionState === 'loading' && <p className="text-sm text-text-2">Matching this {postProvider ? 'post' : 'video'} automatically…</p>}
