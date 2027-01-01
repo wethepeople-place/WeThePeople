@@ -5,6 +5,8 @@ import { MemoryRouter } from 'react-router-dom';
 import DiscussionPostCard from '../components/DiscussionPostCard';
 import type { PublicDiscussionPost } from '../api/civic';
 
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
+
 const item: PublicDiscussionPost = {
   id: 42, body: 'What evidence should Congress examine before the next vote?',
   author: { id: 3, display_name: 'Civic Neighbor' }, moderation_status: 'published', reply_count: 4,
