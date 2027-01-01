@@ -1155,17 +1155,19 @@ def test_x_text_card_uses_full_source_and_matched_author(monkeypatch, avatar):
     <meta property="og:image" content="{avatar}">"""
     monkeypatch.setattr(videos, "download_media", lambda *a, **kw: (markup.encode(), "text/html"))
     videos._x_cover.cache_clear()
-    original = videos._x_text_card
+    from services import x_share_card
+    monkeypatch.setattr(x_share_card, "_details", lambda *_: {})
+    original = videos.render_x_card
     calls = []
 
     def render(*args):
         calls.append(args)
         return original(*args)
 
-    monkeypatch.setattr(videos, "_x_text_card", render)
+    monkeypatch.setattr(videos, "render_x_card", render)
     card = Image.open(BytesIO(videos._x_cover("123458")))
     assert card.size == (1200, 630)
-    assert calls == [("Sample & Co", "Example", "First sentence. The complete ending.")]
+    assert calls == [("Sample & Co", "Example", "First sentence. The complete ending.", "123458")]
     videos._x_cover.cache_clear()
     markup = markup.replace("@Example", "@SomebodyElse")
     with pytest.raises(ValueError):

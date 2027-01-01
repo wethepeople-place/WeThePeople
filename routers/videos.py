@@ -37,6 +37,7 @@ from models.social_models import DiscussionAttachment, DiscussionBookmark, Discu
 from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
 from services.media_download import download_media
+from services.x_share_card import render_x_card
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.video_summaries import _webshare_proxy_url
@@ -1085,67 +1086,6 @@ _X_STATUS = re.compile(
 )
 
 
-def _x_text_card(name: str, handle: str, text: str) -> bytes:
-    card = Image.new("RGB", (1200, 630), "#101522")
-    draw = ImageDraw.Draw(card)
-
-    def font(size, bold=False):
-        try:
-            return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", size)
-        except OSError:
-            return ImageFont.load_default(size=size)
-
-    def fit(value, face, width):
-        if draw.textlength(value, font=face) <= width:
-            return value
-        while value and draw.textlength(value + "…", font=face) > width:
-            value = value[:-1]
-        return value.rstrip() + "…"
-
-    gold = "#f4be48"
-    draw.rectangle((0, 0, 1200, 9), fill=gold)
-    draw.ellipse((62, 46, 152, 136), fill=gold)
-    draw.text((107, 90), handle[0].upper(), anchor="mm", font=font(46, True), fill="#101522")
-    heading = font(38, True)
-    draw.text((176, 40), fit(name[:100], heading, 825), font=heading, fill="white")
-    draw.text((176, 92), "@" + handle, font=font(28), fill="#b6c5d9")
-    draw.text((1136, 90), "X", anchor="rm", font=font(52, True), fill="white")
-
-    body = " ".join(text.split())[:1500]
-    words = [part for word in body.split() for part in textwrap.wrap(word, width=80, break_on_hyphens=False)]
-    for size in range(48, 25, -2):
-        face = font(size)
-        lines = []
-        line = ""
-        for word in words:
-            candidate = (line + " " + word).strip()
-            if draw.textlength(candidate, font=face) <= 1072:
-                line = candidate
-                continue
-            if line:
-                lines.append(line)
-            line = word
-            while draw.textlength(line, font=face) > 1072:
-                split = max(1, len(fit(line, face, 1072)) - 1)
-                lines.append(line[:split])
-                line = line[split:]
-        lines.append(line)
-        capacity = 344 // (size + 10)
-        if len(lines) <= capacity:
-            break
-    if len(lines) > capacity:
-        lines = lines[:capacity]
-        lines[-1] = fit(lines[-1] + "…", face, 1072)
-    for index, line in enumerate(lines):
-        draw.text((64, 166 + index * (size + 10)), line, font=face, fill="white")
-    draw.line((64, 534, 1136, 534), fill="#394257", width=2)
-    draw.text((64, 555), "PoliticsGram", font=font(30, True), fill=gold)
-    draw.text((1136, 558), "Shared from X", anchor="ra", font=font(26), fill="#b6c5d9")
-    output = BytesIO()
-    card.save(output, format="PNG")
-    return output.getvalue()
-
-
 # X links live in the discussion body, without a DiscussionVideoLink cache row.
 @cached(cache=TTLCache(maxsize=16_000_000, ttl=3600, getsizeof=len), lock=RLock())
 def _x_cover(status_id: str) -> bytes:
@@ -1159,7 +1099,7 @@ def _x_cover(status_id: str) -> bytes:
         handle = urlparse(page.canonical).path.split("/")[1]
         title = re.fullmatch(r"(.+?) \(@([A-Za-z0-9_]{1,15})\)", page.title.strip())
         if title and title[2].lower() == handle.lower() and page.description.strip():
-            return _x_text_card(title[1], title[2], page.description)
+            return render_x_card(title[1], title[2], page.description, status_id)
     return _download_social_cover(page.image, "x")[0]
 
 
