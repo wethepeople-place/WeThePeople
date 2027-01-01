@@ -57,6 +57,22 @@ def test_facebook_thumbnail_url_extracts_public_fbcdn_image(monkeypatch):
     }
 
 
+def test_portrait_reel_keeps_top_and_bottom_after_cache_and_share(monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    frame = Image.new("RGB", (720, 1280), "black")
+    frame.paste("red", (0, 0, 720, 160))
+    frame.paste("blue", (0, 1120, 720, 1280))
+    raw = BytesIO()
+    frame.save(raw, format="JPEG")
+    monkeypatch.setattr(videos, "_fetch_facebook_poster", lambda url: (raw.getvalue(), "image/jpeg"))
+    cached, _ = videos._fetch_provider_poster(SimpleNamespace(provider="facebook", canonical_url="https://www.facebook.com/reel/123"))
+    card = videos._community_share_card(cached, "", "")
+    assert card.getpixel((600, 30))[0] > 220
+    assert card.getpixel((600, 600))[2] > 220
+
+
 def test_mobile_reel_background_precedes_avatar(monkeypatch):
     markup = r"""<img src="https://scontent.xx.fbcdn.net/v/t39.1/avatar.jpg">
         <i style="background: url('https\3a //scontent.xx.fbcdn.net/v/t15.5256-10/frame.jpg?x\3d 1\26 y\3d 2') no-repeat center"></i>"""

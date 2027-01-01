@@ -988,7 +988,7 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
 
 
 def _optimized_poster(content: bytes, *, preserve_photo: bool = False) -> tuple[bytes, str]:
-    """Fit video posters to issue cards while keeping carousel photos uncropped."""
+    """Preserve source framing for social previews, or fit a landscape issue card."""
     try:
         with Image.open(BytesIO(content)) as source:
             if source.width * source.height > 16_000_000:
@@ -1170,6 +1170,9 @@ def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]
         content, _ = _fetch_tiktok_poster(video_link.canonical_url)
     elif video_link.provider == "facebook":
         content, _ = _fetch_facebook_poster(video_link.canonical_url)
+        # Keep the complete frame in the cache. The share renderer supplies
+        # the landscape background without cutting off vertical Reel subjects.
+        return _optimized_poster(content, preserve_photo=True)
     elif video_link.provider == "youtube":
         content, _ = _fetch_youtube_poster(video_link.provider_video_id)
     else:
