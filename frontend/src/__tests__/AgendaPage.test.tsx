@@ -59,6 +59,16 @@ it('shows one unified People’s Agenda without source-ranking language', async 
   expect(screen.queryByText(/44%/)).toBeNull();
 });
 
+it('links each agenda card to its topic in the feed', async () => {
+  mockAgenda();
+  render(<MemoryRouter><AgendaPage /></MemoryRouter>);
+
+  const policeFeed = await screen.findByRole('link', { name: 'Police Conduct feed' });
+  expect(policeFeed.textContent?.trim()).toBe('Feed');
+  expect(policeFeed.getAttribute('href')).toBe('/?issue=police-conduct');
+  expect(screen.getByRole('link', { name: 'AI Safety feed' }).getAttribute('href')).toBe('/?issue=ai-safety');
+});
+
 it('records a Yes response and displays the updated backend tally', async () => {
   const fetchMock = mockAgenda();
   render(<MemoryRouter><AgendaPage /></MemoryRouter>);
