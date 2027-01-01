@@ -45,7 +45,8 @@ from routers.issues import list_issue_agenda
 from routers.videos import _interaction_state as _video_interaction_state
 from routers.videos import _query as _video_query
 from routers.videos import _serialize as _serialize_video
-from routers.videos import cache_community_video_poster
+from routers.videos import cache_community_video_poster, _fetch_provider_poster, PROVIDER_LABELS
+from services.link_descriptions import describe_link
 from models.response_schemas import IssueSource
 from services.discussion_links import primary_url, url_key
 from services.jwt_auth import get_current_user, get_optional_user
@@ -148,6 +149,7 @@ class ImageDiscussionCreate(BaseModel):
 
 
 class LinkSuggestionRequest(BaseModel):
+    describe: bool = False
     video_url: str = Field(min_length=1, max_length=1000)
 
 
@@ -158,6 +160,7 @@ class LinkSuggestionItem(BaseModel):
 
 
 class LinkSuggestionResponse(BaseModel):
+    description: Optional[str] = None
     provider: Literal["youtube", "tiktok", "facebook", "instagram"]
     canonical_url: str
     suggested_issue: Optional[LinkSuggestionItem]
@@ -472,10 +475,15 @@ def _post(
 ) -> dict:
     is_demo = bool(row.author and row.author.email.startswith(DEMO_EMAIL_PREFIX))
     creator_video = row.creator_video if _creator_video_schema_ready(db) else None
+    display_body = row.body
+    if row.video_link and row.body == placeholder_body(row.video_link.provider, row.video_link.canonical_url):
+        topic = next((a.label for a in row.attachments if a.attachment_type == "issue" and a.issue_slug != "uncategorized"), None)
+        if topic:
+            display_body = f"{PROVIDER_LABELS[row.video_link.provider]} post about {topic}."
     return {
         "id": row.id,
         "author": {"id": row.author_id, "display_name": row.author_label, "is_demo": is_demo},
-        "body": row.body,
+        "body": display_body,
         "moderation_status": row.moderation_status,
         "reply_count": published_reply_count,
         "created_at": row.created_at.isoformat(),
@@ -861,7 +869,22 @@ def _parse_discussion_cursor(value: str) -> int:
         raise HTTPException(status_code=422, detail="Discussion cursor is invalid") from None
 
 
-def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
+def placeholder_body(provider: str, url: str) -> str:
+    article = "an" if provider == "instagram" else "a"
+    kind = "post" if _social_post_link(provider, url) else "video"
+    return f"Shared {article} {provider.title()} {kind}."
+
+
+def link_description(link, metadata=None):
+    provider, media_id, url = link
+    def poster():
+        return _fetch_provider_poster(DiscussionVideoLink(
+            provider=provider, provider_video_id=media_id, canonical_url=url,
+        ))
+    return describe_link(link, metadata, poster if provider in {"tiktok", "youtube", "facebook"} else None)
+
+
+def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, str]:
     metadata = ""
     try:
         metadata = fetch_social_metadata(provider, canonical_url)
@@ -870,7 +893,7 @@ def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_tex
     issues = {row.slug: row.title for row in db.query(Issue).order_by(Issue.slug.asc()).all()}
     matches = rank_agenda_issues(f"{metadata} {extra_text}", issues)
     ranked = [LinkSuggestionItem(slug=item.slug, title=issues[item.slug], score=item.score) for item in matches[:3]]
-    return ranked, confidence_for(matches), bool(metadata.strip())
+    return ranked, confidence_for(matches), metadata
 
 
 def _link_key(link: tuple[str, str, str] | None, body: str, *, resolve_shares: bool = True) -> str | None:
@@ -935,15 +958,16 @@ def suggest_discussion_issue(
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "discussions:link-suggestion", LINK_SUGGEST_LIMIT, db)
-    provider, _, canonical_url = _social_link(body.video_url)
-    ranked, confidence, metadata_available = _issue_suggestions(provider, canonical_url, db)
+    provider, media_id, canonical_url = _social_link(body.video_url)
+    ranked, confidence, metadata = _issue_suggestions(provider, canonical_url, db)
     return {
         "provider": provider,
         "canonical_url": canonical_url,
         "suggested_issue": ranked[0] if ranked else None,
         "alternatives": ranked[1:],
         "confidence": confidence,
-        "metadata_available": metadata_available,
+        "metadata_available": bool(metadata.strip()),
+        "description": link_description((provider, media_id, canonical_url), metadata) if body.describe else None,
     }
 
 
@@ -966,8 +990,9 @@ def create_discussion(
     _reject_duplicate(db, key)
     issue_slug = body.issue_slug
     is_link_card = bool(video_link and _social_post_link(video_link[0], video_link[2]))
+    metadata = None
     if video_link and not issue_slug:
-        suggestions, _, _ = _issue_suggestions(video_link[0], video_link[2], db, body.body)
+        suggestions, _, metadata = _issue_suggestions(video_link[0], video_link[2], db, body.body)
         issue_slug = suggestions[0].slug if suggestions else None
         if not issue_slug and not is_link_card:
             raise HTTPException(status_code=422, detail="We could not match this link yet. Add a few words about its topic and try again")
@@ -975,14 +1000,26 @@ def create_discussion(
     if issue_slug and issue_record is None:
         raise HTTPException(status_code=422, detail="Choose a reviewed WTP issue")
     post_body = body.body
+    link = video_link or external_post
+    if not link and post_body.startswith("https://") and primary_url(post_body) == post_body:
+        # Text-only clients may send the URL in the body. Keep that link intact.
+        try:
+            source = _external_post_link(post_body) if key and key.startswith("x:") else _social_link(post_body)
+        except HTTPException:
+            source = None
+        if source:
+            description = link_description(source)
+            if description and len(description) + 1 + len(post_body) <= 10000:
+                post_body = f"{description}\n{post_body}"
+    if link and (not post_body or post_body in (body.video_url, body.link_url, link[2])):
+        post_body = link_description(link, metadata) or ""
+        if external_post and not post_body and issue_record and issue_slug != "uncategorized":
+            post_body = f"X post about {issue_record.title}."
     if external_post:
         post_body = f"{post_body}\n{external_post[2]}".strip()
         if len(post_body) > 10000:
             raise HTTPException(status_code=422, detail="Shorten your post before adding this link")
-    default_share_body = ""
-    if video_link:
-        article = "an" if video_link[0][0].lower() in "aeiou" else "a"
-        default_share_body = f"Shared {article} {video_link[0].title()} {'post' if is_link_card else 'video'}."
+    default_share_body = placeholder_body(video_link[0], video_link[2]) if video_link else ""
     post = DiscussionPost(
         author_id=user.id,
         author_label=user.display_name or "Community member",

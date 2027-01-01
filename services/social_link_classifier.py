@@ -69,10 +69,12 @@ class Match:
 
 
 def _metadata_target(provider: str, canonical_url: str) -> tuple[str, dict[str, str]]:
+    if provider == "x":
+        return "https://publish.twitter.com/oembed", {"url": canonical_url, "omit_script": "true"}
     if provider == "youtube":
         return "https://www.youtube.com/oembed", {"url": canonical_url, "format": "json"}
     if provider == "tiktok":
-        return "https://www.tiktok.com/oembed", {"url": canonical_url}
+        return "https://www.tiktok.com/oembed", {"url": canonical_url.replace("/photo/", "/video/")}
     return canonical_url, {}
 
 
@@ -99,7 +101,12 @@ def fetch_social_metadata(provider: str, canonical_url: str) -> str:
     content_type = response.headers.get("content-type", "").lower()
     if "json" in content_type:
         payload = json.loads(raw.decode(response.encoding or "utf-8"))
-        return " ".join(str(payload.get(key, "")) for key in ("title", "author_name", "author_url"))
+        if not isinstance(payload, dict):
+            return ""
+        if provider == "x":
+            paragraph = BeautifulSoup(payload.get("html") or "", "html.parser").find("p")
+            return paragraph.get_text(" ", strip=True) if paragraph else ""
+        return str(payload.get("title") or "")
     soup = BeautifulSoup(raw, "html.parser")
     values = []
     if soup.title and soup.title.string:

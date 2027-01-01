@@ -2,7 +2,7 @@ import { Check, ChevronDown, Image as ImageIcon, Link2, LoaderCircle, Search, Ty
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 
-import { createAgendaProposal, createDiscussion, createImageDiscussion } from '../api/civic';
+import { createAgendaProposal, createDiscussion, createImageDiscussion, suggestDiscussionIssue } from '../api/civic';
 import {
   createCreatorVideoUpload,
   newClientUploadId,
@@ -105,7 +105,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const resetAndClose = () => {
     if (imagePreview) URL.revokeObjectURL(imagePreview);
     if (videoPreview) URL.revokeObjectURL(videoPreview);
-    setMode('video-link'); setBody(''); setVideoUrl(''); setIssueSlug(''); setIssuePickerOpen(false); setIssueSearch(''); setProposeNewAgenda(false); setAgendaTitle(''); setImage(null);
+    setMode('video-link'); setBody(''); setVideoUrl(''); setDraft(null); setDraftEdited(false); setIssueSlug(''); setIssuePickerOpen(false); setIssueSearch(''); setProposeNewAgenda(false); setAgendaTitle(''); setImage(null);
     setImagePreview(''); setAltText(''); setVideoFile(null); setVideoPreview(''); setRightsConfirmed(false); setScheduleFor(''); setClientUploadId(newClientUploadId()); setUploadProgress(0); setUploadStage(''); setUploadComplete(false); setError(''); setSubmitting(false); onClose();
   };
 
@@ -152,6 +152,23 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
   const { duplicate, handleConflict } = useDuplicateLink(
     !open || !isAuthenticated || mode === 'video-upload' ? '' : mode === 'video-link' ? videoUrl : body,
   );
+  const [draft, setDraft] = useState<{ url: string; text: string } | null>(null);
+  const [draftEdited, setDraftEdited] = useState(false);
+  const draftUrl = videoUrl.trim();
+  const linkText = body || (draft?.url === draftUrl && !draftEdited ? draft.text : '');
+  useEffect(() => {
+    if (!open || !isAuthenticated || agendaFlow || mode !== 'video-link' || duplicate || submitting ||
+        body || draftEdited || !draftUrl.startsWith('https://') || isXLink(draftUrl)) return;
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await suggestDiscussionIssue(draftUrl, true);
+        if (active && result.description) setDraft({ url: draftUrl, text: result.description });
+      } catch { /* Submission can still generate a description. */ }
+    }, 650);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [open, isAuthenticated, agendaFlow, mode, duplicate, submitting, body, draftEdited, draftUrl]);
+
   const canPublish = useMemo(() => {
     if (duplicate || !issueSlug || submitting) return false;
     if (agendaFlow) return agendaTitle.trim().length >= 3;
@@ -197,7 +214,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
         setSubmitting(false);
         return;
       }
-      const postBody = agendaFlow ? proposedAgendaSummary : body.trim();
+      const postBody = agendaFlow ? proposedAgendaSummary : mode === 'video-link' ? linkText.trim() : body.trim();
       const xPost = mode === 'video-link' && isXLink(videoUrl.trim());
       const result = mode === 'image' && image
         ? await createImageDiscussion({ file: image, body: body.trim(), issue_slug: issueSlug, alt_text: altText.trim() })
@@ -242,7 +259,7 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
 
         {(mode === 'text' || mode === 'image' || mode === 'video-upload') && !agendaFlow && <label className="mt-5 block text-sm font-bold">Commentary {mode !== 'text' && <span className="font-normal text-[#94A3B8]">(optional)</span>}<textarea required={mode === 'text'} maxLength={mode === 'video-upload' ? 5000 : 10000} rows={mode === 'text' ? 6 : 4} value={body} onChange={(event) => setBody(event.target.value)} placeholder="Share useful context with the community." className={`${fieldClass} resize-y leading-6`} /></label>}
 
-        {mode === 'video-link' && <label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => setVideoUrl(event.target.value)} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label>}
+        {mode === 'video-link' && <label className="mt-5 block text-sm font-bold">Video link or X post<input required type="url" value={videoUrl} onChange={(event) => { setVideoUrl(event.target.value); setDraft(null); setDraftEdited(false); }} placeholder="YouTube, TikTok, Instagram, Facebook, or X" className={fieldClass} /></label>}
 
         {mode === 'image' && <div className="mt-4 rounded-xl border border-[#263042] bg-[#161C28] p-4">
           <label className="block text-sm font-bold">Attached image<input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => chooseImage(event.target.files?.[0])} className="mt-2 block w-full text-sm text-[#94A3B8] file:mr-3 file:rounded-lg file:border-0 file:bg-[#F5B800] file:px-4 file:py-2 file:font-bold file:text-[#080E1A]" /></label>
@@ -327,7 +344,8 @@ export default function PostComposerModal({ open, onClose, onPublished, initialA
           </div>}
         </div>}
 
-        {mode === 'video-link' && !agendaFlow && <label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={body} onChange={(event) => setBody(event.target.value)} className={`${fieldClass} resize-y`} /></label>}
+        {mode === 'video-link' && !agendaFlow && !body && <p className="mt-3 text-sm text-[var(--color-text-2)]" role="status">{linkText ? 'Suggested description. Review or edit before publishing.' : 'Leave blank for an automatic description when source details are available.'}</p>}
+        {mode === 'video-link' && !agendaFlow && <label className="mt-4 block text-sm font-bold">Commentary <span className="font-normal text-[#94A3B8]">(optional)</span><textarea maxLength={10000} rows={4} value={linkText} placeholder="Add your own description or use the suggestion." onChange={(event) => { setDraftEdited(true); setBody(event.target.value); }} className={`${fieldClass} resize-y`} /></label>}
 
         {error && <p role="alert" className="mt-4 rounded-lg border border-[#F87171]/40 bg-[#F87171]/10 p-3 text-sm text-[#FCA5A5]">{error}</p>}
         <div className="mt-5 flex justify-end gap-3 border-t border-[#263042] pt-4"><button type="button" onClick={resetAndClose} className="min-h-11 rounded-lg border border-[#475569] px-4 text-sm font-bold text-[#DDE2F4] hover:bg-[#242D3F]">Close</button><button type="submit" disabled={!canPublish} className="flex min-h-11 min-w-32 items-center justify-center gap-2 rounded-lg bg-[#F5B800] px-5 text-sm font-bold text-[#080E1A] outline-none hover:bg-[#FFCA28] focus-visible:ring-2 focus-visible:ring-[#38BDF8] disabled:cursor-not-allowed disabled:bg-[#2F394D] disabled:text-[#94A3B8]">{submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}{agendaFlow ? 'Submit agenda' : mode === 'video-upload' ? proposeNewAgenda ? 'Upload & propose agenda' : 'Upload & submit' : proposeNewAgenda ? 'Publish & propose agenda' : 'Publish'}</button></div>

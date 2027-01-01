@@ -74,6 +74,7 @@ export default function DiscussionsPage() {
   const [sort, setSort] = useState<DiscussionSort>('recent');
   const { isAuthenticated } = useAuth();
   const hasDemoItems = items.some((item) => item.author?.is_demo);
+  const [draft, setDraft] = useState<{ url: string; text: string } | null>(null);
   const socialCandidate = supportedSocialLinkIn(body);
   const postProvider = socialPostProvider(socialCandidate);
   const { duplicate, handleConflict } = useDuplicateLink(isAuthenticated ? socialCandidate || body : '');
@@ -91,7 +92,7 @@ export default function DiscussionsPage() {
   useEffect(() => setPostKind(proposalsOnly ? 'proposal' : 'discussion'), [proposalsOnly]);
 
   useEffect(() => {
-    if (issue || !socialCandidate || !isSupportedSocialLink(socialCandidate) || postProvider === 'X') {
+    if (!socialCandidate || !isSupportedSocialLink(socialCandidate) || postProvider === 'X') {
       setSuggestionState(postProvider === 'X' && !issue ? 'unmatched' : 'idle');
       setSuggestedTitle('');
       if (!issue) setSelectedIssue('');
@@ -100,9 +101,11 @@ export default function DiscussionsPage() {
     let active = true;
     const timeout = window.setTimeout(() => {
       setSuggestionState('loading');
-      suggestDiscussionIssue(socialCandidate)
+      suggestDiscussionIssue(socialCandidate, postKind === 'discussion' && body.trim() === socialCandidate)
         .then((result) => {
           if (!active) return;
+          if (result.description) setDraft({ url: socialCandidate, text: result.description });
+          if (issue) { setSuggestionState('idle'); return; }
           if (result.suggested_issue) {
             setSelectedIssue(result.suggested_issue.slug);
             setSuggestedTitle(result.suggested_issue.title);
@@ -114,7 +117,7 @@ export default function DiscussionsPage() {
           }
         })
         .catch(() => {
-          if (!active) return;
+          if (!active || issue) return;
           setSelectedIssue('');
           setSuggestedTitle('');
           setSuggestionState('error');
@@ -155,14 +158,14 @@ export default function DiscussionsPage() {
     try {
       const socialLink = supportedSocialLinkIn(body);
       const note = socialLink ? body.replace(socialLink, '').trim() : body.trim();
-      const postBody = note;
+      const postBody = note || (postKind === 'discussion' && draft?.url === socialLink ? draft.text.trim() : '');
       const proposalBody = postProvider === 'X' ? [note, socialLink].filter(Boolean).join('\n') : postBody;
       if (postBody.length > 10000) throw new Error('Shorten your post before adding this link.');
       if (postKind === 'proposal' && !selectedIssue) throw new Error('Open an Agenda issue before proposing a solution.');
       const result = postKind === 'proposal'
         ? await createCitizenSolution({ issue_slug: selectedIssue, title: (proposalBody.split(/\n|[.!?]\s/)[0] || 'Community proposal').slice(0, 100), summary: proposalBody.slice(0, 1000), body: proposalBody, ...(socialLink && postProvider !== 'X' ? { video_url: socialLink } : {}) })
         : await createDiscussion({ body: postBody, ...(postProvider === 'X' ? { link_url: socialLink } : socialLink ? { video_url: socialLink } : {}), ...(selectedIssue ? { issue_slug: selectedIssue } : {}) });
-      setBody(''); setSelectedIssue(issue); setSuggestedTitle('');
+      setBody(''); setDraft(null); setSelectedIssue(issue); setSuggestedTitle('');
       const published = !('moderation_status' in result) || result.moderation_status === 'published';
       setNotice(published ? (postKind === 'proposal' ? 'Proposal published.' : postProvider ? `${postProvider} post shared.` : socialLink ? 'Video shared in Videos.' : 'Discussion posted.') : `${'message' in result ? result.message : 'Submitted'}. It will appear here after review.`);
       if (published) {
@@ -189,8 +192,12 @@ export default function DiscussionsPage() {
         <div className="min-w-0">
           <section ref={composer} id="composer" className="scroll-mt-20 rounded-2xl border border-border bg-surface p-3" aria-label="Create a civic post">
             {isAuthenticated ? <form className="space-y-3" onSubmit={submit}>
-              <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap"><div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 font-bold text-accent-text">You</div><label className="sr-only" htmlFor="discussion-composer">Create a post</label><textarea id="discussion-composer" className="min-h-12 min-w-0 flex-1 resize-y rounded-2xl border-0 bg-bg px-5 py-3 text-base leading-6 text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" minLength={postKind === 'proposal' ? 20 : undefined} maxLength={10000} rows={postKind === 'proposal' ? 4 : 1} placeholder={postKind === 'proposal' ? 'Describe your proposed solution…' : 'Write something or paste a link…'} value={body} onChange={(event) => setBody(event.target.value)} /><button disabled={!!duplicate || submitting || !body.trim() || (postKind === 'proposal' && body.trim().length < 20)} className="ml-auto min-h-12 rounded-full bg-accent px-6 py-3 font-bold text-white disabled:opacity-40">{submitting ? 'Publishing…' : postKind === 'proposal' ? 'Publish proposal' : 'Post'}</button></div>
+              <div className="flex flex-wrap items-start gap-3 sm:flex-nowrap"><div aria-hidden="true" className="grid h-11 w-11 shrink-0 place-content-center rounded-full bg-accent/15 font-bold text-accent-text">You</div><label className="sr-only" htmlFor="discussion-composer">Create a post</label><textarea id="discussion-composer" className="min-h-12 min-w-0 flex-1 resize-y rounded-2xl border-0 bg-bg px-5 py-3 text-base leading-6 text-text-1 outline-none focus-visible:ring-4 focus-visible:ring-accent/30" minLength={postKind === 'proposal' ? 20 : undefined} maxLength={10000} rows={postKind === 'proposal' ? 4 : 1} placeholder={postKind === 'proposal' ? 'Describe your proposed solution…' : 'Write something or paste a link…'} value={body} onChange={(event) => { if (supportedSocialLinkIn(event.target.value) !== socialCandidate) setDraft(null); setBody(event.target.value); }} /><button disabled={!!duplicate || submitting || !body.trim() || (postKind === 'proposal' && body.trim().length < 20)} className="ml-auto min-h-12 rounded-full bg-accent px-6 py-3 font-bold text-white disabled:opacity-40">{submitting ? 'Publishing…' : postKind === 'proposal' ? 'Publish proposal' : 'Post'}</button></div>
               {postKind === 'proposal' && <p className="text-sm text-text-2">Published as a structured proposal with one Community conversation and Support/Oppose voting.</p>}
+              {postKind === 'discussion' && draft && draft.url === socialCandidate && body.trim() === socialCandidate &&
+                <label className="block text-sm">Suggested description (editable)
+                  <textarea className="mt-1 block w-full rounded-xl bg-bg p-3" rows={3} maxLength={10000} value={draft.text} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
+                </label>}
               <DuplicateLink match={duplicate} />
               {!proposalsOnly && socialCandidate && <p className="text-sm text-text-2">{postProvider ? `${postProvider} posts are published here as link cards.` : 'Video links are published to Videos, not the Discussions feed.'}</p>}
               {socialCandidate && isSupportedSocialLink(socialCandidate) && !issue && <div aria-live="polite" className="rounded-xl border border-border bg-bg p-4">
