@@ -30,7 +30,11 @@ def vehicle(row):
 
 
 def download():
-    response = requests.get("https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip", timeout=90)
+    try:
+        response = requests.get("https://www.fueleconomy.gov/feg/epadata/vehicles.csv.zip", timeout=90)
+    except (requests.ConnectionError, requests.Timeout) as exc:
+        print(f"FuelEconomy.gov unavailable ({type(exc).__name__}). Existing records preserved.")
+        raise SystemExit(75) from exc
     if response.status_code == 503:
         print("FuelEconomy.gov unavailable (HTTP 503). Existing records preserved.")
         raise SystemExit(75)
