@@ -1,0 +1,5 @@
+// Keep the PoliticsGram link as the preview target when pasting into Facebook.
+export function communityClipboardText(body: string, url: string) {
+  const description = body.replace(/https?:\/\/\S+/gi, '').trim();
+  return description ? `${description}\n\n${url}` : url;
+}
