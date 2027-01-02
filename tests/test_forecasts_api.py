@@ -120,6 +120,17 @@ def test_external_prediction_is_changeable_private_and_propagates_aggregates():
     _as_user(app, Session, user_ids[0])
     changed = client.put(f"/forecasts/external/{market_id}", json={"option_key": "YES"}).json()
     assert changed["current_user_choice"] == "yes"
+    detail = client.get(f"/forecasts/external/{market_id}")
+    assert detail.headers["cache-control"] == "private, no-store"
+    assert detail.json()["current_user_choice"] == "yes"
+    assert detail.json()["id"] == market_id
+    with Session() as session:
+        session.get(ExternalForecastMarket, market_id).quality_status = "quarantined"
+        session.commit()
+    assert client.get(f"/forecasts/external/{market_id}").status_code == 404
+    with Session() as session:
+        session.get(ExternalForecastMarket, market_id).quality_status = "published"
+        session.commit()
     propagated = client.get("/forecasts/external").json()["items"][0]
     assert propagated["response_count"] == 5
     assert {item["key"]: item["responses"] for item in propagated["outcomes"]} == {"yes": 5, "no": 0}

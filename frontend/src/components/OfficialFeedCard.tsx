@@ -1,8 +1,8 @@
 import { BarChart3, BriefcaseBusiness, ChevronDown, DollarSign, ExternalLink, FileText, Landmark, ShieldAlert, UserRound, Users, Vote, Zap } from 'lucide-react';
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 
-import { fetchForecastById, setForecastById } from '../api/civic';
+import { fetchExternalForecastById, fetchForecastById, setExternalForecast, setForecastById } from '../api/civic';
 import { governmentFeedShareUrl, type GovernmentFeedEvent } from '../api/governmentFeed';
 import { US_STATE_NAMES } from '../data/usStateNames';
 import { summaryToPoints } from '../utils/summaryPoints';
@@ -293,30 +293,45 @@ function probability(value: number | undefined) {
   return typeof value === 'number' ? `${Math.round(value * 100)}%` : '-';
 }
 
-function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
-  const [currentChoice, setCurrentChoice] = useState<string | null>(null);
+type ForecastItem = Pick<GovernmentFeedEvent, 'id' | 'event_type' | 'headline' | 'forecast_market_id' |
+  'forecast_external_id' | 'forecast_question' | 'forecast_status' | 'forecast_options' |
+  'forecast_closes_at' | 'forecast_resolved_option'>;
+
+export function ForecastDetails({ item, initialChoice }: { item: ForecastItem; initialChoice?: string | null }) {
+  const [currentChoice, setCurrentChoice] = useState(initialChoice ?? null);
   const [savingChoice, setSavingChoice] = useState('');
   const [forecastNotice, setForecastNotice] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
+  const externalId = item.forecast_external_id;
+  const marketId = externalId || item.forecast_market_id;
+  const movement = item.event_type === 'forecast_movement';
+  const closed = item.forecast_closes_at && Date.parse(item.forecast_closes_at) <= Date.now();
+  const interactive = item.event_type === 'forecast_opened' && Boolean(marketId) && item.forecast_status === 'open' && !closed && !unavailable;
+  const choiceChanged = useRef(false);
 
   useEffect(() => {
-    if (item.event_type !== 'forecast_opened' || !item.forecast_market_id) return;
+    if (!interactive || !marketId || initialChoice !== undefined) return;
     let active = true;
-    fetchForecastById(item.forecast_market_id)
-      .then((market) => { if (active) setCurrentChoice(market.current_user_choice); })
-      .catch(() => undefined);
+    const request = externalId ? fetchExternalForecastById(marketId) : fetchForecastById(marketId);
+    request.then((market) => {
+      if (!active || choiceChanged.current) return;
+      setCurrentChoice(market.current_user_choice);
+      if (('status' in market && market.status !== 'open') || Date.parse(market.closes_at) <= Date.now()) setUnavailable(true);
+    }).catch(() => {
+      if (active && !choiceChanged.current) setForecastNotice('Could not load your saved prediction.');
+    });
     return () => { active = false; };
-  }, [item.event_type, item.forecast_market_id]);
+  }, [externalId, marketId, interactive, initialChoice]);
 
   if (!item.event_type.startsWith('forecast_')) return null;
-  const movement = item.event_type === 'forecast_movement';
-  const interactive = item.event_type === 'forecast_opened' && Boolean(item.forecast_market_id) && item.forecast_status === 'open';
 
   async function choose(optionKey: string) {
-    if (!item.forecast_market_id) return;
+    if (!marketId) return;
+    choiceChanged.current = true;
     setSavingChoice(optionKey);
     setForecastNotice('');
     try {
-      const market = await setForecastById(item.forecast_market_id, optionKey);
+      const market = await (externalId ? setExternalForecast(marketId, optionKey) : setForecastById(marketId, optionKey));
       setCurrentChoice(market.current_user_choice);
       setForecastNotice('Prediction saved. You can change it until this forecast closes.');
     } catch (reason) {
@@ -332,7 +347,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
   return <section className="mt-4 rounded-lg border border-sky-400/30 bg-sky-400/[0.07] p-4 sm:p-5" aria-labelledby={`forecast-details-${item.id}`}>
     <h3 id={`forecast-details-${item.id}`} className="text-base font-bold text-white sm:text-lg">{movement ? 'What moved' : item.event_type === 'forecast_resolved' ? 'Forecast result' : 'Civic forecast'}</h3>
     {item.forecast_question && item.forecast_question !== item.headline && <p className="mt-2 text-sm leading-6 text-[#DDE2F4] sm:text-base">{item.forecast_question}</p>}
-    {interactive && item.forecast_options && item.forecast_options.length > 0 && <div role="group" aria-label={`Predict: ${item.forecast_question || item.headline}`} aria-busy={Boolean(savingChoice)} className="mt-3 grid gap-2 sm:grid-cols-2">
+    {interactive && item.forecast_options && item.forecast_options.length > 0 && <div role="group" aria-label={`Predict: ${item.forecast_question || item.headline}`} aria-busy={Boolean(savingChoice)} className="mt-3 grid grid-cols-2 gap-2">
       {item.forecast_options.map((option, index) => {
         const optionKey = option.key || option.label || `option-${index + 1}`;
         const label = option.label || option.key || `Option ${index + 1}`;
@@ -346,6 +361,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
             : selected ? 'border-sky-300 bg-sky-500 text-white' : 'border-white/10 bg-[#0D131F]/80 text-sky-100 hover:border-sky-300/50';
         return <button key={`${optionKey}-${index}`} type="button" aria-label={`Predict ${label}`} aria-pressed={selected} disabled={Boolean(savingChoice)} onClick={() => choose(optionKey)} className={`min-h-[72px] rounded-lg border px-3 py-3 text-left outline-none transition disabled:cursor-wait disabled:opacity-70 focus-visible:ring-2 focus-visible:ring-sky-300 ${tone}`}>
           <span className={`text-[11px] font-semibold uppercase tracking-[0.08em] ${selected ? 'text-white' : yes ? 'text-emerald-200' : no ? 'text-rose-200' : 'text-[#94A3B8]'}`}>{label}</span>
+          {externalId && typeof option.probability === 'number' && <span className="block text-xs">Polymarket {probability(option.probability)}</span>}
           <span className="mt-1 block text-sm font-bold sm:text-base">{selected ? 'Your prediction' : 'Choose this answer'}</span>
         </button>;
       })}
@@ -359,7 +375,7 @@ function ForecastDetails({ item }: { item: GovernmentFeedEvent }) {
       </div>)}
     </dl>}
     {forecastNotice && <p role="status" className="mt-3 text-xs font-semibold text-[#DDE2F4]">{forecastNotice} {forecastNotice.startsWith('Sign in') && <Link className="text-sky-200 underline" to={`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`}>Sign in</Link>}</p>}
-    {item.forecast_closes_at && <p className="mt-3 text-xs text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">Predictions close:</span> {postedDate(item.forecast_closes_at)}</p>}
+    {item.forecast_closes_at && <p className="mt-3 text-xs text-[#94A3B8]"><span className="font-bold text-[#CBD5E1]">{closed ? 'Predictions closed:' : 'Predictions close:'}</span> {postedDate(item.forecast_closes_at)}</p>}
     <p className="mt-3 border-t border-white/10 pt-3 text-xs leading-5 text-[#94A3B8]">Civic forecasts use changeable predictions only. No money, purchases, prizes, payouts, or transferable points.</p>
   </section>;
 }
@@ -632,6 +648,8 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
   const [detailsExpanded, setDetailsExpanded] = useState(false);
   const isVoteEvent = item.event_type === 'member_vote' || item.event_type === 'roll_call_vote';
   const isMoneyEvent = ['political_donation', 'donation_batch', 'congressional_trade_batch', 'lobbying_filing', 'government_contract_award', 'enforcement_action'].includes(item.event_type);
+  const forecastPath = item.forecast_external_id ? `/forecasts/external/${item.forecast_external_id}`
+    : item.forecast_market_id ? `/forecasts/market/${item.forecast_market_id}` : item.forecast_path;
   const isForecastEvent = item.event_type.startsWith('forecast_');
   const isPromiseEvent = item.event_type.startsWith('promise_');
   const isPetitionEvent = item.event_type.startsWith('petition_');
@@ -679,7 +697,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
     id: item.id,
     label: isPromiseEvent ? 'Promise tracker update' : isPetitionEvent ? 'Petition update' : isMoneyEvent ? 'Money and influence update' : isForecastEvent ? 'Forecast update' : isAccountabilityEvent ? 'Accountability update' : 'Official update',
     title: item.headline,
-    path: item.petition_path || item.promise_path || item.forecast_path || personPath,
+    path: item.petition_path || item.promise_path || forecastPath || personPath,
   } : null;
   const feedType = isVoteEvent ? 'votes' : isMoneyEvent ? 'money' : isForecastEvent ? 'forecasts' : isPromiseEvent ? 'promises' : isPetitionEvent ? 'petitions' : isAccountabilityEvent ? 'accountability' : 'legislation';
   const compactSourceLabel = item.source_label.toLowerCase().includes('roll call') ? 'Roll call' : 'Source';
@@ -727,7 +745,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
 
       <h2 className={`mt-4 break-words text-xl font-bold leading-7 [overflow-wrap:anywhere] sm:text-2xl ${detailsExpanded ? '' : 'line-clamp-3 sm:line-clamp-4'}`}>{item.headline}</h2>
-      <ForecastDetails item={item} />
+      <ForecastDetails key={item.id} item={item} />
       <RecallSummary item={item} />
       <VoteResultDetails item={item} />
       <VoteBillDetails item={item} billPath={billPath} />
@@ -766,7 +784,7 @@ export default function OfficialFeedCard({ item, topics, onReaction, onSave, onC
 
       <div data-official-card-links className={`mt-4 items-center gap-2 border-t border-[#263042] pt-3 ${isVoteEvent || isPromiseEvent || isAccountabilityEvent ? 'grid grid-cols-3 sm:flex sm:flex-wrap' : 'flex flex-wrap'}`}>
         {billPath && <Link to={billPath} aria-label="View bill" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-[#F5B800]/50 text-[#F8C21A]`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Bill</span><span className="hidden sm:inline">View bill</span></Link>}
-        {item.forecast_path && <Link to={item.forecast_path} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
+        {forecastPath && <Link to={forecastPath} aria-label="View forecast" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-sky-400/40 text-sky-200`}><BarChart3 className="h-4 w-4 shrink-0" /><span>View forecast</span></Link>}
         {item.promise_path && <Link to={item.promise_path} aria-label="View promise record" className={`${actionClass} min-w-0 gap-1 px-1 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-violet-400/40 text-violet-200`}><FileText className="h-4 w-4 shrink-0" /><span className="sm:hidden">Promise</span><span className="hidden sm:inline">View promise</span></Link>}
         {item.petition_path && <Link to={item.petition_path} aria-label="View petition" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-amber-400/40 text-amber-200`}><Users className="h-4 w-4 shrink-0" /><span>View petition</span></Link>}
         {item.accountability_path && <Link to={item.accountability_path} aria-label="View company record" className={`${actionClass} min-w-0 gap-1 px-2 text-[11px] sm:w-auto sm:gap-2 sm:px-3 sm:text-xs border-rose-400/40 text-rose-200`}><ShieldAlert className="h-4 w-4 shrink-0" /><span>View company</span></Link>}

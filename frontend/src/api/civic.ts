@@ -366,6 +366,10 @@ export function fetchExternalForecasts(limit = 50, offset = 0, issueSlug?: strin
   });
 }
 
+export function fetchExternalForecastById(id: number) {
+  return apiFetch<ExternalForecastMarket>(`/forecasts/external/${id}`);
+}
+
 export function setExternalForecast(externalMarketId: number, optionKey: string) {
   return apiFetch<ExternalForecastMarket>(`/forecasts/external/${externalMarketId}`, { method: 'PUT', body: { option_key: optionKey } });
 }

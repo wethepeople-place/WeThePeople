@@ -582,6 +582,17 @@ def external_forecasts(response: Response, provider: Literal["polymarket"] = "po
             "items": [_external_market_payload(row, db, user) for row in rows]}
 
 
+@router.get("/external/{external_market_id}")
+def external_forecast(external_market_id: int, response: Response, user: User | None = Depends(get_optional_user),
+                      db: Session = Depends(get_db)):
+    """Load a published question and the viewer's private choice, including after close."""
+    _protect_private_forecast_response(response)
+    market = db.get(ExternalForecastMarket, external_market_id)
+    if market is None or market.quality_status != "published":
+        raise HTTPException(status_code=404, detail="External forecast not found")
+    return _external_market_payload(market, db, user)
+
+
 @router.put("/external/{external_market_id}")
 def predict_external(external_market_id: int, body: PredictionWrite, response: Response,
                      user: User = Depends(get_current_user), db: Session = Depends(get_db)):
