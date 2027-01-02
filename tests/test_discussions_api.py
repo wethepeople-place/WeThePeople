@@ -40,6 +40,13 @@ from tests.test_housing_rent_loader import _fixture as housing_fixture
 from tests.test_watch_slice import _watch_fixture
 
 
+@pytest.fixture(autouse=True)
+def isolate_description_providers(monkeypatch):
+    # Redirect tests mock requests.get and must not contact external caption or AI endpoints.
+    monkeypatch.setattr("services.link_descriptions.fetch_social_metadata", lambda *_: "")
+    monkeypatch.setattr("services.link_descriptions.get_secret", lambda _: "")
+
+
 def _discuss_fixture():
     return {
         "threads": [{
@@ -662,6 +669,29 @@ def test_tiktok_photo_share_link_is_published_as_a_post(monkeypatch):
     assert client.get("/discussions", params={"content": "discussions"}).json()["total"] == 1
     assert client.get("/discussions", params={"content": "videos"}).json()["total"] == 0
 
+    source = BytesIO()
+    Image.new("RGB", (360, 640), "red").save(source, format="JPEG")
+    calls = []
+
+    def download(url, **kwargs):
+        calls.append(url)
+        if url == "https://www.tiktok.com/oembed":
+            assert kwargs["params"]["url"] == "https://www.tiktok.com/@al_pachinohimselff/video/7717984928373165333"
+            return b'{"thumbnail_url":"https://p16-sign.tiktokcdn.com/cover.jpg"}', "application/json"
+        assert url == "https://p16-sign.tiktokcdn.com/cover.jpg"
+        return source.getvalue(), "image/jpeg"
+
+    monkeypatch.setattr("routers.videos.download_media", download)
+    path = f"/videos/community/{detail['id']}/share.jpg"
+    preview = client.get(path)
+    assert Image.open(BytesIO(preview.content)).getpixel((600, 315))[0] > 240
+    assert client.get(path).content == preview.content
+    assert len(calls) == 2
+    with Session() as session:
+        link = session.get(DiscussionPost, detail["id"]).video_link
+        assert link.canonical_url == detail["video_link"]["canonical_url"]
+        assert Image.open(BytesIO(link.poster_data)).size == (360, 640)
+
 
 def test_tiktok_short_link_rejects_non_tiktok_redirect_before_following(monkeypatch):
     app, client, Session = _environment()
@@ -1032,7 +1062,29 @@ def test_instagram_photo_post_is_a_discussion_link_card_not_a_video(monkeypatch)
     assert videos == []
 
 
+@pytest.mark.parametrize("url", [
+    "https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy",
+    "https://www.reddit.com/r/redscarepod/s/3oYoCewi8H",
+])
+def test_reddit_share_without_video_or_commentary(monkeypatch, url):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *args: None)
+    created = client.post("/discussions", json={"link_url": url + "?utm_source=share"})
+    assert created.status_code == 201
+    detail = client.get(f"/discussions/{created.json()['id']}").json()
+    assert detail["body"] == url
+    assert detail["video_link"] is None
+    monkeypatch.setattr("routers.discussions.reddit_preview", lambda source: {"title": "Example"} if source == url else None)
+    assert client.get(f"/discussions/{detail['id']}/reddit-preview").json() == {"title": "Example"}
+    assert client.post("/discussions/check-link", json={"video_url": url}).json()["duplicate"]
+    for invalid in ["https://reddit.com/r/news/", url.replace("reddit.com", "reddit.com.example.org")]:
+        assert client.post("/discussions", json={"link_url": invalid}).status_code == 422
+
+
 def test_x_status_link_is_normalized_and_published_as_a_discussion_card(monkeypatch):
+    monkeypatch.setattr("routers.discussions.link_description", lambda *args: None)
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -1093,6 +1145,137 @@ def test_only_the_author_can_edit_or_delete_a_post_without_replacing_its_media()
         assert post.video_link.canonical_url == "https://www.youtube.com/watch?v=maODCSHgPww"
 
 
+@pytest.mark.parametrize("avatar", ["", "https://pbs.twimg.com/profile_images/123/avatar.jpg"])
+def test_x_text_card_uses_full_source_and_matched_author(monkeypatch, avatar):
+    from routers import videos
+
+    markup = f"""<meta property="og:url" content="https://x.com/Example/status/123458">
+    <meta property="og:title" content="Sample &amp; Co (@Example)">
+    <meta property="og:description" content="First sentence. The complete ending.">
+    <meta property="og:image" content="{avatar}">"""
+    monkeypatch.setattr(videos, "download_media", lambda *a, **kw: (markup.encode(), "text/html"))
+    videos._x_cover.cache_clear()
+    from services import x_share_card
+    monkeypatch.setattr(x_share_card, "_details", lambda *_: {})
+    original = videos.render_x_card
+    calls = []
+
+    def render(*args):
+        calls.append(args)
+        return original(*args)
+
+    monkeypatch.setattr(videos, "render_x_card", render)
+    card = Image.open(BytesIO(videos._x_cover("123458")))
+    assert card.size == (1200, 630)
+    assert calls == [("Sample & Co", "Example", "First sentence. The complete ending.", "123458")]
+    videos._x_cover.cache_clear()
+    markup = markup.replace("@Example", "@SomebodyElse")
+    with pytest.raises(ValueError):
+        videos._x_cover("123458")
+
+
+@pytest.mark.parametrize("provider,kind", [("x", "media"), ("x", "amplify_video_thumb"), ("instagram", "p"), ("instagram", "reel")])
+def test_social_share_cover_preserves_portrait_and_checks_visibility(monkeypatch, provider, kind):
+    from routers import videos
+
+    videos._x_cover.cache_clear()
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as db:
+        post = DiscussionPost(author_label="Alice", body="My post", moderation_status="published")
+        if provider == "instagram":
+            post.video_link = DiscussionVideoLink(provider="instagram", provider_video_id="AbC_123",
+                canonical_url=f"https://www.instagram.com/{kind}/AbC_123/")
+            if kind == "reel":
+                post.attachments.append(DiscussionAttachment(attachment_type="issue", issue_slug="housing-rent"))
+            page = "https://www.instagram.com/p/AbC_123/embed/"
+            image = "https://scontent.cdninstagram.com/cover.jpg?a=1&b=2"
+            markup = '<img src="https://scontent.cdninstagram.com/avatar.jpg"><img class="EmbeddedMediaImage" src="https://scontent.cdninstagram.com/cover.jpg?a=1&amp;b=2">'
+        else:
+            post.body += "\nhttps://x.com/example/status/12345678"
+            page = "https://fxtwitter.com/i/status/12345678"
+            image = f"https://pbs.twimg.com/{kind}/123/photo.jpg"
+            markup = f'<meta property="og:url" content="https://x.com/example/status/12345678"><meta content="{image}" property="og:image">'
+        db.add(post)
+        db.commit()
+        path = f"/videos/community/{post.id}/share.jpg"
+        source = BytesIO()
+        Image.new("RGB", (300, 600), "red").save(source, format="JPEG")
+        calls = []
+
+        def download(url, **kwargs):
+            calls.append(url)
+            if url == page:
+                assert kwargs["max_redirects"] == 0
+                return markup.encode(), "text/html"
+            assert url == image
+            with pytest.raises(ValueError):
+                kwargs["validate_url"]("https://pbs.twimg.com.evil.test/media/photo.jpg")
+            return source.getvalue(), "image/jpeg"
+
+        monkeypatch.setattr(videos, "download_media", download)
+        response = client.get(path)
+        assert Image.open(BytesIO(response.content)).getpixel((600, 315))[0] > 240
+        assert client.get(path).content == response.content
+        assert calls == [page, image]
+        post.moderation_status = "hidden"
+        db.commit()
+        assert client.get(path).status_code == 404
+    videos._x_cover.cache_clear()
+
+
+@pytest.mark.parametrize("status,src", [
+    ("123456", "https://pbs.twimg.com/media/other.jpg"),
+    ("123457", "https://pbs.twimg.com/profile_images/user.jpg"),
+    ("123457", "http://pbs.twimg.com/media/photo.jpg"),
+    ("123457", ""),
+])
+def test_x_cover_rejects_unrelated_or_missing_media(monkeypatch, status, src):
+    from routers import videos
+
+    def download(url, **kwargs):
+        assert url == "https://fxtwitter.com/i/status/123457"
+        markup = f'<meta property="og:url" content="https://x.com/user/status/{status}"><meta property="og:image" content="{src}">'
+        return markup.encode(), "text/html"
+
+    monkeypatch.setattr(videos, "download_media", download)
+    with pytest.raises(ValueError):
+        videos._x_cover("123457")
+
+
+def test_public_share_card_uses_video_poster_or_caption_and_respects_moderation(monkeypatch):
+    _, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        post = DiscussionPost(author_label="Alice", body="Shared a Facebook video.", moderation_status="published")
+        post.attachments.append(DiscussionAttachment(attachment_type="issue", issue_slug="housing-rent"))
+        post.video_link = DiscussionVideoLink(
+            provider="facebook", provider_video_id="123456789", canonical_url="https://www.facebook.com/reel/123456789",
+        )
+        session.add(post)
+        session.commit()
+        path = f"/videos/community/{post.id}/share.jpg"
+
+        def unavailable(*args):
+            raise ValueError("Poster unavailable")
+
+        monkeypatch.setattr("routers.videos._fetch_provider_poster", unavailable)
+        response = client.get(path)
+        assert response.status_code == 200 and response.headers["content-type"] == "image/jpeg"
+        card = Image.open(BytesIO(response.content))
+        assert card.size == (1200, 630)
+        assert card.crop((64, 150, 1136, 490)).getextrema()[0][1] > 220
+
+        poster = BytesIO()
+        Image.new("RGB", (640, 360), "red").save(poster, format="WEBP")
+        monkeypatch.setattr("routers.videos._fetch_provider_poster", lambda link: (poster.getvalue(), "image/webp"))
+        assert Image.open(BytesIO(client.get(path).content)).getpixel((600, 315))[0] > 240
+        assert client.head(path).status_code == 200
+        post.moderation_status = "pending"
+        session.commit()
+        assert client.get(path).status_code == 404
+
+
 def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
@@ -1115,6 +1298,8 @@ def test_image_post_is_sanitized_published_and_returned_in_the_feed():
     detail = client.get(f"/discussions/{post_id}").json()
     assert detail["body"] == payload["body"]
     assert detail["image"]["alt_text"] == payload["alt_text"]
+    preview = client.get(f"/videos/community/{post_id}/share.jpg")
+    assert Image.open(BytesIO(preview.content)).getpixel((600, 315)) == pytest.approx((220, 169, 31), abs=5)
     assert detail["image"]["width"] == 120
     assert detail["image"]["height"] == 80
     assert detail["image"]["url"].startswith("/discussions/images/")
@@ -1363,7 +1548,8 @@ def test_link_suggestion_uses_provider_metadata_and_returns_ranked_reviewed_issu
     assert payload["confidence"] == "high"
 
 
-def test_link_post_allows_an_empty_take_and_uses_a_neutral_system_body():
+def test_blank_link_uses_selected_topic_if_description_is_unavailable(monkeypatch):
+    monkeypatch.setattr('routers.discussions.link_description', lambda *args: None)
     app, client, Session = _environment()
     alice_id, _ = _seed(Session)
     _as_user(app, Session, alice_id)
@@ -1376,6 +1562,7 @@ def test_link_post_allows_an_empty_take_and_uses_a_neutral_system_body():
     with Session() as session:
         post = session.get(DiscussionPost, response.json()["id"])
         assert post.body == "Shared a Tiktok video."
+        assert client.get(f"/discussions/{post.id}").json()["body"] == "TikTok post about Housing & Rent."
         assert post.moderation_status == "published"
 
 
@@ -1406,3 +1593,163 @@ def test_link_post_automatically_attaches_the_best_issue_without_user_selection(
 
 
 
+
+
+@pytest.mark.parametrize("field,first,second", [
+    ("video_url", "https://youtu.be/maODCSHgPww", "https://www.youtube.com/watch?v=maODCSHgPww&utm_source=feed"),
+    ("video_url", "https://www.facebook.com/share/r/1JZJM1kpfQ/", "https://www.facebook.com/watch/?v=1381393410775584"),
+    ("link_url", "https://old.reddit.com/r/news/comments/abc123/a_title/", "https://redd.it/abc123"),
+    ("link_url", "https://twitter.com/author/status/123456789?s=20", "https://x.com/user/status/123456789"),
+    ("body", "https://example.org/article?id=30&utm_campaign=x", "https://example.org/article?id=30&fbclid=test"),
+])
+def test_duplicate_link_across_users(field, first, second, monkeypatch):
+    monkeypatch.setattr("routers.discussions.cache_community_video_poster", lambda *_: None)
+    monkeypatch.setattr("routers.discussions.summarize_discussion_video", lambda *_: None)
+    app, client, Session = _environment()
+    alice, bob = _seed(Session)
+    _as_user(app, Session, alice)
+    created = client.post("/discussions", json={field: first, "issue_slug": "housing-rent"})
+    assert created.status_code == 201
+    post_id = created.json()["id"]
+    _as_user(app, Session, bob)
+    preview = client.post("/discussions/check-link", json={"video_url": second})
+    assert preview.json() == {"duplicate": True, "post_id": post_id}
+    rejected = client.post("/discussions", json={field: second})
+    assert rejected.status_code == 409
+    assert rejected.json()["detail"]["post_id"] == post_id
+    with Session() as db:
+        db.get(DiscussionPost, post_id).moderation_status = "hidden"
+        db.commit()
+    assert client.post("/discussions/check-link", json={"video_url": second}).json() == {
+        "duplicate": True, "post_id": None,
+    }
+
+
+def test_duplicate_after_two_clear_previews_is_caught_by_database(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from fastapi import HTTPException
+    from routers.discussions import _duplicate, _flush_discussion
+
+    engine = create_engine(f"sqlite:///{tmp_path.as_posix()}/race.sqlite")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    ready = Barrier(2)
+    key = "youtube:maODCSHgPww"
+
+    def publish(name):
+        with Session() as db:
+            assert _duplicate(db, key) is None
+            db.rollback()  # Preview and submission use separate transactions.
+            ready.wait(timeout=10)
+            post = DiscussionPost(author_label=name, body=name, link_key=key)
+            try:
+                _flush_discussion(db, post)
+                db.commit()
+                return 201, post.id
+            except HTTPException as conflict:
+                return conflict.status_code, conflict.detail["post_id"]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = sorted(pool.map(publish, ["One", "Two"]))
+    with Session() as db:
+        winner = db.query(DiscussionPost).one()
+        assert outcomes == [(201, winner.id), (409, winner.id)]
+    engine.dispose()
+
+
+def test_duplicate_migration_preserves_history_and_catches_old_api_writes():
+    from jobs.migrate_discussion_links import upgrade
+    with create_engine("sqlite://").begin() as db:
+        db.execute(text("CREATE TABLE discussion_posts (id INTEGER PRIMARY KEY, body TEXT, moderation_status TEXT)"))
+        db.execute(text("CREATE TABLE discussion_video_links (post_id INTEGER, provider TEXT, provider_video_id TEXT)"))
+        db.execute(text("""INSERT INTO discussion_posts VALUES
+            (1, 'video', 'published'), (2, 'same video', 'published'),
+            (3, 'https://x.com/author/status/123456', 'published'),
+            (4, 'https://example.org/a', 'removed')"""))
+        db.execute(text("INSERT INTO discussion_video_links VALUES (1, 'youtube', 'maODCSHgPww'), (2, 'youtube', 'maODCSHgPww')"))
+        upgrade(db)
+        db.execute(text("""INSERT INTO discussion_posts (id, body, moderation_status)
+                           VALUES (5, 'https://youtu.be/ssTeslcxXbY', 'published')"""))
+        upgrade(db)
+        assert db.execute(text("SELECT link_key FROM discussion_posts ORDER BY id")).scalars().all() == [
+            "youtube:maODCSHgPww", None, "x:123456", None, "youtube:ssTeslcxXbY",
+        ]
+
+def test_link_draft_and_immediate_publish_preserve_author_edits(monkeypatch):
+    app, client, Session = _environment()
+    alice_id, _ = _seed(Session)
+    _as_user(app, Session, alice_id)
+    calls = []
+    def draft(link, metadata):
+        calls.append(link)
+        return "The post compares Disney ticket prices in 1971 and 2026."
+    monkeypatch.setattr("routers.discussions.link_description", draft)
+    monkeypatch.setattr("routers.discussions.fetch_social_metadata", lambda *_: "")
+    monkeypatch.setattr("routers.discussions.moderate_discussion_record", lambda *_: None)
+    url = "https://www.tiktok.com/@didyouuknowhub/photo/7725494023103810837"
+    preview = client.post("/discussions/link-suggestion", json={"video_url": url, "describe": True})
+    assert preview.json()["description"].startswith("The post compares")
+    for link, text in [(url, ""), (url[:-1] + "8", "My own opinion.")]:
+        result = client.post("/discussions", json={"video_url": link, "body": text, "issue_slug": "housing-rent"})
+        assert result.status_code == 201
+        assert client.get("/discussions/" + str(result.json()["id"])).json()["body"] == (text or preview.json()["description"])
+    assert len(calls) == 2
+
+
+def test_link_description_with_cover_and_missing_metadata(monkeypatch):
+    from services import link_descriptions as service
+    monkeypatch.setattr(service, "get_secret", lambda _: "mock")
+    monkeypatch.setattr(service, "check_budget", lambda _: (True, 5))
+    monkeypatch.setattr(service, "record_spend", lambda *args: None)
+    evidence = "Disney World ticket prices"
+    def generate(url, **kwargs):
+        import json
+        content = kwargs["json"]["messages"][1]["content"]
+        assert content[1]["image_url"]["url"].startswith("data:image/webp;base64,")
+        class Result:
+            status_code = 200
+            def raise_for_status(self):
+                pass
+            def json(self):
+                return {"choices": [{"message": {"content": json.dumps({"description": "The post compares ticket prices.", "evidence": evidence})}}]}
+        return Result()
+    monkeypatch.setattr(service.requests, "post", generate)
+    link = ("tiktok", "1234567", "https://www.tiktok.com/@person/photo/1234567")
+    assert service.describe_link(link, "", lambda: (b"image", "image/webp")) == "The post compares ticket prices."
+    evidence = ""
+    assert service.describe_link(link, "", lambda: (b"image", "image/webp")) is None
+    assert service.describe_link(link, "") is None
+
+
+def test_source_caption_fallback_ignores_empty_or_unavailable_sources(monkeypatch):
+    from services import link_descriptions as service
+    monkeypatch.setattr(service, "get_secret", lambda _: "")
+    link = ("tiktok", "1234567", "https://www.tiktok.com/@person/photo/1234567")
+    assert service.describe_link(link, "Ticket prices over time #travel") == 'TikTok caption: "Ticket prices over time"'
+    assert service.describe_link(link, "Log in to view this content") is None
+    assert service.describe_link(link, "#fyp #viral") is None
+
+
+def test_description_backfill_only_updates_exact_published_placeholders():
+    from jobs.backfill_link_descriptions import apply
+    app, client, Session = _environment()
+    _seed(Session)
+    with Session() as session:
+        original = "Shared a Tiktok post."
+        url = "https://www.tiktok.com/@person/photo/1234567"
+        post = DiscussionPost(author_label="Alice", body=original, moderation_status="published")
+        post.video_link = DiscussionVideoLink(provider="tiktok", provider_video_id="1234567", canonical_url=url)
+        session.add(post)
+        session.commit()
+        row = dict(id=post.id, original=original, url=url, description="The post compares ticket prices.")
+        assert not apply(session, dict(row, url="https://example.com"))
+        post.body = "My own words"
+        session.commit()
+        assert not apply(session, row)
+        post.body = original
+        session.commit()
+        assert apply(session, row)
+        session.commit()
+        assert post.body == row["description"]
+        assert not apply(session, row)

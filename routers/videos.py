@@ -9,16 +9,20 @@ import os
 import random
 import re
 import secrets
+import textwrap
 from io import BytesIO
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from html import escape, unescape
+from html.parser import HTMLParser
 from pathlib import Path
+from threading import RLock
 from typing import Callable
 from urllib.parse import parse_qs, quote, urlparse
 
+from cachetools import TTLCache, cached
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, UnidentifiedImageError
 from sqlalchemy import and_, func, or_
 from sqlalchemy.exc import SQLAlchemyError
 import requests
@@ -32,6 +36,8 @@ from models.response_schemas import VideoInteractionState, VideoInteractionUpdat
 from models.social_models import DiscussionAttachment, DiscussionBookmark, DiscussionFollow, DiscussionPost, DiscussionReaction, DiscussionReply, DiscussionVideoLink, DiscussionVideoSummary
 from routers.issues import _source
 from services.watch_phase4c_production_media import production_metadata
+from services.media_download import download_media
+from services.x_share_card import render_x_card
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rate_limit_store import check_rate_limit
 from services.video_summaries import _webshare_proxy_url
@@ -60,6 +66,10 @@ FACEBOOK_IMG_TAG = re.compile(r"<img\b[^>]*>", re.IGNORECASE)
 FACEBOOK_IMG_SRC = re.compile(r"src\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 FACEBOOK_JSON_IMAGE = re.compile(r'"(?:thumbnailImage|preferred_thumbnail|image)"[^{}]{0,500}?"uri"\s*:\s*"([^"]+)"')
 POSTER_SIZE = (640, 360)
+POSTER_IMAGE_TYPES = frozenset({"image/jpeg", "image/png", "image/webp", "image/avif"})
+POSTER_HTML_TYPES = frozenset({"text/html"})
+POSTER_AGENT = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"}
+POSTER_MAX_BYTES = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -686,17 +696,15 @@ def _youtube_video_id(raw_url: str) -> str:
 def _fetch_youtube_poster(video_id: str) -> tuple[bytes, str]:
     if not YOUTUBE_ID.fullmatch(video_id):
         raise ValueError("Invalid YouTube video ID")
-    response = requests.get(
+    # The initial URL is fixed except for the validated video ID.
+    return download_media(
         f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg",
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
-        timeout=(2, 5),
-        allow_redirects=False,
+        validate_url=lambda url: url,
+        headers=POSTER_AGENT,
+        max_bytes=1_500_000,
+        content_types=frozenset({"image/jpeg"}),
+        max_redirects=0,
     )
-    response.raise_for_status()
-    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-    if media_type != "image/jpeg" or len(response.content) > 1_500_000:
-        raise ValueError("Invalid YouTube thumbnail")
-    return response.content, media_type
 
 
 def _validated_tiktok_page_url(raw_url: str) -> str:
@@ -728,39 +736,37 @@ def _validated_tiktok_image_url(raw_url: str) -> str:
 
 def _tiktok_thumbnail_url(raw_url: str) -> str:
     canonical_url = _validated_tiktok_page_url(raw_url)
-    headers = {"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"}
     try:
-        response = requests.get(
+        body, _ = download_media(
             "https://www.tiktok.com/oembed",
+            validate_url=_validated_tiktok_page_url,
             params={"url": canonical_url},
-            headers=headers,
-            timeout=(2, 6),
-            allow_redirects=False,
+            headers=POSTER_AGENT,
+            max_bytes=128_000,
+            content_types=frozenset({"application/json"}),
+            max_redirects=0,
         )
-        response.raise_for_status()
-        thumbnail_url = response.json().get("thumbnail_url")
+        thumbnail_url = json.loads(body).get("thumbnail_url")
         if isinstance(thumbnail_url, str):
             return _validated_tiktok_image_url(thumbnail_url)
     except (requests.RequestException, AttributeError, TypeError, ValueError):
         pass
 
-    page = requests.get(
+    body, _ = download_media(
         canonical_url,
-        headers=headers,
-        timeout=(2, 7),
-        allow_redirects=True,
+        validate_url=_validated_tiktok_page_url,
+        headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES,
+        content_types=POSTER_HTML_TYPES,
     )
-    page.raise_for_status()
-    _validated_tiktok_page_url(page.url)
-    if len(page.content) > 2_000_000:
-        raise ValueError("TikTok page is too large")
-    for tag in TIKTOK_META_TAG.findall(page.text):
+    page = body.decode("utf-8", errors="replace")
+    for tag in TIKTOK_META_TAG.findall(page):
         if not TIKTOK_META_KIND.search(tag):
             continue
         match = TIKTOK_META_CONTENT.search(tag)
         if match:
             return _validated_tiktok_image_url(unescape(match.group(1)))
-    for match in TIKTOK_JSON_COVER.finditer(page.text):
+    for match in TIKTOK_JSON_COVER.finditer(page):
         try:
             candidate = json.loads(f'"{match.group(1)}"')
             return _validated_tiktok_image_url(candidate)
@@ -770,19 +776,26 @@ def _tiktok_thumbnail_url(raw_url: str) -> str:
 
 
 def _fetch_tiktok_poster(raw_url: str) -> tuple[bytes, str]:
-    thumbnail_url = _tiktok_thumbnail_url(raw_url)
-    response = requests.get(
-        thumbnail_url,
-        headers={"User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)"},
-        timeout=(2, 7),
-        allow_redirects=True,
+    # TikTok exposes carousel covers through the video embed for the same ID.
+    # Keep the original photo URL for navigation and as a second lookup.
+    parsed = urlparse(_validated_tiktok_page_url(raw_url))
+    if re.fullmatch(r"/@[^/]+/photo/[0-9]+/?", parsed.path):
+        embed = parsed._replace(path=parsed.path.replace("/photo/", "/video/"), query="", fragment="")
+        try:
+            return _download_tiktok_cover(embed.geturl())
+        except (requests.RequestException, ValueError):
+            pass
+    return _download_tiktok_cover(raw_url)
+
+
+def _download_tiktok_cover(raw_url: str) -> tuple[bytes, str]:
+    return download_media(
+        _tiktok_thumbnail_url(raw_url),
+        validate_url=_validated_tiktok_image_url,
+        headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES,
+        content_types=POSTER_IMAGE_TYPES,
     )
-    response.raise_for_status()
-    _validated_tiktok_image_url(response.url)
-    media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-    if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
-        raise ValueError("Invalid TikTok thumbnail")
-    return response.content, media_type
 
 
 def _validated_facebook_page_url(raw_url: str) -> str:
@@ -845,8 +858,9 @@ def fetch_facebook_frame_ratio(raw_url: str) -> float | None:
     canonical_url = _validated_facebook_page_url(raw_url)
     for proxies in _facebook_request_proxies():
         try:
-            with requests.get(
+            body, _ = download_media(
                 "https://www.facebook.com/plugins/video.php",
+                validate_url=_validated_facebook_page_url,
                 params={"href": canonical_url, "show_text": "false", "width": "560", "autoplay": "false"},
                 headers={
                     "User-Agent": (
@@ -855,18 +869,34 @@ def fetch_facebook_frame_ratio(raw_url: str) -> float | None:
                     ),
                     "Accept": "text/html",
                 },
-                timeout=(2, 8),
-                allow_redirects=False,
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_HTML_TYPES,
+                max_redirects=0,
                 proxies=proxies,
-            ) as response:
-                if response.status_code != 200 or response.headers.get("Content-Type", "").split(";")[0] != "text/html":
-                    continue
-                if len(response.content) > 2_000_000:
-                    continue
-                ratio = _facebook_player_frame_ratio(response.text)
-                if ratio is not None:
-                    return ratio
-        except requests.RequestException:
+            )
+            ratio = _facebook_player_frame_ratio(body.decode("utf-8", errors="replace"))
+            if ratio is not None:
+                return ratio
+        except (requests.RequestException, ValueError):
+            continue
+    return None
+
+
+def _facebook_background_poster(markup: str) -> str | None:
+    # The mobile inline player can use a CSS background instead of an img.
+    for match in re.finditer(
+        r"""background(?:-image)?\s*:\s*url\(\s*['"]?([^'")]{1,8192})""",
+        unescape(markup), re.IGNORECASE,
+    ):
+        candidate = re.sub(
+            r"\\(3[aAdD]|26|2[fF]|3[fF])\s", lambda m: chr(int(m[1], 16)),
+            match[1].strip(),
+        )
+        try:
+            url = _validated_facebook_image_url(candidate)
+            if urlparse(url).path.startswith("/v/t15."):
+                return url
+        except ValueError:
             continue
     return None
 
@@ -876,8 +906,9 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
     last_error: Exception | None = None
     for proxies in _facebook_request_proxies():
         try:
-            response = requests.get(
+            body, _ = download_media(
                 "https://www.facebook.com/plugins/video.php",
+                validate_url=_validated_facebook_page_url,
                 params={
                     "href": canonical_url,
                     "show_text": "false",
@@ -892,27 +923,28 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
                     ),
                     "Accept-Language": "en-US,en;q=0.9",
                 },
-                timeout=(2, 8),
-                allow_redirects=True,
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_HTML_TYPES,
                 proxies=proxies,
             )
-            response.raise_for_status()
-            _validated_facebook_page_url(response.url)
-            if len(response.content) > 2_000_000:
-                raise ValueError("Facebook page is too large")
+            markup = body.decode("utf-8", errors="replace")
 
-            for tag in FACEBOOK_META_TAG.findall(response.text):
+            for tag in FACEBOOK_META_TAG.findall(markup):
                 if not FACEBOOK_META_KIND.search(tag):
                     continue
                 match = FACEBOOK_META_CONTENT.search(tag)
                 if match:
                     return _validated_facebook_image_url(match.group(1))
 
+            background = _facebook_background_poster(markup)
+            if background:
+                return background
+
             # Facebook's public video plugin exposes the reel preview as its
             # first CDN-backed image even when the regular reel URL is a login
             # page. Prefer the video-preview image over the profile avatar.
             plugin_images = []
-            for tag in FACEBOOK_IMG_TAG.findall(response.text):
+            for tag in FACEBOOK_IMG_TAG.findall(markup):
                 match = FACEBOOK_IMG_SRC.search(tag)
                 if not match:
                     continue
@@ -924,7 +956,7 @@ def _facebook_thumbnail_url(raw_url: str) -> str:
                 video_preview = next((url for url in plugin_images if "/v/t15." in urlparse(url).path), None)
                 return video_preview or plugin_images[0]
 
-            page = unescape(response.text[:2_000_000]).replace("\\/", "/")
+            page = unescape(markup).replace("\\/", "/")
             for match in FACEBOOK_JSON_IMAGE.finditer(page):
                 try:
                     candidate = json.loads(f'"{match.group(1)}"')
@@ -943,34 +975,31 @@ def _fetch_facebook_poster(raw_url: str) -> tuple[bytes, str]:
     last_error: Exception | None = None
     for proxies in _facebook_request_proxies():
         try:
-            response = requests.get(
+            return download_media(
                 thumbnail_url,
-                headers={
-                    "User-Agent": "WeThePeople-WatchPoster/1.0 (+https://wethepeople.place)",
-                    "Referer": canonical_url,
-                },
-                timeout=(2, 8),
-                allow_redirects=True,
+                validate_url=_validated_facebook_image_url,
+                headers={**POSTER_AGENT, "Referer": canonical_url},
+                max_bytes=POSTER_MAX_BYTES,
+                content_types=POSTER_IMAGE_TYPES,
                 proxies=proxies,
             )
-            response.raise_for_status()
-            _validated_facebook_image_url(response.url)
-            media_type = response.headers.get("Content-Type", "").split(";", 1)[0].lower()
-            if media_type not in {"image/jpeg", "image/png", "image/webp", "image/avif"} or len(response.content) > 2_000_000:
-                raise ValueError("Invalid Facebook thumbnail")
-            return response.content, media_type
         except (requests.RequestException, ValueError) as exc:
             last_error = exc
     raise ValueError("Facebook thumbnail unavailable") from last_error
 
 
-def _optimized_poster(content: bytes) -> tuple[bytes, str]:
-    """Create the small, fixed-ratio derivative that issue cards actually render."""
+def _optimized_poster(content: bytes, *, preserve_photo: bool = False) -> tuple[bytes, str]:
+    """Preserve source framing for social previews, or fit a landscape issue card."""
     try:
         with Image.open(BytesIO(content)) as source:
+            if source.width * source.height > 16_000_000:
+                raise ValueError("Poster image has too many pixels")
             source.load()
             image = ImageOps.exif_transpose(source).convert("RGB")
-            image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
+            if preserve_photo:
+                image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            else:
+                image = ImageOps.fit(image, POSTER_SIZE, method=Image.Resampling.LANCZOS)
             output = BytesIO()
             image.save(output, format="WEBP", quality=78, method=6)
     except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
@@ -981,16 +1010,114 @@ def _optimized_poster(content: bytes) -> tuple[bytes, str]:
     return optimized, "image/webp"
 
 
+class _SocialCover(HTMLParser):
+    """Read only post media, never the page logo or the author's avatar."""
+
+    def __init__(self):
+        super().__init__()
+        self.image = ""
+        self.canonical = ""
+        self.embedded = ""
+        self.title = ""
+        self.description = ""
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "meta" and fields.get("property") == "og:image" and not self.image:
+            self.image = fields.get("content") or ""
+        elif tag == "meta" and fields.get("property") == "og:url":
+            self.canonical = fields.get("content") or ""
+        elif tag == "meta" and fields.get("property") == "og:title":
+            self.title = fields.get("content") or ""
+        elif tag == "meta" and fields.get("property") == "og:description":
+            self.description = fields.get("content") or ""
+        elif tag == "img" and "EmbeddedMediaImage" in (fields.get("class") or "").split() and not self.embedded:
+            self.embedded = fields.get("src") or ""
+
+
+def _social_cover_page(url: str) -> _SocialCover:
+    # The only callers construct fixed hosts and paths from validated provider IDs.
+    data, _ = download_media(
+        url, validate_url=lambda value: value, max_redirects=0, max_bytes=POSTER_MAX_BYTES,
+        headers={"User-Agent": "PoliticsGramBot/1.0 (+https://politicsgram.com)"},
+        content_types=POSTER_HTML_TYPES,
+    )
+    page = _SocialCover()
+    page.feed(data.decode("utf-8", errors="replace"))
+    return page
+
+
+def _download_social_cover(url: str, provider: str) -> tuple[bytes, str]:
+    def validate(value):
+        parsed = urlparse(value)
+        host = parsed.hostname or ""
+        if parsed.scheme != "https" or parsed.netloc.lower() != host:
+            raise ValueError("Invalid cover URL")
+        if provider == "x" and host == "pbs.twimg.com" and parsed.path.startswith(
+            ("/media/", "/ext_tw_video_thumb/", "/amplify_video_thumb/", "/tweet_video_thumb/")
+        ):
+            return value
+        if provider == "instagram" and host.endswith((".cdninstagram.com", ".fbcdn.net")):
+            if not re.search(r"-19/|/profile_pic", parsed.path):
+                return value
+        raise ValueError("Unexpected social cover host or path")
+
+    data, _ = download_media(
+        validate(url), validate_url=validate, headers=POSTER_AGENT,
+        max_bytes=POSTER_MAX_BYTES, content_types=POSTER_IMAGE_TYPES,
+    )
+    return _optimized_poster(data, preserve_photo=True)
+
+
+def _instagram_cover(shortcode: str) -> tuple[bytes, str]:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{5,64}", shortcode):
+        raise ValueError("Invalid Instagram shortcode")
+    base = f"https://www.instagram.com/p/{shortcode}/"
+    try:
+        page = _social_cover_page(base + "embed/")
+        return _download_social_cover(page.embedded or page.image, "instagram")
+    except (requests.RequestException, ValueError):
+        return _download_social_cover(_social_cover_page(base).image, "instagram")
+
+
+_X_STATUS = re.compile(
+    r"(?<!\S)https://(?:(?:www\.)?x\.com|(?:www\.|mobile\.)?twitter\.com)/[A-Za-z0-9_]+/status/([0-9]{5,30})(?=[/?#\s]|$)",
+    re.IGNORECASE,
+)
+
+
+# X links live in the discussion body, without a DiscussionVideoLink cache row.
+@cached(cache=TTLCache(maxsize=16_000_000, ttl=3600, getsizeof=len), lock=RLock())
+def _x_cover(status_id: str) -> bytes:
+    if not re.fullmatch(r"[0-9]{5,30}", status_id):
+        raise ValueError("Invalid X status ID")
+    page = _social_cover_page(f"https://fxtwitter.com/i/status/{status_id}")
+    identity = _X_STATUS.fullmatch(page.canonical)
+    if not identity or identity[1] != status_id:
+        raise ValueError("X status did not match")
+    if not page.image or page.image.startswith("https://pbs.twimg.com/profile_images/"):
+        handle = urlparse(page.canonical).path.split("/")[1]
+        title = re.fullmatch(r"(.+?) \(@([A-Za-z0-9_]{1,15})\)", page.title.strip())
+        if title and title[2].lower() == handle.lower() and page.description.strip():
+            return render_x_card(title[1], title[2], page.description, status_id)
+    return _download_social_cover(page.image, "x")[0]
+
+
 def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]:
+    if video_link.provider == "instagram":
+        return _instagram_cover(video_link.provider_video_id)
     if video_link.provider == "tiktok":
         content, _ = _fetch_tiktok_poster(video_link.canonical_url)
     elif video_link.provider == "facebook":
         content, _ = _fetch_facebook_poster(video_link.canonical_url)
+        # Keep the complete frame in the cache. The share renderer supplies
+        # the landscape background without cutting off vertical Reel subjects.
+        return _optimized_poster(content, preserve_photo=True)
     elif video_link.provider == "youtube":
         content, _ = _fetch_youtube_poster(video_link.provider_video_id)
     else:
         raise ValueError("Unsupported poster provider")
-    return _optimized_poster(content)
+    return _optimized_poster(content, preserve_photo=video_link.provider == "tiktok" and "/photo/" in video_link.canonical_url)
 
 
 def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
@@ -1093,6 +1220,80 @@ def get_community_video_poster(post_id: int, request: Request, db: Session = Dep
         db.rollback()
         raise HTTPException(status_code=404, detail="Video poster unavailable") from None
     return _poster_response(request, content, media_type)
+
+
+def _community_share_card(media: bytes | None, caption: str, author: str) -> Image.Image:
+    size = (1200, 630)
+    if media:
+        try:
+            with Image.open(BytesIO(media)) as source:
+                photo = source.convert("RGB")
+                card = ImageOps.fit(photo, size).filter(ImageFilter.GaussianBlur(28))
+                foreground = ImageOps.contain(photo, size, Image.Resampling.LANCZOS)
+                card.paste(foreground, ((1200 - foreground.width) // 2, (630 - foreground.height) // 2))
+                return card
+        except (OSError, ValueError, Image.DecompressionBombError):
+            pass
+
+    def font(size):
+        try:
+            return ImageFont.truetype("DejaVuSans-Bold.ttf", size)
+        except OSError:
+            return ImageFont.load_default(size=size)
+
+    card = Image.new("RGB", size, "#101522")
+    draw = ImageDraw.Draw(card)
+    draw.rectangle((0, 0, 1200, 10), fill="#e6b84c")
+    draw.text((64, 55), "PoliticsGram", font=font(36), fill="#e6b84c")
+    text = " ".join(caption.split())
+    lines = textwrap.wrap(text, width=32, max_lines=5, placeholder="…")
+    if len(lines) == 2:
+        for width in range((len(text) + 1) // 2, 33):
+            balanced = textwrap.wrap(text, width=width, break_long_words=False)
+            if len(balanced) == 2:
+                lines = balanced
+                break
+    headline = font(64 if len(lines) <= 3 else 52)
+    while headline.size > 24 and any(draw.textlength(line, font=headline) > 1072 for line in lines):
+        headline = font(headline.size - 2)
+    spacing = headline.size + 16
+    top = 312 - len(lines) * spacing // 2
+    for index, line in enumerate(lines):
+        draw.text((64, top + index * spacing), line, font=headline, fill="white")
+    draw.line((64, 506, 1136, 506), fill="#394257", width=2)
+    byline = " ".join(author.split())
+    draw.text((64, 532), byline[:32] + ("…" if len(byline) > 32 else ""), font=font(30), fill="#cbd5e1")
+    return card
+
+
+@router.api_route("/community/{post_id}/share.jpg", methods=["GET", "HEAD"], include_in_schema=False)
+def community_share_image(post_id: int, db: Session = Depends(get_db)):
+    post = db.query(DiscussionPost).options(
+        joinedload(DiscussionPost.image), joinedload(DiscussionPost.video_link),
+    ).filter_by(id=post_id, moderation_status="published").first()
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    media = post.image.image_data if post.image else None
+    caption, author = post.body, post.author_label
+    if not media and post.video_link:
+        row = _community_row(db, post_id)
+        link = post.video_link
+        if row:
+            caption = _community_caption(post, PROVIDER_LABELS[link.provider], row[3])
+        if row or link.provider == "instagram" or (link.provider == "tiktok" and "/photo/" in link.canonical_url):
+            try:
+                media, _ = _cached_community_poster(db, link)
+            except (requests.RequestException, ValueError):
+                db.rollback()
+    elif not media and (status := _X_STATUS.search(post.body)):
+        try:
+            media = _x_cover(status[1])
+        except (requests.RequestException, ValueError):
+            pass  # Text-only or unavailable X post. Render the local caption.
+        caption = _X_STATUS.sub("", post.body, count=1).strip() or "Shared a post on X."
+    output = BytesIO()
+    _community_share_card(media, caption, author).save(output, format="JPEG", quality=90)
+    return Response(output.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "public, max-age=300"})
 
 
 def _set_interaction(video_id: str, active: bool, model, request: Request, user: User, db: Session) -> dict:

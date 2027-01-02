@@ -1,0 +1,28 @@
+[Unit]
+Description=PoliticsGram detection-only API firewall
+After=network.target
+
+[Service]
+Type=notify
+DynamicUser=yes
+WorkingDirectory=/opt/politicsgram-coraza/current
+ExecStart=/opt/politicsgram-coraza/current/caddy-coraza run --config /opt/politicsgram-coraza/current/deploy/politicsgram-coraza/Caddyfile --adapter caddyfile
+Environment=XDG_DATA_HOME=/run/politicsgram-coraza
+Environment=XDG_CONFIG_HOME=/run/politicsgram-coraza
+RuntimeDirectory=politicsgram-coraza
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=768M
+CPUQuota=200%
+Restart=on-failure
+RestartSec=2s
+TimeoutStartSec=40s
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=20
+
+[Install]
+WantedBy=multi-user.target

@@ -188,6 +188,18 @@ def _trade_drafts(
         .limit(candidate_limit)
         .all()
     )
+    # A row limit can split several members' filings on the last day.
+    # Complete only those batches touched by the scan, without adding new ones.
+    if rows and len(rows) == candidate_limit:
+        last = rows[-1][0]
+        members = {trade.person_id for trade, _ in rows if trade.disclosure_date == last.disclosure_date}
+        rows.extend(
+            db.query(CongressionalTrade, TrackedMember)
+            .outerjoin(TrackedMember, TrackedMember.person_id == CongressionalTrade.person_id)
+            .filter(CongressionalTrade.disclosure_date == last.disclosure_date,
+                    CongressionalTrade.person_id.in_(members), CongressionalTrade.id < last.id)
+            .order_by(CongressionalTrade.id.desc()).all()
+        )
     grouped: dict[tuple[str, date | None], list[tuple[CongressionalTrade, TrackedMember | None]]] = defaultdict(list)
     for trade, member in rows:
         grouped[(trade.person_id, trade.disclosure_date)].append((trade, member))

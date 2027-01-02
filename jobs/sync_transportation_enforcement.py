@@ -26,6 +26,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from jobs.reclassify_publications import general_publication
 from models.database import Base
 from models.transportation_models import TrackedTransportationCompany, TransportationEnforcement
 from sqlalchemy import create_engine, event as sa_event
@@ -202,6 +203,8 @@ def fetch_enforcement_from_fr(company_name: str, agency_slugs: list = None, limi
                 continue
 
             title = doc.get("title", "")
+            if general_publication(title):
+                continue
             abstract = doc.get("abstract", "") or ""
             # Determine source label from agencies in the result
             agencies = doc.get("agencies", [])
@@ -253,11 +256,7 @@ def sync_company_enforcement(session, company: TrackedTransportationCompany) -> 
     stripped = _strip_legal_suffixes(company.display_name)
     if stripped != company.display_name:
         search_names.add(stripped)
-    # For multi-word names, also try the core brand (e.g., "Delta" from "Delta Air Lines")
-    # But only if it's distinctive enough (>4 chars)
-    words = stripped.split()
-    if len(words) >= 2 and len(words[0]) > 4:
-        search_names.add(words[0])
+    # A first word such as "General" also matches unrelated Attorney General notices.
 
     # Get relevant agencies for this company's sub-sector
     sector_type = getattr(company, "sector_type", None) or ""

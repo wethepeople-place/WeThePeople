@@ -5,17 +5,30 @@ from types import SimpleNamespace
 import pytest
 
 from routers import videos
+from services import media_download
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeResponse:
-    def __init__(self, *, url, text="", content=b"", content_type="text/html"):
+    def __init__(self, *, url, text="", content=b"", content_type="text/html", chunks=None, location=None):
         self.url = url
-        self.text = text
-        self.content = content
+        self.chunks = chunks if chunks is not None else [content or text.encode()]
         self.headers = {"Content-Type": content_type}
+        self.is_redirect = location is not None
+        self.status_code = 302 if self.is_redirect else 200
+        if location is not None:
+            self.headers["Location"] = location
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        pass
+
+    def iter_content(self, chunk_size):
+        yield from self.chunks
 
     def raise_for_status(self):
         return None
@@ -28,12 +41,12 @@ def test_facebook_thumbnail_url_extracts_public_fbcdn_image(monkeypatch):
         text='<meta property="og:image" content="https://scontent-bkk1-1.xx.fbcdn.net/v/t15.5256-10/preview.jpg?x=1&amp;y=2">',
     )
 
-    def fake_get(url, **kwargs):
+    def fake_get(self, url, **kwargs):
         calls.append((url, kwargs))
         return page
 
     monkeypatch.setattr(videos, "_webshare_proxy_url", lambda: "http://proxy.example:9000")
-    monkeypatch.setattr(videos.requests, "get", fake_get)
+    monkeypatch.setattr(media_download._MediaSession, "get", fake_get)
 
     result = videos._facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
 
@@ -44,13 +57,43 @@ def test_facebook_thumbnail_url_extracts_public_fbcdn_image(monkeypatch):
     }
 
 
+def test_portrait_reel_keeps_top_and_bottom_after_cache_and_share(monkeypatch):
+    from io import BytesIO
+    from PIL import Image
+
+    frame = Image.new("RGB", (720, 1280), "black")
+    frame.paste("red", (0, 0, 720, 160))
+    frame.paste("blue", (0, 1120, 720, 1280))
+    raw = BytesIO()
+    frame.save(raw, format="JPEG")
+    monkeypatch.setattr(videos, "_fetch_facebook_poster", lambda url: (raw.getvalue(), "image/jpeg"))
+    cached, _ = videos._fetch_provider_poster(SimpleNamespace(provider="facebook", canonical_url="https://www.facebook.com/reel/123"))
+    card = videos._community_share_card(cached, "", "")
+    assert card.getpixel((600, 30))[0] > 220
+    assert card.getpixel((600, 600))[2] > 220
+
+
+def test_mobile_reel_background_precedes_avatar(monkeypatch):
+    markup = r"""<img src="https://scontent.xx.fbcdn.net/v/t39.1/avatar.jpg">
+        <i style="background: url('https\3a //scontent.xx.fbcdn.net/v/t15.5256-10/frame.jpg?x\3d 1\26 y\3d 2') no-repeat center"></i>"""
+    monkeypatch.setattr(videos, "download_media", lambda *a, **kw: (markup.encode(), "text/html"))
+    assert videos._facebook_thumbnail_url("https://www.facebook.com/reel/1213168107812749") == (
+        "https://scontent.xx.fbcdn.net/v/t15.5256-10/frame.jpg?x=1&y=2"
+    )
+
+
+def test_background_rejects_untrusted_hosts_and_non_video_images():
+    assert videos._facebook_background_poster("background:url('https://fbcdn.net.example.org/v/t15.1/p.jpg')") is None
+    assert videos._facebook_background_poster("background:url('https://scontent.xx.fbcdn.net/v/t39.1/a.jpg')") is None
+
+
 def test_facebook_thumbnail_url_rejects_non_facebook_image_host(monkeypatch):
     page = FakeResponse(
         url="https://www.facebook.com/reel/1381393410775584",
         text='<meta property="og:image" content="https://attacker.example/preview.jpg">',
     )
     monkeypatch.setattr(videos, "_webshare_proxy_url", lambda: None)
-    monkeypatch.setattr(videos.requests, "get", lambda *args, **kwargs: page)
+    monkeypatch.setattr(media_download._MediaSession, "get", lambda *args, **kwargs: page)
 
     with pytest.raises(ValueError, match="thumbnail unavailable"):
         videos._facebook_thumbnail_url("https://www.facebook.com/reel/1381393410775584")
@@ -68,7 +111,7 @@ def test_fetch_facebook_poster_validates_page_and_image(monkeypatch):
     )
     responses = iter((page, image))
     monkeypatch.setattr(videos, "_webshare_proxy_url", lambda: "http://proxy.example:9000")
-    monkeypatch.setattr(videos.requests, "get", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(media_download._MediaSession, "get", lambda *args, **kwargs: next(responses))
 
     content, media_type = videos._fetch_facebook_poster(
         "https://www.facebook.com/reel/1381393410775584"
@@ -76,6 +119,52 @@ def test_fetch_facebook_poster_validates_page_and_image(monkeypatch):
 
     assert content == b"poster-bytes"
     assert media_type == "image/webp"
+
+
+def test_media_download_revalidates_each_redirect_before_requesting_it(monkeypatch):
+    start = "https://www.facebook.com/plugins/video.php"
+    redirected = "https://m.facebook.com/reel/123"
+    responses = {
+        start: FakeResponse(url=start, location=redirected),
+        redirected: FakeResponse(url=redirected, location="https://unapproved.example/preview"),
+    }
+    calls = []
+
+    def fake_get(self, url, **kwargs):
+        calls.append(url)
+        assert kwargs["stream"] is True
+        assert kwargs["allow_redirects"] is False
+        return responses[url]
+
+    monkeypatch.setattr(media_download._MediaSession, "get", fake_get)
+    with pytest.raises(ValueError, match="Untrusted Facebook URL"):
+        media_download.download_media(
+            start, validate_url=videos._validated_facebook_page_url, headers={},
+            max_bytes=64, content_types=videos.POSTER_HTML_TYPES,
+        )
+    assert calls == [start, redirected]
+
+
+@pytest.mark.parametrize("declared_length", ["9", None])
+def test_media_download_caps_bytes_before_buffering_the_full_body(monkeypatch, declared_length):
+    url = "https://www.facebook.com/plugins/video.php"
+    read = []
+
+    def body():
+        for chunk in (b"1234", b"56789", b"never read"):
+            read.append(chunk)
+            yield chunk
+
+    response = FakeResponse(url=url, chunks=body())
+    if declared_length is not None:
+        response.headers["Content-Length"] = declared_length
+    monkeypatch.setattr(media_download._MediaSession, "get", lambda *args, **kwargs: response)
+    with pytest.raises(ValueError, match="exceeds its size limit"):
+        media_download.download_media(
+            url, validate_url=videos._validated_facebook_page_url, headers={},
+            max_bytes=8, content_types=videos.POSTER_HTML_TYPES,
+        )
+    assert read == ([] if declared_length is not None else [b"1234", b"56789"])
 
 
 def test_facebook_community_video_advertises_poster_endpoint():

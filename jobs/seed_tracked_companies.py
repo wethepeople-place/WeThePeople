@@ -83,7 +83,7 @@ FINANCE_INSTITUTIONS = [
     {"institution_id": "bok-financial", "display_name": "BOK Financial Corporation", "ticker": "BOKF", "sector_type": "bank", "sec_cik": "0000875357"},
     {"institution_id": "pacific-premier", "display_name": "Pacific Premier Bancorp", "ticker": "PPBI", "sector_type": "bank", "sec_cik": "0000792966"},
     {"institution_id": "independent-bank", "display_name": "Independent Bank Group Inc.", "ticker": "IBTX", "sector_type": "bank", "sec_cik": "0001564618"},
-    {"institution_id": "home-bancfin", "display_name": "Home BancFins Inc.", "ticker": "HBCP", "sector_type": "bank", "sec_cik": None},
+    {"institution_id": "home-bancfin", "display_name": "Home Bancorp, Inc.", "ticker": "HBCP", "sector_type": "bank", "sec_cik": "0001436425"},
 
     # ── Federal Reserve ──
     {"institution_id": "federal-reserve", "display_name": "Federal Reserve System", "ticker": None, "sector_type": "central_bank", "sec_cik": None},

@@ -14,8 +14,10 @@ import hashlib
 import json
 import logging
 import os
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
+from html import escape
 from typing import Optional, List
 from urllib.parse import urlencode
 
@@ -40,6 +42,7 @@ from services.jwt_auth import (
     get_current_user,
     _resolve_token_from_request,
     ACCESS_TOKEN_EXPIRE_HOURS,
+    REFRESH_TOKEN_EXPIRE_DAYS,
     SESSION_COOKIE_NAME,
     SESSION_COOKIE_DOMAIN,
     token_matches_session,
@@ -49,6 +52,7 @@ from services.privacy import anonymize_user, export_user_data
 from services.audit import log_from_request
 from services.usernames import allocate_unique_username, validate_username
 from utils.secrets import get_secret
+from utils.site_identity import PUBLIC_APP_NAME
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +67,7 @@ PUBLIC_APP_URL = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rs
 PUBLIC_API_URL = os.getenv("WTP_PUBLIC_API_URL", "https://api.wethepeople.place").rstrip("/")
 OAUTH_STATE_COOKIE = "wtp_oauth_state"
 OAUTH_EXCHANGE_COOKIE = "wtp_oauth_exchange"
+BROWSER_REFRESH_COOKIE = "__Host-wtp-refresh"
 OAUTH_STATE_TTL_MINUTES = 10
 OAUTH_EXCHANGE_TTL_MINUTES = 5
 
@@ -205,7 +210,9 @@ class RegisterRequest(BaseModel):
     alert_opt_in: bool = Field(True, description="Receive anomaly alert emails")
 
 
-class UsernameUpdateRequest(BaseModel):
+class ProfileUpdateRequest(BaseModel):
+    display_name: Optional[str] = Field(None, max_length=255)
+    zip_code: Optional[str] = Field(None, max_length=5)
     username: str = Field(..., min_length=3, max_length=31)
 
 
@@ -327,14 +334,35 @@ class LoginRequest(BaseModel):
 
 class TokenResponse(BaseModel):
     access_token: str
-    refresh_token: str
+    refresh_token: Optional[str] = None
     token_type: str = "bearer"
     expires_in: int  # seconds
     role: str
 
 
 class RefreshRequest(BaseModel):
-    refresh_token: str
+    refresh_token: Optional[str] = None
+
+
+def _uses_browser_session(request: Request) -> bool:
+    # Cookie-backed refresh is opt-in. A cross-origin browser must pass
+    # the API's allowlisted CORS preflight before sending this header.
+    return request.headers.get("X-WTP-Browser-Session") == "1"
+
+
+def _issue_refresh_token(request: Request, response: Response, token: str) -> Optional[str]:
+    if not _uses_browser_session(request):
+        return token
+    response.set_cookie(
+        key=BROWSER_REFRESH_COOKIE,
+        value=token,
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="lax",
+    )
+    return None
 
 
 class UserInfoResponse(BaseModel):
@@ -491,7 +519,7 @@ def register(body: RegisterRequest, request: Request, db: Session = Depends(get_
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def login(
     body: LoginRequest,
@@ -532,7 +560,7 @@ def login(
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_issue_refresh_token(request, response, refresh_token),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
@@ -764,7 +792,7 @@ def oauth_callback(
     return response
 
 
-@router.post("/oauth/exchange", response_model=TokenResponse)
+@router.post("/oauth/exchange", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def oauth_exchange(request: Request, response: Response, db: Session = Depends(get_db)):
     """Exchange the HttpOnly callback cookie for the normal WTP session pair."""
@@ -796,13 +824,13 @@ def oauth_exchange(request: Request, response: Response, db: Session = Depends(g
     )
     return TokenResponse(
         access_token=access_token,
-        refresh_token=refresh_token,
+        refresh_token=_issue_refresh_token(request, response, refresh_token),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, response_model_exclude_none=True)
 @limiter.limit("10/minute")
 def refresh(
     body: RefreshRequest,
@@ -817,7 +845,12 @@ def refresh(
     presented token is rotated — the old jti is added to the revocation
     list so it can't be reused.
     """
-    payload = verify_token(body.refresh_token)
+    # Prefer the cookie when an older browser also supplies a migration token.
+    browser_token = request.cookies.get(BROWSER_REFRESH_COOKIE) if _uses_browser_session(request) else None
+    token = browser_token or body.refresh_token
+    if not token:
+        raise HTTPException(status_code=401, detail="Refresh token missing")
+    payload = verify_token(token)
 
     if payload.get("type") != "refresh":
         raise HTTPException(status_code=401, detail="Expected a refresh token")
@@ -852,7 +885,7 @@ def refresh(
 
     return TokenResponse(
         access_token=access_token,
-        refresh_token=new_refresh,
+        refresh_token=_issue_refresh_token(request, response, new_refresh),
         expires_in=ACCESS_TOKEN_EXPIRE_HOURS * 3600,
         role=user.role,
     )
@@ -860,8 +893,19 @@ def refresh(
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 @limiter.limit("30/minute")
-def logout(request: Request, response: Response):
-    """Clear the secure cross-subdomain session cookie."""
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    """Clear the session cookies and revoke the browser refresh token."""
+    if _uses_browser_session(request):
+        token = request.cookies.get(BROWSER_REFRESH_COOKIE)
+        if token:
+            try:
+                payload = verify_token(token)
+            except HTTPException:
+                pass
+            else:
+                if payload.get("type") == "refresh":
+                    revoke_refresh_token(payload, db, reason="logout")
+        response.delete_cookie(BROWSER_REFRESH_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
     _clear_session_cookie(response)
     return None
 
@@ -949,13 +993,12 @@ def request_email_verification(
     sent = False
     try:
         from services.email import send_email
-        app_url = os.getenv("WTP_PUBLIC_APP_URL", "https://wethepeople.place").rstrip("/")
-        verify_url = f"{app_url}/verify-email?token={raw_token}"
+        verify_url = f"{PUBLIC_APP_URL}/verify-email?{urlencode({'token': raw_token})}"
         sent = send_email(
-            to=[user.email], subject="Verify your WeThePeople email",
+            to=[user.email], subject=f"Verify your {PUBLIC_APP_NAME} email",
             html=(
-                "<p>Confirm that this email belongs to your WeThePeople account.</p>"
-                f'<p><a href="{verify_url}">Verify email</a></p>'
+                f"<p>Confirm that this email belongs to your {escape(PUBLIC_APP_NAME)} account.</p>"
+                f'<p><a href="{escape(verify_url, quote=True)}">Verify email</a></p>'
                 f"<p>This link expires in {EMAIL_VERIFICATION_TTL_HOURS} hours.</p>"
             ),
         )
@@ -1029,25 +1072,27 @@ def forgot_password(
         # consumer can look the user up without re-querying by email.
         from services.jwt_auth import create_password_reset_token
         token = create_password_reset_token(user.id, user.email, user.session_version or 1)
-        reset_url = f"https://wethepeople.place/reset-password?token={token}"
+        reset_url = f"{PUBLIC_APP_URL}/reset-password?{urlencode({'token': token})}"
 
         # Compose the email. Plain HTML, no template engine needed.
+        app_name_html = escape(PUBLIC_APP_NAME)
+        greeting = f"Hi {escape(user.display_name)}" if user.display_name else "Hi"
         html = f"""
-        <p>Hi{(' ' + user.display_name) if user.display_name else ''},</p>
-        <p>You (or someone with your email) asked to reset your WeThePeople
+        <p>{greeting},</p>
+        <p>You (or someone with your email) asked to reset your {app_name_html}
         password. Click the link below to set a new one. The link expires
         in 30 minutes.</p>
         <p><a href=\"{reset_url}\" style=\"display:inline-block;padding:10px 18px;background:#caa427;color:#000;text-decoration:none;border-radius:6px;font-weight:600;\">Reset password</a></p>
         <p>Or copy this URL into your browser: <br><code>{reset_url}</code></p>
         <p style=\"color:#666;font-size:13px;\">If you didn't ask for this,
         you can safely ignore this email — your password won't change.</p>
-        <p style=\"color:#666;font-size:12px;\">— WeThePeople</p>
+        <p style=\"color:#666;font-size:12px;\">— {app_name_html}</p>
         """
         try:
             from services.email import send_email
             sent = send_email(
                 to=[user.email],
-                subject="Reset your WeThePeople password",
+                subject=f"Reset your {PUBLIC_APP_NAME} password",
                 html=html,
             )
             log_from_request(
@@ -1242,8 +1287,9 @@ def get_my_activity(
 
 
 @router.post("/username")
-def update_username(
-    body: UsernameUpdateRequest,
+@router.post("/profile")
+def update_profile(
+    body: ProfileUpdateRequest,
     request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -1260,6 +1306,12 @@ def update_username(
     if conflict:
         raise HTTPException(status_code=409, detail="Username is already taken")
 
+    if body.zip_code and not re.fullmatch(r"[0-9]{5}", body.zip_code):
+        raise HTTPException(status_code=422, detail="ZIP code must be exactly 5 digits.")
+    if body.display_name is not None:
+        user.display_name = body.display_name.strip() or None
+    if body.zip_code is not None:
+        user.zip_code = body.zip_code or None
     user.username = username
     try:
         db.commit()
@@ -1269,7 +1321,7 @@ def update_username(
     log_from_request(
         db,
         request,
-        action="username_updated",
+        action="profile_updated" if body.display_name is not None or body.zip_code is not None else "username_updated",
         user_id=user.id,
         resource="users",
         resource_id=str(user.id),

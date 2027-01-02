@@ -1,0 +1,41 @@
+{
+  "reviewed": "2026-12-29",
+  "groups": [
+    {
+      "name": "BLACKHORSE, A PARSONS LLC",
+      "uei": "CFKVXZJ329K7",
+      "awards": [
+        {
+          "id": "CONT_AWD_140D0424F9002_1406_47QTCA19D0001_4732",
+          "number": "140D0424F9002",
+          "date": "2021-09-17",
+          "agency": "Department of the Interior",
+          "amount": 946714.5,
+          "parentUei": "FFCMDLMXRK49"
+        },
+        {
+          "id": "CONT_AWD_FA875019C1528_9700_-NONE-_-NONE-",
+          "number": "FA875019C1528",
+          "date": "2019-09-09",
+          "agency": "Department of Defense",
+          "amount": 41171994.0,
+          "parentUei": "FFCMDLMXRK49"
+        }
+      ]
+    },
+    {
+      "name": "PARSONS TECHNICAL SERVICES INC",
+      "uei": "HJ8PBEJHM4P3",
+      "awards": [
+        {
+          "id": "CONT_AWD_FA881020C0002_9700_-NONE-_-NONE-",
+          "number": "FA881020C0002",
+          "date": "2021-01-01",
+          "agency": "Department of Defense",
+          "amount": 96560607.32,
+          "parentUei": "FFCMDLMXRK49"
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, Info, Landmark, PlayCircle, Plus, Search, X, Zap } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Info, Landmark, Newspaper, Plus, Search, X, Zap } from 'lucide-react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { fetchAgendaProposals, type AgendaProposal } from '../api/civic';
@@ -33,7 +33,7 @@ const rankStyle = (rank: number) => rank === 1
 function IssueActions({ item }: { item: Pick<AgendaTopic, 'slug' | 'title'> }) {
   const shared = 'min-h-11 min-w-0 px-2 text-[11px] md:min-h-9';
   return <div className="relative z-10 grid w-full grid-cols-3 gap-2" aria-label={`${item.title} actions`}>
-    <Link to={`/issues/${item.slug}#watch`} aria-label={`${item.title} videos`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#33425A] bg-[#101B2C] font-bold text-[#D8E2F2] transition hover:border-[#46A6FF] hover:text-white`}><PlayCircle className="h-4 w-4" aria-hidden="true" /> Videos</Link>
+    <Link to={`/?issue=${encodeURIComponent(item.slug)}`} aria-label={`${item.title} feed`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#33425A] bg-[#101B2C] font-bold text-[#D8E2F2] transition hover:border-[#46A6FF] hover:text-white`}><Newspaper className="h-4 w-4" aria-hidden="true" /> Feed</Link>
     <Link to={`/issues/${item.slug}#legislation`} aria-label={`${item.title} bills`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md border border-[#33425A] bg-[#101B2C] font-bold text-[#D8E2F2] transition hover:border-[#46A6FF] hover:text-white`}><Landmark className="h-4 w-4" aria-hidden="true" /> Bills</Link>
     <Link to={`/act?target_type=issue&target_id=${item.slug}`} aria-label={`Act on ${item.title}`} className={`${shared} inline-flex items-center justify-center gap-1.5 rounded-md bg-[#F5B800] font-black text-[#111827] transition hover:bg-[#FFD34D]`}><Zap className="h-4 w-4" aria-hidden="true" /> ACT</Link>
   </div>;

@@ -54,3 +54,34 @@ describe('SectorProfileLayout mobile navigation', () => {
     expect(navigation.querySelectorAll('.sector-profile-tab-button')).toHaveLength(3);
   });
 });
+
+it.each([
+  ['KRW', '005380.KS', 'KRW 1,234'],
+  ['INR', 'UPL.NS', 'INR 1,234.00'],
+] as const)('shows %s with a trading date', (currency, symbol, expected) => {
+    render(
+      <MemoryRouter>
+        <SectorProfileLayout
+          config={config}
+          detail={{ company_id: 'company-1', display_name: 'Example Company', ticker: null, sector_type: 'health', headquarters: null, logo_url: null }}
+          stock={{ native_quote: { currency, symbol, amount: 1234, as_of: '2026-12-29T13:00:00+09:00', source: 'Yahoo Finance' } }}
+          trends={null}
+          tabs={[
+            { key: 'lobbying', label: 'Lobbying', render: () => <div>Lobbying content</div> },
+            { key: 'contracts', label: 'Contracts', render: () => <div>Contracts content</div> },
+            { key: 'enforcement', label: 'Enforcement', render: () => <div>Enforcement content</div> },
+          ]}
+          activeTab="lobbying"
+          onChangeTab={() => undefined}
+          loading={false}
+          error={null}
+          companyIdParam="company-1"
+          companiesPath="/health/companies"
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(expected)).toBeTruthy();
+    expect(screen.getByText(symbol)).toBeTruthy();
+    expect(screen.getByText('2026-12-29')).toBeTruthy();
+});

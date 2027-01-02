@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { getApiBaseUrl } from '../api/client';
+import { browserSessionHeaders, getAccessToken, setAccessToken, setSessionViewer, withSessionLock } from '../api/browserSession';
 import { setStoredProfileZip } from '../hooks/useProfileZip';
 
 interface AuthUser {
@@ -52,43 +53,51 @@ const API = getApiBaseUrl();
 const ACCESS_KEY = 'wtp_access_token';
 const REFRESH_KEY = 'wtp_refresh_token';
 const SIGNED_OUT_KEY = 'wtp_signed_out';
+const SESSION_CHANGE_KEY = 'wtp_session_change';
 
-/**
- * Fetch a fresh access+refresh token pair using the stored refresh token.
- * Returns the new access token on success, null on any failure (caller
- * should treat null as "log the user out").
- */
+function clearLegacyTokens() {
+  localStorage.removeItem(ACCESS_KEY);
+  localStorage.removeItem(REFRESH_KEY);
+}
+
+// Rotate the HttpOnly cookie, or exchange a legacy stored token once.
 async function tryRefreshTokens(): Promise<string | null> {
-  const refreshToken = localStorage.getItem(REFRESH_KEY);
-  if (!refreshToken) return null;
-  try {
+  return withSessionLock(async () => {
+    if (localStorage.getItem(SIGNED_OUT_KEY) === '1') return null;
+    const legacyRefresh = localStorage.getItem(REFRESH_KEY);
     const r = await fetch(`${API}/auth/refresh`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...browserSessionHeaders },
       credentials: 'include',
-      body: JSON.stringify({ refresh_token: refreshToken }),
+      body: JSON.stringify(legacyRefresh ? { refresh_token: legacyRefresh } : {}),
     });
-    if (!r.ok) return null;
+    if (r.status === 401) {
+      clearLegacyTokens();
+      return null;
+    }
+    if (!r.ok) throw new Error(`Session refresh failed (${r.status})`);
     const data = await r.json();
-    if (!data.access_token || !data.refresh_token) return null;
-    localStorage.setItem(ACCESS_KEY, data.access_token);
-    localStorage.setItem(REFRESH_KEY, data.refresh_token);
+    if (typeof data.access_token !== 'string' || !data.access_token || data.refresh_token) {
+      throw new Error('The server did not establish a browser session');
+    }
+    if (localStorage.getItem(SIGNED_OUT_KEY) === '1') return null;
+    clearLegacyTokens();
+    setAccessToken(data.access_token);
     return data.access_token;
-  } catch (err) {
-    console.warn('[AuthContext] refresh failed:', err);
-    return null;
-  }
+  });
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
+  const hasUser = Boolean(user);
   const [loading, setLoading] = useState(true);
   // Track an in-flight refresh so concurrent 401s don't fire N refresh calls.
   const refreshInflight = useRef<Promise<string | null> | null>(null);
 
   const clearTokens = useCallback(() => {
-    localStorage.removeItem(ACCESS_KEY);
-    localStorage.removeItem(REFRESH_KEY);
+    clearLegacyTokens();
+    setAccessToken(null);
+    setSessionViewer(null);
     setUser(null);
     setStoredProfileZip('');
   }, []);
@@ -104,26 +113,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const fetchMe = useCallback(async () => {
-    const token = localStorage.getItem(ACCESS_KEY);
-    if (!token && localStorage.getItem(SIGNED_OUT_KEY) === '1') {
-      setUser(null);
+    if (localStorage.getItem(SIGNED_OUT_KEY) === '1') {
+      clearTokens();
       setLoading(false);
       return;
     }
 
-    // credentials: 'include' is required so the Set-Cookie response
-    // from /auth/me is honored — the API mints the cross-subdomain
-    // wtp_session cookie on every /me hit so journal / verify /
-    // research subdomains inherit auth state without needing a
-    // separate login. Without `include`, the browser silently drops
-    // the cookie on this cross-origin call (api.wethepeople.place
-    // ≠ wethepeople.place) and verify keeps showing the auth wall
-    // until the user logs out and back in.
-    // Do not require a localStorage token before checking /auth/me. The API
-    // also accepts the secure `wtp_session` cookie, and mobile browsers can
-    // evict localStorage while keeping that cookie. Skipping this request was
-    // sending still-signed-in iPhone users back to the login page when they
-    // tapped Profile.
     const callMe = async (bearer: string | null): Promise<Response> => {
       const headers: HeadersInit = {};
       if (bearer) headers.Authorization = `Bearer ${bearer}`;
@@ -134,6 +129,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     try {
+      const migrated = localStorage.getItem(REFRESH_KEY) ? await refreshOnce() : null;
+      const token = migrated || getAccessToken() || localStorage.getItem(ACCESS_KEY);
+      localStorage.removeItem(ACCESS_KEY);
       let r = await callMe(token);
 
       // Only attempt refresh on a confirmed 401. Network errors and 5xx
@@ -152,6 +150,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (r.ok) {
         const data = await r.json();
+        if (localStorage.getItem(SIGNED_OUT_KEY) === '1') {
+          setLoading(false);
+          return;
+        }
+        if (token && !getAccessToken()) setAccessToken(token);
+        setSessionViewer(data.id);
         setUser({
           id: data.id,
           email: data.email,
@@ -189,16 +193,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => { fetchMe(); }, [fetchMe]);
 
-  // Cross-tab logout sync. The `storage` event fires on every tab
-  // *except* the one that triggered the change, so this handler only
-  // runs in inactive tabs after another tab signs out (clears the token)
-  // or signs in (sets a fresh one). Re-running fetchMe rebuilds the
-  // local user object — clearing it on logout, refreshing it on login.
+  // Synchronize login and logout without putting tokens in storage.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== ACCESS_KEY && e.key !== REFRESH_KEY) return;
-      // null `newValue` means another tab cleared the token (logout).
-      // A new value means another tab logged in.
+      if (e.key !== SESSION_CHANGE_KEY && e.key !== SIGNED_OUT_KEY) return;
+      setAccessToken(null);
+      setSessionViewer(null);
       fetchMe();
     };
     window.addEventListener('storage', onStorage);
@@ -214,20 +214,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { ...init, credentials: init.credentials || 'include', headers };
     };
 
-    let token = localStorage.getItem(ACCESS_KEY);
+    const token = getAccessToken();
     let response = await fetch(input, buildInit(token));
-
-    if (response.status === 401 && token) {
-      // Try one refresh and replay the request before giving up.
-      const fresh = await refreshOnce();
-      if (fresh) {
-        response = await fetch(input, buildInit(fresh));
-      } else {
-        clearTokens();
+    if (response.status === 401 && (token || hasUser)) {
+      try {
+        const fresh = await refreshOnce();
+        if (fresh) {
+          response = await fetch(input, buildInit(fresh));
+        } else {
+          clearTokens();
+        }
+      } catch (err) {
+        console.warn('[AuthContext] refresh failed:', err);
       }
     }
     return response;
-  }, [clearTokens, refreshOnce]);
+  }, [clearTokens, refreshOnce, hasUser]);
 
   // FastAPI's pydantic validation errors come back as
   // `{detail: [{loc, msg, type}, ...]}` — using `d.detail` directly
@@ -247,11 +249,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return fallback;
   };
 
+  const finishSignIn = async (data: { access_token?: string; refresh_token?: string }) => {
+    if (!data.access_token || data.refresh_token) {
+      throw new Error('The server did not establish a browser session');
+    }
+    clearLegacyTokens();
+    setAccessToken(data.access_token);
+    localStorage.removeItem(SIGNED_OUT_KEY);
+    localStorage.setItem(SESSION_CHANGE_KEY, String(Date.now()));
+    await fetchMe();
+  };
+
   const login = async (email: string, password: string) => {
     const cleanEmail = email.trim().toLowerCase();
     const r = await fetch(`${API}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...browserSessionHeaders },
       credentials: 'include',
       body: JSON.stringify({ email: cleanEmail, password }),
     });
@@ -262,11 +275,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
       throw new Error(formatDetail(d?.detail, 'Login failed'));
     }
-    const data = await r.json();
-    localStorage.removeItem(SIGNED_OUT_KEY);
-    localStorage.setItem(ACCESS_KEY, data.access_token);
-    localStorage.setItem(REFRESH_KEY, data.refresh_token);
-    await fetchMe();
+    await finishSignIn(await r.json());
   };
 
   const beginOAuth = (provider: 'google' | 'github', next?: string) => {
@@ -280,19 +289,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const r = await fetch(`${API}/auth/oauth/exchange`, {
       method: 'POST',
       credentials: 'include',
+      headers: browserSessionHeaders,
     });
     if (!r.ok) {
       const d = await r.json().catch(() => ({ detail: 'Social sign-in could not be completed' }));
       throw new Error(formatDetail(d?.detail, 'Social sign-in could not be completed'));
     }
-    const data = await r.json();
-    if (!data.access_token || !data.refresh_token) {
-      throw new Error('Social sign-in returned an invalid session');
-    }
-    localStorage.removeItem(SIGNED_OUT_KEY);
-    localStorage.setItem(ACCESS_KEY, data.access_token);
-    localStorage.setItem(REFRESH_KEY, data.refresh_token);
-    await fetchMe();
+    await finishSignIn(await r.json());
   };
 
   const register = async (email: string, password: string, options: RegisterOptions = {}) => {
@@ -330,10 +333,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem(SIGNED_OUT_KEY, '1');
     clearTokens();
     try {
-      await fetch(`${API}/auth/logout`, {
+      await withSessionLock(() => fetch(`${API}/auth/logout`, {
         method: 'POST',
         credentials: 'include',
-      });
+        headers: browserSessionHeaders,
+      }));
     } catch (err) {
       console.warn('[AuthContext] logout request failed:', err);
     }

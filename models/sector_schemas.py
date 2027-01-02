@@ -78,7 +78,17 @@ class EntityListResponse(BaseModel):
 # ── Entity Detail ───────────────────────────────────────────────────────────
 
 
+class NativeQuote(BaseModel):
+    symbol: str
+    amount: float
+    currency: str
+    exchange: str
+    as_of: str
+    source: str
+
+
 class StockSnapshot(BaseModel):
+    native_quote: Optional[NativeQuote] = None
     ticker: Optional[str] = None
     snapshot_date: Optional[str] = None
     market_cap: Optional[float] = None

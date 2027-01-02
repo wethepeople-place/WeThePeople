@@ -1,9 +1,12 @@
+import { getAccessToken, getSessionCacheScope } from './browserSession';
 import { apiClient, getApiBaseUrl } from './client';
 import type { PersonActivityEntry, PersonVoteEntry } from './types';
 
 const BASE = getApiBaseUrl();
 
-async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache; signal?: AbortSignal }): Promise<T> {
+class RequestTimeoutError extends Error {}
+
+async function apiFetch<T>(path: string, options?: { method?: string; body?: unknown; params?: Record<string, string | number>; cache?: RequestCache; timeoutMs?: number; signal?: AbortSignal }): Promise<T> {
   // BASE can be a relative path like "/api" (prod, same-origin) or an absolute
   // URL like "https://api.wethepeople.place" (local dev with VITE_API_BASE_URL).
   // `new URL("/api/...")` without a base throws "Invalid URL" - that's the
@@ -21,27 +24,33 @@ async function apiFetch<T>(path: string, options?: { method?: string; body?: unk
   const controller = new AbortController();
   const abortFromCaller = () => controller.abort();
   options?.signal?.addEventListener('abort', abortFromCaller, { once: true });
-  const timeoutId = globalThis.setTimeout(() => controller.abort(), 30_000);
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), options?.timeoutMs ?? 30_000);
   try {
+    const token = getAccessToken();
     const res = await fetch(url.toString(), {
+      credentials: 'include',
       method,
       cache: options?.cache,
       signal: controller.signal,
       headers: {
         'Content-Type': 'application/json',
-        ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: res.statusText }));
+      if (res.status === 409 && err.detail?.duplicate) {
+        throw Object.assign(new Error(err.detail.message), { duplicateLink: err.detail });
+      }
       throw new Error(err.detail || res.statusText);
     }
     if (res.status === 204) return undefined as T;
     return res.json();
   } catch (reason) {
     if ((reason as { name?: string })?.name === 'AbortError') {
-      throw new Error(options?.signal?.aborted ? 'The request was cancelled.' : 'The request timed out. Please try again.');
+      if (options?.signal?.aborted) throw new Error('The request was cancelled.');
+      throw new RequestTimeoutError('The request timed out. Please try again.');
     }
     throw reason;
   } finally {
@@ -549,7 +558,7 @@ const videoCommentsRequests = new Map<string, Promise<VideoCommentsResponse>>();
 
 function commentViewerKey() {
   if (typeof window === 'undefined') return 'server';
-  return window.localStorage.getItem('wtp_access_token') || 'anonymous';
+  return getSessionCacheScope();
 }
 
 function detailCacheKey(postId: number, preview: boolean) {
@@ -578,11 +587,13 @@ export function getCachedVideoComments(videoId: string) {
 export function invalidatePublicDiscussion(postId: number) {
   const marker = `:detail:${postId}:`;
   for (const key of discussionDetailCache.keys()) if (key.includes(marker)) discussionDetailCache.delete(key);
+  for (const key of discussionDetailRequests.keys()) if (key.includes(marker)) discussionDetailRequests.delete(key);
 }
 
 export function invalidateVideoComments(videoId: string) {
   const marker = `:video:${videoId}:`;
   for (const key of videoCommentsCache.keys()) if (key.includes(marker)) videoCommentsCache.delete(key);
+  for (const key of videoCommentsRequests.keys()) if (key.includes(marker)) videoCommentsRequests.delete(key);
 }
 
 export function fetchPublicDiscussions(issueSlug?: string, videoId?: string, offset = 0, limit = 20, content: CommunityView = 'all', signal?: AbortSignal, following = false, authorId?: number, cursor?: string | null) {
@@ -615,7 +626,7 @@ export function fetchPublicDiscussion(postId: number, preview = false, force = f
   const pending = discussionDetailRequests.get(key);
   if (pending) return pending;
   if (!force) {
-    const cached = preview ? getCachedPublicDiscussion(postId) : freshCacheValue(discussionDetailCache.get(key));
+    const cached = freshCacheValue(discussionDetailCache.get(key));
     if (cached) return Promise.resolve(cached);
   }
   const request = apiFetch<PublicDiscussionDetail>(`/discussions/${postId}`, {
@@ -623,12 +634,28 @@ export function fetchPublicDiscussion(postId: number, preview = false, force = f
     ...(preview ? { params: { reply_limit: 3, reply_order: 'recent' } } : {}),
   }).then((value) => {
     const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    if (discussionDetailRequests.get(key) !== request) return value;
     discussionDetailCache.set(key, entry);
-    if (!preview) discussionDetailCache.set(detailCacheKey(postId, true), entry);
+    // The full thread is oldest first. Only a complete page can supply the newest replies.
+    if (!preview && value.replies.length === value.reply_total) {
+      discussionDetailCache.set(detailCacheKey(postId, true), {
+        ...entry, value: { ...value, replies: value.replies.slice(-3).reverse() },
+      });
+    }
     return value;
-  }).finally(() => discussionDetailRequests.delete(key));
+  }).finally(() => {
+    if (discussionDetailRequests.get(key) === request) discussionDetailRequests.delete(key);
+  });
   discussionDetailRequests.set(key, request);
   return request;
+}
+
+export interface LinkCheck { duplicate: boolean; post_id: number | null }
+
+export function checkDiscussionLink(url: string, signal: AbortSignal) {
+  return apiFetch<LinkCheck>('/discussions/check-link', {
+    method: 'POST', body: { video_url: url }, signal,
+  });
 }
 
 export function createDiscussion(data: { body: string; video_url?: string; link_url?: string; issue_slug?: string }) {
@@ -737,6 +764,7 @@ export async function createImageDiscussion(data: { file: File; body: string; is
 }
 
 export interface DiscussionLinkSuggestion {
+  description?: string | null;
   provider: 'youtube' | 'tiktok' | 'facebook' | 'instagram';
   canonical_url: string;
   suggested_issue: { slug: string; title: string; score: number } | null;
@@ -753,8 +781,9 @@ export async function uploadVideoSummaryFallback(postId: number, file: File) {
   form.append('file', file);
   const raw = `${BASE}/discussions/${encodeURIComponent(postId)}/video-summary-upload`;
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
-  const token = localStorage.getItem('wtp_access_token');
+  const token = getAccessToken();
   const response = await fetch(new URL(raw, origin).toString(), {
+    credentials: 'include',
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body: form,
@@ -766,9 +795,9 @@ export async function uploadVideoSummaryFallback(postId: number, file: File) {
   return response.json() as Promise<{ status: 'queued' }>;
 }
 
-export function suggestDiscussionIssue(videoUrl: string) {
+export function suggestDiscussionIssue(videoUrl: string, describe = false) {
   return apiFetch<DiscussionLinkSuggestion>('/discussions/link-suggestion', {
-    method: 'POST', body: { video_url: videoUrl },
+    method: 'POST', body: { video_url: videoUrl, ...(describe ? { describe } : {}) },
   });
 }
 
@@ -785,10 +814,13 @@ export function fetchVideoComments(videoId: string, preview = false, force = fal
     ...(preview ? { params: { limit: 3 } } : {}),
   }).then((value) => {
     const entry = { value, expiresAt: Date.now() + COMMENT_CACHE_TTL_MS };
+    if (videoCommentsRequests.get(key) !== request) return value;
     videoCommentsCache.set(key, entry);
     if (!preview) videoCommentsCache.set(videoCommentsCacheKey(videoId, true), entry);
     return value;
-  }).finally(() => videoCommentsRequests.delete(key));
+  }).finally(() => {
+    if (videoCommentsRequests.get(key) === request) videoCommentsRequests.delete(key);
+  });
   videoCommentsRequests.set(key, request);
   return request;
 }
@@ -966,8 +998,16 @@ export type PetitionIdeaAnalysis = {
   source: 'ai' | 'fallback';
 };
 
-export function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }) {
-  return apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>('/act/petitions', { params: params || {} });
+export async function fetchPetitions(params?: { q?: string; issue_slug?: string; status?: PetitionStatus }, signal?: AbortSignal) {
+  const search = (timeoutMs: number) => apiFetch<{ enabled: true; total: number; items: PublicPetition[] }>(
+    '/act/petitions', { params: params || {}, signal, timeoutMs },
+  );
+  try {
+    return await search(10_000);
+  } catch (error) {
+    if (!(error instanceof RequestTimeoutError) || signal?.aborted) throw error;
+    return search(20_000);
+  }
 }
 
 export function fetchPetition(petitionId: number) {

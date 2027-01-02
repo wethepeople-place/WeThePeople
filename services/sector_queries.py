@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Type
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
 
+from jobs.native_quotes import snapshot as native_snapshot
 from models.database import CompanyDonation
 from models.market_models import StockFundamentals
 from utils.db_compat import extract_year, lobby_spend
@@ -426,6 +427,13 @@ def get_entity_detail(
         .scalar() or 0
     )
 
+    # Keep sector-specific directory counts available on the profile too.
+    for model, field in config.list_count_models:
+        if field not in result:
+            result[field] = db.query(func.count(model.id)).filter(
+                getattr(model, config.entity_id_field) == entity_id
+            ).scalar() or 0
+
     # Stock data
     latest_stock = (
         db.query(StockFundamentals)
@@ -433,7 +441,7 @@ def get_entity_detail(
         .order_by(desc(StockFundamentals.snapshot_date))
         .first()
     )
-    result["latest_stock"] = _format_stock(latest_stock)
+    result["latest_stock"] = native_snapshot(db, (config.entity_type_stock, entity_id)) or _format_stock(latest_stock)
 
     return result
 
@@ -718,7 +726,7 @@ def get_entity_stock(
         .order_by(desc(StockFundamentals.snapshot_date))
         .first()
     )
-    return {"latest_stock": _format_stock(latest)}
+    return {"latest_stock": native_snapshot(db, (config.entity_type_stock, entity_id)) or _format_stock(latest)}
 
 
 # ── Donations ────────────────────────────────────────────────────────────────

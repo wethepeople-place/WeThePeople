@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { expect, it, vi } from 'vitest';
 
-import { createAgendaProposal, createDiscussion } from '../api/civic';
+import { suggestDiscussionIssue, checkDiscussionLink, createAgendaProposal, createDiscussion } from '../api/civic';
 import { fetchIssueAgenda } from '../api/issues';
 import PostComposerModal from '../components/PostComposerModal';
 
@@ -14,7 +14,7 @@ vi.mock('../api/issues', () => ({ fetchIssueAgenda: vi.fn().mockResolvedValue({
     { slug: 'uncategorized', title: 'New / Uncategorized' },
   ],
 }) }));
-vi.mock('../api/civic', () => ({ createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
+vi.mock('../api/civic', () => ({ suggestDiscussionIssue: vi.fn(), checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }), createAgendaProposal: vi.fn(), createDiscussion: vi.fn(), createImageDiscussion: vi.fn() }));
 async function selectIssue(title = 'Immigration') {
   fireEvent.click(screen.getByRole('combobox', { name: /Civic issue/ }));
   fireEvent.click(await screen.findByRole('option', { name: title }));
@@ -102,12 +102,15 @@ it('retries loading topics without clearing the draft', async () => {
   expect(input).toHaveProperty('value', 'https://x.com/example/status/123456');
 });
 
-it('publishes an X status link as a civic post, including iPhone share parameters', async () => {
+it.each([
+  'https://www.reddit.com/r/redscarepod/s/3oYoCewi8H',
+  'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46',
+])('publishes %s as a civic post without a video', async (url) => {
   const onPublished = vi.fn();
   vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 688, moderation_status: 'published', message: 'Posted' });
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
-  const url = 'https://x.com/zerohedge/status/2131099243796410433?a=i1mmm6-oTA16RN-h51c&s=46';
-  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link, X post or Reddit post/ }), { target: { value: url } });
   await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
   await waitFor(() => expect(createDiscussion).toHaveBeenCalledWith({ body: '', issue_slug: 'immigration', link_url: url }));
@@ -119,7 +122,7 @@ it('uses the server classification for a TikTok short link that resolves to a ph
   vi.mocked(createDiscussion).mockResolvedValueOnce({ id: 778, moderation_status: 'published', message: 'Posted', content_kind: 'post' });
   render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} onPublished={onPublished} /></MemoryRouter>);
   const url = 'https://www.tiktok.com/t/ZPFRAeKku/';
-  fireEvent.change(screen.getByRole('textbox', { name: /Video link or X post/ }), { target: { value: url } });
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link, X post or Reddit post/ }), { target: { value: url } });
   await selectIssue();
   fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
 
@@ -249,3 +252,36 @@ it('opens a focused agenda form and submits the proposal without the general pos
 });
 
 
+
+it('blocks a known link, links to its post, and allows a replacement', async () => {
+  vi.mocked(checkDiscussionLink).mockResolvedValueOnce({ duplicate: true, post_id: 42 });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  await selectIssue();
+  const input = screen.getByRole('textbox', { name: /Video link/ });
+  fireEvent.change(input, { target: { value: 'https://youtu.be/maODCSHgPww' } });
+  expect((await screen.findByRole('link', { name: 'View original post' })).getAttribute('href')).toBe('/?post=42');
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.change(input, { target: { value: 'https://youtu.be/ssTeslcxXbY' } });
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(false);
+});
+
+it('handles another publisher winning after the preview', async () => {
+  vi.mocked(createDiscussion).mockRejectedValueOnce({ duplicateLink: { duplicate: true, post_id: 91 } });
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  await selectIssue();
+  fireEvent.change(screen.getByRole('textbox', { name: /Video link/ }), { target: { value: 'https://youtu.be/maODCSHgPww' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+  expect((await screen.findByRole('link', { name: 'View original post' })).getAttribute('href')).toBe('/?post=91');
+});
+
+it('offers an editable AI description without replacing a manual note', async () => {
+  vi.mocked(suggestDiscussionIssue).mockResolvedValue({ description: 'The post compares ticket prices.' } as Awaited<ReturnType<typeof suggestDiscussionIssue>>);
+  render(<MemoryRouter><PostComposerModal open onClose={vi.fn()} /></MemoryRouter>);
+  const input = screen.getByRole('textbox', { name: /Video link/ });
+  fireEvent.change(input, { target: { value: 'https://www.tiktok.com/@example/photo/7725494023103810837' } });
+  const note = await screen.findByDisplayValue('The post compares ticket prices.', {}, { timeout: 2500 });
+  fireEvent.change(note, { target: { value: 'I visited in 1999.' } });
+  fireEvent.change(input, { target: { value: 'https://www.tiktok.com/@example/photo/7725494023103810838' } });
+  expect(screen.getByDisplayValue('I visited in 1999.')).toBeTruthy();
+});

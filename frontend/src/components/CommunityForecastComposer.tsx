@@ -1,3 +1,4 @@
+import { useAuth } from '../contexts/AuthContext';
 import { CheckCircle2, Plus, Search, X } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -19,7 +20,7 @@ const localDateTime = (days: number) => {
 };
 
 export default function CommunityForecastComposer({ topics, initialTopic = '', initialOpen = false }: Props) {
-  const isAuthenticated = typeof window !== 'undefined' && Boolean(window.localStorage.getItem('wtp_access_token'));
+  const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(initialOpen && isAuthenticated);
   const [question, setQuestion] = useState('');
   const [topic, setTopic] = useState(initialTopic);

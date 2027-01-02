@@ -79,5 +79,14 @@ export async function fastSearch(
     signal: options.signal,
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
+  const data: FastSearchResponse = await res.json();
+  // The search index still uses the original discussion type for community posts.
+  return {
+    ...data,
+    results: data.results.map(result =>
+      result.entity_type === 'discussion' && /^[1-9]\d*$/.test(result.entity_id)
+        ? { ...result, url: `/?post=${result.entity_id}` }
+        : result
+    ),
+  };
 }

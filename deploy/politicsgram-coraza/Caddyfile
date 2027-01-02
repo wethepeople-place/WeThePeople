@@ -1,0 +1,86 @@
+{
+	admin off
+	persist_config off
+	order coraza_waf first
+	servers {
+		trusted_proxies static 127.0.0.1/32
+		trusted_proxies_strict
+	}
+	log default {
+		output discard
+	}
+	log coraza_rules {
+		include http.handlers.waf.rule_ids
+		output stdout
+		format json
+	}
+}
+
+(pg_method_guard) {
+	coraza_waf {
+		directives `
+			SecRuleEngine On
+			SecAuditEngine Off
+			SecDebugLogLevel 0
+			SecRequestBodyAccess Off
+			SecResponseBodyAccess Off
+			SecRule REQUEST_METHOD "!@rx ^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$" "id:105002,phase:1,t:none,deny,status:405,log,noauditlog,msg:'Unsupported API method'"
+		`
+	}
+}
+
+(pg_detection) {
+	coraza_waf {
+		load_owasp_crs
+		directives `
+			Include @coraza.conf-recommended
+			Include @crs-setup.conf.example
+			SecAction "id:105000,phase:1,pass,nolog,setvar:'tx.allowed_methods=|GET| |HEAD| |POST| |PUT| |PATCH| |DELETE| |OPTIONS|'"
+			Include @owasp_crs/*.conf
+			SecRuleEngine DetectionOnly
+			SecAuditEngine Off
+			SecDebugLogLevel 0
+			SecResponseBodyAccess Off
+			SecRequestBodyAccess {args[0]}
+			SecRequestBodyLimit 262144
+			SecRequestBodyNoFilesLimit 262144
+			SecRequestBodyLimitAction ProcessPartial
+		`
+	}
+}
+
+(pg_api_upstream) {
+	reverse_proxy 127.0.0.1:{$PG_WAF_UPSTREAM_PORT:8014} {
+		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+http://:{$PG_WAF_PORT:18241} {
+	bind 127.0.0.1
+	route {
+		import ../politicsgram-api-request-limits.caddy
+		import pg_method_guard
+
+		handle @pg_summary_upload {
+			route {
+				import pg_detection Off
+				import pg_api_upstream
+			}
+		}
+
+		handle {
+			route {
+				import pg_detection On
+				import pg_api_upstream
+			}
+		}
+	}
+
+	handle_errors 405 {
+		header {
+			Allow "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+			Cache-Control no-store
+		}
+		respond 405
+	}
+}

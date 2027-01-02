@@ -25,6 +25,22 @@ const updatedPost = {
 describe('PostOptionsMenu', () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+  it('copies the full description and a single PoliticsGram link or the link alone', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const description = 'The post compares a $3.50 Magic Kingdom ticket from 1971 with a $189 one-day Disney World ticket for 2026.';
+    const url = 'https://politicsgram.com/discuss/1479';
+    render(<MemoryRouter><PostOptionsMenu postId={1479} body={description + '\nhttps://x.com/user/status/12345'} topics={[]} shareUrl={url} isOwner={false} onChanged={vi.fn()} onDeleted={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy description and link' }));
+    expect((await screen.findByRole('status')).textContent).toContain('Description and link copied');
+    expect(writeText).toHaveBeenCalledWith(description + '\n\n' + url);
+    fireEvent.click(screen.getByRole('button', { name: 'Post options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy post link' }));
+    await screen.findByText('Post link copied.');
+    expect(writeText).toHaveBeenLastCalledWith(url);
+  });
+
   it('lets the author edit text and topic while keeping media outside the edit payload', async () => {
     const onChanged = vi.fn();
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => ({ ok: true, json: async () => updatedPost, init }) as unknown as Response);

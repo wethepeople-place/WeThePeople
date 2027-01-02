@@ -39,21 +39,20 @@ const event: GovernmentFeedEvent = {
 };
 
 describe('OfficialFeedCard', () => {
-  it('shares a permanent preview for the exact system update', async () => {
-    const share = vi.fn().mockResolvedValue(undefined);
-    const previousShare = navigator.share;
-    Object.defineProperty(navigator, 'share', { configurable: true, value: share });
+  it.each([
+    ['wethepeople', '/api/feed/government/bill-action%3A44/preview'],
+    ['politicsgram', 'https://politicsgram.com/share/government/bill-action%3A44'],
+  ])('shares a permanent %s preview for the exact system update', async (site, expectedUrl) => {
+    vi.stubEnv('VITE_SITE_IDENTITY', site);
     try {
       render(<MemoryRouter><OfficialFeedCard item={event} topics={[event.issue!]} /></MemoryRouter>);
       fireEvent.click(screen.getByRole('button', { name: 'Share this official update' }));
-      await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
-      const shared = share.mock.calls[0][0] as ShareData;
-      const sharedUrl = new URL(String(shared.url));
-      expect(sharedUrl.pathname).toBe('/api/feed/government/bill-action%3A44/preview');
-      expect(shared.title).toBe(event.headline);
-      expect(shared.text).toBe(event.summary);
+      const facebook = screen.getByRole('link', { name: 'Facebook' }) as HTMLAnchorElement;
+      expect(new URL(facebook.href).searchParams.get('u')).toBe(new URL(expectedUrl, window.location.origin).href);
+      const telegram = screen.getByRole('link', { name: 'Telegram' }) as HTMLAnchorElement;
+      expect(new URL(telegram.href).searchParams.get('text')).toBe(event.summary);
     } finally {
-      Object.defineProperty(navigator, 'share', { configurable: true, value: previousShare });
+      vi.unstubAllEnvs();
     }
   });
 
@@ -366,8 +365,16 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('heading', { name: 'Official recall record' })).toBeTruthy();
     expect(screen.getByText('26V999000')).toBeTruthy();
     expect(screen.getByText('AIR BAGS')).toBeTruthy();
+    expect(screen.getByText(/2026 Example Roadster/, { selector: 'p' })).toBeTruthy();
+    expect(screen.queryByText('What happened:')).toBeNull();
+    expect(screen.queryByText('Risk:')).toBeNull();
+    expect(screen.queryByText('Remedy:')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'View more' }));
+    expect(screen.getByText(/The air bag may not deploy/)).toBeTruthy();
     expect(screen.getByText(/Increased injury risk/)).toBeTruthy();
     expect(screen.getByText(/Dealers will replace the part/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View less' }));
+    expect(screen.queryByText('What happened:')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
     const companyLink = screen.getByRole('link', { name: 'View company record' });
     expect(companyLink.getAttribute('href')).toBe('/transportation/example-motors');
@@ -415,6 +422,9 @@ describe('OfficialFeedCard', () => {
     };
 
     render(<MemoryRouter><OfficialFeedCard item={sanctionEvent} topics={[sanctionEvent.issue!]} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'View Government Corruption & Fraud agenda' }).getAttribute('href')).toBe('/issues/government-corruption');
+    expect(screen.getByRole('link', { name: 'View Government Corruption & Fraud jobs' }).getAttribute('href')).toBe('/issues/government-corruption#federal-jobs');
+    expect(screen.getByRole('link', { name: 'Act on Government Corruption & Fraud' }).getAttribute('href')).toBe('/act?topic=government-corruption&q=Government+Corruption+%26+Fraud#act-option-petitions');
     fireEvent.click(screen.getByRole('button', { name: 'View more' }));
     expect(screen.getByRole('button', { name: 'Choose feed type from Accountability' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Official sanctions record' })).toBeTruthy();

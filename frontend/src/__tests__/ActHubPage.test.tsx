@@ -1,14 +1,17 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ActHubPage from '../pages/ActHubPage'
+import NewPetitionPage from '../pages/NewPetitionPage'
 
 const { fetchPetitionsMock } = vi.hoisted(() => ({ fetchPetitionsMock: vi.fn() }))
 
 vi.mock('../api/civic', () => ({
   fetchPetitions: fetchPetitionsMock,
 }))
+vi.mock('../api/issues', () => ({ fetchIssueAgenda: async () => ({ items: [] }) }))
+vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ user: { email_verified: true }, loading: false }) }))
 
 describe('ActHubPage', () => {
   beforeEach(() => {
@@ -49,11 +52,46 @@ describe('ActHubPage', () => {
     expect(screen.queryByText('Activities')).toBeNull()
     expect(screen.queryByText('About future legal pathways')).toBeNull()
     expect(screen.queryByText(/Explore civic forecasts/)).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Search community petitions' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Community petitions' })).toBeTruthy()
     expect(screen.getByRole('textbox', { name: 'Search petitions' })).toBeTruthy()
     expect(screen.queryByText('Name one clear action.')).toBeNull()
-    expect(screen.queryByRole('link', { name: /Start a petition/ })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Create petition' }).getAttribute('href')).toBe('/act/petitions/new')
     expect(fetchPetitionsMock).not.toHaveBeenCalled()
+  })
+
+  it('opens guided and manual petition setup without a search for a signed-in user', async () => {
+    render(<MemoryRouter initialEntries={['/act']}>
+      <Routes>
+        <Route path="/act" element={<ActHubPage />} />
+        <Route path="/act/petitions/new" element={<NewPetitionPage />} />
+      </Routes>
+    </MemoryRouter>)
+
+    fireEvent.click(screen.getByRole('link', { name: 'Create petition' }))
+    expect(await screen.findByRole('button', { name: 'Analyze my idea' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'I prefer to write it myself' }))
+    expect(screen.getByRole('button', { name: 'Submit for review' })).toBeTruthy()
+    expect(fetchPetitionsMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps the creation form accessible with its topic when search fails', async () => {
+    fetchPetitionsMock.mockRejectedValueOnce(new Error('Search unavailable'))
+    render(<MemoryRouter initialEntries={['/act?topic=housing&q=Housing']}><ActHubPage /></MemoryRouter>)
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Search unavailable')
+    expect(screen.getByRole('link', { name: 'Create petition' }).getAttribute('href'))
+      .toBe('/act/petitions/new?topic=housing&q=Housing')
+  })
+
+  it('retries an unchanged search after a timeout', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    fetchPetitionsMock.mockRejectedValueOnce(new Error('The request timed out. Please try again.'))
+    render(<MemoryRouter initialEntries={['/act?q=Climate%20%26%20Environment#act-option-petitions']}><ActHubPage /></MemoryRouter>)
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: 'Search petitions' }))
+    expect(await screen.findByText('No matching petitions found')).toBeTruthy()
+    expect(fetchPetitionsMock).toHaveBeenCalledTimes(2)
+    expect(fetchPetitionsMock).toHaveBeenLastCalledWith({ q: 'Climate & Environment' }, expect.any(AbortSignal))
   })
 
   it('scrolls direct voting links to the plan-my-vote section', () => {
@@ -69,7 +107,7 @@ describe('ActHubPage', () => {
     render(<MemoryRouter initialEntries={['/act?topic=hemp-cannabis&q=Hemp+%26+Cannabis#act-option-petitions']}><ActHubPage /></MemoryRouter>)
 
     expect((screen.getByRole('textbox', { name: 'Search petitions' }) as HTMLInputElement).value).toBe('Hemp & Cannabis')
-    await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }))
+    await waitFor(() => expect(fetchPetitionsMock).toHaveBeenCalledWith({ issue_slug: 'hemp-cannabis' }, expect.any(AbortSignal)))
     expect(await screen.findByText('No matching petitions found')).toBeTruthy()
     expect(screen.getByText('No match found')).toBeTruthy()
     expect(screen.getByText('Name one clear action.')).toBeTruthy()

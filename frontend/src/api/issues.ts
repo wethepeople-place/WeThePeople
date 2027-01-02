@@ -1,3 +1,4 @@
+import { getAccessToken } from './browserSession';
 import { getApiBaseUrl } from './client';
 
 export type IssueSource = { url: string; publisher: string; retrieved_at: string };
@@ -73,8 +74,9 @@ export type FederalJobsDirectory = {
 };
 
 async function read<T>(path: string): Promise<T> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('wtp_access_token') : null;
+  const token = getAccessToken();
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
+    credentials: 'include',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) throw new Error(response.status === 404 ? 'Issue not found' : 'Issue data is unavailable');
@@ -86,8 +88,9 @@ export function fetchIssueAgenda() {
 }
 
 export async function updateAgendaImportance(slug: string, choice: 'yes' | 'no') {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('wtp_access_token') : null;
+  const token = getAccessToken();
   const response = await fetch(`${getApiBaseUrl()}/issues/${encodeURIComponent(slug)}/importance`, {
+    credentials: 'include',
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',

@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+vote_dir="$(mktemp -d)"
+trap 'rm -r -- "$vote_dir"' EXIT
+python=/srv/wethepeople/venv/bin/python
+"$python" jobs/download_senate_session.py "$vote_dir" "$@"
+read -r congress session < "$vote_dir/term.txt"
+if [[ "${1:-}" == "--probe" ]]; then
+  exit 0
+fi
+"$python" jobs/migrate_vote_session_uniqueness.py
+"$python" jobs/import_senate_xml.py --source-dir "$vote_dir" --congress "$congress" --session "$session" \
+  --max-votes 500 --max-seconds 1200

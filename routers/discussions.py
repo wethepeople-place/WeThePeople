@@ -45,8 +45,11 @@ from routers.issues import list_issue_agenda
 from routers.videos import _interaction_state as _video_interaction_state
 from routers.videos import _query as _video_query
 from routers.videos import _serialize as _serialize_video
-from routers.videos import cache_community_video_poster
+from routers.videos import cache_community_video_poster, _fetch_provider_poster, PROVIDER_LABELS
+from services.link_descriptions import describe_link
 from models.response_schemas import IssueSource
+from services.reddit_preview import reddit_preview
+from services.discussion_links import primary_url, reddit_post, url_key
 from services.jwt_auth import get_current_user, get_optional_user
 from services.rbac import require_role
 from services.rate_limit_store import check_rate_limit
@@ -147,6 +150,7 @@ class ImageDiscussionCreate(BaseModel):
 
 
 class LinkSuggestionRequest(BaseModel):
+    describe: bool = False
     video_url: str = Field(min_length=1, max_length=1000)
 
 
@@ -157,6 +161,7 @@ class LinkSuggestionItem(BaseModel):
 
 
 class LinkSuggestionResponse(BaseModel):
+    description: Optional[str] = None
     provider: Literal["youtube", "tiktok", "facebook", "instagram"]
     canonical_url: str
     suggested_issue: Optional[LinkSuggestionItem]
@@ -471,10 +476,15 @@ def _post(
 ) -> dict:
     is_demo = bool(row.author and row.author.email.startswith(DEMO_EMAIL_PREFIX))
     creator_video = row.creator_video if _creator_video_schema_ready(db) else None
+    display_body = row.body
+    if row.video_link and row.body == placeholder_body(row.video_link.provider, row.video_link.canonical_url):
+        topic = next((a.label for a in row.attachments if a.attachment_type == "issue" and a.issue_slug != "uncategorized"), None)
+        if topic:
+            display_body = f"{PROVIDER_LABELS[row.video_link.provider]} post about {topic}."
     return {
         "id": row.id,
         "author": {"id": row.author_id, "display_name": row.author_label, "is_demo": is_demo},
-        "body": row.body,
+        "body": display_body,
         "moderation_status": row.moderation_status,
         "reply_count": published_reply_count,
         "created_at": row.created_at.isoformat(),
@@ -715,7 +725,7 @@ def _resolve_instagram_share_url(raw_url: str) -> tuple[str, str, str]:
     raise HTTPException(status_code=422, detail="Instagram share link redirected too many times")
 
 
-def _social_link(raw_url: str) -> tuple[str, str, str]:
+def _social_link(raw_url: str, *, resolve_shares: bool = True) -> tuple[str, str, str]:
     try:
         parsed = urlparse(raw_url.strip())
     except ValueError:
@@ -738,7 +748,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
             return "youtube", video_id, f"https://www.youtube.com/watch?v={video_id}"
     elif host in TIKTOK_DIRECT_HOSTS | TIKTOK_SHORT_HOSTS:
         is_short_link = host in TIKTOK_SHORT_HOSTS or (len(parts) == 2 and parts[0] == "t")
-        if is_short_link:
+        if is_short_link and resolve_shares:
             resolved = urlparse(_resolve_tiktok_short_url(raw_url))
             if resolved.scheme != "https" or (resolved.hostname or "").lower() not in TIKTOK_DIRECT_HOSTS:
                 raise HTTPException(status_code=422, detail="TikTok share link did not resolve to a direct TikTok video")
@@ -758,7 +768,7 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
                 return "facebook", video_id, f"https://www.facebook.com/{'/'.join([*prefix, 'posts', video_id])}"
         if len(parts) >= 2 and parts[0] == "share":
             share_id = parts[-1]
-            if FACEBOOK_ID.fullmatch(share_id) and len(parts) == 3 and parts[1] in {"r", "v"}:
+            if resolve_shares and FACEBOOK_ID.fullmatch(share_id) and len(parts) == 3 and parts[1] in {"r", "v"}:
                 return _resolve_facebook_video_share(raw_url)
             if FACEBOOK_ID.fullmatch(share_id) and (len(parts) == 2 or (len(parts) == 3 and parts[1] == "p")):
                 return "facebook", share_id, f"https://www.facebook.com/{'/'.join(parts)}/"
@@ -766,23 +776,26 @@ def _social_link(raw_url: str) -> tuple[str, str, str]:
         direct = _instagram_direct_post(parsed)
         if direct:
             return direct
-        if len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
+        if resolve_shares and len(parts) == 2 and parts[0] == "share" and INSTAGRAM_ID.fullmatch(parts[1]):
             return _resolve_instagram_share_url(raw_url)
     raise HTTPException(status_code=422, detail="Enter a direct Facebook, TikTok, Instagram, or YouTube post link")
 
 
 def _external_post_link(raw_url: str) -> tuple[str, str, str]:
     """Normalize post-only platforms without storing them as video records."""
+    reddit = reddit_post(raw_url.strip())
+    if reddit:
+        return reddit
     try:
         parsed = urlparse(raw_url.strip())
     except ValueError:
-        raise HTTPException(status_code=422, detail="Enter a valid X post link")
+        raise HTTPException(status_code=422, detail="Enter a valid X or Reddit post link")
     host = (parsed.hostname or "").lower().removeprefix("www.")
     parts = [part for part in parsed.path.split("/") if part]
     if parsed.scheme == "https" and host in {"x.com", "twitter.com", "mobile.twitter.com"}:
         if len(parts) == 3 and parts[1] == "status" and X_STATUS_ID.fullmatch(parts[2]):
             return "x", parts[2], f"https://x.com/{parts[0]}/status/{parts[2]}"
-    raise HTTPException(status_code=422, detail="Enter a direct X post link")
+    raise HTTPException(status_code=422, detail="Enter a direct X or Reddit post link")
 
 
 def _social_post_link(provider: str, canonical_url: str) -> bool:
@@ -860,7 +873,22 @@ def _parse_discussion_cursor(value: str) -> int:
         raise HTTPException(status_code=422, detail="Discussion cursor is invalid") from None
 
 
-def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, bool]:
+def placeholder_body(provider: str, url: str) -> str:
+    article = "an" if provider == "instagram" else "a"
+    kind = "post" if _social_post_link(provider, url) else "video"
+    return f"Shared {article} {provider.title()} {kind}."
+
+
+def link_description(link, metadata=None):
+    provider, media_id, url = link
+    def poster():
+        return _fetch_provider_poster(DiscussionVideoLink(
+            provider=provider, provider_video_id=media_id, canonical_url=url,
+        ))
+    return describe_link(link, metadata, poster if provider in {"tiktok", "youtube", "facebook"} else None)
+
+
+def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_text: str = "") -> tuple[list[LinkSuggestionItem], str, str]:
     metadata = ""
     try:
         metadata = fetch_social_metadata(provider, canonical_url)
@@ -869,7 +897,61 @@ def _issue_suggestions(provider: str, canonical_url: str, db: Session, extra_tex
     issues = {row.slug: row.title for row in db.query(Issue).order_by(Issue.slug.asc()).all()}
     matches = rank_agenda_issues(f"{metadata} {extra_text}", issues)
     ranked = [LinkSuggestionItem(slug=item.slug, title=issues[item.slug], score=item.score) for item in matches[:3]]
-    return ranked, confidence_for(matches), bool(metadata.strip())
+    return ranked, confidence_for(matches), metadata
+
+
+def _link_key(link: tuple[str, str, str] | None, body: str, *, resolve_shares: bool = True) -> str | None:
+    if link:
+        return f"{link[0]}:{link[1]}"
+    url = primary_url(body)
+    if not url:
+        return None
+    try:
+        provider, media_id, _ = _social_link(url, resolve_shares=resolve_shares)
+    except HTTPException:
+        return url_key(url)
+    return f"{provider}:{media_id}"
+
+
+def _duplicate(db: Session, key: str | None, exclude_id: int | None = None):
+    if not key:
+        return None
+    query = db.query(DiscussionPost.id, DiscussionPost.moderation_status).filter(
+        DiscussionPost.link_key == key, DiscussionPost.moderation_status != "removed",
+    )
+    if exclude_id is not None:
+        query = query.filter(DiscussionPost.id != exclude_id)
+    row = query.first()
+    if row is None:
+        return None
+    return {"duplicate": True, "post_id": row.id if row.moderation_status == "published" else None}
+
+
+def _reject_duplicate(db: Session, key: str | None, exclude_id: int | None = None):
+    conflict = _duplicate(db, key, exclude_id)
+    if conflict:
+        raise HTTPException(status_code=409, detail={
+            **conflict, "message": "This link has already been posted.",
+        })
+
+
+def _flush_discussion(db: Session, post: DiscussionPost):
+    key, post_id = post.link_key, post.id
+    db.add(post)
+    try:
+        db.flush()
+    except IntegrityError:
+        # Another publisher may have won since the browser checked.
+        db.rollback()
+        _reject_duplicate(db, key, post_id)
+        raise
+
+
+@router.post("/check-link")
+def check_link(body: LinkSuggestionRequest, request: Request,
+               user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _rate_limit(request, user, "discussions:check-link", 60, db)
+    return _duplicate(db, _link_key(None, body.video_url)) or {"duplicate": False, "post_id": None}
 
 
 @router.post("/link-suggestion", response_model=LinkSuggestionResponse)
@@ -880,15 +962,16 @@ def suggest_discussion_issue(
     db: Session = Depends(get_db),
 ):
     _rate_limit(request, user, "discussions:link-suggestion", LINK_SUGGEST_LIMIT, db)
-    provider, _, canonical_url = _social_link(body.video_url)
-    ranked, confidence, metadata_available = _issue_suggestions(provider, canonical_url, db)
+    provider, media_id, canonical_url = _social_link(body.video_url)
+    ranked, confidence, metadata = _issue_suggestions(provider, canonical_url, db)
     return {
         "provider": provider,
         "canonical_url": canonical_url,
         "suggested_issue": ranked[0] if ranked else None,
         "alternatives": ranked[1:],
         "confidence": confidence,
-        "metadata_available": metadata_available,
+        "metadata_available": bool(metadata.strip()),
+        "description": link_description((provider, media_id, canonical_url), metadata) if body.describe else None,
     }
 
 
@@ -907,10 +990,13 @@ def create_discussion(
         raise HTTPException(status_code=422, detail="Share one social link at a time")
     if not video_link and not external_post and not body.body:
         raise HTTPException(status_code=422, detail="Add a thought or paste a supported social link")
+    key = _link_key(video_link or external_post, body.body)
+    _reject_duplicate(db, key)
     issue_slug = body.issue_slug
     is_link_card = bool(video_link and _social_post_link(video_link[0], video_link[2]))
+    metadata = None
     if video_link and not issue_slug:
-        suggestions, _, _ = _issue_suggestions(video_link[0], video_link[2], db, body.body)
+        suggestions, _, metadata = _issue_suggestions(video_link[0], video_link[2], db, body.body)
         issue_slug = suggestions[0].slug if suggestions else None
         if not issue_slug and not is_link_card:
             raise HTTPException(status_code=422, detail="We could not match this link yet. Add a few words about its topic and try again")
@@ -918,18 +1004,32 @@ def create_discussion(
     if issue_slug and issue_record is None:
         raise HTTPException(status_code=422, detail="Choose a reviewed WTP issue")
     post_body = body.body
+    link = video_link or external_post
+    if not link and post_body.startswith("https://") and primary_url(post_body) == post_body:
+        # Text-only clients may send the URL in the body. Keep that link intact.
+        try:
+            source = _external_post_link(post_body) if key and key.startswith("x:") else _social_link(post_body)
+        except HTTPException:
+            source = None
+        if source:
+            description = link_description(source)
+            if description and len(description) + 1 + len(post_body) <= 10000:
+                post_body = f"{description}\n{post_body}"
+    if link and (not post_body or post_body in (body.video_url, body.link_url, link[2])):
+        post_body = "" if link[0] == "reddit" else link_description(link, metadata) or ""
+        if external_post and not post_body and issue_record and issue_slug != "uncategorized":
+            label = "Reddit" if external_post[0] == "reddit" else "X"
+            post_body = f"{label} post about {issue_record.title}."
     if external_post:
         post_body = f"{post_body}\n{external_post[2]}".strip()
         if len(post_body) > 10000:
             raise HTTPException(status_code=422, detail="Shorten your post before adding this link")
-    default_share_body = ""
-    if video_link:
-        article = "an" if video_link[0][0].lower() in "aeiou" else "a"
-        default_share_body = f"Shared {article} {video_link[0].title()} {'post' if is_link_card else 'video'}."
+    default_share_body = placeholder_body(video_link[0], video_link[2]) if video_link else ""
     post = DiscussionPost(
         author_id=user.id,
         author_label=user.display_name or "Community member",
         body=post_body or default_share_body,
+        link_key=key,
         moderation_status="published",
     )
     if video_link:
@@ -944,8 +1044,7 @@ def create_discussion(
         post.attachments.append(DiscussionAttachment(
             attachment_type="issue", issue_slug=issue_slug, label=issue_record.title
         ))
-    db.add(post)
-    db.flush()
+    _flush_discussion(db, post)
     if video_link and not is_link_card:
         db.add(DiscussionVideoSummary(post_id=post.id, points=[], status="pending"))
     db.commit()
@@ -1041,6 +1140,7 @@ def create_image_discussion(
         author_id=user.id,
         author_label=user.display_name or "Community member",
         body=clean_body or "Shared an image.",
+        link_key=_link_key(None, clean_body),
         moderation_status="published",
     )
     post.attachments.append(DiscussionAttachment(
@@ -1055,7 +1155,7 @@ def create_image_discussion(
         height=height,
         alt_text=clean_alt or None,
     )
-    db.add(post)
+    _flush_discussion(db, post)
     db.commit()
     db.refresh(post)
     background_tasks.add_task(moderate_discussion_record, "post", post.id)
@@ -1448,6 +1548,20 @@ def create_video_comment(
     return {"id": post.id, "moderation_status": "published", "message": "Posted"}
 
 
+@router.get("/{post_id}/reddit-preview")
+def get_reddit_preview(post_id: int, user: Optional[User] = Depends(get_optional_user),
+                       db: Session = Depends(get_db)):
+    row = db.query(DiscussionPost.body, DiscussionPost.author_id).filter(
+        DiscussionPost.id == post_id, DiscussionPost.moderation_status == "published",
+    ).first()
+    if not row or row.author_id in _blocked_ids(user, db):
+        raise HTTPException(status_code=404, detail="Discussion not found")
+    url = (row.body or "").strip().rsplit(maxsplit=1)
+    # Do not keep a database connection checked out while waiting on Reddit.
+    db.close()
+    return reddit_preview(url[-1]) if url else None
+
+
 @router.get("/{post_id}", response_model=DiscussionDetailResponse)
 def get_discussion(
     post_id: int,
@@ -1583,6 +1697,11 @@ def update_discussion(
 ):
     _rate_limit(request, user, "discussions:update", POST_LIMIT, db)
     post = _owned_post(post_id, user, db)
+    if not post.video_link:
+        key = _link_key(None, body.body)
+        _reject_duplicate(db, key, post.id)
+        post.link_key = key
+        _flush_discussion(db, post)
     post.body = body.body
     # Edited content must not remain public on the strength of an earlier review.
     # Keep it pending until the moderation task explicitly allows the new text.

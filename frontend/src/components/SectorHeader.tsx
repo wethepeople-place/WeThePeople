@@ -5,6 +5,7 @@ import Logo from './Logo';
 import { openGlobalSearch } from './searchBus';
 import { SECTOR_ACCENTS } from '../lib/sectorAccents';
 import { useTheme } from '../contexts/ThemeContext';
+import { getSiteIdentity } from '../siteIdentity';
 
 export interface NavLink {
   label: string;
@@ -41,7 +42,7 @@ interface SectorHeaderProps {
   links: NavLink[];
   /** Accent colour override for Logo + active underline. Defaults to --color-accent. */
   accent?: string;
-  /** 3-letter mark inside the Logo box. Defaults to "WTP". */
+  /** Mark inside the Logo box. Defaults to the site's mark. */
   mark?: string;
   /** Remove the standard page gap when content provides its own sticky surface. */
   flushBottom?: boolean;
@@ -68,13 +69,14 @@ function SectorHeader({
   sector,
   links,
   accent = 'var(--color-accent)',
-  mark = 'WTP',
+  mark,
   flushBottom = false,
   feedSidebarMode = false,
   desktopSidebarMode = false,
 }: SectorHeaderProps) {
   const { pathname } = useLocation();
   const { theme, toggleTheme } = useTheme();
+  const site = getSiteIdentity();
 
   // �� Sector switcher dropdown state ��������������������������������
   // Open on hover (desktop) OR click (touch). A 120ms close delay on
@@ -151,9 +153,9 @@ function SectorHeader({
           to="/"
           className="flex items-center no-underline shrink-0"
           style={{ gap: 12 }}
-          aria-label="WeThePeople home"
+          aria-label={`${site.name} home`}
         >
-          <Logo size="sm" accent={accent} mark={mark} wordmark={null} />
+          <Logo size="sm" accent={accent} mark={mark ?? site.mark} wordmark={null} />
         </Link>
 
         <button
@@ -360,7 +362,7 @@ function SectorHeader({
         <button
           type="button"
           onClick={openGlobalSearch}
-          aria-label="Search WeThePeople"
+          aria-label={`Search ${site.name}`}
           title="Search"
           className="theme-nav-control flex h-9 w-9 items-center justify-center rounded-lg border"
         >

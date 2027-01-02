@@ -1,8 +1,12 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadEnv } from 'vite'
+import ts from 'typescript'
+import { instagramPosts, instagramRedirects } from './instagram-gallery.mjs'
+import { tiktokPosts } from './tiktok-gallery.mjs'
+import { socialGallery, galleryLinkHandler } from './social-gallery.mjs'
 
-const ORIGIN = 'https://wethepeople.place'
 const INDEX_ROBOTS = 'index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1'
 const NOINDEX_ROBOTS = 'noindex,nofollow'
 const DEFAULT_TITLE = 'WeThePeople - Civic Feed, Public Data, and Action'
@@ -11,6 +15,10 @@ const DEFAULT_DESCRIPTION = 'Follow the civic feed, explore public data, track r
 const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryRoot = path.resolve(frontendRoot, '..')
 const distRoot = path.join(frontendRoot, 'dist')
+const identities = JSON.parse(await readFile(path.join(frontendRoot, 'site-identities.json'), 'utf8'))
+const env = loadEnv('production', frontendRoot, 'VITE_')
+const site = env.VITE_SITE_IDENTITY === 'politicsgram' ? identities.politicsgram : identities.wethepeople
+const ORIGIN = site.origin
 const indexHtml = await readFile(path.join(distRoot, 'index.html'), 'utf8')
 const fixture = JSON.parse(await readFile(path.join(repositoryRoot, 'data', 'watch_housing_rent.json'), 'utf8'))
 const agenda = JSON.parse(await readFile(path.join(repositoryRoot, 'data', 'agenda_2026_apnorc.json'), 'utf8'))
@@ -29,8 +37,8 @@ const humanize = (value) => String(value)
 
 const route = (pathname, title, description, options = {}) => ({
   pathname,
-  title,
-  description,
+  title: title.replaceAll('WeThePeople', site.name),
+  description: description.replaceAll('WeThePeople', site.name),
   changefreq: options.changefreq ?? 'weekly',
   priority: options.priority ?? '0.6',
   index: options.index ?? true,
@@ -112,6 +120,11 @@ const communityIssues = [
   { slug: 'police-conduct', title: 'Police Conduct', summary: 'Police accountability, training, use of force, oversight, public safety, and community trust.' },
   { slug: 'ai-safety', title: 'AI Safety', summary: 'Artificial-intelligence safety, accountability, transparency, labor effects, civil rights, and public oversight.' },
   { slug: 'wars', title: 'Wars', summary: 'War powers, national defense, military commitments, diplomacy, civilian protection, and public accountability.' },
+  { slug: 'food-quality', title: 'Food Quality', summary: 'Explore civic evidence and community priorities around the quality of our food.' },
+  { slug: 'mental-health', title: 'Mental Health', summary: 'Explore civic evidence, policy, and community priorities around mental health.' },
+  { slug: 'privacy', title: 'Privacy', summary: 'Explore civic evidence, policy, and community priorities around privacy.' },
+  { slug: 'quality-of-life', title: 'Quality of Life', summary: 'Explore civic evidence and community priorities around quality of life.' },
+  { slug: 'retirement', title: 'Retirement', summary: 'Explore civic evidence, policy, and community priorities around retirement.' },
 ]
 
 const candidateRoutes = (promiseQueue.candidates ?? []).flatMap((candidate) => {
@@ -180,14 +193,160 @@ for (const item of uniqueRoutes.values()) {
   await writeRoute(item.pathname, withMetadata(indexHtml, item))
 }
 
-// GitHub Pages uses 404.html as its SPA fallback. It must not claim the
-// homepage as the canonical URL for an otherwise valid dynamic route. The
-// client-side SeoRouteMetadata component adds the exact route canonical after
-// React loads.
+// A shared shell cannot identify a specific page. SeoRouteMetadata sets
+// both URLs from the normalized pathname once React loads.
 const fallbackHtml = indexHtml
   .replace(/\s*<link rel="canonical" href="[^"]*" \/>/, '')
-  .replace(/<meta property="og:url" content="[^"]*" \/>/, '<meta property="og:url" content="https://wethepeople.place" />')
-await writeFile(path.join(distRoot, '404.html'), fallbackHtml, 'utf8')
+  .replace(/\s*<meta property="og:url" content="[^"]*" \/>/, '')
+if (site === identities.politicsgram) {
+  const appSource = await readFile(path.join(frontendRoot, 'src', 'App.tsx'), 'utf8')
+  const app = ts.createSourceFile('App.tsx', appSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const pagePaths = []
+  function collectRoutes(node) {
+    if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(app) === 'Route') {
+      const attribute = node.attributes.properties.find(
+        (property) => ts.isJsxAttribute(property) && property.name.getText(app) === 'path',
+      )
+      if (attribute) {
+        if (!attribute.initializer || !ts.isStringLiteral(attribute.initializer)) {
+          throw new Error('Expected a literal path for a direct-delivery React route')
+        }
+        pagePaths.push(attribute.initializer.text)
+      }
+    }
+    ts.forEachChild(node, collectRoutes)
+  }
+  collectRoutes(app)
+
+  const config = JSON.parse(await readFile(path.join(frontendRoot, 'vercel.json'), 'utf8'))
+  const validatedPages = new Map([
+    ['/discuss/:postId', '/api/politicsgram-page-status?kind=community-post&slug=:postId'],
+    ['/issues/:slug', '/api/politicsgram-page-status?kind=issue&slug=:slug'],
+    ['/politics/people/:person_id', '/api/politicsgram-page-status?kind=person&slug=:person_id'],
+  ])
+  if (pagePaths.length === 0 || [...validatedPages.keys()].some((route) => !pagePaths.includes(route))) {
+    throw new Error('Missing expected React routes for PoliticsGram delivery')
+  }
+  const previews = []
+  const emitted = new Set()
+  const emitPreview = (url, data) => {
+    if (emitted.has(url)) return
+    emitted.add(url)
+    previews.push(writeFile(path.join(distRoot, url), data))
+  }
+  const gallery = socialGallery(site, escapeHtml, emitPreview, 'Instagram', instagramPosts)
+  const tiktok = socialGallery(site, escapeHtml, emitPreview, 'TikTok', tiktokPosts)
+  await Promise.all(previews)
+  await writeFile(path.join(distRoot, 'tiktok.html'), tiktok, 'utf8')
+  await writeFile(path.join(distRoot, 'instagram.html'), gallery, 'utf8')
+  config.rewrites = [
+    { source: '/tiktok', destination: '/tiktok.html' },
+    { source: '/t/:slug', destination: '/api/tiktok-link?slug=:slug' },
+    { source: '/instagram', destination: '/instagram.html' },
+    { source: '/instagram/:slug', destination: '/api/instagram-link?slug=:slug' },
+    { source: '/api', destination: '/api-access.html' },
+    { source: '/share/government/:eventId/image.png', destination: '/api/politicsgram-government-share?eventId=:eventId&format=image' },
+    { source: '/share/government/:eventId', destination: '/api/politicsgram-government-share?eventId=:eventId&format=preview' },
+    { source: '/share/community/:postId([1-9][0-9]*)/image.jpg', destination: site.apiOrigin + '/videos/community/:postId/share.jpg' },
+    {
+      source: '/watch/:videoId(community-[1-9][0-9]*)',
+      destination: '/api/politicsgram-page-status?kind=community-video&slug=:videoId',
+    },
+    ...config.rewrites.slice(0, -1).map((rewrite) => ({
+      ...rewrite,
+      destination: rewrite.source === '/api/docs'
+        ? '/api-docs.html'
+        : rewrite.destination.replace(identities.wethepeople.apiOrigin, site.apiOrigin),
+    })),
+    ...pagePaths.filter((route) => !['*', '/', '/api', '/api/docs', '/watch/:videoId'].includes(route))
+      .map((source) => ({
+        source,
+        destination: validatedPages.get(source) ?? (source.includes(':') ? '/dynamic.html' : '/index.html'),
+      })),
+  ]
+  config.headers = config.headers.map((rule) => rule.source === '/((?!api/|assets/|watch/).*)'
+    ? { ...rule, source: '/((?!api/|assets/|watch/|share/government/).*)' }
+    : rule)
+  // Only the canonical production host may be indexed.
+  const excluded = [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }]
+  config.headers.push({
+    source: '/(.*)',
+    missing: [{ type: 'host', value: 'politicsgram.com' }],
+    headers: excluded,
+  })
+  const excludedPaths = [
+    '/account/:path*',
+    '/admin/:path*',
+    '/messages/:path*',
+    '/login/:path*',
+    '/signup/:path*',
+    '/saved/:path*',
+    '/search/:path*',
+    '/forgot-password/:path*',
+    '/reset-password/:path*',
+    '/act/moderation/:path*',
+    '/forecasts/moderation/:path*',
+    '/act/petitions/new/:path*',
+    '/civic/verify/:path*',
+    '/auth/:path*',
+    '/settings/:path*',
+    '/assets/:path*',
+    '/watch',
+    '/watch/',
+    '/api/((?!docs/?$).*)',
+    '/spa.html',
+    '/dynamic.html',
+    '/404.html'
+  ]
+  for (const source of excludedPaths) {
+    config.headers.push({ source, headers: excluded })
+  }
+  config.redirects = [
+    {
+      source: '/videos',
+      has: [{ type: 'query', key: 'post', value: '(?<postId>[1-9][0-9]*)' }],
+      missing: [{ type: 'query', key: 'comment' }, { type: 'query', key: 'comments' }],
+      destination: '/discuss/:postId',
+      permanent: false,
+    },
+    ...(config.redirects ?? []),
+    ...instagramRedirects(),
+    { source: '/issues/government-reform', destination: '/issues/government-corruption', permanent: true },
+  ]
+  config.functions = { 'api/politicsgram-page-status.js': { includeFiles: '{404.html,spa.html}' } }
+  await mkdir(path.join(distRoot, 'api'), { recursive: true })
+  await writeFile(path.join(distRoot, 'api', 'instagram-link.js'), galleryLinkHandler(instagramPosts), 'utf8')
+  await writeFile(path.join(distRoot, 'api', 'tiktok-link.js'), galleryLinkHandler(tiktokPosts), 'utf8')
+  // Vercel reserves /api for functions when this output contains a Node function.
+  await copyFile(path.join(distRoot, 'api', 'index.html'), path.join(distRoot, 'api-access.html'))
+  await copyFile(path.join(distRoot, 'api', 'docs', 'index.html'), path.join(distRoot, 'api-docs.html'))
+  await copyFile(path.join(frontendRoot, 'scripts', 'page-status.cjs'), path.join(distRoot, 'api', 'politicsgram-page-status.js'))
+  await copyFile(path.join(frontendRoot, 'scripts', 'government-share.cjs'), path.join(distRoot, 'api', 'politicsgram-government-share.js'))
+  await writeFile(path.join(distRoot, 'vercel.json'), JSON.stringify(config, null, 2), 'utf8')
+  // Only direct requests to the shell get the noindex header. Public routes
+  // need indexable HTML, unlike the separate page-status fallback below.
+  await writeFile(path.join(distRoot, 'dynamic.html'), fallbackHtml, 'utf8')
+  await writeFile(path.join(distRoot, 'spa.html'), fallbackHtml.replace(INDEX_ROBOTS, NOINDEX_ROBOTS), 'utf8')
+  await writeFile(path.join(distRoot, '404.html'), `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Page not found | ${escapeHtml(site.name)}</title>
+</head>
+<body>
+  <main>
+    <h1>Page not found</h1>
+    <p>This page may have moved or been removed.</p>
+    <a href="/">Back to the feed</a>
+  </main>
+</body>
+</html>
+`, 'utf8')
+} else {
+  await writeFile(path.join(distRoot, '404.html'), fallbackHtml, 'utf8')
+}
 
 const sitemapRoutes = [...uniqueRoutes.values()]
   .filter((item) => item.index && item.canonicalPath === item.pathname)
@@ -204,6 +363,7 @@ const sitemap = [
   '',
 ].join('\n')
 await writeFile(path.join(distRoot, 'sitemap.xml'), sitemap, 'utf8')
+await writeFile(path.join(distRoot, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${ORIGIN}/sitemap.xml\n`, 'utf8')
 
 // Fail the build if the launch-critical SEO contracts regress.
 const requiredRoutes = ['/', '/agenda', '/promises', '/politics/people', '/issues/hemp-cannabis']

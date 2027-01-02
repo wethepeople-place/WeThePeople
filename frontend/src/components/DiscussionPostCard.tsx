@@ -1,3 +1,4 @@
+import ShareButton from './ShareButton';
 import { useMemo, useState } from 'react';
 import { Bookmark, ExternalLink, Flag, Heart, Lightbulb, Mail, MessageCircle, MoreHorizontal, Share2, ThumbsDown } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
@@ -10,6 +11,7 @@ import {
   type PublicDiscussionPost,
 } from '../api/civic';
 import DiscussionVideoEmbed from './DiscussionVideoEmbed';
+import RedditPostCard, { redditPostLink } from './RedditPostCard';
 import XPostEmbed from './XPostEmbed';
 import NativeCreatorVideo from './NativeCreatorVideo';
 import { useAuth } from '../contexts/AuthContext';
@@ -83,8 +85,9 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
   const loginUrl = `/login?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`;
   const created = useMemo(() => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(item.created_at)), [item.created_at]);
   const issue = item.attachments.find((attachment) => attachment.type === 'issue');
-  const xPostUrl = xPostLink(item.body);
-  const displayBody = xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
+  const redditUrl = redditPostLink(item.body);
+  const xPostUrl = redditUrl ? '' : xPostLink(item.body);
+  const displayBody = redditUrl ? item.body.replace(redditUrl, '').trim() : xPostUrl ? item.body.replace(xPostUrl, '').trim() || 'Shared an X post.' : item.body;
   const authorProfileUrl = item.author.id && !item.author.is_demo
     ? item.author.id === user?.id ? '/account' : `/members/${item.author.id}`
     : null;
@@ -108,16 +111,6 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
     finally { setBusy(''); }
   };
 
-  const share = async () => {
-    const url = new URL(`/discuss/${item.id}`, window.location.origin).toString();
-    try {
-      if (navigator.share) await navigator.share({ title: 'WeThePeople civic discussion', text: item.body.slice(0, 180), url });
-      else { await navigator.clipboard.writeText(url); setNotice('Discussion link copied.'); }
-    } catch (reason) {
-      if (reason instanceof DOMException && reason.name === 'AbortError') return;
-      setError('The discussion link could not be shared.');
-    }
-  };
 
   const submitReport = async () => {
     setBusy('report'); setError('');
@@ -138,6 +131,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
       <div id={`discussion-${item.id}`} className="mt-3 whitespace-pre-wrap text-base leading-7 text-text-1 sm:text-lg">{linkedText(displayBody, item.id)}</div>
       {item.video_link && (mode === 'proposal' || structuredPostLink(item)) && <DiscussionVideoEmbed video={item.video_link} title={`Link shared by ${item.author.display_name}`} postId={item.id} />}
       {item.native_video && <NativeCreatorVideo video={item.native_video} title={`Creator video shared by ${item.author.display_name}`} />}
+      {redditUrl && <RedditPostCard url={redditUrl} postId={item.id} />}
       {xPostUrl && <XPostEmbed canonicalUrl={xPostUrl} title={`X post shared by ${item.author.display_name}`} />}
 
       {mode === 'proposal' && item.attachments.length > 0 && <aside aria-label="Civic context" className="mt-4 flex flex-wrap gap-2">{item.attachments.map((attachment) => {
@@ -152,7 +146,7 @@ export default function DiscussionPostCard({ item, isAuthenticated, mode = 'disc
         <Link className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1 text-sm text-text-2 hover:text-accent-text" to={isAuthenticated ? `/discuss/${item.id}/reply` : `/login?next=${encodeURIComponent(`/discuss/${item.id}/reply`)}`} aria-label={isAuthenticated ? `Reply to discussion, ${item.reply_count} ${item.reply_count === 1 ? 'reply' : 'replies'}` : 'Sign in to reply'}><MessageCircle className="h-4 w-4" />{item.reply_count}</Link>
         {reactionMeta.map(({ value, label, Icon }) => isAuthenticated ? <button key={value} type="button" disabled={Boolean(busy)} aria-pressed={viewerReactions.includes(value)} onClick={() => void toggleReaction(value)} className={`inline-flex min-h-10 min-w-10 items-center justify-center gap-1 text-sm ${viewerReactions.includes(value) ? 'font-bold text-accent-text' : 'text-text-2'}`} aria-label={`${label}: ${reactions[value] || 0}`}><Icon className={`h-4 w-4 ${value === 'like' && viewerReactions.includes(value) ? 'fill-current' : ''}`} />{reactions[value] || 0}</button> : <Link key={value} to={loginUrl} className="inline-flex min-h-10 min-w-10 items-center justify-center gap-1 text-sm text-text-2" aria-label={`Sign in to ${label.toLowerCase()}`}><Icon className="h-4 w-4" />{reactions[value] || 0}</Link>)}
         {isAuthenticated ? <button type="button" disabled={Boolean(busy)} aria-pressed={bookmarked} onClick={() => void toggleBookmark()} className={`grid min-h-10 min-w-10 place-content-center ${bookmarked ? 'text-accent-text' : 'text-text-2'}`} aria-label={bookmarked ? 'Remove private save' : 'Save privately'}><Bookmark className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} /></button> : <Link to={loginUrl} className="grid min-h-10 min-w-10 place-content-center text-text-2" aria-label="Sign in to save privately"><Bookmark className="h-4 w-4" /></Link>}
-        <button type="button" onClick={() => void share()} className="grid min-h-10 min-w-10 place-content-center text-text-2 hover:text-accent-text" aria-label="Share discussion"><Share2 className="h-4 w-4" /></button>
+        <ShareButton community url={window.location.origin + "/discuss/" + item.id} title={displayBody.slice(0, 90)} text={displayBody} buttonClass="grid min-h-10 min-w-10 place-content-center text-text-2 hover:text-accent-text" ariaLabel="Share discussion"><Share2 className="h-4 w-4" /></ShareButton>
         <details className="relative"><summary className="grid min-h-10 min-w-10 cursor-pointer list-none place-content-center text-text-2" aria-label="More discussion actions"><MoreHorizontal className="h-5 w-5" /></summary><div className="absolute bottom-11 right-0 z-10 rounded-xl border border-border bg-surface p-1 shadow-xl">{isAuthenticated ? <button type="button" onClick={() => setReporting((value) => !value)} className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap px-3 text-sm text-text-2" aria-expanded={reporting} aria-controls={`report-${item.id}`}><Flag className="h-4 w-4" />Report</button> : <Link to={loginUrl} className="inline-flex min-h-10 items-center gap-2 whitespace-nowrap px-3 text-sm text-text-2"><Flag className="h-4 w-4" />Report</Link>}</div></details>
       </div>
 

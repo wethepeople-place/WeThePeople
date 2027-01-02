@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
+import { BrainCircuit } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   askGuide,
@@ -384,7 +385,17 @@ export default function CivicGuide() {
 
   return (
     <>
-
+      {!open && (location.pathname === "/" || location.pathname.startsWith("/watch/")) && (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="fixed bottom-6 right-6 z-[60] hidden h-14 items-center gap-2 rounded-2xl border border-white/15 bg-[#15171c] px-4 text-sm font-semibold text-white shadow-xl hover:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400 md:flex"
+          aria-label="Open AI BRAIN"
+        >
+          <BrainCircuit className="h-6 w-6 text-[#F5B800]" aria-hidden="true" />
+          AI BRAIN
+        </button>
+      )}
 
       {/* Chat panel */}
       <AnimatePresence>
@@ -509,7 +520,7 @@ export default function CivicGuide() {
                         )}
                         {relatedLinksForMessage(msg).length > 0 && (
                           <div className="mt-3 border-t border-white/[0.07] pt-2">
-                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on WeThePeople</span>
+                            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-600">Related on PoliticsGram</span>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {relatedLinksForMessage(msg).map((link) => (
                                 <button

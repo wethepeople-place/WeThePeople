@@ -1,14 +1,17 @@
+import { getAccessToken } from './browserSession';
 import { getApiBaseUrl } from './client'
 
 async function governmentApiFetch<T>(path: string, options?: { method?: string; body?: unknown; cache?: RequestCache }): Promise<T> {
   const base = getApiBaseUrl()
+  const token = getAccessToken()
   const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost'
   const response = await fetch(new URL(`${base}${path}`, origin).toString(), {
     method: options?.method || 'GET',
     cache: options?.cache,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      ...(localStorage.getItem('wtp_access_token') ? { Authorization: `Bearer ${localStorage.getItem('wtp_access_token')}` } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     ...(options?.body ? { body: JSON.stringify(options.body) } : {}),
   })

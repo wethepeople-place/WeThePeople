@@ -1,8 +1,11 @@
+import { getSiteIdentity } from '../siteIdentity';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Check } from 'lucide-react';
 import { getApiBaseUrl } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
+
+const { supportEmail } = getSiteIdentity();
 
 const API = getApiBaseUrl();
 
@@ -409,7 +412,7 @@ export default function PricingPage() {
           <li>Student tier requires a .edu or international academic email (e.g. .ac.uk).</li>
           <li>Annual plans bill once and run for 12 months. Cancel anytime — refunds prorated.</li>
           <li>All prices are USD. Stripe Tax is enabled where applicable.</li>
-          <li>Need an enterprise quote, custom integration, or a non-profit/student team plan? Email <a href="mailto:wethepeopleforus@gmail.com" style={{ color: 'var(--color-accent-text)' }}>wethepeopleforus@gmail.com</a>.</li>
+          <li>Need an enterprise quote, custom integration, or a non-profit/student team plan? Email <a href={`mailto:${supportEmail}`} style={{ color: 'var(--color-accent-text)' }}>${supportEmail}</a>.</li>
         </ul>
       </footer>
     </main>

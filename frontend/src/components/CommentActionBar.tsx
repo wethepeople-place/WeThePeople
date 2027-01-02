@@ -1,3 +1,4 @@
+import ShareButton from './ShareButton';
 import { Bookmark, Copy, Heart, Repeat2, Share2, ThumbsDown } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -78,21 +79,6 @@ export default function CommentActionBar({
     }
   };
 
-  const share = async () => {
-    const text = `${authorName}: ${body}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: `Comment by ${authorName}`, text, url: shareUrl });
-        setStatus('Shared');
-      } else {
-        await copyText(shareUrl);
-        setStatus('Link copied');
-      }
-    } catch (reason) {
-      if (reason instanceof DOMException && reason.name === 'AbortError') return;
-      setStatus('Share could not be opened.');
-    }
-  };
 
   const copy = async () => {
     try {
@@ -108,7 +94,7 @@ export default function CommentActionBar({
       <button type="button" title="Love comment" aria-label={`Love comment, ${loveCount}`} aria-pressed={loved} disabled={Boolean(busy)} onClick={() => void run('love', () => onLove(!loved))} className={`${buttonClass} ${loved ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent-text)]' : ''}`}><Heart className={`h-4 w-4 ${loved ? 'fill-current' : ''}`} /><span>{loveCount}</span></button>
       <button type="button" title="Dislike comment" aria-label={`Dislike comment, ${dislikeCount}`} aria-pressed={disliked} disabled={Boolean(busy)} onClick={() => void run('dislike', () => onDislike(!disliked))} className={`${buttonClass} ${disliked ? 'bg-rose-400/10 text-rose-300' : ''}`}><ThumbsDown className={`h-4 w-4 ${disliked ? 'fill-current' : ''}`} /><span>{dislikeCount}</span></button>
       <button type="button" title={saved ? 'Remove saved comment' : 'Save comment'} aria-label={saved ? 'Remove saved comment' : 'Save comment'} aria-pressed={saved} disabled={Boolean(busy)} onClick={() => void run('save', () => onSave(!saved), saved ? 'Removed from saved comments' : 'Comment saved')} className={`${buttonClass} ${saved ? 'bg-[var(--color-accent)]/10 text-[var(--color-accent-text)]' : ''}`}><Bookmark className={`h-4 w-4 ${saved ? 'fill-current' : ''}`} /></button>
-      <button type="button" title="Share comment" aria-label="Share comment" onClick={() => void share()} className={buttonClass}><Share2 className="h-4 w-4" /></button>
+      <ShareButton url={shareUrl} title={`Comment by ${authorName}`} text={authorName + ": " + body} ariaLabel="Share comment" buttonClass={buttonClass}><Share2 className="h-4 w-4" /></ShareButton>
       <button type="button" title="Repost comment" aria-label="Repost comment" disabled={Boolean(busy)} onClick={() => void run('repost', onRepost, 'Comment reposted')} className={buttonClass}><Repeat2 className="h-4 w-4" /></button>
       <button type="button" title="Copy comment" aria-label="Copy comment" onClick={() => void copy()} className={buttonClass}><Copy className="h-4 w-4" /></button>
     </div>

@@ -8,9 +8,12 @@
  * Routes: /docs and /api/docs.
  */
 
+import { getSiteIdentity } from '../siteIdentity';
 import { Link } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
 import Footer from '../components/Footer';
+
+const { apiOrigin, name: siteName, supportEmail } = getSiteIdentity();
 
 const FONT_MONO = "'JetBrains Mono', 'Fira Code', monospace";
 const FONT_BODY = "'Inter', sans-serif";
@@ -97,7 +100,7 @@ export default function ApiDocsPage() {
               margin: '8px 0 0',
             }}
           >
-            Read-only access to every dataset on WeThePeople. Lobbying,
+            Read-only access to every dataset on {siteName}. Lobbying,
             contracts, enforcement, congressional trades, stories — all of it.
           </p>
         </header>
@@ -118,12 +121,12 @@ export default function ApiDocsPage() {
             Send the key in the <code style={{ fontFamily: FONT_MONO, color: 'var(--color-accent-text)' }}>X-WTP-API-Key</code>{' '}
             header. The base URL is{' '}
             <code style={{ fontFamily: FONT_MONO, color: 'var(--color-accent-text)' }}>
-              https://api.wethepeople.place
+              {apiOrigin}
             </code>
             .
           </p>
           <CodeBlock>{`curl -H "X-WTP-API-Key: wtp_YOUR_KEY_HERE" \\
-  https://api.wethepeople.place/health`}</CodeBlock>
+  ${apiOrigin}/health`}</CodeBlock>
           <p style={{ fontFamily: FONT_BODY, fontSize: 13, color: 'var(--color-text-3)', lineHeight: 1.55 }}>
             Read-only public endpoints (politicians, stories, sector lists)
             don't strictly require a key — but sending one bumps your rate
@@ -135,27 +138,27 @@ export default function ApiDocsPage() {
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
             Search across everything
           </h3>
-          <CodeBlock>{`curl "https://api.wethepeople.place/search/fast?q=lockheed&limit=10"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/search/fast?q=lockheed&limit=10"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
             Get a politician's full profile
           </h3>
-          <CodeBlock>{`curl "https://api.wethepeople.place/people/mitch_mcconnell/full"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/people/mitch_mcconnell/full"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
             List recent stories
           </h3>
-          <CodeBlock>{`curl "https://api.wethepeople.place/stories/?limit=10&offset=0"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/stories/?limit=10&offset=0"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
-            Filter lobbying by sector
+            List finance companies
           </h3>
-          <CodeBlock>{`curl "https://api.wethepeople.place/finance/companies?limit=20"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/finance/companies?limit=20"`}</CodeBlock>
 
           <h3 style={{ fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, marginTop: 16 }}>
             Look up a bill
           </h3>
-          <CodeBlock>{`curl "https://api.wethepeople.place/politics/bill/hr1234-118"`}</CodeBlock>
+          <CodeBlock>{`curl "${apiOrigin}/bills/hr6685-119"`}</CodeBlock>
         </Section>
 
         <Section title="4. Rate limits">
@@ -179,7 +182,7 @@ export default function ApiDocsPage() {
 
         <Section title="5. JavaScript example">
           <CodeBlock>{`const apiKey = 'wtp_YOUR_KEY_HERE';
-const base = 'https://api.wethepeople.place';
+const base = '${apiOrigin}';
 
 async function search(q) {
   const r = await fetch(\`\${base}/search/fast?q=\${encodeURIComponent(q)}\`, {
@@ -222,7 +225,7 @@ console.log(hits.results);`}</CodeBlock>
           <p style={{ fontFamily: FONT_BODY, fontSize: 13, color: 'var(--color-text-3)', marginTop: 12 }}>
             Full OpenAPI spec at{' '}
             <a
-              href="https://api.wethepeople.place/docs"
+              href={`${apiOrigin}/docs`}
               target="_blank"
               rel="noopener noreferrer"
               style={{
@@ -232,7 +235,7 @@ console.log(hits.results);`}</CodeBlock>
                 gap: 4,
               }}
             >
-              api.wethepeople.place/docs <ExternalLink size={12} />
+              {apiOrigin}/docs <ExternalLink size={12} />
             </a>{' '}
             (Swagger UI).
           </p>
@@ -242,10 +245,10 @@ console.log(hits.results);`}</CodeBlock>
           <p style={{ fontFamily: FONT_BODY, fontSize: 14, lineHeight: 1.6, color: 'var(--color-text-2)' }}>
             Email{' '}
             <a
-              href="mailto:wethepeopleforus@gmail.com"
+              href={`mailto:${supportEmail}`}
               style={{ color: 'var(--color-accent-text)' }}
             >
-              wethepeopleforus@gmail.com
+              {supportEmail}
             </a>{' '}
             or open an issue on{' '}
             <a

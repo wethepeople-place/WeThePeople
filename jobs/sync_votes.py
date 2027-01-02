@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 from connectors.congress_votes import ensure_related_bill_from_vote
 from models.database import MemberVote, PipelineRun, SessionLocal, TrackedMember, Vote
 from services.government_system_events import refresh_vote_system_events
+from utils.congress_term import current_congress, vote_sessions
 from utils.logging import get_logger, setup_logging
 
 setup_logging()
@@ -40,13 +41,6 @@ BASE_URL = "https://api.congress.gov/v3"
 RATE_LIMIT_DELAY = 0.5  # seconds between API calls
 
 
-def current_congress(moment: datetime | None = None) -> int:
-    """Return the Congress in session, including the January 1-2 boundary."""
-    moment = moment or datetime.now(timezone.utc)
-    year = moment.year
-    if year % 2 == 1 and (moment.month, moment.day) < (1, 3):
-        year -= 1
-    return ((year - 1789) // 2) + 1
 
 
 def build_bioguide_map() -> Dict[str, str]:
@@ -362,7 +356,7 @@ def ingest_vote(congress: int, session: int, roll_number: int,
         ensure_related_bill_from_vote(db, vote)
         refresh_vote_system_events(db, {vote.id}, commit=False)
         db.commit()
-        logger.info(f"Ingested vote 119/house/{roll_number} ({member_count} members)",
+        logger.info(f"Ingested vote {congress}/house/{roll_number} ({member_count} members)",
                      extra={"job": "sync_votes"})
         return ("new", vote.id)
 
@@ -427,7 +421,7 @@ def _finish_pipeline_run(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sync House roll call votes from Congress.gov API v3")
     parser.add_argument("--congress", type=int, default=None)
-    parser.add_argument("--session", type=int, default=1)
+    parser.add_argument("--session", type=int, choices=(1, 2))
     parser.add_argument("--limit", type=int, default=2000, help="Max votes to sync (default 2000 for full coverage)")
     args = parser.parse_args()
     congress = args.congress if args.congress is not None else current_congress()
@@ -450,7 +444,7 @@ def main() -> int:
 
     try:
         bioguide_map = build_bioguide_map()
-        sessions = [args.session, 2] if args.session == 1 else [args.session]
+        sessions = vote_sessions(congress, args.session)
         totals = {"total": 0, "ingested": 0, "existing": 0, "skipped": 0, "failed": 0}
         per_session: dict[str, dict[str, int]] = {}
         for session in sessions:

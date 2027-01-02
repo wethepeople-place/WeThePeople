@@ -537,7 +537,7 @@ export default function WatchVideoPage() {
   const [retryKey, setRetryKey] = useState(0);
   const [feedRevision, setFeedRevision] = useState(0);
   const [commentsVideoId, setCommentsVideoId] = useState(() => new URLSearchParams(location.search).get('comments') === '1' ? (videoId || '') : '');
-  const [commentsPostId, setCommentsPostId] = useState<number | null>(null);
+  const [commentsPostId, setCommentsPostId] = useState<number | null>(() => searchParams.get('comments') === '1' ? requestedPostId : null);
   const [commentsGovernmentId, setCommentsGovernmentId] = useState('');
   const [composerOpen, setComposerOpen] = useState(() => new URLSearchParams(location.search).get('compose') === '1');
   const [composerAction, setComposerAction] = useState<ComposerAction>('');
@@ -933,7 +933,7 @@ export default function WatchVideoPage() {
         setAgendaLoaded(true); return;
       }
       if (billCatalogExhausted) return;
-      const response = await authedFetch(`${getApiBaseUrl()}/politics/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
+      const response = await authedFetch(`${getApiBaseUrl()}/bills?limit=${CIVIC_PAGE_SIZE}&offset=${billOffset}`);
       if (!response.ok) throw new Error('Legislation is temporarily unavailable.');
       const page = await response.json() as { total: number; bills?: Array<{ bill_id: string; title?: string | null; latest_action_text?: string | null; latest_action_date?: string | null }> };
       if (generation !== continuationGeneration.current) return;
@@ -1241,7 +1241,11 @@ export default function WatchVideoPage() {
         {!mixedItems.length && !fallbacks.length && <section className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"><SquarePen className="mx-auto h-8 w-8 text-[#F5B800]" /><h1 className="mt-4 text-xl font-bold">{authorFilterActive ? `No posts from ${authorLabel} yet` : 'Start the civic conversation'}</h1><p className="mt-2 text-[var(--color-text-2)]">{authorFilterActive ? 'Public posts and uploaded videos from this member will appear here.' : 'There are no posts in this feed yet.'}</p>{!authorFilterActive && <button type="button" onClick={() => openComposer()} className="mt-5 min-h-11 rounded-lg bg-[#F5B800] px-5 font-bold text-[#080E1A]">Create a post</button>}</section>}
         <section ref={continuationSentinel} className="min-h-20 py-6 text-center text-sm text-[#94A3B8]" aria-live="polite">{systemFocusActive ? <Link to="/" className="font-bold text-[#F5B800] hover:underline">Continue to the full civic feed</Link> : loadingContinuation ? <FeedLoadingIndicator ariaLabel="Loading more posts" /> : continuationError ? <><p>{continuationError}</p><button type="button" className="mt-3 min-h-11 rounded-lg border border-[#F5B800] px-5 font-bold text-[#F5B800]" onClick={() => void loadContinuation()}>Try again</button></> : hasMoreFeed || hasPreviouslySeen ? null : <p>You are caught up with the available feed.</p>}</section>
     </FeedPageFrame>
-    {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments} />}
+    {commentsVideo && <VideoCommentsPanel videoId={commentsVideo.video_id} videoCaption={commentsVideo.caption} open onClose={closeComments}
+      onCommentPosted={() => setVideos((current) => current.map((item) =>
+        item.video_id === commentsVideo.video_id ? { ...item, discussion_count: item.discussion_count + 1 } : item
+      ))}
+    />}
     {commentsPost && <PostCommentsPanel post={commentsPost} open onClose={() => setCommentsPostId(null)} onReply={(replyCount) => updatePost({ ...commentsPost, reply_count: replyCount })} />}
     {commentsGovernment && <OfficialCommentsPanel item={commentsGovernment} open onClose={() => setCommentsGovernmentId('')} onComment={(commentCount) => updateGovernment({ ...commentsGovernment, comment_count: commentCount })} />}
     <FeedPreferencesPanel open={preferencesOpen} authenticated={isAuthenticated} value={feedPreferences} onClose={() => setPreferencesOpen(false)} onSave={saveFeedPreferences} />

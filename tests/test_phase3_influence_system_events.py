@@ -15,7 +15,7 @@ from models.transportation_models import (
     TransportationGovernmentContract,
 )
 from routers.government_feed import _published_system_event_query, _validate_event_id
-from services.phase3_influence_system_events import reconcile_phase3_influence_events
+from services.phase3_influence_system_events import _trade_drafts, reconcile_phase3_influence_events
 
 
 def test_phase3_streams_are_grouped_source_backed_and_idempotent(db_session):
@@ -93,6 +93,10 @@ def test_phase3_streams_are_grouped_source_backed_and_idempotent(db_session):
         dedupe_hash="e" * 64,
     )
     db_session.add_all([member, bank, *trades, lobbying, contract, contract_modification, enforcement])
+    db_session.flush()
+    batches, _ = _trade_drafts(db_session, candidate_limit=1, public_limit=1,
+                               backfill_status="backfilled", as_of=datetime(2026, 12, 13, tzinfo=timezone.utc))
+    assert batches[0].payload["influence_record_count"] == 2
     db_session.commit()
 
     first = reconcile_phase3_influence_events(
@@ -199,8 +203,10 @@ def test_contract_awards_are_global_and_future_records_stay_private(db_session):
     db_session.commit()
 
     assert result["contracts"]["published"] == 1
-    events = db_session.query(SystemEvent).filter_by(
-        event_type="government_contract_award"
+    # The session also contains the earlier grouping test's award.
+    events = db_session.query(SystemEvent).filter(
+        SystemEvent.event_type == "government_contract_award",
+        SystemEvent.source_record_id.in_(("GLOBAL_AWARD_PHASE3", "FUTURE_AWARD_PHASE3")),
     ).all()
     assert len(events) == 2
     shared = next(row for row in events if row.source_record_id == "GLOBAL_AWARD_PHASE3")

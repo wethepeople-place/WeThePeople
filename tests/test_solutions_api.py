@@ -83,6 +83,12 @@ def test_solution_can_attach_a_normalized_consent_gated_provider_video():
         "canonical_url": "https://www.youtube.com/watch?v=ssTeslcxXbY",
     }
     assert item["discussion_post_id"] is not None
+    _as_user(app, Session, users["bob@example.test"])
+    duplicate = client.post("/solutions", json={**payload, "video_url": "https://youtu.be/ssTeslcxXbY"})
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["post_id"] == item["discussion_post_id"]
+    with Session() as session:
+        assert session.query(Proposal).count() == 1
     from models.social_models import DiscussionAttachment, DiscussionPost
     with Session() as session:
         post = session.get(DiscussionPost, item["discussion_post_id"])

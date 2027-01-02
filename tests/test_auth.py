@@ -42,17 +42,26 @@ def test_auth_username_uniqueness_validation_and_update(client, db_session):
     token = login.json()["access_token"]
     headers = {"Authorization": f"Bearer {token}"}
 
-    duplicate = client.post("/auth/username", headers=headers, json={"username": "taken_member"})
+    duplicate = client.post("/auth/username", headers=headers, json={
+        "username": "taken_member", "display_name": "Rejected",
+    })
     assert duplicate.status_code == 409
+    assert client.get("/auth/me", headers=headers).json()["display_name"] == "Test User"
     invalid = client.post("/auth/username", headers=headers, json={"username": "not-valid!"})
     assert invalid.status_code == 422
 
-    updated = client.post("/auth/username", headers=headers, json={"username": "test_civic"})
+    updated = client.post("/auth/profile", headers=headers, json={
+        "username": "test_civic", "display_name": "  New Name  ", "zip_code": "01234",
+    })
+    assert client.get("/auth/me", headers=headers).json()["display_name"] == "New Name"
+    assert client.get("/auth/preferences", headers=headers).json()["zip_code"] == "01234"
     assert updated.status_code == 200, updated.text
     assert updated.json()["username"] == "test_civic"
     assert client.get("/auth/me", headers=headers).json()["username"] == "test_civic"
 
-    restored = client.post("/auth/username", headers=headers, json={"username": "test_user"})
+    restored = client.post("/auth/profile", headers=headers, json={
+        "username": "test_user", "display_name": "Test User", "zip_code": "21136",
+    })
     assert restored.status_code == 200
 
 

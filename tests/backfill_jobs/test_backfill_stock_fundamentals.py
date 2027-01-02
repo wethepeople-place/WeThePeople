@@ -266,3 +266,40 @@ def test_reliance_collision_snapshot_is_removed_once():
     assert job._remove_reliance_collision_snapshot(conn) == 0
     rows = conn.execute("SELECT entity_id, ticker FROM stock_fundamentals").fetchall()
     assert rows == [("other-company", "RS")]
+
+
+def test_busy_stock_write_retries_same_snapshot(monkeypatch):
+    db = _stock_db()
+    attempts = []
+    original = job._insert_snapshot
+
+    def write(*args):
+        attempts.append(args[-1])
+        original(*args)
+        if len(attempts) == 1:
+            error = sqlite3.OperationalError("database is locked")
+            error.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            raise error
+
+    monkeypatch.setattr(job, "_insert_snapshot", write)
+    monkeypatch.setattr(job.time, "sleep", lambda _: None)
+    job._store_with_retry(db, "company", "example", "XYZ", {"market_cap": 1000})
+    assert len(attempts) == 2
+    assert attempts[0] is attempts[1]
+    assert db.execute("select count(*) from stock_fundamentals").fetchone()[0] == 1
+
+
+def test_stock_retry_does_not_hide_schema_error(monkeypatch):
+    import pytest
+    db = sqlite3.connect(":memory:")
+    monkeypatch.setattr(job.time, "sleep", lambda _: pytest.fail("unexpected retry"))
+    with pytest.raises(sqlite3.OperationalError, match="no such table"):
+        job._store_with_retry(db, "company", "example", "XYZ", {})
+
+
+def test_metadata_only_responses_are_not_market_snapshots():
+    assert not job._has_market_data(None)
+    assert not job._has_market_data({"description": "Old issuer", "market_cap": None})
+    assert not job._has_market_data({"_current_price": 10, "snapshot_date": "2026-12-29"})
+    assert job._has_market_data({"dividend_yield": 0})
+    assert job._has_market_data({"week_52_high": 20})

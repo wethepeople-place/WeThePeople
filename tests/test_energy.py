@@ -45,3 +45,9 @@ def test_energy_recent_activity(client):
     data = r.json()
     assert "items" in data
     assert isinstance(data["items"], list)
+
+
+def test_energy_profile_counts_match_directory(client):
+    row = client.get("/energy/companies").json()["companies"][0]
+    detail = client.get("/energy/companies/" + row["company_id"]).json()
+    assert detail["emission_count"] == row["emission_count"]

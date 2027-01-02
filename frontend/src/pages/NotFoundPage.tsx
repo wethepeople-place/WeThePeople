@@ -1,6 +1,9 @@
+import { getSiteIdentity } from '../siteIdentity';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import StatusPage from '../components/StatusPage';
+
+const { supportEmail } = getSiteIdentity();
 
 /**
  * 404 page. Matches the design: big Playfair "4" on each side of a gold
@@ -100,7 +103,7 @@ const NotFoundPage: React.FC = () => {
           ? document.referrer
           : '(direct nav)'),
     );
-    window.location.href = `mailto:wethepeopleforus@gmail.com?subject=${subject}&body=${body}`;
+    window.location.href = `mailto:${supportEmail}?subject=${subject}&body=${body}`;
   };
 
   return (

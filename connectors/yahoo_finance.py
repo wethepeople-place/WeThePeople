@@ -31,7 +31,7 @@ import io
 import logging
 import time
 import warnings
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 import requests
@@ -154,6 +154,8 @@ def _fetch_yfinance(ticker: str) -> Optional[dict]:
             for key in ("symbol", "regularMarketPrice", "marketCap")
         ):
             return None
+        if not info.get("regularMarketTime"):
+            info["regularMarketTime"] = t.history_metadata.get("regularMarketTime")
         return info
     except Exception as exc:  # noqa: BLE001
         logger.info("yfinance %s err: %s", ticker, exc)
@@ -215,9 +217,28 @@ def fetch_finnhub(ticker: str) -> Optional[dict]:
         "longName": profile.get("name"),
         # Finnhub /quote: c=current, h=high, l=low, o=open, pc=prev_close
         "regularMarketPrice": _safe_float(quote.get("c")),
+        "regularMarketTime": quote.get("t"),
         "fiftyTwoWeekHigh": _safe_float(profile.get("52WeekHigh")) or _safe_float(quote.get("h")),
         "fiftyTwoWeekLow": _safe_float(profile.get("52WeekLow")) or _safe_float(quote.get("l")),
     }
+
+
+def _trading_day(value):
+    """Yahoo returns epoch seconds or a timezone-aware chart timestamp."""
+    try:
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                return None
+            day = value.astimezone(timezone.utc).date()
+        elif isinstance(value, str):
+            day = date.fromisoformat(value)
+        else:
+            day = datetime.fromtimestamp(value, timezone.utc).date()
+        if 0 <= (datetime.now(timezone.utc).date() - day).days <= 7:
+            return day.isoformat()
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return None
 
 
 def fetch_overview(ticker: str) -> Optional[dict]:
@@ -228,7 +249,7 @@ def fetch_overview(ticker: str) -> Optional[dict]:
     EPS, dividends, sector, 52w range). Falls back to Stooq for the
     handful of tickers yfinance can't resolve.
 
-    Returns None only when all sources fail."""
+    Skip stale or undated quotes, even when fundamentals are available."""
     # Tier 1: yfinance (rich US fundamentals)
     info = _fetch_yfinance(ticker)
     # Tier 2: Finnhub for non-US / ADR-only tickers (key required)
@@ -237,6 +258,10 @@ def fetch_overview(ticker: str) -> Optional[dict]:
 
     today = date.today().isoformat()
     if info:
+        trading_day = _trading_day(info.get("regularMarketTime"))
+        if not trading_day:
+            logger.info("Skipping stale or undated quote for %s", ticker)
+            return None
         current_price = _safe_float(info.get("currentPrice") or info.get("regularMarketPrice"))
         shares = _safe_float(info.get("sharesOutstanding") or info.get("impliedSharesOutstanding"))
         market_cap = _safe_float(info.get("marketCap"))
@@ -277,13 +302,13 @@ def fetch_overview(ticker: str) -> Optional[dict]:
             "industry": info.get("industry"),
             "description": (info.get("longName") or info.get("shortName") or info.get("longBusinessSummary") or "")[:1000],
             "_current_price": current_price,
-            "_latest_trading_day": today,
+            "_latest_trading_day": trading_day,
             "dedupe_hash": _hash(ticker, today),
         }
 
     # yfinance miss - try Stooq for at least the price
     stooq = fetch_stooq_quote(ticker)
-    if not stooq:
+    if not stooq or not _trading_day(stooq.get("latest_trading_day")):
         return None
     return {
         "snapshot_date": today,

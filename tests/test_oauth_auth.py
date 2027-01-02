@@ -3,6 +3,8 @@
 from http.cookies import SimpleCookie
 from urllib.parse import parse_qs, urlparse
 
+import pytest
+
 from models.auth_models import OAuthIdentity, User
 
 
@@ -38,8 +40,9 @@ def test_oauth_start_uses_state_cookie_and_safe_next(client, monkeypatch):
     assert payload["next"] == "/account"
 
 
+@pytest.mark.parametrize("browser", [False, True])
 def test_google_callback_links_verified_identity_and_exchanges_session(
-    client, db_session, monkeypatch,
+    client, db_session, monkeypatch, browser,
 ):
     state = _state_from_start(client, monkeypatch, "/saved")
     monkeypatch.setattr(
@@ -65,13 +68,17 @@ def test_google_callback_links_verified_identity_and_exchanges_session(
     callback_cookies.load(callback.headers.get_list("set-cookie")[-1])
     exchange = callback_cookies["wtp_oauth_exchange"].value
 
-    exchanged = client.post(
-        "/auth/oauth/exchange",
-        headers={"Cookie": f"wtp_oauth_exchange={exchange}"},
-    )
+    headers = {"Cookie": f"wtp_oauth_exchange={exchange}"}
+    if browser:
+        headers["X-WTP-Browser-Session"] = "1"
+    exchanged = client.post("/auth/oauth/exchange", headers=headers)
     assert exchanged.status_code == 200
     assert exchanged.json()["access_token"]
-    assert exchanged.json()["refresh_token"]
+    if browser:
+        assert "refresh_token" not in exchanged.json()
+        assert "__Host-wtp-refresh" in exchanged.cookies
+    else:
+        assert exchanged.json()["refresh_token"]
     assert "wtp_session=" in exchanged.headers.get("set-cookie", "")
 
     user = db_session.query(User).filter(User.email == "oauth-user@example.com").one()

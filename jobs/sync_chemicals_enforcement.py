@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from jobs.reclassify_publications import general_publication
 from models.database import Base
 from models.chemicals_models import TrackedChemicalCompany, ChemicalEnforcement
 from sqlalchemy import create_engine, event as sa_event
@@ -160,6 +161,8 @@ def fetch_enforcement_from_fr(company_name: str, agency_slug: str, source_label:
                 continue
 
             title = doc.get("title", "")
+            if general_publication(title):
+                continue
             abstract = doc.get("abstract", "") or ""
 
             _etype = classify_enforcement_type(title, abstract)

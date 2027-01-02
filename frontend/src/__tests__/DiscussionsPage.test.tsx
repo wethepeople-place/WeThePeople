@@ -4,6 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 
 import DiscussionsPage from '../pages/DiscussionsPage';
 
+vi.mock('../api/civic', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../api/civic')>(),
+  checkDiscussionLink: vi.fn().mockResolvedValue({ duplicate: false, post_id: null }),
+}));
+
 let authenticated = false;
 vi.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ isAuthenticated: authenticated }) }));
 
@@ -193,6 +198,31 @@ describe('DiscussionsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post' }));
     expect(await screen.findByText('Facebook post shared.')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Open the shared post on Facebook/ }).getAttribute('href')).toBe('https://www.facebook.com/share/1Dkn9QoujF/');
+  });
+
+  it('publishes a text-only Reddit URL as a discussion link card', async () => {
+    authenticated = true;
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ total: 0, limit: 20, offset: 0, items: [] }) } as Response);
+    render(<MemoryRouter><DiscussionsPage /></MemoryRouter>);
+    const message = await screen.findByLabelText('Create a post');
+    fireEvent.change(message, { target: { value: 'https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy' } });
+    await waitFor(() => expect(screen.getByText('Reddit posts are published here as link cards.')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('We will post the link as shared.')).toBeTruthy());
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ id: 13, moderation_status: 'published', message: 'Posted' }) } as Response);
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ total: 1, limit: 20, offset: 0, items: [{
+      id: 13, body: 'https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy', author: { id: 2, display_name: 'You' }, moderation_status: 'published',
+      reply_count: 0, created_at: '2026-12-06T00:00:00Z', updated_at: '2026-12-06T00:00:00Z', attachments: [],
+      reactions: { like: 0, insightful: 0, disagree: 0 }, viewer_reactions: [], viewer_bookmarked: false,
+    }] }) } as Response);
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ title: 'A food history question', excerpt: 'First paragraph…' }) } as Response);
+    fireEvent.click(screen.getByRole('button', { name: 'Post' }));
+    expect(await screen.findByText('Reddit post shared.')).toBeTruthy();
+    expect(await screen.findByText('A food history question')).toBeTruthy();
+    expect(screen.getByText('First paragraph…')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Open the shared post on Reddit/ }).getAttribute('href')).toBe('https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy');
+    const request = vi.mocked(fetch).mock.calls.find(([url, init]) => String(url).endsWith('/discussions') && init?.method === 'POST');
+    expect(String(request?.[1]?.body)).toContain('"link_url":"https://www.reddit.com/r/AskFoodHistorians/s/VN3HxogZCy"');
   });
 
   it('publishes an X status URL as a discussion link card', async () => {

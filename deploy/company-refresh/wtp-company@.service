@@ -1,0 +1,21 @@
+[Unit]
+Description=PoliticsGram company data refresh (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=wtp
+Group=wtp
+WorkingDirectory=/srv/wethepeople/current
+Environment=PYTHONPATH=/srv/wethepeople/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/srv/wethepeople/venv/bin/python -u /usr/local/lib/politicsgram-company/refresh_company_%i.py /srv/wethepeople/data/wethepeople-production.db --apply
+TimeoutStartSec=45min
+Nice=15
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/wethepeople/data

@@ -103,6 +103,13 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm run build
+      - name: Verify PoliticsGram search visibility and private routes
+        env:
+          VITE_SITE_IDENTITY: politicsgram
+          VITE_API_BASE_URL: https://api.politicsgram.com
+        run: |
+          npm run build
+          node --test scripts/check-politicsgram-seo.mjs
       - name: Verify Agenda release behavior
         run: npm test -- --run src/__tests__/AgendaPage.test.tsx
       - name: Verify creator upload recovery

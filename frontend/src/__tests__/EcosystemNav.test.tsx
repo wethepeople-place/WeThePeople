@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import EcosystemNav from '../components/EcosystemNav';
 import { ThemeProvider } from '../contexts/ThemeContext';
@@ -24,6 +24,18 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
+it('uses the PoliticsGram wordmark and a same-site home link for that build', () => {
+  vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
+  render(<MemoryRouter initialEntries={['/agenda']}><EcosystemNav active="core" /></MemoryRouter>);
+
+  const home = screen.getByRole('link', { name: 'PoliticsGram home' });
+  expect(home.getAttribute('href')).toBe('/');
+  expect(home.textContent).toContain('PG');
+  expect(screen.getByRole('button', { name: 'Search PoliticsGram' })).toBeTruthy();
+});
+
 it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   render(<MemoryRouter><EcosystemNav active="core" /></MemoryRouter>);
 
@@ -41,6 +53,8 @@ it('shows the global quiz, search, AI BRAIN, and desktop post actions', () => {
   expect(postLink.className).toContain('text-[#07090C]');
   expect(postLink.textContent).toContain('Post');
   expect(screen.getAllByText('WeThePeople')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Log in' }).getAttribute('href')).toBe('/login');
+  expect(screen.getByRole('link', { name: 'Sign up' }).getAttribute('href')).toBe('/signup');
 });
 
 it('switches themes and remembers the visitor preference', () => {

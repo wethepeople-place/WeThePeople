@@ -1,0 +1,331 @@
+{
+  "reviewed": "2026-12-29",
+  "groups": [
+    {
+      "name": "NAMMO RAUFOSS AS",
+      "uei": "UU8DK5J7DXF9",
+      "awards": [
+        {
+          "id": "CONT_AWD_N6893624C0029_9700_-NONE-_-NONE-",
+          "number": "N6893624C0029",
+          "date": "2024-09-19",
+          "agency": "Department of Defense",
+          "amount": 4409891.9,
+          "parentUei": "NESMPT3TAWD7"
+        },
+        {
+          "id": "CONT_AWD_N0016421FJ106_9700_N0016421DJN73_9700",
+          "number": "N0016421FJ106",
+          "date": "2021-04-28",
+          "agency": "Department of Defense",
+          "amount": 3290146.56,
+          "parentUei": "PKAULLVDMVQ4"
+        },
+        {
+          "id": "CONT_AWD_N0017814P4474_9700_-NONE-_-NONE-",
+          "number": "N0017814P4474",
+          "date": "2014-08-05",
+          "agency": "Department of Defense",
+          "amount": 147900.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0017814P4057_9700_-NONE-_-NONE-",
+          "number": "N0017814P4057",
+          "date": "2013-11-22",
+          "agency": "Department of Defense",
+          "amount": 143120.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0017412P0124_9700_-NONE-_-NONE-",
+          "number": "N0017412P0124",
+          "date": "2012-09-20",
+          "agency": "Department of Defense",
+          "amount": 47152.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0001_9700_N0016412DJN24_9700",
+          "number": "0001",
+          "date": "2012-07-02",
+          "agency": "Department of Defense",
+          "amount": 4710729.72,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0016411CJN07_9700_-NONE-_-NONE-",
+          "number": "N0016411CJN07",
+          "date": "2011-04-11",
+          "agency": "Department of Defense",
+          "amount": 373969.6,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_H9222210C0020_9700_-NONE-_-NONE-",
+          "number": "H9222210C0020",
+          "date": "2010-04-12",
+          "agency": "Department of Defense",
+          "amount": 1702285.59,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_W911QX09P0376_9700_-NONE-_-NONE-",
+          "number": "W911QX09P0376",
+          "date": "2009-05-14",
+          "agency": "Department of Defense",
+          "amount": 10000.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0017808C1032_9700_-NONE-_-NONE-",
+          "number": "N0017808C1032",
+          "date": "2008-09-30",
+          "agency": "Department of Defense",
+          "amount": 211712.4,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0016406C4879_9700_-NONE-_-NONE-",
+          "number": "N0016406C4879",
+          "date": "2006-09-01",
+          "agency": "Department of Defense",
+          "amount": 18755920.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_H9222206C0022_9700_-NONE-_-NONE-",
+          "number": "H9222206C0022",
+          "date": "2006-08-17",
+          "agency": "Department of Defense",
+          "amount": 1811713.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0016404C4814_9700_-NONE-_-NONE-",
+          "number": "N0016404C4814",
+          "date": "2004-09-10",
+          "agency": "Department of Defense",
+          "amount": 2116859.2,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N6133104C0042_9700_-NONE-_-NONE-",
+          "number": "N6133104C0042",
+          "date": "2004-08-27",
+          "agency": "Department of Defense",
+          "amount": 159970.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0017804C1014_9700_-NONE-_-NONE-",
+          "number": "N0017804C1014",
+          "date": "2004-08-04",
+          "agency": "Department of Defense",
+          "amount": 6755082.81,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0016400C0056_9700_-NONE-_-NONE-",
+          "number": "N0016400C0056",
+          "date": "2000-07-31",
+          "agency": "Department of Defense",
+          "amount": 5021370.0,
+          "parentUei": "E3UWY7DXKP75"
+        }
+      ]
+    },
+    {
+      "name": "NAMMO SWEDEN AKTIEBOLAG",
+      "uei": "FVVCJU7HNKH9",
+      "awards": [
+        {
+          "id": "CONT_AWD_N0016424PJ052_9700_-NONE-_-NONE-",
+          "number": "N0016424PJ052",
+          "date": "2024-05-29",
+          "agency": "Department of Defense",
+          "amount": 110160.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_M6785420P5211_9700_-NONE-_-NONE-",
+          "number": "M6785420P5211",
+          "date": "2020-08-19",
+          "agency": "Department of Defense",
+          "amount": 67320.0,
+          "parentUei": "E3UWY7DXKP75"
+        }
+      ]
+    },
+    {
+      "name": "NAMMO VANASVERKEN AB",
+      "uei": "V7SFBMQGMPD1",
+      "awards": [
+        {
+          "id": "CONT_AWD_0006_9700_W15QKN11D0191_9700",
+          "number": "0006",
+          "date": "2019-10-23",
+          "agency": "Department of Defense",
+          "amount": 0.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0007_9700_W15QKN11D0191_9700",
+          "number": "0007",
+          "date": "2014-09-22",
+          "agency": "Department of Defense",
+          "amount": 28692.48,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0005_9700_W15QKN11D0191_9700",
+          "number": "0005",
+          "date": "2013-09-24",
+          "agency": "Department of Defense",
+          "amount": 23565.92,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0004_9700_W15QKN11D0191_9700",
+          "number": "0004",
+          "date": "2012-08-27",
+          "agency": "Department of Defense",
+          "amount": 1138936.68,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0003_9700_W15QKN11D0191_9700",
+          "number": "0003",
+          "date": "2012-03-27",
+          "agency": "Department of Defense",
+          "amount": 7008606.66,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0002_9700_W15QKN11D0191_9700",
+          "number": "0002",
+          "date": "2011-09-27",
+          "agency": "Department of Defense",
+          "amount": 5472.77,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0001_9700_W15QKN11D0191_9700",
+          "number": "0001",
+          "date": "2011-08-30",
+          "agency": "Department of Defense",
+          "amount": 33633770.41,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_W15QKN09C0161_9700_-NONE-_-NONE-",
+          "number": "W15QKN09C0161",
+          "date": "2009-09-25",
+          "agency": "Department of Defense",
+          "amount": 13143.14,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_W15QKN06C0009_9700_-NONE-_-NONE-",
+          "number": "W15QKN06C0009",
+          "date": "2005-10-27",
+          "agency": "Department of Defense",
+          "amount": 130606735.77,
+          "parentUei": "E3UWY7DXKP75"
+        }
+      ]
+    },
+    {
+      "name": "NAMMO ENERGETICS INDIAN HEAD INC",
+      "uei": "HFCJXGZJMZB4",
+      "awards": [
+        {
+          "id": "CONT_AWD_N0017419C0013_9700_-NONE-_-NONE-",
+          "number": "N0017419C0013",
+          "date": "2019-08-23",
+          "agency": "Department of Defense",
+          "amount": 5329034.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_N0017418C0003_9700_-NONE-_-NONE-",
+          "number": "N0017418C0003",
+          "date": "2017-10-13",
+          "agency": "Department of Defense",
+          "amount": 5340.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_FA865617C0007_9700_-NONE-_-NONE-",
+          "number": "FA865617C0007",
+          "date": "2017-06-28",
+          "agency": "Department of Defense",
+          "amount": 882716.66,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_FA865616C0128_9700_-NONE-_-NONE-",
+          "number": "FA865616C0128",
+          "date": "2016-03-03",
+          "agency": "Department of Defense",
+          "amount": 10000.0,
+          "parentUei": "E3UWY7DXKP75"
+        }
+      ]
+    },
+    {
+      "name": "NAMMO BAKELITTFABRIKKEN AS",
+      "uei": "Q5KZMMGXX6P7",
+      "awards": [
+        {
+          "id": "CONT_AWD_W91ZLK13P0180_9700_-NONE-_-NONE-",
+          "number": "W91ZLK13P0180",
+          "date": "2013-09-16",
+          "agency": "Department of Defense",
+          "amount": 4165.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0005_9700_W15QKN08D0432_9700",
+          "number": "0005",
+          "date": "2011-02-25",
+          "agency": "Department of Defense",
+          "amount": 4392324.0,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0004_9700_W15QKN08D0432_9700",
+          "number": "0004",
+          "date": "2010-02-11",
+          "agency": "Department of Defense",
+          "amount": 3966527.88,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0003_9700_W15QKN08D0432_9700",
+          "number": "0003",
+          "date": "2009-03-27",
+          "agency": "Department of Defense",
+          "amount": 275183.04,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0002_9700_W15QKN08D0432_9700",
+          "number": "0002",
+          "date": "2009-01-20",
+          "agency": "Department of Defense",
+          "amount": 3193040.64,
+          "parentUei": "E3UWY7DXKP75"
+        },
+        {
+          "id": "CONT_AWD_0001_9700_W15QKN08D0432_9700",
+          "number": "0001",
+          "date": "2008-02-28",
+          "agency": "Department of Defense",
+          "amount": 5428696.31,
+          "parentUei": "E3UWY7DXKP75"
+        }
+      ]
+    }
+  ]
+}
