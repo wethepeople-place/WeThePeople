@@ -1,17 +1,7 @@
-import React, { useEffect, useState, useMemo, useCallback, useRef, Suspense } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { Search, Share2, ArrowLeft, Play, Pause, RotateCcw } from 'lucide-react';
-// react-force-graph-2d ships d3-force + a 2D canvas renderer (~600KB
-// minified); lazy so the page chunk doesn't pay until the graph
-// actually mounts.
-const InfluenceGraph = React.lazy(() => import('../components/InfluenceGraph'));
-import { networkView } from '../utils/networkView';
-import NetworkConnections from '../components/NetworkConnections';
-import CanvasErrorBoundary from '../components/CanvasErrorBoundary';
-import {
-  fetchInfluenceNetwork,
-  type InfluenceNetworkResponse,
-} from '../api/influence';
+import { Search, Share2, ArrowLeft } from 'lucide-react';
+import NetworkWorkspace from '../components/NetworkWorkspace';
 import { getApiBaseUrl } from '../api/client';
 
 const API_BASE = getApiBaseUrl();
@@ -63,16 +53,6 @@ async function searchEntities(q: string): Promise<SearchResult[]> {
   }
 }
 
-// ── Edge type palette (design-token aligned) ──
-
-const EDGE_TYPE_OPTIONS: { key: string; label: string; hex: string; token: string }[] = [
-  { key: 'donation', label: 'Donations', hex: '#3DB87A', token: 'var(--color-green)' },
-  { key: 'lobbying', label: 'Lobbying', hex: '#C5A028', token: 'var(--color-accent-text)' },
-  { key: 'trade', label: 'Trades', hex: '#E63946', token: 'var(--color-red)' },
-  { key: 'legislation', label: 'Bills', hex: '#4A7FDE', token: 'var(--color-dem)' },
-  { key: 'contract', label: 'Contracts', hex: '#B06FD8', token: 'var(--color-ind)' },
-];
-
 const EXAMPLES: { label: string; type: string; id: string }[] = [
   { label: 'Nancy Pelosi', type: 'person', id: 'nancy_pelosi' },
   { label: 'Ted Cruz', type: 'person', id: 'ted_cruz' },
@@ -116,54 +96,14 @@ const titleBlock: React.CSSProperties = {
   gap: '8px',
 };
 
-const fieldLabel: React.CSSProperties = {
-  fontFamily: 'var(--font-mono)',
-  fontSize: '10px',
-  fontWeight: 700,
-  letterSpacing: '0.14em',
-  textTransform: 'uppercase',
-  color: 'var(--color-text-3)',
-};
-
-// ── Page ──
-
 export default function InfluenceNetworkPage() {
   const { entityType, entityId } = useParams<{ entityType?: string; entityId?: string }>();
   const navigate = useNavigate();
-
-  const [data, setData] = useState<InfluenceNetworkResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const [limit, setLimit] = useState(80);
-  const [depth, setDepth] = useState(1);
-  const [visibleTypes, setVisibleTypes] = useState<Set<string>>(
-    new Set(EDGE_TYPE_OPTIONS.map((o) => o.key)),
-  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
-
-  const [timelineYear, setTimelineYear] = useState<number | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [yearRange, setYearRange] = useState<[number, number]>([2020, new Date().getFullYear()]);
-  const playIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setLimit(80);
-    if (!entityType || !entityId) return;
-    setLoading(true);
-    setError(null);
-    fetchInfluenceNetwork(entityType, entityId, depth, 80)
-      .then((d) => { if (!cancelled) setData(d); })
-      .catch((err) => { if (!cancelled) setError(err.message || 'Failed to load network'); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [entityType, entityId, depth]);
 
   useEffect(() => {
     let cancelled = false;
@@ -194,63 +134,6 @@ export default function InfluenceNetworkPage() {
     };
   }, []);
 
-  useEffect(() => {
-    if (!data?.edges?.length) return;
-    let min = Infinity;
-    let max = -Infinity;
-    for (const e of [...data.edges, ...(data.direct ?? []).map(row => row.edge)]) {
-      if (e.year != null) {
-        if (e.year < min) min = e.year;
-        if (e.year > max) max = e.year;
-      }
-      if (e.years) {
-        for (const y of e.years) {
-          if (y < min) min = y;
-          if (y > max) max = y;
-        }
-      }
-    }
-    if (min !== Infinity && max !== -Infinity) {
-      setYearRange([min, max]);
-    }
-    setTimelineYear(null);
-    setIsPlaying(false);
-  }, [data]);
-
-  useEffect(() => {
-    if (isPlaying) {
-      playIntervalRef.current = setInterval(() => {
-        setTimelineYear((prev) => {
-          const current = prev ?? yearRange[0];
-          if (current >= yearRange[1]) {
-            setIsPlaying(false);
-            return current;
-          }
-          return current + 1;
-        });
-      }, 1500);
-    }
-    return () => {
-      if (playIntervalRef.current) clearInterval(playIntervalRef.current);
-    };
-  }, [isPlaying, yearRange]);
-
-  const handlePlayPause = useCallback(() => {
-    if (isPlaying) {
-      setIsPlaying(false);
-    } else {
-      if (timelineYear == null || timelineYear >= yearRange[1]) {
-        setTimelineYear(yearRange[0]);
-      }
-      setIsPlaying(true);
-    }
-  }, [isPlaying, timelineYear, yearRange]);
-
-  const handleShowAll = useCallback(() => {
-    setTimelineYear(null);
-    setIsPlaying(false);
-  }, []);
-
   const handleSelectEntity = useCallback(
     (result: SearchResult) => {
       setSearchQuery('');
@@ -263,24 +146,10 @@ export default function InfluenceNetworkPage() {
     [navigate],
   );
 
-  const toggleEdgeType = useCallback((key: string) => {
-    setVisibleTypes((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
 
-  const { nodes, edges, matching, shown } = useMemo(
-    () => networkView(data, visibleTypes, timelineYear, limit), [data, visibleTypes, timelineYear, limit],
-  );
-  const stats = data?.stats;
-  const direct = data?.direct ?? [];
-  const more = matching.length - shown.length;
-
-  const showLanding = !entityType || !entityId;
-
+  if (entityType && entityId) {
+    return <NetworkWorkspace key={entityType + ':' + entityId} type={entityType} id={entityId} />;
+  }
   return (
     <main id="main-content" style={pageShell}>
       {/* Top bar */}
@@ -320,14 +189,14 @@ export default function InfluenceNetworkPage() {
                 gap: '8px',
                 padding: '8px 12px',
                 borderRadius: '10px',
-                border: '1px solid rgba(235,229,213,0.08)',
+                border: '1px solid var(--color-border)',
                 background: 'var(--color-surface)',
               }}
             >
               <Search size={14} style={{ color: 'var(--color-text-3)' }} />
               <input
                 type="text"
-                placeholder="Search person or company…"
+                aria-label="Search person or company" placeholder="Search person or company…"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
@@ -355,7 +224,7 @@ export default function InfluenceNetworkPage() {
                   marginTop: '4px',
                   zIndex: 50,
                   borderRadius: '10px',
-                  border: '1px solid rgba(235,229,213,0.08)',
+                  border: '1px solid var(--color-border)',
                   background: 'var(--color-surface-2)',
                   boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
                   maxHeight: '260px',
@@ -408,203 +277,7 @@ export default function InfluenceNetworkPage() {
           </div>
         </div>
 
-        {!showLanding && (
-          <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', gap: '24px', flexWrap: 'wrap' }}>
-            {/* Edge type filters */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <span style={fieldLabel}>Show</span>
-              {EDGE_TYPE_OPTIONS.map((opt) => {
-                const active = visibleTypes.has(opt.key);
-                return (
-                  <label
-                    key={opt.key}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      cursor: 'pointer',
-                      userSelect: 'none',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={active}
-                      onChange={() => toggleEdgeType(opt.key)}
-                      style={{ accentColor: opt.hex, width: '12px', height: '12px' }}
-                    />
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-body)',
-                        fontSize: '12px',
-                        fontWeight: 500,
-                        color: active ? opt.token : 'var(--color-text-3)',
-                      }}
-                    >
-                      {opt.label}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-
-            {/* Depth toggle */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={fieldLabel}>Depth</span>
-              {[1, 2].map((d) => {
-                const active = depth === d;
-                return (
-                  <button
-                    key={d}
-                    onClick={() => setDepth(d)}
-                    style={{
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      border: active ? '1px solid rgba(197,160,40,0.33)' : '1px solid transparent',
-                      background: active ? 'var(--color-accent-dim)' : 'transparent',
-                      color: active ? 'var(--color-accent-text)' : 'var(--color-text-3)',
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '11px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                  >
-                    {d} hop{d > 1 ? 's' : ''}
-                  </button>
-                );
-              })}
-            </div>
-
-            {stats && (
-              <div
-                style={{
-                  marginLeft: 'auto',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '11px',
-                  color: 'var(--color-text-3)',
-                }}
-              >
-                {edges.length ? nodes.length : 0} nodes · {edges.length} connections on graph
-              </div>
-            )}
-          </div>
-        )}
       </div>
-
-      {data?.center && direct.length > 0 && !showLanding && (
-        <section aria-label="Direct connections" className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-3">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <h2 className="text-lg font-bold">{data.center.label}</h2>
-            <span className="text-sm" aria-live="polite">{shown.length} of {matching.length} direct connections shown{matching.length !== direct.length ? ` (${direct.length} total)` : ''}</span>
-            {more > 0 && <button className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-bold text-black" onClick={() => setLimit(n => n + 80)}>Show {Math.min(80, more)} more</button>}
-            {limit > 80 && <button className="min-h-10 text-sm underline" onClick={() => setLimit(80)}>Show fewer</button>}
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1 text-sm">
-            {EDGE_TYPE_OPTIONS.map(opt => <span key={opt.key}>{opt.label} <strong>{direct.filter(row => row.edge.type === opt.key).length}</strong></span>)}
-          </div>
-          {data.center.id === 'company:tech:alphabet' && <p className="text-xs">Includes Google LLC NETPAC contributions for the 2026 cycle and Google Client Services LLC lobbying filings for Q1 through Q3 2026.</p>}
-          {shown.length > 0 && <NetworkConnections rows={shown} />}
-          {depth === 2 && <p className="text-xs">The graph adds a sample of second-hop connections. Select a person or company in the list to explore their full network.</p>}
-        </section>
-      )}
-
-      {/* Timeline playback bar */}
-      {!showLanding && nodes.length > 0 && (
-        <div
-          style={{
-            borderBottom: '1px solid rgba(235,229,213,0.08)',
-            background: 'var(--color-surface)',
-            padding: '12px 24px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <button
-              onClick={handlePlayPause}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                width: '36px',
-                height: '36px',
-                borderRadius: '50%',
-                border: '1px solid rgba(235,229,213,0.08)',
-                background: isPlaying ? 'rgba(61,184,122,0.12)' : 'var(--color-surface-2)',
-                color: isPlaying ? 'var(--color-green)' : 'var(--color-text-2)',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-            >
-              {isPlaying ? <Pause size={14} /> : <Play size={14} style={{ marginLeft: '2px' }} />}
-            </button>
-
-            <div style={{ minWidth: '72px', textAlign: 'center' }}>
-              <span
-                style={{
-                  fontFamily: 'var(--font-display)',
-                  fontStyle: 'italic',
-                  fontWeight: 900,
-                  fontSize: '24px',
-                  color: 'var(--color-text-1)',
-                  fontVariantNumeric: 'tabular-nums',
-                  opacity: isPlaying ? 0.85 : 1,
-                }}
-              >
-                {timelineYear ?? '—'}
-              </span>
-            </div>
-
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-3)' }}>
-                {yearRange[0]}
-              </span>
-              <input
-                type="range"
-                min={yearRange[0]}
-                max={yearRange[1]}
-                value={timelineYear ?? yearRange[0]}
-                onChange={(e) => {
-                  setTimelineYear(Number(e.target.value));
-                  setIsPlaying(false);
-                }}
-                style={{
-                  flex: 1,
-                  accentColor: 'var(--color-accent)',
-                  cursor: 'pointer',
-                }}
-              />
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-3)' }}>
-                {yearRange[1]}
-              </span>
-            </div>
-
-            <button
-              onClick={handleShowAll}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
-                borderRadius: '6px',
-                border: timelineYear == null ? '1px solid rgba(197,160,40,0.33)' : '1px solid rgba(235,229,213,0.08)',
-                background: timelineYear == null ? 'var(--color-accent-dim)' : 'transparent',
-                color: timelineYear == null ? 'var(--color-accent-text)' : 'var(--color-text-3)',
-                fontFamily: 'var(--font-body)',
-                fontSize: '12px',
-                fontWeight: 500,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-            >
-              <RotateCcw size={12} /> Show All
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Main content */}
-      <div style={{ flex: 1, position: 'relative' }}>
-        {showLanding ? (
           <div
             style={{
               display: 'flex',
@@ -654,7 +327,7 @@ export default function InfluenceNetworkPage() {
                   style={{
                     padding: '10px 18px',
                     borderRadius: '10px',
-                    border: '1px solid rgba(235,229,213,0.08)',
+                    border: '1px solid var(--color-border)',
                     background: 'var(--color-surface)',
                     color: 'var(--color-text-2)',
                     fontFamily: 'var(--font-body)',
@@ -679,95 +352,6 @@ export default function InfluenceNetworkPage() {
               ))}
             </div>
           </div>
-        ) : loading ? (
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minHeight: '60vh',
-            }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px' }}>
-              <div
-                role="status"
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  border: '2px solid var(--color-accent)',
-                  borderTopColor: 'transparent',
-                  borderRadius: '50%',
-                  animation: 'spin 1s linear infinite',
-                }}
-              >
-                <span style={{ position: 'absolute', left: '-9999px' }}>Loading…</span>
-              </div>
-              <span style={{ fontFamily: 'var(--font-mono)', fontSize: '12px', color: 'var(--color-text-3)' }}>
-                Building network graph…
-              </span>
-            </div>
-          </div>
-        ) : error ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontFamily: 'var(--font-body)', fontSize: '13px', color: 'var(--color-red)', margin: '0 0 8px' }}>
-                {error}
-              </p>
-              <button
-                onClick={() => {
-                  setError(null);
-                  setLoading(true);
-                  fetchInfluenceNetwork(entityType!, entityId!, depth, 80)
-                    .then(setData)
-                    .catch((err) => setError(err.message))
-                    .finally(() => setLoading(false));
-                }}
-                style={{
-                  fontFamily: 'var(--font-body)',
-                  fontSize: '12px',
-                  color: 'var(--color-accent-text)',
-                  background: 'transparent',
-                  border: 'none',
-                  cursor: 'pointer',
-                  textDecoration: 'underline',
-                }}
-              >
-                Retry
-              </button>
-            </div>
-          </div>
-        ) : nodes.length > 0 && !edges.length ? (
-          <p className="p-8 text-center">No connections match these filters. Try another year or connection type.</p>
-        ) : nodes.length === 0 ? (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
-            <div style={{ textAlign: 'center' }}>
-              <p style={{ fontFamily: 'var(--font-body)', fontSize: '13px', color: 'var(--color-text-2)', margin: 0 }}>
-                No connections found for this entity.
-              </p>
-              <p style={{ fontFamily: 'var(--font-body)', fontSize: '12px', color: 'var(--color-text-3)', marginTop: '4px' }}>
-                This entity may not have donation, lobbying, or trade data yet.
-              </p>
-            </div>
-          </div>
-        ) : (
-          <CanvasErrorBoundary fallbackHeight="500px">
-            <Suspense
-              fallback={
-                <div style={{ height: 500, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-3)' }}>
-                  Loading network graph…
-                </div>
-              }
-            >
-              <InfluenceGraph
-                nodes={nodes}
-                edges={edges}
-              />
-            </Suspense>
-          </CanvasErrorBoundary>
-        )}
-      </div>
-
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
     </main>
   );
 }

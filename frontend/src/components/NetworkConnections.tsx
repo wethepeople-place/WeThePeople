@@ -1,36 +1,72 @@
-import { Link } from 'react-router-dom';
-import type { NetworkConnection } from '../api/influence';
+import { CandlestickChart, FileText, Gavel, HandCoins, Megaphone } from 'lucide-react';
+import type { NetworkConnection, NetworkNode } from '../api/influence';
 
-const labels: Record<string, string> = {
-  donation: 'Donation', trade: 'Disclosed trade', legislation: 'Bill', lobbying: 'Lobbying', contract: 'Contract',
-};
+export const kinds = [
+  { key: 'donation', label: 'Donations', icon: HandCoins },
+  { key: 'lobbying', label: 'Lobbying', icon: Megaphone },
+  { key: 'trade', label: 'Trades', icon: CandlestickChart },
+  { key: 'legislation', label: 'Bills', icon: Gavel },
+  { key: 'contract', label: 'Contracts', icon: FileText },
+];
 
-export default function NetworkConnections({ rows }: { rows: NetworkConnection[] }) {
-  return <details className="w-full text-sm">
-    <summary className="cursor-pointer py-2 font-semibold">View direct connections as a list ({rows.length})</summary>
-    <p className="mb-2 text-xs leading-5 text-[var(--color-text-3)]">
-      Counts and amounts cover all recorded years. Donations use FEC candidate IDs. Trades include household disclosures.
-      The timeline shows when a connection first appears.
-    </p>
-    <ul className="max-h-72 overflow-y-auto">
-      {rows.map(({ node, edge }) => {
-        const target = node.person_id ? `/influence/network/person/${node.person_id}`
-          : node.entity_id ? `/influence/network/${node.entity_type}/${node.entity_id}`
-          : node.bill_id ? `/politics/bill/${node.bill_id}` : null;
-        const source = edge.type === 'donation' && edge.attribution ? 'https://www.fec.gov/data/committee/C00428623/'
-          : edge.type === 'lobbying' && edge.attribution ? 'https://lda.gov/api/v1/filings/?client_name=Google%20Client%20Services&filing_year=2026' : null;
-        return <li key={`${node.id}-${edge.type}`} className="border-t border-[var(--color-border)] py-3">
-          {target ? <Link className="font-semibold underline underline-offset-2" to={target}>{node.label}</Link> : node.label}
-          <div className="mt-1 flex flex-wrap gap-x-3 text-xs">
-            <span>{labels[edge.type]}{edge.role ? ` · ${edge.role}` : ''}</span>
-            {edge.symbols?.join(', ')}
-            {edge.count != null && <span>{edge.count} {edge.count === 1 ? 'record' : 'records'}</span>}
-            {edge.amount != null && edge.type !== 'trade' && <span>{edge.amount.toLocaleString('en-US', { style: 'currency', currency: 'USD' })}</span>}
-            {edge.years?.length ? <span>{edge.years.join(', ')}</span> : null}
-            {source && <a className="underline" href={source} target="_blank" rel="noopener noreferrer">{edge.attribution}</a>}
-          </div>
-        </li>;
-      })}
-    </ul>
-  </details>;
+export function Badge({ kind, count }: { kind: string; count?: number }) {
+  const entry = kinds.find((k) => k.key === kind)!;
+  return (
+    <span className="net-badge" data-kind={kind}>
+      <entry.icon size={14} />
+      {count} {entry.label}
+    </span>
+  );
+}
+
+export function target(node: NetworkNode) {
+  if (node.person_id) return '/influence/network/person/' + encodeURIComponent(node.person_id);
+  if (node.entity_id)
+    return '/influence/network/' + node.entity_type + '/' + encodeURIComponent(node.entity_id);
+  if (node.bill_id) return '/politics/bill/' + encodeURIComponent(node.bill_id);
+  return null;
+}
+
+export function recordInfo({ node, edge }: NetworkConnection) {
+  const count = edge.count ?? 1;
+  const amount =
+    edge.amount != null && edge.type !== 'trade'
+      ? edge.amount.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 })
+      : '';
+  const years = (edge.years?.length ? edge.years : edge.year ? [edge.year] : []).join(', ');
+  const records = count + (edge.type === 'trade' ? ' disclosed trade' : ' record') + (count === 1 ? '' : 's');
+  const bill = node.bill_id?.replace(
+    /^([a-z]+)(\d+)-\d+$/i,
+    (_, prefix: string, num: string) => prefix.toUpperCase().split('').join('.') + '. ' + num,
+  );
+  const detail = bill
+    ? [edge.role, bill].filter(Boolean).join(' · ')
+    : [records, amount].filter(Boolean).join(' · ');
+  return { amount, records, detail, years, symbols: edge.symbols?.join(', ') || node.ticker };
+}
+
+export function RecordCard({
+  row,
+  active,
+  onSelect,
+}: {
+  row: NetworkConnection;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const info = recordInfo(row);
+  return (
+    <button className="net-card" aria-pressed={active} onClick={onSelect}>
+      <span className="net-between">
+        <strong>
+          {row.node.label} {info.symbols && <code>{info.symbols}</code>}
+        </strong>
+        <Badge kind={row.edge.type} />
+      </span>
+      <span className="net-between net-meta">
+        <span>{info.detail}</span>
+        <small>{info.years}</small>
+      </span>
+    </button>
+  );
 }
