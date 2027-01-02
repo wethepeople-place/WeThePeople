@@ -88,3 +88,58 @@ it('starts with the mobile list, then opens grouped categories and a filtered li
   expect(screen.getByText('1 of 1 shown')).toBeTruthy();
   page.unmount();
 });
+
+it('combines state, party and chamber filters with a partial name', async () => {
+  const people = ['CA', 'TX', 'CA', 'CA'].map((state, i) => ({
+    person_id: 'member' + i,
+    display_name: 'Alex ' + i,
+    state,
+    party: i === 2 ? 'R' : 'D',
+    chamber: i === 3 ? 'senate' : 'house',
+  }));
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ people, total: 4 }) }));
+  const page = render(
+    <MemoryRouter initialEntries={['/influence/network?browse=People']}>
+      <InfluenceNetworkPage />
+    </MemoryRouter>,
+  );
+  try {
+    await screen.findByText('4 people');
+    for (const [label, value] of [
+      ['states', 'CA'],
+      ['parties', 'D'],
+      ['chambers', 'house'],
+    ]) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.change(screen.getByLabelText('Search person or company'), { target: { value: 'ale' } });
+    expect(screen.getByText('Alex 0').closest('a')?.getAttribute('href')).toBe(
+      '/influence/network/person/member0',
+    );
+    expect(screen.getByText('1 person')).toBeTruthy();
+    expect(screen.getAllByText(/^Alex/)).toHaveLength(1);
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('searches the selected sector by ticker and links to its network', async () => {
+  const institutions = [{ institution_id: 'bank', display_name: 'Example Bank', ticker: 'XYZ' }];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({ institutions, total: 1 }) }),
+  );
+  const page = render(
+    <MemoryRouter initialEntries={['/influence/network?browse=Companies&sector=finance&q=$xyz']}>
+      <InfluenceNetworkPage />
+    </MemoryRouter>,
+  );
+  try {
+    const result = await screen.findByText('Example Bank');
+    expect(result.closest('a')?.getAttribute('href')).toBe('/influence/network/finance/bank');
+  } finally {
+    page.unmount();
+    vi.unstubAllGlobals();
+  }
+});
