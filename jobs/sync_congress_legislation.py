@@ -30,8 +30,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from models.database import Base, Bill, BillAction, MemberBillGroundTruth, PipelineRun
+from models.issue_models import BillCommitteeReferral
 from utils.congress_term import current_congress, outgoing_congress
-from utils.normalization import compute_action_dedupe_hash, extract_chamber_from_action, extract_committee_from_action
+from utils.normalization import (
+    compute_action_dedupe_hash, extract_chamber_from_action,
+    extract_committee_from_action, normalize_action_text,
+)
 
 API_ROOT = "https://api.congress.gov/v3"
 SOURCE_NAME = "congress.gov.api.v3"
@@ -307,7 +311,21 @@ def sync_bill(db, client: CongressClient, index_item: dict[str, Any], *, refresh
         db.add(bill)
         db.flush()
 
-    db.query(BillAction).filter(BillAction.bill_id == bill_id).delete(synchronize_session=False)
+    # Keep source-backed rows even when a feed omits them. A bulk replacement
+    # would null referral keys or leave dangling/reused IDs on SQLite.
+    current = db.query(BillAction).filter(BillAction.bill_id == bill_id)
+    linked = current.join(
+        BillCommitteeReferral, BillCommitteeReferral.bill_action_id == BillAction.id
+    ).all()
+    protected = {}
+    for row in linked:
+        key = (row.action_date.date(), normalize_action_text(row.action_text))
+        if key in protected:
+            raise ValueError(f"ambiguous referred action for {bill_id}")
+        protected[key] = row
+    if linked:
+        current = current.filter(~BillAction.id.in_([row.id for row in linked]))
+    current.delete(synchronize_session="fetch")
     seen_action_hashes: set[str] = set()
     for action in actions:
         action_text = str(action.get("text") or "").strip()
@@ -319,12 +337,15 @@ def sync_bill(db, client: CongressClient, index_item: dict[str, Any], *, refresh
         if dedupe in seen_action_hashes:
             continue
         seen_action_hashes.add(dedupe)
-        db.add(BillAction(
-            bill_id=bill_id, action_date=action_date, action_text=action_text,
-            action_code=code, chamber=extract_chamber_from_action(code, action_text),
-            committee=extract_committee_from_action(action_text, action), raw_json=action,
-            dedupe_hash=dedupe,
-        ))
+        row = protected.get((action_date.date(), normalize_action_text(action_text)))
+        if row is None:
+            row = BillAction(bill_id=bill_id, action_date=action_date,
+                             action_text=action_text, dedupe_hash=dedupe)
+            db.add(row)
+        row.action_code = code
+        row.chamber = extract_chamber_from_action(code, action_text)
+        row.committee = extract_committee_from_action(action_text, action) or row.committee
+        row.raw_json = action
 
     db.query(MemberBillGroundTruth).filter(
         MemberBillGroundTruth.bill_id == bill_id,

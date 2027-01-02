@@ -177,6 +177,111 @@ def test_full_sync_is_authoritative_and_idempotent(tmp_path, monkeypatch):
     assert len(second_fake.calls) == 1
 
 
+@pytest.mark.parametrize("enforce", [False, True])
+def test_refresh_preserves_reviewed_referral(tmp_path, enforce):
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import Session
+    from jobs.sync_congress_legislation import commit_bill
+    from models.committee_models import Committee
+    from models.database import SourceDocument
+    from models.issue_models import BillCommitteeReferral
+
+    url = f"sqlite:///{tmp_path / 'referral.db'}"
+    client = CongressClient("secret", delay=0, session=FakeHTTP())
+    run(url, client, congress=119)
+    with Session(create_engine(url)) as db:
+        db.execute(text(f"PRAGMA foreign_keys={int(enforce)}"))
+        original = db.query(BillAction).filter_by(action_code="IntroReferral").one()
+        original_id = original.id
+        # The reviewed fixture loader uses a different deduplication key.
+        original.dedupe_hash = "reviewed-fixture"
+        db.add(BillCommitteeReferral(
+            bill_id=original.bill_id, referred_at=original.action_date.date(),
+            committee=Committee(thomas_id="demo", name="Example", chamber="senate"),
+            source=SourceDocument(url="https://example.org/source"), bill_action=original,
+        ))
+        db.commit()
+        item = dict(congress=119, type="S", number=3270)
+        for _ in range(2):
+            commit_bill(db, client, item, True)
+            referral = db.query(BillCommitteeReferral).one()
+            assert referral.bill_action_id == original_id
+            assert referral.bill_action.dedupe_hash == "reviewed-fixture"
+            assert referral.bill_action.action_code == "IntroReferral"
+            assert db.query(BillAction).count() == 2
+            assert not db.execute(text("PRAGMA foreign_key_check(bill_committee_referrals)")).all()
+
+
+@pytest.mark.parametrize("enforce", [False, True])
+def test_reviewed_referrals_survive_feed_changes(enforce):
+    import json
+    import re
+    from datetime import date
+    from pathlib import Path
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.orm import Session
+    from jobs.sync_congress_legislation import sync_bill
+    from models.committee_models import Committee
+    from models.database import Base, SourceDocument
+    from models.issue_models import BillCommitteeReferral
+
+    class Feed:
+        def get(self, path):
+            return {"bill": {"congress": 119, "title": "Test bill"}}
+
+        def paged(self, path, key):
+            return self.actions if key == "actions" else []
+
+    feed = Feed()
+    fixture = Path(__file__).resolve().parents[1] / "data/housing_rent_reviewed_evidence.json"
+    bills = [b for b in json.loads(fixture.read_text(encoding="utf8"))["bills"]
+             if b["committee_referrals"]]
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        db.execute(text(f"PRAGMA foreign_keys={int(enforce)}"))
+        committees = {}
+        cases = []
+        for bill in bills:
+            kind, number, congress = re.fullmatch(r"([a-z]+)(\d+)-(\d+)", bill["bill_id"]).groups()
+            item = dict(type=kind, number=number, congress=congress)
+            refs = bill["committee_referrals"]
+            feed.actions = [dict(actionDate=r["action_date"][:10], text=r["action_text"],
+                                 actionCode=r.get("action_code")) for r in refs]
+            sync_bill(db, feed, item, refresh_all=True)
+            action = db.query(BillAction).filter_by(bill_id=bill["bill_id"]).one()
+            source = SourceDocument(url=refs[0]["source_url"])
+            for ref in refs:
+                key = ref["thomas_id"]
+                if key not in committees:
+                    committees[key] = Committee(thomas_id=key, name=ref["name"], chamber=ref["chamber"])
+                db.add(BillCommitteeReferral(
+                    committee=committees[key], source=source, bill_id=bill["bill_id"],
+                    referred_at=date.fromisoformat(ref["referred_at"]), bill_action=action))
+            cases.append((item, feed.actions))
+        db.commit()
+
+        def links():
+            return sorted((r.id, r.bill_id, r.committee_thomas_id, r.source_id,
+                           r.bill_action_id, r.bill_action.action_text)
+                          for r in db.query(BillCommitteeReferral))
+
+        expected = links()
+        assert len(expected) == 7 and len(cases) == 6
+        for mode in ("repeat", "omitted", "formatting", "repeat"):
+            for item, actions in cases:
+                feed.actions = actions
+                if mode == "omitted":
+                    feed.actions = []
+                elif mode == "formatting":
+                    feed.actions = [dict(a, text=a["text"].rstrip(".").upper()) for a in actions]
+                sync_bill(db, feed, item, refresh_all=True)
+            db.commit()
+            assert links() == expected
+            assert db.query(BillAction).count() == 6
+            assert not db.execute(text("PRAGMA foreign_key_check")).all()
+
+
 def test_detail_budget_checkpoints_and_next_run_resumes(tmp_path):
     db_url = f"sqlite:///{tmp_path / 'legislation-staging.db'}"
 
