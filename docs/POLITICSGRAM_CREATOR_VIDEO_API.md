@@ -89,6 +89,44 @@ finish downloading it.
    the video; uncertain or failed checks remain private for human review. The publication worker
    releases approved scheduled videos when due and recovers abandoned review claims.
 
+## Native interruption recovery — prepared December 20, 2026
+
+The iOS/Android upload composer now has a device-local recovery draft. When a creator selects a
+video, the app copies it into its private Documents container and persists the user-scoped caption,
+issue, rights confirmation, upload identifier, progress, expiry, and short-lived Cloudflare TUS
+capability. It never stores video bytes in PoliticsGram's API or sends them through that server.
+
+After suspension or process termination, the app restores the local file, re-checks the private asset
+state through the API, verifies the capability has not expired, and lets the creator resume. The TUS
+client performs HEAD against Cloudflare and continues PATCH requests from Cloudflare's confirmed
+offset. The capability is not logged or placed in public evidence. Successful submission removes the
+local draft and retry copy. Explicit discard first cancels the unpublished server asset, then removes
+the local state so the creator is not blocked by an abandoned active upload.
+
+This is interruption-safe recovery, not a claim that iOS or Android will keep JavaScript networking
+running indefinitely while the app is backgrounded. The transfer may suspend; returning to the app
+resumes without restarting completed chunks. A production device acceptance run must still cover
+backgrounding, force-quit, network loss, capability expiry, low-storage failure, submit, and discard
+on both platforms before store submission.
+
+## Mobile draft account isolation
+
+The iOS and Android composer resets its in-memory draft when the signed-in account changes.
+Leaving the composer aborts its API requests, processing checks, and direct TUS transfer. The
+saved draft stays with its original account and can resume from the confirmed Cloudflare offset.
+Selecting a file requires a fresh rights confirmation.
+
+Local transport checks use Node 24 and mocked requests. Run
+`node --test mobile/tests/creator-upload-cancellation.test.mjs` from the repository root.
+
+## Mobile transfer checkpoints
+
+The mobile composer waits for local draft storage before requesting authorization and again
+before sending video bytes to Cloudflare. The saved record includes the retry file, original
+request ID, and, once issued, the upload ID and short-lived transfer capability. Local reads,
+writes, and discard operations are ordered per account. The app rechecks the server and TUS
+offset after reopening. A failed checkpoint stops the transfer and shows a retry message.
+
 ## Production activation checklist
 
 - Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.
