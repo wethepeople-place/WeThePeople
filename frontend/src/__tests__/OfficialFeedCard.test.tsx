@@ -1,15 +1,19 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import ForecastQuestionPage from '../pages/ForecastQuestionPage';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
 import { interleaveOfficialUpdates, type GovernmentFeedEvent } from '../api/governmentFeed';
 import OfficialFeedCard from '../components/OfficialFeedCard';
 
 const forecastApi = vi.hoisted(() => ({
+  fetchExternalForecastById: vi.fn(),
+  setExternalForecast: vi.fn(),
   fetchForecastById: vi.fn(),
   setForecastById: vi.fn(),
 }));
 
+vi.mock('../components/SectorHeader', () => ({ PoliticsSectorHeader: () => null }));
 vi.mock('../api/civic', () => forecastApi);
 
 vi.mock('../contexts/AuthContext', () => ({
@@ -663,6 +667,7 @@ describe('OfficialFeedCard', () => {
     const forecastEvent: GovernmentFeedEvent = {
       ...event,
       id: 'forecast-move:test',
+      forecast_external_id: 81,
       event_type: 'forecast_movement',
       label: 'Material forecast movement',
       headline: 'Yes rose 12 percentage points',
@@ -687,8 +692,26 @@ describe('OfficialFeedCard', () => {
     expect(screen.getByRole('button', { name: 'Choose feed type from Forecasts' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'What moved' })).toBeTruthy();
     expect(screen.getByText('50% → 62%')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts?source=polymarket');
+    expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts/external/81');
     expect(screen.queryByRole('heading', { name: 'Official update' })).toBeNull();
+  });
+
+  it('restores and changes a private Polymarket prediction on the feed', async () => {
+    forecastApi.fetchExternalForecastById.mockResolvedValue({ current_user_choice: 'no' });
+    forecastApi.setExternalForecast.mockResolvedValue({ current_user_choice: 'yes' });
+    const item: GovernmentFeedEvent = {
+      ...event, event_type: 'forecast_opened', forecast_external_id: 93, forecast_status: 'open',
+      forecast_options: [{ key: 'yes', label: 'Yes', probability: 0.01 }, { key: 'no', label: 'No', probability: 0.99 }],
+      forecast_path: '/forecasts?source=polymarket',
+    };
+    render(<MemoryRouter><OfficialFeedCard item={item} topics={[]} /></MemoryRouter>);
+    expect(screen.getByRole('link', { name: 'View forecast' }).getAttribute('href')).toBe('/forecasts/external/93');
+    expect(screen.getByText('Polymarket 1%')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Predict No' }).getAttribute('aria-pressed')).toBe('true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Predict Yes' }));
+    expect(forecastApi.setExternalForecast).toHaveBeenCalledWith(93, 'yes');
+    await screen.findByText(/Prediction saved/);
+    expect(screen.getByRole('button', { name: 'Predict Yes' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('saves interactive Yes and No feed-card predictions with clear colors', async () => {
@@ -787,4 +810,31 @@ describe('OfficialFeedCard', () => {
       'a', 'b', 'c', 'g1', 'd', 'e', 'f', 'g2',
     ]);
   });
+});
+
+it('opens a single external question with its saved prediction and correctly scaled odds', async () => {
+  forecastApi.fetchExternalForecastById.mockResolvedValue({
+    id: 93, question: 'Will it pass?', current_user_choice: 'no', closes_at: '2099-01-01T00:00:00Z',
+    outcomes: [{ key: 'no', label: 'No', probability: 99 }, { key: 'yes', label: 'Yes', probability: 1 }],
+  });
+  render(<MemoryRouter initialEntries={['/forecasts/external/93']}>
+    <Routes><Route path="/forecasts/:kind/:id" element={<ForecastQuestionPage />} /></Routes>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Will it pass?' })).toBeTruthy();
+  expect(forecastApi.fetchExternalForecastById).toHaveBeenCalledWith(93);
+  expect(screen.getByRole('button', { name: 'Predict No' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('Polymarket 99%')).toBeTruthy();
+});
+
+it('opens the exact resolved native forecast without taking more predictions', async () => {
+  forecastApi.fetchForecastById.mockResolvedValue({
+    id: 42, question: 'Did the measure pass?', status: 'resolved', resolved_option: 'yes',
+    closes_at: '2020-01-01T00:00:00Z', options: [{ key: 'yes', label: 'Yes' }],
+  });
+  render(<MemoryRouter initialEntries={['/forecasts/market/42']}>
+    <Routes><Route path="/forecasts/:kind/:id" element={<ForecastQuestionPage />} /></Routes>
+  </MemoryRouter>);
+  expect(await screen.findByRole('heading', { name: 'Did the measure pass?' })).toBeTruthy();
+  expect(forecastApi.fetchForecastById).toHaveBeenCalledWith(42);
+  expect(screen.queryByRole('button', { name: 'Predict Yes' })).toBeNull();
 });
