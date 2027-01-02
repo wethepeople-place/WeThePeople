@@ -1,10 +1,12 @@
-import React, { useEffect, useState, useCallback, useRef, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef, Suspense } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Search, Share2, ArrowLeft, Play, Pause, RotateCcw } from 'lucide-react';
 // react-force-graph-2d ships d3-force + a 2D canvas renderer (~600KB
 // minified); lazy so the page chunk doesn't pay until the graph
 // actually mounts.
 const InfluenceGraph = React.lazy(() => import('../components/InfluenceGraph'));
+import { networkView } from '../utils/networkView';
+import NetworkConnections from '../components/NetworkConnections';
 import CanvasErrorBoundary from '../components/CanvasErrorBoundary';
 import {
   fetchInfluenceNetwork,
@@ -133,6 +135,7 @@ export default function InfluenceNetworkPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [limit, setLimit] = useState(80);
   const [depth, setDepth] = useState(1);
   const [visibleTypes, setVisibleTypes] = useState<Set<string>>(
     new Set(EDGE_TYPE_OPTIONS.map((o) => o.key)),
@@ -150,6 +153,8 @@ export default function InfluenceNetworkPage() {
 
   useEffect(() => {
     let cancelled = false;
+    setData(null);
+    setLimit(80);
     if (!entityType || !entityId) return;
     setLoading(true);
     setError(null);
@@ -193,7 +198,7 @@ export default function InfluenceNetworkPage() {
     if (!data?.edges?.length) return;
     let min = Infinity;
     let max = -Infinity;
-    for (const e of data.edges) {
+    for (const e of [...data.edges, ...(data.direct ?? []).map(row => row.edge)]) {
       if (e.year != null) {
         if (e.year < min) min = e.year;
         if (e.year > max) max = e.year;
@@ -267,9 +272,12 @@ export default function InfluenceNetworkPage() {
     });
   }, []);
 
-  const nodes = data?.nodes || [];
-  const edges = data?.edges || [];
+  const { nodes, edges, matching, shown } = useMemo(
+    () => networkView(data, visibleTypes, timelineYear, limit), [data, visibleTypes, timelineYear, limit],
+  );
   const stats = data?.stats;
+  const direct = data?.direct ?? [];
+  const more = matching.length - shown.length;
 
   const showLanding = !entityType || !entityId;
 
@@ -476,12 +484,29 @@ export default function InfluenceNetworkPage() {
                   color: 'var(--color-text-3)',
                 }}
               >
-                {stats.total_nodes} nodes · {stats.total_edges} connections
+                {edges.length ? nodes.length : 0} nodes · {edges.length} connections on graph
               </div>
             )}
           </div>
         )}
       </div>
+
+      {data?.center && direct.length > 0 && !showLanding && (
+        <section aria-label="Direct connections" className="border-b border-[var(--color-border)] bg-[var(--color-surface)] px-6 py-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <h2 className="text-lg font-bold">{data.center.label}</h2>
+            <span className="text-sm" aria-live="polite">{shown.length} of {matching.length} direct connections shown{matching.length !== direct.length ? ` (${direct.length} total)` : ''}</span>
+            {more > 0 && <button className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-bold text-black" onClick={() => setLimit(n => n + 80)}>Show {Math.min(80, more)} more</button>}
+            {limit > 80 && <button className="min-h-10 text-sm underline" onClick={() => setLimit(80)}>Show fewer</button>}
+          </div>
+          <div className="flex flex-wrap gap-x-5 gap-y-1 py-1 text-sm">
+            {EDGE_TYPE_OPTIONS.map(opt => <span key={opt.key}>{opt.label} <strong>{direct.filter(row => row.edge.type === opt.key).length}</strong></span>)}
+          </div>
+          {data.center.id === 'company:tech:alphabet' && <p className="text-xs">Includes Google LLC NETPAC contributions for the 2026 cycle and Google Client Services LLC lobbying filings for Q1 through Q3 2026.</p>}
+          {shown.length > 0 && <NetworkConnections rows={shown} />}
+          {depth === 2 && <p className="text-xs">The graph adds a sample of second-hop connections. Select a person or company in the list to explore their full network.</p>}
+        </section>
+      )}
 
       {/* Timeline playback bar */}
       {!showLanding && nodes.length > 0 && (
@@ -711,6 +736,8 @@ export default function InfluenceNetworkPage() {
               </button>
             </div>
           </div>
+        ) : nodes.length > 0 && !edges.length ? (
+          <p className="p-8 text-center">No connections match these filters. Try another year or connection type.</p>
         ) : nodes.length === 0 ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
             <div style={{ textAlign: 'center' }}>
@@ -734,8 +761,6 @@ export default function InfluenceNetworkPage() {
               <InfluenceGraph
                 nodes={nodes}
                 edges={edges}
-                visibleEdgeTypes={visibleTypes}
-                timelineYear={timelineYear}
               />
             </Suspense>
           </CanvasErrorBoundary>
