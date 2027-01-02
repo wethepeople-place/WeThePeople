@@ -57,7 +57,8 @@ def test_facebook_thumbnail_url_extracts_public_fbcdn_image(monkeypatch):
     }
 
 
-def test_portrait_reel_keeps_top_and_bottom_after_cache_and_share(monkeypatch):
+@pytest.mark.parametrize("provider", ["facebook", "tiktok"])
+def test_portrait_reel_keeps_top_and_bottom_after_cache_and_share(monkeypatch, provider):
     from io import BytesIO
     from PIL import Image
 
@@ -66,8 +67,8 @@ def test_portrait_reel_keeps_top_and_bottom_after_cache_and_share(monkeypatch):
     frame.paste("blue", (0, 1120, 720, 1280))
     raw = BytesIO()
     frame.save(raw, format="JPEG")
-    monkeypatch.setattr(videos, "_fetch_facebook_poster", lambda url: (raw.getvalue(), "image/jpeg"))
-    cached, _ = videos._fetch_provider_poster(SimpleNamespace(provider="facebook", canonical_url="https://www.facebook.com/reel/123"))
+    monkeypatch.setattr(videos, f"_fetch_{provider}_poster", lambda url: (raw.getvalue(), "image/jpeg"))
+    cached, _ = videos._fetch_provider_poster(SimpleNamespace(provider=provider, canonical_url="https://example.org/video/123"))
     card = videos._community_share_card(cached, "", "")
     assert card.getpixel((600, 30))[0] > 220
     assert card.getpixel((600, 600))[2] > 220

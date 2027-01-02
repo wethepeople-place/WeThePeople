@@ -1110,14 +1110,12 @@ def _fetch_provider_poster(video_link: DiscussionVideoLink) -> tuple[bytes, str]
         content, _ = _fetch_tiktok_poster(video_link.canonical_url)
     elif video_link.provider == "facebook":
         content, _ = _fetch_facebook_poster(video_link.canonical_url)
-        # Keep the complete frame in the cache. The share renderer supplies
-        # the landscape background without cutting off vertical Reel subjects.
-        return _optimized_poster(content, preserve_photo=True)
     elif video_link.provider == "youtube":
         content, _ = _fetch_youtube_poster(video_link.provider_video_id)
     else:
         raise ValueError("Unsupported poster provider")
-    return _optimized_poster(content, preserve_photo=video_link.provider == "tiktok" and "/photo/" in video_link.canonical_url)
+    # The share renderer supplies a landscape background for vertical sources.
+    return _optimized_poster(content, preserve_photo=video_link.provider in {"tiktok", "facebook"})
 
 
 def _cached_community_poster(db: Session, video_link: DiscussionVideoLink) -> tuple[bytes, str]:
