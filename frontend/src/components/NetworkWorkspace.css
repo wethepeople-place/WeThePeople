@@ -419,6 +419,8 @@
 .net aside {
   border-left: 1px solid var(--line);
   overflow: auto;
+  /* Keep the final record action above the fixed AI Brain launcher. */
+  margin-bottom: 80px;
 }
 .net-detail {
   padding: 22px;
@@ -716,12 +718,30 @@
     min-height: 44px;
   }
 }
+@media (min-width: 768px) and (max-width: 1079px) {
+  .net {
+    padding-bottom: 88px;
+  }
+}
 @media (max-width: 767px) {
+  /* Leave the inspector and the graph controls accessible on small screens. */
+  body:has(.net .net-top) .ai-brain-launcher {
+    bottom: auto;
+    top: 52px;
+    height: 44px;
+    width: 44px;
+  }
+  .net .net-top {
+    padding-right: 68px;
+  }
   .net {
     height: calc(100dvh - 132px - env(safe-area-inset-bottom, 0px));
   }
 }
 @media (max-width: 639px) {
+  body:has(.net .net-top) .ai-brain-launcher {
+    top: 44px;
+  }
   .net {
     height: calc(100dvh - 124px - env(safe-area-inset-bottom, 0px));
   }
