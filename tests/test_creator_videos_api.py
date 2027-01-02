@@ -225,6 +225,79 @@ def test_submission_and_admin_retry_leave_review_for_isolated_worker(monkeypatch
         assert row.moderation_reason == "Waiting for automated safety review."
 
 
+def test_ready_creator_draft_can_edit_and_clear_metadata_before_review(monkeypatch):
+    app, client, Session, fake, alice_id, bob_id, as_user = environment(monkeypatch)
+    app.include_router(router, prefix="/v1")
+    as_user(alice_id)
+    created = client.post("/v1/creator/videos/uploads", json=request_body()).json()
+    path = f"/v1/creator/videos/uploads/{created['id']}"
+    assert client.patch(path, json={"caption": "New caption"}).status_code == 409
+    assert client.post(f"{path}/refresh").status_code == 200
+
+    upload_key, publish_key = uuid4().hex, uuid4().hex
+    with Session() as session:
+        for key, scope in ((upload_key, "creator:upload"), (publish_key, "creator:publish")):
+            session.add(APIKeyRecord(
+                user_id=alice_id,
+                key_hash=hashlib.sha256(key.encode()).hexdigest(),
+                name=scope,
+                scopes=json.dumps([scope]),
+            ))
+        session.commit()
+    assert client.patch(path, json={"caption": "Wrong scope"}, headers={"X-WTP-API-KEY": upload_key}).status_code == 403
+    scheduled = datetime.now(timezone.utc) + timedelta(days=1)
+    edited = client.patch(
+        path, json={"caption": "  New caption  ", "scheduled_for": scheduled.isoformat()},
+        headers={"X-WTP-API-KEY": publish_key},
+    )
+    assert edited.status_code == 200, edited.text
+    draft = edited.json()
+    assert draft["caption"] == "New caption"
+    assert datetime.fromisoformat(draft["scheduled_for"]) == scheduled
+    assert draft["upload_url"] is None
+    assert draft["publication_status"] == "draft"
+    assert draft["moderation_status"] == "pending"
+    assert fake.authorizations == 1
+
+    replay = client.patch(path, json={"caption": "New caption", "scheduled_for": scheduled.isoformat()})
+    assert replay.status_code == 200
+    assert replay.json()["updated_at"] == draft["updated_at"]
+    cleared = client.patch(path, json={"scheduled_for": None})
+    assert cleared.status_code == 200
+    assert cleared.json()["scheduled_for"] is None
+    assert cleared.json()["caption"] == "New caption"
+
+    as_user(bob_id)
+    assert client.patch(path, json={"caption": "Other owner"}).status_code == 404
+    as_user(alice_id)
+    assert client.post(f"{path}/submit").status_code == 200
+    assert client.patch(path, json={"caption": "After submit"}).status_code == 409
+    with Session() as session:
+        assert session.get(CreatorVideoUpload, created["id"]).caption == "New caption"
+
+
+def test_creator_draft_edit_validates_fields_and_has_its_own_rate_limit(monkeypatch):
+    _, client, _, _, alice_id, _, as_user = environment(monkeypatch)
+    as_user(alice_id)
+    created = client.post("/creator/videos/uploads", json=request_body()).json()
+    path = f"/creator/videos/uploads/{created['id']}"
+    assert client.post(f"{path}/refresh").status_code == 200
+
+    for body in ({}, {"caption": None}, {"rights_confirmed": False},
+                 {"scheduled_for": "2027-01-01T13:00:00"},
+                 {"scheduled_for": "2020-01-01T13:00:00Z"}):
+        assert client.patch(path, json=body).status_code == 422
+    assert client.get(path).json()["caption"] == request_body()["caption"]
+
+    monkeypatch.setattr("routers.creator_videos.DRAFT_EDITS_PER_MINUTE", 1)
+    limited = client.patch(path, json={"caption": "Change"})
+    assert limited.status_code == 429
+    assert int(limited.headers["retry-after"]) > 0
+    authorization_replay = client.post("/creator/videos/uploads", json=request_body())
+    assert authorization_replay.status_code == 201
+    assert authorization_replay.json()["id"] == created["id"]
+
+
 def test_provider_duration_limit_is_enforced_and_asset_is_deleted(monkeypatch):
     app, client, _, fake, alice_id, _, as_user = environment(monkeypatch)
     as_user(alice_id)

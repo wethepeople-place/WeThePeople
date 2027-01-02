@@ -27,8 +27,8 @@ def test_contract_is_domain_independent_and_matches_private_pilot_base():
             "description": "Relative path on the configured API origin",
         }
     ]
-    assert "wethepeople.place" not in serialized
-    assert "politicsgram.com" not in serialized
+    assert "https://" not in serialized
+    assert "http://" not in serialized
     assert document["x-release-state"] == "private-pilot"
     assert document["x-domain-cutover"].startswith("blocked-")
 
@@ -53,6 +53,7 @@ def test_contract_covers_the_proven_creator_video_lifecycle():
         "createRemoteCreatorImport",
         "listCreatorUploads",
         "getCreatorUpload",
+        "editCreatorUploadDraft",
         "refreshCreatorUpload",
         "submitCreatorUpload",
         "cancelCreatorUpload",
@@ -118,6 +119,18 @@ def test_remote_import_is_explicitly_private_and_secret_minimizing():
     source_description = upload["properties"]["source_host"]["description"].lower()
     assert "never persisted" in source_description
     assert "query credentials" in source_description
+
+
+def test_ready_draft_edit_accepts_only_caption_and_nullable_schedule():
+    document = _contract()
+    operation = document["paths"]["/uploads/{upload_id}"]["patch"]
+    assert operation["x-required-scopes"] == ["creator:publish"]
+    assert "409" in operation["responses"]
+    request = document["components"]["schemas"]["EditCreatorUploadDraftRequest"]
+    assert request["additionalProperties"] is False
+    assert request["minProperties"] == 1
+    assert set(request["properties"]) == {"caption", "scheduled_for"}
+    assert request["properties"]["scheduled_for"]["type"] == ["string", "null"]
 
 
 def test_submission_contract_is_fail_closed_and_does_not_overclaim_audio_review():

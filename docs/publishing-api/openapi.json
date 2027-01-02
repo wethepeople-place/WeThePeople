@@ -355,6 +355,117 @@
           "creator:upload"
         ]
       },
+      "patch": {
+        "operationId": "editCreatorUploadDraft",
+        "summary": "Edit caption or publication time on a ready private draft",
+        "security": [
+          {
+            "CreatorApiKey": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UploadId"
+          }
+        ],
+        "x-implementation-status": "implemented-private-pilot-pending-deployment",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatorVideoUpload"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-required-scopes": [
+          "creator:publish"
+        ],
+        "description": "Requires creator:publish. Omitted fields are unchanged. A null scheduled_for clears the schedule. The draft cannot be edited after submission or cancellation.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCreatorUploadDraftRequest"
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "cancelCreatorUpload",
         "summary": "Delete provider media and cancel an unpublished asset",
@@ -983,6 +1094,26 @@
             "items": {
               "$ref": "#/components/schemas/CreatorVideoUpload"
             }
+          }
+        }
+      },
+      "EditCreatorUploadDraftRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "caption": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "The post caption. A blank caption uses the default."
+          },
+          "scheduled_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A future time with an explicit offset; null clears the schedule."
           }
         }
       },
