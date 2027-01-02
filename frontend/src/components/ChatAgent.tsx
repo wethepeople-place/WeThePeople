@@ -297,7 +297,7 @@ export default function CivicGuide() {
 
   // Auto-scroll to bottom
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    messagesEndRef.current?.scrollIntoView?.({ behavior: "smooth" });
   }, [messages]);
 
   const addMessage = useCallback((msg: Omit<Message, "id">) => {
@@ -347,13 +347,13 @@ export default function CivicGuide() {
     // from the prior conversation history.
     addMessage({ role: "user", text: question });
 
-    // Backend: OpenRouter reasoning + allow-listed WeThePeople data tools
+    // Backend: OpenRouter reasoning + allow-listed PoliticsGram data tools
     const loadingId = addMessage({ role: "assistant", text: "", loading: true });
 
     try {
       const response = await askGuide(
         question,
-        { page: location.pathname + location.search },
+        { page: location.pathname },
         conversationHistory,
       );
 
@@ -375,7 +375,7 @@ export default function CivicGuide() {
     } finally {
       setSending(false);
     }
-  }, [sending, messages, addMessage, updateMessage, location.pathname, location.search]);
+  }, [sending, messages, addMessage, updateMessage, location.pathname]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === "Enter" && !e.shiftKey) {

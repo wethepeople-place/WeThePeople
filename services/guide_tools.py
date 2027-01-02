@@ -2,7 +2,7 @@
 
 The model never receives database access. It can request only the small,
 validated functions declared in GUIDE_TOOL_SCHEMAS, and each function returns a
-bounded projection of existing WeThePeople data with primary-source links.
+bounded projection of existing PoliticsGram data with primary-source links.
 """
 
 from __future__ import annotations
@@ -1161,7 +1161,7 @@ GUIDE_TOOL_SCHEMAS = [
         "function": {
             "name": "search_legislation",
             "description": (
-                "Search WeThePeople's Congress.gov-backed bill data by title, bill ID, "
+                "Search PoliticsGram's Congress.gov-backed bill data by title, bill ID, "
                 "keyword, or policy area."
             ),
             "strict": True,
@@ -1182,7 +1182,7 @@ GUIDE_TOOL_SCHEMAS = [
             "name": "search_federal_jobs",
             "description": (
                 "Search current public federal openings from the same USAJOBS data used "
-                "by WeThePeople's Jobs page. Use it for job titles, agencies, locations, "
+                "by PoliticsGram's Jobs page. Use it for job titles, agencies, locations, "
                 "qualifications, posted dates, or closing dates. Use an empty string for "
                 "any filter the user did not provide."
             ),
@@ -1210,7 +1210,7 @@ GUIDE_TOOL_SCHEMAS.extend([
         "function": {
             "name": "search_agendas",
             "description": (
-                "Find current national and community-created WeThePeople agendas from the "
+                "Find current national and community-created PoliticsGram agendas from the "
                 "live database. Use this before answering about an agenda, issue, or newly "
                 "added community topic."
             ),
@@ -1304,4 +1304,4 @@ def execute_guide_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         return {"error": str(exc)}
     except Exception:
         # Keep provider-facing errors generic; operational detail belongs in logs.
-        return {"error": "That WeThePeople data source is temporarily unavailable."}
+        return {"error": "That PoliticsGram data source is temporarily unavailable."}

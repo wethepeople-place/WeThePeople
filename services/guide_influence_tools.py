@@ -163,7 +163,7 @@ def _profile_path(sector: str, entity_id: str) -> str:
 
 
 def _profile_url(path: str) -> str:
-    return f"https://wethepeople.place{path}"
+    return f"https://politicsgram.com{path}"
 
 
 def search_sector_entities(
@@ -229,7 +229,7 @@ def search_sector_entities(
             "matches": matches,
             "sources": [
                 {
-                    "label": f"WeThePeople - {item['name']} profile",
+                    "label": f"PoliticsGram - {item['name']} profile",
                     "url": item["source_url"],
                 }
                 for item in matches
@@ -303,7 +303,7 @@ def get_entity_influence(
 
         path = _profile_path(sector_name, identifier)
         sources: list[dict[str, str]] = [{
-            "label": f"WeThePeople - {detail.get('display_name') or identifier} profile",
+            "label": f"PoliticsGram - {detail.get('display_name') or identifier} profile",
             "url": _profile_url(path),
         }]
         for filing in lobbying_filings:
@@ -378,7 +378,7 @@ INFLUENCE_TOOL_SCHEMAS = [
             "name": "search_sector_entities",
             "description": (
                 "Find tracked companies or financial institutions by name, ticker, or ID "
-                "across WeThePeople's ten sectors. Use this before requesting influence data."
+                "across PoliticsGram's ten sectors. Use this before requesting influence data."
             ),
             "strict": True,
             "parameters": {

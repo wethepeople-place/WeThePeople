@@ -103,6 +103,10 @@ def test_guide_uses_tool_history_and_returns_clickable_options(monkeypatch):
     )
 
     assert calls[0]["url"] == "https://openrouter.ai/api/v1/chat/completions"
+    assert calls[0]["headers"]["HTTP-Referer"] == "https://politicsgram.com"
+    assert calls[0]["headers"]["X-Title"] == "PoliticsGram AI Brain"
+    system = calls[0]["json"]["messages"][0]["content"]
+    assert "/politics/find-rep" in system and "representative lookup" in system
     assert calls[0]["json"]["model"] == "openai/gpt-5-mini"
     assert calls[0]["json"]["tools"]
     assert any(
@@ -698,3 +702,38 @@ def test_promise_tool_reads_public_tracker_and_links_to_evidence(monkeypatch):
 
     detail = guide_tools.search_promises(person_id="michael_lawler", promise_id=1)
     assert detail["promises"][0]["recorded_outcome"] == "pending"
+
+def test_page_shortcuts_use_current_route_without_model(client, monkeypatch):
+    def unexpected(*args):
+        raise AssertionError("Page shortcuts should not require a model call")
+
+    monkeypatch.setattr(guide, "_call_guide", unexpected)
+    for path, label in [
+        ("/", "home feed"), ("/watch/community-1541", "post viewer"),
+        ("/politics/bill/H.R.1234", "bill page"), ("/agenda", "People’s Agenda"),
+        ("/promises/example/23", "promise record"), ("/messages", "messages page"),
+    ]:
+        response = client.post("/guide/ask", json={
+            "question": "Explain what I am looking at on this page in simple terms.",
+            "context": {"page": path + "?token=secret"},
+            "history": [{"role": "assistant", "content": "You were on a different page."}],
+        })
+        assert response.status_code == 200
+        answer = response.json()["answer"]
+        assert label in answer and "PoliticsGram" in answer
+        assert "secret" not in answer and "URL" not in answer
+
+    for question in ["Help me use this page. What should I do first?", "What can I do next from this page?"]:
+        assert "post" in client.post("/guide/ask", json={
+            "question": question, "context": {"page": "/"},
+        }).json()["answer"]
+
+
+def test_guide_route_privacy_and_brand():
+    assert guide.current_path("/politics/bill/H.R.1234?key=private#anchor") == "/politics/bill/H.R.1234"
+    assert guide.current_path("/reset-password?token=private") == "/reset-password"
+    assert guide.current_path("https://other.example/path") == ""
+    assert guide.current_path(None) == ""
+    assert guide.page_shortcut("Who sponsored this bill?", "/politics/bill/H.R.1234") is None
+    assert "PoliticsGram" in guide.GUIDE_SYSTEM_PROMPT
+    assert "wethepeople" not in (guide.GUIDE_SYSTEM_PROMPT + json.dumps(guide.GUIDE_TOOL_SCHEMAS)).lower()
