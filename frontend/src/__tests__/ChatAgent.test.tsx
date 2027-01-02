@@ -7,7 +7,10 @@ vi.mock('../api/guide', () => ({ getGuideRemaining: async () => ({ remaining: 5 
 
 afterEach(cleanup);
 
-it.each(['/', '/watch/community-42'])('opens AI Brain from the floating feed button on %s', async (path) => {
+it.each([
+  '/', '/watch/community-42', '/influence/network', '/influence/network/person/abraham_j_hamadeh',
+  '/influence/network/tech/alphabet', '/search', '/about', '/messages', '/login',
+])('opens AI Brain from the floating button on %s', async (path) => {
   render(<MemoryRouter initialEntries={[path]}><CivicGuide /></MemoryRouter>);
   const launcher = { name: 'Open AI BRAIN' };
   fireEvent.click(screen.getByRole('button', launcher));

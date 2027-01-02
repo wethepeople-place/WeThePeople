@@ -385,15 +385,16 @@ export default function CivicGuide() {
 
   return (
     <>
-      {!open && (location.pathname === "/" || location.pathname.startsWith("/watch/")) && (
+      {!open && (
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed bottom-6 right-6 z-[60] hidden h-14 items-center gap-2 rounded-2xl border border-white/15 bg-[#15171c] px-4 text-sm font-semibold text-white shadow-xl hover:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400 md:flex"
+          className="ai-brain-launcher fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] right-3 z-[60] flex h-12 w-12 items-center justify-center gap-2 rounded-2xl border border-white/15 text-sm font-semibold shadow-xl hover:border-amber-400 focus-visible:ring-2 focus-visible:ring-amber-400 md:bottom-6 md:right-6 md:h-14 md:w-auto md:px-4"
+          style={{ backgroundColor: "#15171c", color: "#fff" }}
           aria-label="Open AI BRAIN"
         >
           <BrainCircuit className="h-6 w-6 text-[#F5B800]" aria-hidden="true" />
-          AI BRAIN
+          <span className="hidden md:inline">AI BRAIN</span>
         </button>
       )}
 
