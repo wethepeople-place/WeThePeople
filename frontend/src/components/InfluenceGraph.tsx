@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useMemo, useState, useEffect } from 'react';
 import ForceGraph2D, { type ForceGraphMethods } from 'react-force-graph-2d';
 import { useNavigate } from 'react-router-dom';
+import { useTheme } from '../contexts/ThemeContext';
 import type { NetworkNode, NetworkEdge } from '../api/influence';
 
 // ── Constants ──
@@ -173,6 +174,8 @@ export default function InfluenceGraph({
   height,
 }: InfluenceGraphProps) {
   const navigate = useNavigate();
+  const { theme } = useTheme();
+  const labelColor = theme === 'light' ? '#1e293b' : '#f1f5f9';
   const containerRef = useRef<HTMLDivElement>(null);
   // Use the typed ForceGraphMethods so any breaking change in the lib
   // (e.g. zoomToFit signature change) surfaces at compile time instead
@@ -283,7 +286,7 @@ export default function InfluenceGraph({
         }
 
         // Label below
-        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.fillStyle = labelColor;
         ctx.font = `${fontSize}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.fillText(node.label.split(' ').slice(-1)[0], x, y + r + fontSize);
@@ -313,7 +316,7 @@ export default function InfluenceGraph({
         ctx.stroke();
 
         // Label
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = labelColor;
         ctx.font = `${fontSize * 0.9}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -349,7 +352,7 @@ export default function InfluenceGraph({
         ctx.lineWidth = (isHovered ? 2 : 1) / globalScale;
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.fillStyle = labelColor;
         ctx.font = `${fontSize * 0.8}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -365,7 +368,7 @@ export default function InfluenceGraph({
         ctx.lineWidth = (isHovered ? 2 : 1) / globalScale;
         ctx.stroke();
 
-        ctx.fillStyle = '#fff';
+        ctx.fillStyle = labelColor;
         ctx.font = `bold ${fontSize}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -380,7 +383,7 @@ export default function InfluenceGraph({
         ctx.lineWidth = (isHovered ? 2 : 1) / globalScale;
         ctx.stroke();
 
-        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.fillStyle = labelColor;
         ctx.font = `${fontSize * 0.8}px sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -400,7 +403,7 @@ export default function InfluenceGraph({
         ctx.fillText(node.label.slice(0, 8), x, y);
       }
     },
-    [hoveredNode],
+    [hoveredNode, labelColor],
   );
 
   // Link styling
@@ -484,7 +487,7 @@ export default function InfluenceGraph({
       )}
 
       {/* Legend */}
-      <div className="absolute bottom-4 left-4 z-10 flex flex-wrap gap-3 text-[10px] text-white/50">
+      <div className="absolute bottom-4 left-4 z-10 flex flex-wrap gap-3 rounded bg-[var(--color-surface)] p-2 text-xs text-[var(--color-text-2)]">
         {Object.entries(EDGE_COLORS).map(([type, color]) => (
           <div key={type} className="flex items-center gap-1">
             <span className="inline-block w-3 h-0.5 rounded" style={{ backgroundColor: color }} />

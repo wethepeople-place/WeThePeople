@@ -139,9 +139,18 @@ export interface NetworkEdge {
   count?: number;
   year?: number;
   years?: number[];
+  symbols?: string[];
+  attribution?: string | null;
+}
+
+export interface NetworkConnection {
+  node: NetworkNode;
+  edge: NetworkEdge;
 }
 
 export interface InfluenceNetworkResponse {
+  center?: NetworkNode | null;
+  direct?: NetworkConnection[];
   nodes: NetworkNode[];
   edges: NetworkEdge[];
   stats: {
