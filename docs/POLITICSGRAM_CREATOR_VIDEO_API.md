@@ -89,6 +89,23 @@ finish downloading it.
    the video; uncertain or failed checks remain private for human review. The publication worker
    releases approved scheduled videos when due and recovers abandoned review claims.
 
+## Web recovery
+
+The open composer keeps the same upload ID when retrying the same file and metadata. It resumes
+the direct transfer from the Cloudflare TUS offset while the tab holds the capability. When the
+server already reports processing or ready, the composer continues from that stage without sending
+the video again. An upload already in review, scheduled, or published is treated as submitted.
+Selecting another file starts a new upload and requires fresh rights confirmation. Recovery after
+closing the composer or browser is a separate acceptance item.
+
+## Web private draft flow
+
+The enabled web composer offers **Save private draft** after rights confirmation. The file transfers
+directly to Cloudflare and finishes processing without a moderation submission. **Video drafts**
+loads the signed-in creator’s processing and ready uploads by ID, so a creator can reopen the composer
+and submit a ready draft without the source file. Initial authorization, expiry, and in-progress
+transfer recovery continue to use the existing TUS flow.
+
 ## Production activation checklist
 
 - Keep the canonical migration graph current; creator-video imports entered at `canonical_creator_video_imports_025`.

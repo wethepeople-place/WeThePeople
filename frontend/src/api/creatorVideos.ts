@@ -86,16 +86,18 @@ export function createCreatorVideoUpload(data: {
   });
 }
 
-export function refreshCreatorVideoUpload(uploadId: string) {
-  return apiRequest<CreatorVideoUpload>(`/creator/videos/uploads/${encodeURIComponent(uploadId)}/refresh`, {
-    method: 'POST',
-  });
+export function listCreatorVideoUploads(signal?: AbortSignal) {
+  return apiRequest<{ items: CreatorVideoUpload[] }>('/creator/videos/uploads', { signal });
 }
 
-export function submitCreatorVideoUpload(uploadId: string) {
+export function refreshCreatorVideoUpload(uploadId: string, signal?: AbortSignal) {
+  return apiRequest<CreatorVideoUpload>(`/creator/videos/uploads/${encodeURIComponent(uploadId)}/refresh`, { method: 'POST', signal });
+}
+
+export function submitCreatorVideoUpload(uploadId: string, signal?: AbortSignal) {
   return apiRequest<{ id: string; publication_status: 'pending_review'; moderation_status: 'pending'; message: string }>(
     `/creator/videos/uploads/${encodeURIComponent(uploadId)}/submit`,
-    { method: 'POST' },
+    { method: 'POST', signal },
   );
 }
 
@@ -134,8 +136,9 @@ export function storedTusUploadUrl(uploadId: string) {
 async function startingOffset(uploadUrl: string) {
   const response = await fetch(uploadUrl, { method: 'HEAD', headers: { 'Tus-Resumable': TUS_VERSION } });
   if (!response.ok) throw new Error('The interrupted upload could not be resumed. Start a new upload.');
-  const value = Number(response.headers.get('Upload-Offset') || '0');
-  if (!Number.isSafeInteger(value) || value < 0) throw new Error('The upload service returned an invalid resume position.');
+  const header = response.headers.get('Upload-Offset');
+  const value = header && /^\d+$/.test(header) ? Number(header) : NaN;
+  if (!Number.isSafeInteger(value)) throw new Error('The upload service returned an invalid resume position.');
   return value;
 }
 
@@ -148,6 +151,7 @@ export async function uploadVideoWithTus(
   let offset = 0;
   const prior = sessionStorage.getItem(resumeKey(uploadId));
   if (prior === uploadUrl) offset = await startingOffset(uploadUrl);
+  if (offset > file.size) throw new Error('The upload service returned an invalid resume position.');
   // The TUS URL is a short-lived bearer capability. Keep it only in this tab
   // so a browser restart does not leave a reusable upload credential behind.
   sessionStorage.setItem(resumeKey(uploadId), uploadUrl);
@@ -188,17 +192,80 @@ export async function waitForCreatorVideoProcessing(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const status = await refreshCreatorVideoUpload(uploadId);
     onProgress(status);
-    if (status.upload_status === 'ready') return status;
-    if (status.upload_status === 'failed') throw new Error('PoliticsGram could not process this video.');
-    await wait(3_000);
+    assertUploadCanContinue(status);
+    if (status.upload_status === 'ready' || alreadySubmitted(status)) return status;
+    if (attempt + 1 < attempts) await wait(3_000);
   }
   throw new Error('Video processing is taking longer than expected. It remains saved in your uploads.');
+}
+
+function alreadySubmitted(upload: CreatorVideoUpload) {
+  return ['pending_review', 'scheduled', 'published'].includes(upload.publication_status);
+}
+
+function assertUploadCanContinue(upload: CreatorVideoUpload) {
+  if (upload.publication_status === 'rejected') throw new Error('This video was rejected in moderation.');
+  if (upload.publication_status === 'cancelled' || ['cancelled', 'deleted'].includes(upload.upload_status)) {
+    throw new Error('This video upload was cancelled. Choose a video to start a new upload.');
+  }
+  if (upload.upload_status === 'failed') {
+    throw new Error('PoliticsGram could not process this video. Choose a video to start a new upload.');
+  }
+}
+
+type CreatorUploadStage = 'uploading' | 'processing' | 'submitting';
+
+export async function prepareCreatorVideoUpload(
+  authorization: CreatorVideoUpload,
+  file: File,
+  onStage: (stage: CreatorUploadStage) => void,
+  onProgress: (percent: number) => void,
+) {
+  let upload = authorization;
+  assertUploadCanContinue(upload);
+  if (alreadySubmitted(upload) || ['processing', 'ready'].includes(upload.upload_status)) {
+    sessionStorage.removeItem(resumeKey(upload.id));
+  }
+  if (alreadySubmitted(upload)) return upload;
+
+  if (upload.upload_status !== 'processing' && upload.upload_status !== 'ready') {
+    const uploadUrl = upload.upload_url || storedTusUploadUrl(upload.id);
+    if (uploadUrl) {
+      onStage('uploading');
+      await uploadVideoWithTus(upload.id, uploadUrl, file, onProgress);
+    } else {
+      // The final PATCH may have reached Cloudflare before the previous
+      // attempt lost its connection or discarded the transfer capability.
+      onStage('processing');
+      upload = await refreshCreatorVideoUpload(upload.id);
+      assertUploadCanContinue(upload);
+      if (alreadySubmitted(upload)) return upload;
+      if (upload.upload_status !== 'processing' && upload.upload_status !== 'ready') {
+        throw new Error('The resumable upload session expired. Choose the video again to start a new upload.');
+      }
+    }
+  }
+
+  if (upload.upload_status !== 'ready') {
+    onStage('processing');
+    upload = await waitForCreatorVideoProcessing(upload.id, (status) => onProgress(status.processing_progress));
+  }
+  return upload;
+}
+
+export async function completeCreatorVideoUpload(
+  authorization: CreatorVideoUpload,
+  file: File,
+  onStage: (stage: CreatorUploadStage) => void,
+  onProgress: (percent: number) => void,
+) {
+  const upload = await prepareCreatorVideoUpload(authorization, file, onStage, onProgress);
+  if (alreadySubmitted(upload)) return;
+  onStage('submitting');
+  await submitCreatorVideoUpload(upload.id);
 }
 
 export function newClientUploadId() {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
   return `upload-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
-
-
-
