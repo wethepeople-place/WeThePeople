@@ -266,7 +266,8 @@ def test_tiktok_community_video_and_plain_link_get_proxied_posters(tmp_path, mon
     community_poster = client.get(f"/videos/community/{post_id}/poster")
     assert community_poster.status_code == 200
     assert community_poster.headers["content-type"] == "image/webp"
-    assert Image.open(BytesIO(community_poster.content)).size == (640, 360)
+    # Keep the original 3:4 frame when caching a TikTok video, just like a photo.
+    assert Image.open(BytesIO(community_poster.content)).size == (900, 1200)
 
     plain_link_poster = client.get("/videos/tiktok/poster", params={"url": "https://www.tiktok.com/t/ZPNCsyELV/"})
     assert plain_link_poster.status_code == 200
