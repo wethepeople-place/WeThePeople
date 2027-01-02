@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { BrainCircuit } from "lucide-react";
+import { getSiteIdentity } from "../siteIdentity";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   askGuide,
@@ -417,8 +418,8 @@ export default function CivicGuide() {
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] bg-white/[0.025] px-5 py-4">
               <div className="flex items-center gap-3">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-to-br from-[#5a616c] to-[#30343a] text-sm font-black text-slate-100 shadow-lg shadow-black/20">W</span>
-                <div><span className="block text-sm font-semibold text-white">AI BRAIN</span><span className="block text-[11px] text-slate-500">Here to help you take action</span></div>
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#5a616c] to-[#30343a] text-xs font-black text-white shadow-lg shadow-black/20">{getSiteIdentity().mark}</span>
+                <div><span className="block text-sm font-semibold text-text-1">AI BRAIN</span><span className="block text-[11px] text-slate-500">Here to help you take action</span></div>
               </div>
               <div className="flex items-center gap-1">
                 <button
@@ -483,15 +484,15 @@ export default function CivicGuide() {
                   <div
                     className={`${msg.billCards?.length ? (fullScreen ? "max-w-[96%]" : "max-w-[95%]") : "max-w-[85%]"} rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
                       msg.role === "user"
-                        ? "bg-gradient-to-br from-[#3f454f] to-[#292d33] text-slate-100 rounded-br-md shadow-lg shadow-black/10"
+                        ? "bg-gradient-to-br from-[#3f454f] to-[#292d33] text-white rounded-br-md shadow-lg shadow-black/10"
                         : "border border-white/[0.07] bg-white/[0.055] text-slate-200 rounded-bl-md"
                     }`}
                   >
                     {msg.loading ? (
                       <div className="flex items-center gap-1.5 py-1">
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/40 animate-bounce" style={{ animationDelay: "0ms" }} />
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/40 animate-bounce" style={{ animationDelay: "150ms" }} />
-                        <div className="w-1.5 h-1.5 rounded-full bg-white/40 animate-bounce" style={{ animationDelay: "300ms" }} />
+                        <div className="w-1.5 h-1.5 rounded-full bg-text-2 animate-bounce" style={{ animationDelay: "0ms" }} />
+                        <div className="w-1.5 h-1.5 rounded-full bg-text-2 animate-bounce" style={{ animationDelay: "150ms" }} />
+                        <div className="w-1.5 h-1.5 rounded-full bg-text-2 animate-bounce" style={{ animationDelay: "300ms" }} />
                       </div>
                     ) : (
                       <>
@@ -576,7 +577,7 @@ export default function CivicGuide() {
             </div>
 
             {/* Input area */}
-            <div className="shrink-0 border-t border-white/[0.08] bg-white/[0.02] px-3 py-3">
+            <div className="shrink-0 border-t border-border bg-surface px-3 py-3">
               <div className="flex items-center gap-2">
                 <input
                   ref={inputRef}
@@ -586,14 +587,14 @@ export default function CivicGuide() {
                   onKeyDown={handleKeyDown}
                   placeholder="Ask about voting, people, or money…"
                   disabled={sending}
-                  className="flex-1 rounded-2xl border border-white/[0.09] bg-white/[0.055] px-4 py-3 text-sm text-white
-                             placeholder:text-white/30 outline-none focus:border-white/20 focus:ring-4 focus:ring-white/[0.04]
+                  className="min-w-0 flex-1 rounded-2xl border border-text-2 bg-bg px-4 py-3 text-sm text-text-1
+                             placeholder:text-text-2 outline-none focus:border-text-1 focus:ring-2 focus:ring-text-2/30
                              disabled:opacity-50 transition-all"
                 />
                 <button
                   onClick={() => sendMessage(input)}
                   disabled={!input.trim() || sending}
-                  className="rounded-2xl bg-gradient-to-br from-[#555d68] to-[#343940] p-3 hover:brightness-110 disabled:bg-none disabled:bg-white/[0.06] disabled:text-white/20
+                  className="rounded-2xl bg-gradient-to-br from-[#555d68] to-[#343940] p-3 hover:brightness-110 disabled:bg-none disabled:bg-surface-2 disabled:text-text-2
                              text-white transition-colors cursor-pointer disabled:cursor-not-allowed shrink-0"
                   aria-label="Send message"
                 >
@@ -604,7 +605,7 @@ export default function CivicGuide() {
                 </button>
               </div>
               {remaining !== null && (
-                <p className="mt-1.5 text-[11px] text-white/25 text-center">
+                <p className="mt-1.5 text-[11px] text-text-2 text-center">
                   {remaining} AI question{remaining !== 1 ? "s" : ""} remaining today
                 </p>
               )}

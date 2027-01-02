@@ -6,6 +6,14 @@ import CivicGuide from '../components/ChatAgent';
 vi.mock('../api/guide', () => ({ getGuideRemaining: async () => ({ remaining: 5 }) }));
 
 afterEach(cleanup);
+afterEach(() => vi.unstubAllEnvs());
+
+it('shows the PG badge in the PoliticsGram floating panel', async () => {
+  vi.stubEnv('VITE_SITE_IDENTITY', 'politicsgram');
+  render(<MemoryRouter><CivicGuide /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Open AI BRAIN' }));
+  expect(await screen.findByText('PG')).toBeTruthy();
+});
 
 it.each([
   '/', '/watch/community-42', '/influence/network', '/influence/network/person/abraham_j_hamadeh',
