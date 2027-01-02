@@ -1,0 +1,190 @@
+.nd {
+  max-width: 1050px;
+  margin: auto;
+  padding: 24px 24px 120px;
+  color: var(--color-text-1);
+  font: 14px/1.45 var(--font-body);
+}
+.nd-back,
+.nd-search,
+.nd-tabs,
+.nd-summary,
+.nd-filters,
+.nd-sectors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nd-back,
+.nd small,
+.nd p,
+.nd-search {
+  color: var(--color-text-2);
+}
+.nd h1 {
+  text-align: center;
+  font: italic 900 clamp(32px, 5vw, 52px) / 1.12 var(--font-display);
+  margin: 32px 0 10px;
+}
+.nd em,
+.nd-icon,
+.nd-summary button {
+  color: var(--color-accent-text);
+}
+.nd p {
+  text-align: center;
+  font-size: 16px;
+  margin: 0 auto 24px;
+}
+.nd section,
+.nd-grid a,
+.nd select,
+.nd button,
+.nd-search {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+.nd section {
+  padding: 18px;
+}
+.nd button,
+.nd select {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 15px;
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+.nd .nd-tabs {
+  margin-bottom: 12px;
+}
+.nd-tabs button {
+  flex: 1;
+}
+.nd button[aria-pressed='true'] {
+  color: #151515;
+  background: #f5b800;
+  border-color: #f5b800;
+}
+.nd button:hover,
+.nd-grid a:hover,
+.nd-search:focus-within {
+  border-color: var(--color-accent-text);
+}
+.nd-search {
+  background: var(--color-bg);
+  padding: 0 12px;
+  min-height: 52px;
+}
+.nd-search input {
+  font-size: 16px;
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: none;
+  outline: none;
+  color: var(--color-text-1);
+}
+.nd-search button,
+.nd-summary button {
+  border: none;
+  background: transparent;
+  padding: 0 6px;
+}
+.nd-filters,
+.nd-sectors {
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.nd select {
+  min-width: 0;
+  flex: 1;
+}
+.nd-sectors button {
+  font-size: 13px;
+  padding: 0 12px;
+}
+.nd-summary {
+  justify-content: space-between;
+  margin: 14px 0 8px;
+  min-height: 44px;
+}
+.nd h2 {
+  font: 700 17px var(--font-body);
+}
+.nd-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.nd-grid a {
+  display: grid;
+  grid-template-columns: 38px 1fr 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 17px 14px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.nd-icon {
+  display: grid;
+  place-items: center;
+  height: 38px;
+  background: var(--color-bg);
+  border-radius: 50%;
+}
+.nd strong,
+.nd small {
+  display: block;
+}
+.nd small {
+  font-size: 13px;
+  margin-top: 3px;
+}
+.nd-more {
+  display: block;
+  margin: 20px auto;
+}
+@media (max-width: 850px) {
+  .nd-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 620px) {
+  .nd {
+    padding: 16px 14px 120px;
+  }
+  .nd h1 {
+    margin-top: 18px;
+  }
+  .nd p {
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  .nd section {
+    padding: 10px;
+  }
+  .nd-tabs button,
+  .nd select {
+    padding: 0 5px;
+    font-size: 13px;
+  }
+  .nd select:first-child {
+    flex-basis: 100%;
+  }
+  .nd-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .nd-grid a {
+    padding: 12px;
+  }
+  .nd-summary {
+    margin-top: 6px;
+  }
+  .nd-sectors button {
+    flex: auto;
+    padding: 0 7px;
+  }
+}

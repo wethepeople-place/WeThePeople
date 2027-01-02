@@ -1,357 +1,322 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
-import { Search, Share2, ArrowLeft } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowUpRight, Building2, Search, Users, X } from 'lucide-react';
 import NetworkWorkspace from '../components/NetworkWorkspace';
 import { getApiBaseUrl } from '../api/client';
+import { US_STATE_NAMES } from '../data/usStateNames';
+import './NetworkDirectory.css';
 
-const API_BASE = getApiBaseUrl();
-
-// ── Search ──
-
-interface SearchResult {
+const sectors: Record<string, string> = {
+  agriculture: 'Agriculture',
+  chemicals: 'Chemicals',
+  defense: 'Defense',
+  education: 'Education',
+  energy: 'Energy',
+  finance: 'Finance',
+  health: 'Healthcare',
+  tech: 'Technology',
+  telecom: 'Telecommunications',
+  transportation: 'Transportation',
+};
+const parties: Record<string, string> = { D: 'Democratic', R: 'Republican', I: 'Independent' };
+const chambers: Record<string, string> = { house: 'House', senate: 'Senate' };
+interface Entry {
   id: string;
-  label: string;
-  type: string; // 'person' | 'finance' | 'health' | 'tech' | 'energy' | ...
-  subtitle?: string;
+  type: string;
+  name: string;
+  ticker?: string;
+  state?: string;
+  chamber?: string;
+  party?: string;
+  industry?: string;
 }
-
-async function searchEntities(q: string): Promise<SearchResult[]> {
-  if (!q || q.length < 2) return [];
-  try {
-    const res = await fetch(`${API_BASE}/search?q=${encodeURIComponent(q)}&limit=10`);
-    if (!res.ok) return [];
-    const data = await res.json();
-
-    const results: SearchResult[] = [];
-    if (Array.isArray(data.politicians)) {
-      for (const p of data.politicians) {
-        results.push({
-          id: p.person_id,
-          label: p.name || p.display_name,
-          type: 'person',
-          subtitle: [p.party, p.state, p.chamber].filter(Boolean).join(' · '),
-        });
-      }
-    }
-    if (Array.isArray(data.companies)) {
-      for (const c of data.companies) {
-        results.push({
-          id: c.entity_id,
-          label: c.name || c.display_name,
-          type: c.sector || 'company',
-          subtitle: c.sector || '',
-        });
-      }
-    }
-    return results;
-  } catch (err) {
-    // Search swallows errors and returns []; the caller can't tell the
-    // difference between "no matches" and "search backend down". Log so
-    // the failure is at least visible in dev tools.
-    console.warn('[InfluenceNetworkPage] searchEntities failed:', err);
-    return [];
-  }
+interface Row {
+  person_id?: string;
+  entity_id?: string;
+  institution_id?: string;
+  company_id?: string;
+  display_name?: string;
+  name?: string;
+  sector?: string;
+  sector_type?: string;
+  ticker?: string;
+  state?: string;
+  party?: string;
+  chamber?: string;
 }
-
-const EXAMPLES: { label: string; type: string; id: string }[] = [
-  { label: 'Nancy Pelosi', type: 'person', id: 'nancy_pelosi' },
-  { label: 'Ted Cruz', type: 'person', id: 'ted_cruz' },
-  { label: 'JPMorgan Chase', type: 'finance', id: 'jpmorgan' },
-  { label: 'Pfizer', type: 'health', id: 'pfizer' },
-  { label: 'Alphabet (Google)', type: 'tech', id: 'alphabet' },
-  { label: 'ExxonMobil', type: 'energy', id: 'exxonmobil' },
+const examples: Entry[] = [
+  { name: 'Nancy Pelosi', type: 'person', id: 'nancy_pelosi', party: 'D', state: 'CA', chamber: 'house' },
+  { name: 'Ted Cruz', type: 'person', id: 'ted_cruz', party: 'R', state: 'TX', chamber: 'senate' },
+  { name: 'JPMorgan Chase', type: 'finance', id: 'jpmorgan', ticker: 'JPM' },
+  { name: 'Pfizer', type: 'health', id: 'pfizer', ticker: 'PFE' },
+  { name: 'Alphabet (Google)', type: 'tech', id: 'alphabet', ticker: 'GOOGL' },
+  { name: 'ExxonMobil', type: 'energy', id: 'exxonmobil', ticker: 'XOM' },
 ];
-
-// ── Shared styles ──
-
-const pageShell: React.CSSProperties = {
-  minHeight: '100vh',
-  background: 'var(--color-bg)',
-  color: 'var(--color-text-1)',
-  display: 'flex',
-  flexDirection: 'column',
-};
-
-const topBarStyle: React.CSSProperties = {
-  borderBottom: '1px solid var(--color-border)',
-  background: 'var(--color-nav-bg)',
-  backdropFilter: 'blur(8px)',
-  padding: '14px 24px',
-};
-
-const backLink: React.CSSProperties = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '6px',
-  fontFamily: 'var(--font-mono)',
-  fontSize: '12px',
-  color: 'var(--color-text-2)',
-  textDecoration: 'none',
-  transition: 'color 0.2s',
-};
-
-const titleBlock: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: '8px',
-};
-
-export default function InfluenceNetworkPage() {
-  const { entityType, entityId } = useParams<{ entityType?: string; entityId?: string }>();
-  const navigate = useNavigate();
-
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
-
+function entry(r: Row, sector: string): Entry {
+  const type = r.person_id ? 'person' : sector || r.sector;
+  if (!type) throw Error('Missing sector');
+  const id = r.person_id || r.entity_id || r.company_id || r.institution_id;
+  const name = r.display_name || r.name;
+  if (!id || !name) throw Error('Missing directory fields');
+  return {
+    id,
+    name,
+    type: type === 'technology' ? 'tech' : type,
+    ticker: r.ticker,
+    state: r.state,
+    party: r.party,
+    chamber: r.chamber?.toLowerCase(),
+    industry: r.sector_type?.replaceAll('_', ' '),
+  };
+}
+async function loadDirectory(source: string, signal: AbortSignal) {
+  const people = source === 'person';
+  const quick = source.startsWith('?');
+  const path = quick
+    ? 'search' + source
+    : people
+      ? 'people?active_only=false&limit=1000'
+      : source + '/' + (source === 'finance' ? 'institutions' : 'companies') + '?limit=200';
+  const rows: Entry[] = [];
+  do {
+    const res = await fetch(getApiBaseUrl() + '/' + path + '&offset=' + rows.length, { signal });
+    if (!res.ok) throw Error('Directory unavailable');
+    const data = await res.json();
+    const page: Row[] = quick
+      ? [...data.politicians, ...data.companies]
+      : (data.people ?? data.institutions ?? data.companies);
+    rows.push(...page.map((r) => entry(r, quick ? '' : source)));
+    if (quick || !page.length || rows.length >= data.total) break;
+  } while (!signal.aborted);
+  return rows;
+}
+const normalize = (str: string) =>
+  str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+function Directory() {
+  const [params, setParams] = useSearchParams();
+  const browse = params.get('browse');
+  const tab = browse === 'People' || browse === 'Companies' ? browse : 'All';
+  const q = params.get('q') || '';
+  const term = q.trim().replace(/^\$/, '');
+  const sector = params.get('sector') || '';
+  const people = tab === 'People';
+  const companies = tab === 'Companies';
+  const source = people
+    ? 'person'
+    : companies && Object.hasOwn(sectors, sector)
+      ? sector
+      : term.length >= 2
+        ? '?q=' + encodeURIComponent(term)
+        : '';
+  const [loaded, setLoaded] = useState<{ source: string; rows: Entry[]; error?: boolean }>();
+  const [retry, setRetry] = useState(0);
+  const [limit, setLimit] = useState(12);
+  function change(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (key === 'browse') for (const field of ['state', 'party', 'chamber', 'sector']) next.delete(field);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true, preventScrollReset: true });
+    setLimit(12);
+  }
   useEffect(() => {
-    let cancelled = false;
-    if (!searchQuery || searchQuery.length < 2) {
-      setSearchResults([]);
-      return;
-    }
-    const timer = setTimeout(() => {
-      searchEntities(searchQuery).then((r) => { if (!cancelled) setSearchResults(r); });
-    }, 300);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [searchQuery]);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (searchContainerRef.current && !searchContainerRef.current.contains(e.target as Node)) {
-        setSearchOpen(false);
-      }
-    }
-    function handleEscape(e: KeyboardEvent) {
-      if (e.key === 'Escape') setSearchOpen(false);
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleEscape);
+    if (!source) return;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () =>
+        loadDirectory(source, controller.signal)
+          .then((rows) => {
+            if (!controller.signal.aborted) setLoaded({ source, rows });
+          })
+          .catch(() => {
+            if (!controller.signal.aborted) setLoaded({ source, rows: [], error: true });
+          }),
+      source.startsWith('?') ? 250 : 0,
+    );
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleEscape);
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, []);
-
-  const handleSelectEntity = useCallback(
-    (result: SearchResult) => {
-      setSearchQuery('');
-      setSearchResults([]);
-      setSearchOpen(false);
-      const typeMap: Record<string, string> = { technology: 'tech' };
-      const mappedType = typeMap[result.type] || result.type;
-      navigate(`/influence/network/${mappedType}/${result.id}`);
-    },
-    [navigate],
+  }, [source, retry]);
+  const quick = source.startsWith('?');
+  const results =
+    term && !source
+      ? []
+      : source
+        ? (loaded?.rows.filter((r) => {
+            if (companies && r.type === 'person') return false;
+            if (
+              people &&
+              (['state', 'party', 'chamber'] as const).some((k) => params.get(k) && params.get(k) !== r[k])
+            )
+              return false;
+            return (
+              quick ||
+              !term ||
+              [r.name, r.ticker, r.industry, r.id].some((v) => v && normalize(v).includes(normalize(term)))
+            );
+          }) ?? [])
+        : examples.filter((r) => !companies || r.type !== 'person');
+  const states = Object.fromEntries(
+    [...new Set((loaded?.rows ?? []).map((r) => r.state).filter((s): s is string => !!s))]
+      .map((s) => [s, US_STATE_NAMES[s] || s])
+      .sort((a, b) => a[1].localeCompare(b[1])),
   );
-
-
-  if (entityType && entityId) {
-    return <NetworkWorkspace key={entityType + ':' + entityId} type={entityType} id={entityId} />;
+  function filter(key: string, label: string, values: Record<string, string>) {
+    return (
+      <select aria-label={label} value={params.get(key) || ''} onChange={(e) => change(key, e.target.value)}>
+        <option value="">All {label}</option>
+        {Object.entries(values).map(([key, title]) => (
+          <option key={key} value={key}>
+            {title}
+          </option>
+        ))}
+      </select>
+    );
   }
   return (
-    <main id="main-content" style={pageShell}>
-      {/* Top bar */}
-      <div style={topBarStyle}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
-          <Link
-            to="/influence"
-            style={backLink}
-            onMouseEnter={(e) => { e.currentTarget.style.color = 'var(--color-accent-text)'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.color = 'var(--color-text-2)'; }}
-          >
-            <ArrowLeft size={14} /> Influence Explorer
-          </Link>
-
-          <div style={titleBlock}>
-            <Share2 size={16} style={{ color: 'var(--color-accent-text)' }} />
-            <h1
-              style={{
-                fontFamily: 'var(--font-body)',
-                fontSize: '15px',
-                fontWeight: 700,
-                color: 'var(--color-text-1)',
-                margin: 0,
-                letterSpacing: '-0.01em',
-              }}
-            >
-              Influence Network
-            </h1>
-          </div>
-
-          {/* Search */}
-          <div ref={searchContainerRef} style={{ position: 'relative', marginLeft: 'auto', width: '288px' }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 12px',
-                borderRadius: '10px',
-                border: '1px solid var(--color-border)',
-                background: 'var(--color-surface)',
-              }}
-            >
-              <Search size={14} style={{ color: 'var(--color-text-3)' }} />
-              <input
-                type="text"
-                aria-label="Search person or company" placeholder="Search person or company…"
-                value={searchQuery}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-                onFocus={() => setSearchOpen(true)}
-                style={{
-                  flex: 1,
-                  background: 'transparent',
-                  border: 'none',
-                  outline: 'none',
-                  color: 'var(--color-text-1)',
-                  fontFamily: 'var(--font-body)',
-                  fontSize: '13px',
-                }}
-              />
-            </div>
-            {searchOpen && searchResults.length > 0 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0,
-                  right: 0,
-                  marginTop: '4px',
-                  zIndex: 50,
-                  borderRadius: '10px',
-                  border: '1px solid var(--color-border)',
-                  background: 'var(--color-surface-2)',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.4)',
-                  maxHeight: '260px',
-                  overflowY: 'auto',
-                }}
-              >
-                {searchResults.map((r) => (
-                  <button
-                    key={`${r.type}:${r.id}`}
-                    onClick={() => handleSelectEntity(r)}
-                    style={{
-                      width: '100%',
-                      textAlign: 'left',
-                      padding: '10px 14px',
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      transition: 'background 0.15s',
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(235,229,213,0.04)'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: '13px', color: 'var(--color-text-1)', fontWeight: 500 }}>
-                        {r.label}
-                      </div>
-                      <div style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--color-text-3)' }}>
-                        {r.subtitle}
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        fontFamily: 'var(--font-mono)',
-                        fontSize: '10px',
-                        color: 'var(--color-text-3)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.08em',
-                        marginLeft: '12px',
-                      }}
-                    >
-                      {r.type}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+    <main className="nd" id="main-content">
+      <Link to="/influence" className="nd-back">
+        <ArrowLeft size={16} /> Influence Explorer
+      </Link>
+      <h1>
+        Influence <em>Network</em>
+      </h1>
+      <p>Find a member of Congress or a company to explore their connections.</p>
+      <section aria-label="Find a network">
+        <div className="nd-tabs">
+          {['All', 'People', 'Companies'].map((name) => (
+            <button key={name} aria-pressed={tab === name} onClick={() => change('browse', name)}>
+              {name}
+            </button>
+          ))}
         </div>
-
-      </div>
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minHeight: '60vh',
-              gap: '20px',
-              padding: '48px 24px',
+        <div className="nd-search">
+          <Search size={20} />
+          <input
+            type="text"
+            aria-label="Search person or company"
+            placeholder={
+              people ? 'Search by name' : companies ? 'Company name or ticker' : 'Name, company or ticker'
+            }
+            value={q}
+            onChange={(e) => change('q', e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') change('q', '');
+            }}
+          />
+          {q && (
+            <button aria-label="Clear search" onClick={() => change('q', '')}>
+              <X size={18} />
+            </button>
+          )}
+        </div>
+        {people && (
+          <div className="nd-filters">
+            {filter('state', 'states', states)}
+            {filter('party', 'parties', parties)}
+            {filter('chamber', 'chambers', chambers)}
+          </div>
+        )}
+        {companies && (
+          <div className="nd-sectors">
+            {Object.entries(sectors).map(([key, title]) => (
+              <button
+                key={key}
+                aria-pressed={sector === key}
+                onClick={() => change('sector', sector === key ? '' : key)}
+              >
+                {title}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+      <div className="nd-summary">
+        <h2 role="status">
+          {source && loaded?.source !== source
+            ? 'Searching…'
+            : source && loaded?.error
+              ? 'Directory unavailable'
+              : !source
+                ? term
+                  ? 'Enter at least two characters'
+                  : 'Featured networks'
+                : quick
+                  ? 'Top matches'
+                  : results.length === 1
+                    ? people
+                      ? '1 person'
+                      : '1 company'
+                    : results.length + ' ' + (people ? 'people' : 'companies')}
+        </h2>
+        {params.size > 0 && (
+          <button
+            onClick={() => {
+              setParams({}, { replace: true });
+              setLimit(12);
             }}
           >
-            <Share2 size={56} style={{ color: 'var(--color-accent-text)', opacity: 0.4 }} />
-            <h2
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontStyle: 'italic',
-                fontWeight: 900,
-                fontSize: 'clamp(32px, 5vw, 52px)',
-                lineHeight: 1.05,
-                letterSpacing: '-0.02em',
-                margin: 0,
-                color: 'var(--color-text-1)',
-                textAlign: 'center',
-              }}
-            >
-              Influence <span style={{ color: 'var(--color-accent-text)' }}>network</span> graph
-            </h2>
-            <p
-              style={{
-                fontFamily: 'var(--font-body)',
-                fontSize: '15px',
-                lineHeight: 1.6,
-                color: 'var(--color-text-2)',
-                textAlign: 'center',
-                maxWidth: '560px',
-                margin: 0,
-              }}
-            >
-              Explore the web of connections between politicians, companies, lobbying groups, and
-              legislation. Search for a person or company above, or try one of the examples below.
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '10px', marginTop: '8px' }}>
-              {EXAMPLES.map((ex) => (
-                <button
-                  key={ex.id}
-                  onClick={() => navigate(`/influence/network/${ex.type}/${ex.id}`)}
-                  style={{
-                    padding: '10px 18px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--color-border)',
-                    background: 'var(--color-surface)',
-                    color: 'var(--color-text-2)',
-                    fontFamily: 'var(--font-body)',
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    cursor: 'pointer',
-                    transition: 'all 0.2s',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = 'rgba(197,160,40,0.33)';
-                    e.currentTarget.style.background = 'var(--color-accent-dim)';
-                    e.currentTarget.style.color = 'var(--color-accent-text)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = 'rgba(235,229,213,0.08)';
-                    e.currentTarget.style.background = 'var(--color-surface)';
-                    e.currentTarget.style.color = 'var(--color-text-2)';
-                  }}
-                >
-                  {ex.label}
-                </button>
-              ))}
-            </div>
-          </div>
+            Reset all
+          </button>
+        )}
+      </div>
+      {source && loaded?.source !== source ? null : source && loaded?.error ? (
+        <button
+          onClick={() => {
+            setLoaded(undefined);
+            setRetry((v) => v + 1);
+          }}
+        >
+          Retry
+        </button>
+      ) : term && !source ? null : !results.length ? (
+        <p>No matches. Try a different name or clear a filter.</p>
+      ) : (
+        <div className="nd-grid">
+          {results.slice(0, limit).map((r) => {
+            const person = r.type === 'person';
+            const Icon = person ? Users : Building2;
+            return (
+              <Link
+                key={r.type + ':' + r.id}
+                to={'/influence/network/' + encodeURIComponent(r.type) + '/' + encodeURIComponent(r.id)}
+              >
+                <span className="nd-icon">
+                  <Icon size={19} />
+                </span>
+                <span>
+                  <strong>{r.name}</strong>
+                  <small>
+                    {person
+                      ? [r.chamber && chambers[r.chamber], r.party, r.state].filter(Boolean).join(' · ') ||
+                        'Congress'
+                      : [r.ticker, sectors[r.type] || r.type].filter(Boolean).join(' · ')}
+                  </small>
+                </span>
+                <ArrowUpRight size={16} />
+              </Link>
+            );
+          })}
+        </div>
+      )}
+      {loaded?.source === source && results.length > limit && (
+        <button className="nd-more" onClick={() => setLimit(limit + 24)}>
+          Show more
+        </button>
+      )}
     </main>
+  );
+}
+export default function InfluenceNetworkPage() {
+  const { entityType, entityId } = useParams();
+  return entityType && entityId ? (
+    <NetworkWorkspace key={entityType + ':' + entityId} type={entityType} id={entityId} />
+  ) : (
+    <Directory />
   );
 }
