@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { completeCreatorVideoUpload, storedTusUploadUrl, uploadVideoWithTus, type CreatorVideoUpload } from '../../api/creatorVideos';
+import { completeCreatorVideoUpload, prepareCreatorVideoUpload, storedTusUploadUrl, uploadVideoWithTus, type CreatorVideoUpload } from '../../api/creatorVideos';
 
 const mockFetch = vi.fn();
 vi.stubGlobal('fetch', mockFetch);
@@ -120,6 +120,14 @@ describe('creator video lifecycle recovery', () => {
     expect(pathsCalled()).toHaveLength(2);
     expect(mockFetch.mock.calls.every(([, init]) => init.method === 'POST' && init.body === undefined)).toBe(true);
     expect(onProgress).toHaveBeenCalledWith(100);
+  });
+
+  it('completes a private draft without submitting or resending video bytes', async () => {
+    const ready = upload({ upload_status: 'ready' });
+    mockFetch.mockResolvedValueOnce(response(ready));
+    const saved = await prepareCreatorVideoUpload(upload({ upload_status: 'processing' }), file, vi.fn(), vi.fn());
+    expect(saved.publication_status).toBe('draft');
+    expect(pathsCalled()).toEqual([expect.stringMatching(/\/refresh$/)]);
   });
 
   it('submits an already ready draft without refreshing or uploading', async () => {

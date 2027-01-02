@@ -84,16 +84,18 @@ export function createCreatorVideoUpload(data: {
   });
 }
 
-export function refreshCreatorVideoUpload(uploadId: string) {
-  return apiRequest<CreatorVideoUpload>(`/creator/videos/uploads/${encodeURIComponent(uploadId)}/refresh`, {
-    method: 'POST',
-  });
+export function listCreatorVideoUploads(signal?: AbortSignal) {
+  return apiRequest<{ items: CreatorVideoUpload[] }>('/creator/videos/uploads', { signal });
 }
 
-export function submitCreatorVideoUpload(uploadId: string) {
+export function refreshCreatorVideoUpload(uploadId: string, signal?: AbortSignal) {
+  return apiRequest<CreatorVideoUpload>(`/creator/videos/uploads/${encodeURIComponent(uploadId)}/refresh`, { method: 'POST', signal });
+}
+
+export function submitCreatorVideoUpload(uploadId: string, signal?: AbortSignal) {
   return apiRequest<{ id: string; publication_status: 'pending_review'; moderation_status: 'pending'; message: string }>(
     `/creator/videos/uploads/${encodeURIComponent(uploadId)}/submit`,
-    { method: 'POST' },
+    { method: 'POST', signal },
   );
 }
 
@@ -209,10 +211,12 @@ function assertUploadCanContinue(upload: CreatorVideoUpload) {
   }
 }
 
-export async function completeCreatorVideoUpload(
+type CreatorUploadStage = 'uploading' | 'processing' | 'submitting';
+
+export async function prepareCreatorVideoUpload(
   authorization: CreatorVideoUpload,
   file: File,
-  onStage: (stage: 'uploading' | 'processing' | 'submitting') => void,
+  onStage: (stage: CreatorUploadStage) => void,
   onProgress: (percent: number) => void,
 ) {
   let upload = authorization;
@@ -220,7 +224,7 @@ export async function completeCreatorVideoUpload(
   if (alreadySubmitted(upload) || ['processing', 'ready'].includes(upload.upload_status)) {
     sessionStorage.removeItem(resumeKey(upload.id));
   }
-  if (alreadySubmitted(upload)) return;
+  if (alreadySubmitted(upload)) return upload;
 
   if (upload.upload_status !== 'processing' && upload.upload_status !== 'ready') {
     const uploadUrl = upload.upload_url || storedTusUploadUrl(upload.id);
@@ -233,7 +237,7 @@ export async function completeCreatorVideoUpload(
       onStage('processing');
       upload = await refreshCreatorVideoUpload(upload.id);
       assertUploadCanContinue(upload);
-      if (alreadySubmitted(upload)) return;
+      if (alreadySubmitted(upload)) return upload;
       if (upload.upload_status !== 'processing' && upload.upload_status !== 'ready') {
         throw new Error('The resumable upload session expired. Choose the video again to start a new upload.');
       }
@@ -244,6 +248,16 @@ export async function completeCreatorVideoUpload(
     onStage('processing');
     upload = await waitForCreatorVideoProcessing(upload.id, (status) => onProgress(status.processing_progress));
   }
+  return upload;
+}
+
+export async function completeCreatorVideoUpload(
+  authorization: CreatorVideoUpload,
+  file: File,
+  onStage: (stage: CreatorUploadStage) => void,
+  onProgress: (percent: number) => void,
+) {
+  const upload = await prepareCreatorVideoUpload(authorization, file, onStage, onProgress);
   if (alreadySubmitted(upload)) return;
   onStage('submitting');
   await submitCreatorVideoUpload(upload.id);
