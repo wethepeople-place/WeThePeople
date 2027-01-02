@@ -147,6 +147,21 @@ html {
 
 /* Feed cards predate the global theme tokens. Keep their rich status colors,
    while translating legacy dark-only surfaces and pale text in light mode. */
+[data-theme='light'] .feed-theme-card .feed-topic-action {
+  border-color: #7c8da3;
+  background-color: #f8fafc;
+}
+
+[data-theme='light'] .feed-theme-card .feed-topic-action:is(:hover, :focus-visible) {
+  border-color: #475569;
+  background-color: #eaf0f7;
+}
+
+[data-theme='light'] .feed-theme-card .feed-topic-action:focus-visible {
+  outline: 2px solid #0369a1;
+  outline-offset: 2px;
+}
+
 [data-theme='light'] .feed-theme-card [class*="bg-[#0D131F]"],
 [data-theme='light'] .feed-theme-card [class*="bg-[#161C28]"],
 [data-theme='light'] .feed-theme-card [class*="bg-[#080E1A]"],
